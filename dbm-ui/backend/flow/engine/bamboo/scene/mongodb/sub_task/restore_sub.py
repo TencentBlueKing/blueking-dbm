@@ -16,9 +16,9 @@ from backend.flow.consts import MongoDBActuatorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.engine.bamboo.scene.mongodb.sub_task.base_subtask import BaseSubTask
 from backend.flow.plugins.components.collections.mongodb.exec_actuator_job2 import ExecJobComponent2
-from backend.flow.utils.mongodb import mongodb_password
 from backend.flow.utils.mongodb.mongodb_dataclass import CommonContext
-from backend.flow.utils.mongodb.mongodb_repo import MongoDBCluster, MongoDBNsFilter, ReplicaSet
+from backend.flow.utils.mongodb.mongodb_repo import MongoDBCluster, MongoDBNsFilter, MongoNode
+from backend.flow.utils.mongodb.mongodb_util import MongoUtil
 
 
 # RestoreSubTask 处理某个Cluster的Restore
@@ -30,33 +30,26 @@ class RestoreSubTask(BaseSubTask):
     """
 
     @classmethod
-    def make_kwargs(cls, payload: Dict, sub_payload: Dict, rs: ReplicaSet, file_path: str) -> dict:
-        print("get_backup_node", sub_payload)
-        nodes = rs.get_not_backup_nodes()
-        if len(nodes) == 0:
-            raise Exception("no backup node. rs:{}".format(rs.set_name))
-
+    def make_kwargs(
+        cls, sub_payload: Dict, file_path, dest_dir: str, exec_node: MongoNode, dest_node: MongoNode, dest_type: str
+    ) -> dict:
         ns_filter = sub_payload.get("ns_filter")
         is_partial = MongoDBNsFilter.is_partial(ns_filter)
-        node = nodes[0]
-        dba_user = "dba"
-        dba_pwd = mongodb_password.MongoDBPassword().get_password_from_db(
-            node.ip, int(node.port), node.bk_cloud_id, dba_user
-        )["password"]
-
+        dba_user, dba_pwd = MongoUtil.get_dba_user_password(dest_node.ip, dest_node.port, dest_node.bk_cloud_id)
         return {
             "set_trans_data_dataclass": CommonContext.__name__,
             "get_trans_data_ip_var": None,
-            "bk_cloud_id": node.bk_cloud_id,
-            "exec_ip": node.ip,
+            "bk_cloud_id": exec_node.bk_cloud_id,
+            "exec_ip": exec_node.ip,
             "db_act_template": {
                 "action": MongoDBActuatorActionEnum.Restore,
                 "file_path": file_path,
                 "exec_account": "root",
                 "sudo_account": "mysql",
                 "payload": {
-                    "ip": node.ip,
-                    "port": int(node.port),
+                    "ip": dest_node.ip,
+                    "port": int(dest_node.port),
+                    "dest_type": dest_type,
                     "adminUsername": dba_user,
                     "adminPassword": dba_pwd,
                     "args": {
@@ -64,6 +57,7 @@ class RestoreSubTask(BaseSubTask):
                         "isPartial": is_partial,
                         "oplog": False,
                         "nsFilter": sub_payload["ns_filter"],
+                        "recoverDir": dest_dir,
                     },
                 },
             },
@@ -76,7 +70,9 @@ class RestoreSubTask(BaseSubTask):
         ticket_data: Optional[Dict],
         sub_ticket_data: Optional[Dict],
         cluster: MongoDBCluster,
-        file_path: str,
+        file_path,
+        dest_dir: str,
+        exec_node: MongoNode,
     ) -> Tuple[SubBuilder, List]:
         """
         cluster can be  a ReplicaSet or  a ShardedCluster
@@ -85,15 +81,24 @@ class RestoreSubTask(BaseSubTask):
         # 创建子流程
         sub_pipeline = SubBuilder(root_id=root_id, data=ticket_data)
         acts_list = []
-        for rs in cluster.get_shards():
-            kwargs = cls.make_kwargs(ticket_data, sub_ticket_data, rs, file_path)
-            acts_list.append(
-                {
-                    "act_name": _("{} {}".format(rs.set_name, kwargs["exec_ip"])),
-                    "act_component_code": ExecJobComponent2.code,
-                    "kwargs": kwargs,
-                }
-            )
+
+        # 导入数据时，集群只使用一个分片，待完善.
+        rs = cluster.get_shards()[0]
+        if cluster.is_sharded_cluster():
+            dest_node = cluster.get_mongos()[0]
+            dest_type = "mongos"
+        else:
+            dest_node = exec_node
+            dest_type = "mongod"
+
+        kwargs = cls.make_kwargs(sub_ticket_data, file_path, dest_dir, exec_node, dest_node, dest_type)
+        acts_list.append(
+            {
+                "act_name": _("{} {}".format(rs.set_name, kwargs["exec_ip"])),
+                "act_component_code": ExecJobComponent2.code,
+                "kwargs": kwargs,
+            }
+        )
 
         sub_pipeline.add_parallel_acts(acts_list=acts_list)
         sub_bk_host_list = []
