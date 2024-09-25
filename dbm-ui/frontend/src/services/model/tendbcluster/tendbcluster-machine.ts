@@ -75,13 +75,13 @@ export default class SpiderMachine {
   related_instances: {
     name: string;
     ip: string;
-    port: 25000;
+    port: number;
     instance: string;
     status: string;
     phase: string;
-    bk_instance_id: 6076;
-    bk_host_id: 247;
-    bk_cloud_id: 0;
+    bk_instance_id: number;
+    bk_host_id: number;
+    bk_cloud_id: number;
     spec_config: {
       id: number;
       cpu: {
@@ -105,8 +105,8 @@ export default class SpiderMachine {
         mount_point: string;
       }[];
     };
-    bk_biz_id: 3;
-    admin_port: 26000;
+    bk_biz_id: number;
+    admin_port: number;
   }[];
   spec_config: {
     id: number;
