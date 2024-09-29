@@ -1,16 +1,17 @@
 import type { DetailBase, DetailClusters } from '../common';
 
 export interface ImportSqlFile extends DetailBase {
-  uid: string;
   backup: {
     backup_on: string;
     db_patterns: [];
     table_patterns: [];
   }[];
-  backup_place: string;
+  bk_biz_id: number;
+  blueking_language: string;
   charset: string;
   cluster_ids: number[];
   clusters: DetailClusters;
+  created_by: string;
   execute_objects: {
     dbnames: [];
     ignore_dbnames: [];
@@ -28,9 +29,12 @@ export interface ImportSqlFile extends DetailBase {
       }[];
     }
   >;
-  file_tag: string;
-  force: boolean;
+  is_auto_commit: boolean;
+  job_root_id: string;
   path: string;
+  remark: string;
+  root_id: string;
+  sql_path: string;
   ticket_mode: {
     mode: string;
     trigger_time: string;
