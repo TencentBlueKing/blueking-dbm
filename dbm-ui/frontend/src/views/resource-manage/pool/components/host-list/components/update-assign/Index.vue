@@ -16,7 +16,8 @@
         required>
         <BkSelect
           v-model="formData.for_biz"
-          :allow-empty-values="[0]">
+          :allow-empty-values="[0]"
+          :disabled="isBusiness">
           <BkOption
             v-for="bizItem in bizList"
             :key="bizItem.bk_biz_id"
@@ -72,7 +73,9 @@
   import { fetchDbTypeList } from '@services/source/infras';
   import type { BizItem } from '@services/types';
 
-  import TagSelector from '../tag-selector/Index.vue';
+  import { useGlobalBizs } from '@stores';
+
+  import TagSelector from '@views/resource-manage/pool/components/tag-selector/Index.vue';
 
   interface Props {
     editData: DbResourceModel;
@@ -92,19 +95,23 @@
 
   const { t } = useI18n();
   const formRef = useTemplateRef('formRef');
+  const globalBizsStore = useGlobalBizs();
+  const route = useRoute();
 
   const formData = reactive({
-    for_biz: 0,
+    for_biz: globalBizsStore.currentBizId,
     resource_type: '',
     labels: [] as DbResourceModel['labels'][number]['id'][],
   });
   const bizList = shallowRef<ServiceReturnType<typeof getBizs>>([]);
   const dbTypeList = shallowRef<ServiceReturnType<typeof fetchDbTypeList>>([]);
 
+  const isBusiness = route.name === 'BizResourcePool';
+
   watch(
     () => props.editData,
     () => {
-      if (!props.editData) {
+      if (!Object.keys(props.editData).length) {
         return;
       }
       formData.for_biz = props.editData.for_biz.bk_biz_id;
@@ -153,7 +160,7 @@
     await formRef.value!.validate();
     runUpdate({
       bk_host_ids: [props.editData.bk_host_id],
-      for_biz: +formData.for_biz,
+      for_biz: Number(formData.for_biz),
       resource_type: formData.resource_type,
       labels: formData.labels,
       rack_id: '',

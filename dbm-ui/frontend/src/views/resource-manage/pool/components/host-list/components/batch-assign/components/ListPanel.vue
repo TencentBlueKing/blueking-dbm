@@ -64,11 +64,6 @@
             v-bk-tooltips="t('复制')"
             type="copy"
             @click="handleCopy(hostItem)" />
-          <DbIcon
-            v-bk-tooltips="t('删除')"
-            style="font-size: 16px"
-            type="close"
-            @click="handleRemove(hostItem)" />
         </div>
       </div>
       <BkException
@@ -133,18 +128,6 @@
     copy(hostItem.ip);
   };
 
-  // 删除单个主机
-  const handleRemove = (hostItem: DbResourceModel) => {
-    const hostListResult = hostList.value.reduce<DbResourceModel[]>((result, item) => {
-      if (item.bk_host_id !== hostItem.bk_host_id) {
-        result.push(item);
-      }
-      return result;
-    }, []);
-
-    hostList.value = hostListResult;
-  };
-
   defineExpose<Expose>({
     getValue() {
       return formRef.value.validate().then(() => ({
@@ -163,14 +146,14 @@
     flex-direction: column;
 
     .title {
+      display: flex;
       padding: 8px 12px 10px 24px;
-      font-weight: 700;
       font-size: 12px;
+      font-weight: 700;
       color: #313238;
-      background: #ffffff;
+      background: #fff;
       border: 1px solid #dcdee5;
       border-radius: 0 2px 2px 0;
-      display: flex;
 
       .host-action {
         display: flex;
@@ -192,13 +175,13 @@
 
     .host-header {
       display: flex;
-      align-items: center;
       padding: 0 24px;
       margin-top: 14px;
       margin-bottom: 4px;
+      font-size: 12px;
       line-height: 24px;
       color: #63656e;
-      font-size: 12px;
+      align-items: center;
     }
 
     .host-list {

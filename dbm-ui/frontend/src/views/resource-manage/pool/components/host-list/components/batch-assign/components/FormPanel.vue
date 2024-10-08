@@ -14,13 +14,17 @@
 <template>
   <div class="batch-assign-form-panel">
     <div class="title">
-      {{ t('批量添加资源归属') }}
+      {{ t('重新设置资源归属') }}
     </div>
     <BkAlert
       class="mt-12"
       closable
       theme="warning">
-      {{ t('为主机添加或更新所属 DB、标签设置，若设置不存在则添加，已存在则覆盖更新') }}
+      {{
+        isBusiness
+          ? t('清空主机现有的所属 DB 和标签，重新进行设置')
+          : t('清空主机现有的所属业务、所属 DB 、标签，重新进行设置')
+      }}
     </BkAlert>
     <BkForm
       ref="formRef"
@@ -34,7 +38,7 @@
         <BkSelect
           v-model="formData.for_biz"
           :allow-empty-values="[0]"
-          disabled>
+          :disabled="isBusiness">
           <BkOption
             v-for="bizItem in bizList"
             :key="bizItem.bk_biz_id"
@@ -74,7 +78,7 @@
   import { listTag } from '@services/source/tag';
   import type { BizItem } from '@services/types';
 
-  import TagSelector from '../../tag-selector/Index.vue';
+  import TagSelector from '@views/resource-manage/pool/components/tag-selector/Index.vue';
 
   interface Props {
     bizId: number;
@@ -91,6 +95,8 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
+  const route = useRoute();
+
   const formRef = useTemplateRef('formRef');
 
   const formData = reactive({
@@ -102,6 +108,8 @@
   const bizList = shallowRef<ServiceReturnType<typeof getBizs>>([]);
   const dbTypeList = shallowRef<ServiceReturnType<typeof fetchDbTypeList>>([]);
   const tagList = shallowRef<ServiceReturnType<typeof listTag>['results']>([]);
+
+  const isBusiness = route.name === 'BizResourcePool';
 
   useRequest(getBizs, {
     onSuccess(data) {
@@ -137,16 +145,6 @@
       tagList.value = data.results;
     },
   });
-
-  watch(
-    () => props.bizId,
-    () => {
-      formData.for_biz = props.bizId;
-    },
-    {
-      immediate: true,
-    },
-  );
 
   defineExpose<Expose>({
     getValue() {
