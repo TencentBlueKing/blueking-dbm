@@ -20,6 +20,7 @@ from pipeline.component_framework.component import Component
 
 from backend import env
 from backend.components import JobApi
+from backend.flow.consts import WINDOW_SYSTEM_JOB_USER
 from backend.flow.models import FlowNode
 from backend.flow.plugins.components.collections.common.base_service import BkJobService
 from backend.flow.utils.script_template import sqlserver_actuator_template
@@ -95,7 +96,7 @@ class SqlserverActuatorScriptService(BkJobService):
 
         body = {
             "timeout": kwargs.get("job_timeout", 3600),
-            "account_alias": "system",
+            "account_alias": WINDOW_SYSTEM_JOB_USER,
             "is_param_sensitive": 1,
             "bk_biz_id": env.JOB_BLUEKING_BIZ_ID,
             "task_name": f"DBM_{node_name}_{node_id}",
