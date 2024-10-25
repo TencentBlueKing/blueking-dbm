@@ -51,6 +51,7 @@ def mongod_replace(
     sub_sub_pipeline = SubBuilder(root_id=root_id, data=ticket_data)
 
     # 获取参数
+    down = info.get("down")  # 机器是否down
     new_node = info["target"]
     sub_sub_get_kwargs.payload["app"] = sub_sub_get_kwargs.payload["bk_app_abbr"]
     sub_sub_get_kwargs.replicaset_info = {}
@@ -133,7 +134,7 @@ def mongod_replace(
     )
 
     # mognod替换
-    kwargs = sub_sub_get_kwargs.get_instance_replace_kwargs(info=info, source_down=False)
+    kwargs = sub_sub_get_kwargs.get_instance_replace_kwargs(info=info, source_down=down)
     sub_sub_pipeline.add_act(
         act_name=_("MongoDB-mongod替换"),
         act_component_code=ExecuteDBActuatorJobComponent.code,
@@ -192,20 +193,21 @@ def mongod_replace(
             act_name=_("MongoDB-mongod修改meta"), act_component_code=MongoDBCapcityMetaComponent.code, kwargs=kwargs
         )
 
-    # 下架老实例
-    kwargs = sub_sub_get_kwargs.get_mongo_deinstall_kwargs(
-        node_info=sub_sub_get_kwargs.payload["nodes"][0],
-        instance_type=MongoDBInstanceType.MongoD.value,
-        nodes_info=sub_sub_get_kwargs.payload["nodes"],
-        force=force,
-        rename_dir=True,
-    )
-    sub_sub_pipeline.add_act(
-        act_name=_("MongoDB-老实例下架-{}:{}".format(info["ip"], str(sub_sub_get_kwargs.db_instance["port"]))),
-        act_component_code=ExecuteDBActuatorJobComponent.code,
-        kwargs=kwargs,
-    )
-
+    if not down:
+        # 下架老实例
+        kwargs = sub_sub_get_kwargs.get_mongo_deinstall_kwargs(
+            node_info=sub_sub_get_kwargs.payload["nodes"][0],
+            instance_type=MongoDBInstanceType.MongoD.value,
+            nodes_info=sub_sub_get_kwargs.payload["nodes"],
+            force=force,
+            rename_dir=True,
+        )
+        sub_sub_pipeline.add_act(
+            act_name=_("MongoDB-老实例下架-{}:{}".format(info["ip"], str(sub_sub_get_kwargs.db_instance["port"]))),
+            act_component_code=ExecuteDBActuatorJobComponent.code,
+            kwargs=kwargs,
+        )
+    # 老实例提下架单 TODO
     return sub_sub_pipeline.build_sub_process(
         sub_name=_("MongoDB--mongod替换--{}:{}".format(info["ip"], str(sub_sub_get_kwargs.db_instance["port"])))
     )
