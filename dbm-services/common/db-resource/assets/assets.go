@@ -8,6 +8,7 @@
  * specific language governing permissions and limitations under the License.
  */
 
+// Package assets TODO
 package assets
 
 import (
@@ -29,7 +30,7 @@ import (
 var fs embed.FS
 
 // DoMigrateFromEmbed  do migrate from embed
-func DoMigrateFromEmbed(user, addr, password, dbname string, port int) (err error) {
+func DoMigrateFromEmbed(user, addr, password, dbname string) (err error) {
 	var mig *migrate.Migrate
 	var d source.Driver
 	if d, err = iofs.New(fs, "migrations"); err != nil {
