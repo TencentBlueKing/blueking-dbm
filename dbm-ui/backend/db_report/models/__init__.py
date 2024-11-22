@@ -13,3 +13,10 @@ from .dbmon_heartbeat_report import DbmonHeartbeatReport
 from .meta_check_report import MetaCheckReport
 from .mysqlbackup_check_report import MysqlBackupCheckReport
 from .redisbackup_check_report import RedisBackupCheckReport
+from .sqlserver_check_report import (
+    SqlserverCheckAppSettingReport,
+    SqlserverCheckJobSyncReport,
+    SqlserverCheckLinkServerReport,
+    SqlserverCheckSysJobStatuReport,
+    SqlserverCheckUserSyncReport,
+)
