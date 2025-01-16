@@ -154,7 +154,7 @@
   import { getModules } from '@services/source/cmdb';
   import { queryMysqlHigherVersionPkgList } from '@services/source/mysqlToolbox';
 
-  import { ClusterTypes, TicketTypes } from '@common/const';
+  import { TicketTypes } from '@common/const';
 
   import TableEditSelect, { type IListItem } from '@views/db-manage/mysql/common/edit/Select.vue';
 
@@ -415,10 +415,7 @@
     const url = router.resolve({
       name: 'SelfServiceCreateDbModule',
       params: {
-        type:
-          props.data!.clusterType === ClusterTypes.TENDBSINGLE
-            ? TicketTypes.MYSQL_SINGLE_APPLY
-            : TicketTypes.MYSQL_HA_APPLY,
+        type: TicketTypes.MYSQL_HA_APPLY,
         bk_biz_id: bizId,
       },
       query: {
