@@ -19,7 +19,7 @@ from backend.db_report.enums import MetaCheckSubType
 
 
 @checker_wrapper
-def _cluster_instance_unique_cluster(c: Cluster) -> List[CheckResponse]:
+def cluster_instance_unique_cluster(c: Cluster) -> List[CheckResponse]:
     """
     实例只能属于一个集群
     """
