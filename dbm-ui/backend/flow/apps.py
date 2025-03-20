@@ -22,6 +22,7 @@ class FlowConfig(AppConfig):
     def ready(self):
         from pipeline.eri.signals import post_set_state
 
+        import backend.flow.signal.sqlserver_dts_callback_handler  # noqa
         import backend.iam_app.handlers.signal  # noqa
         from backend.flow.signal.handlers import post_set_state_signal_handler
 
