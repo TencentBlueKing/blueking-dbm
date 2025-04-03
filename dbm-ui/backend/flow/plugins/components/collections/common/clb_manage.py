@@ -32,7 +32,7 @@ class RedisClbManageService(BaseService):
         获取需要执行的ip list
         """
         # 拼接节点执行ip所需要的信息，ip信息统一用list处理拼接
-        if kwargs["get_trans_data_ip_var"]:
+        if kwargs.get("get_trans_data_ip_var"):
             exec_ips = self.splice_exec_ips_list(
                 ticket_ips=kwargs["exec_ip"], pool_ips=getattr(trans_data, kwargs["get_trans_data_ip_var"])
             )
