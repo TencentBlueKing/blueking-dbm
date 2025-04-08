@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 from rest_framework.routers import DefaultRouter
 
 from .bf.views import BFPluginViewSet
+from .db_dirty.views import DBDirtyMachineViewSet
 from .mysql.authorize.views import AuthorizePluginViewSet
 from .ticket.views import TicketViewSet
 
@@ -18,5 +19,6 @@ routers = DefaultRouter(trailing_slash=True)
 routers.register("mysql/authorize", AuthorizePluginViewSet, basename="authorize")
 routers.register("bf", BFPluginViewSet, basename="bfplugin")
 routers.register("ticket", TicketViewSet, basename="ticket")
+routers.register("db_dirty", DBDirtyMachineViewSet, basename="db_dirty")
 
 urlpatterns = routers.urls
