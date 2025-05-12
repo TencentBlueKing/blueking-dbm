@@ -21,3 +21,10 @@ package constant
 
 const APIVersion = "apps.kubeblocks.io/v1alpha1"
 const DataProAPIVersion = "dataprotection.kubeblocks.io/v1alpha1"
+
+// KubeBlocks_Labels
+const (
+	InstanceName  = "app.kubernetes.io/instance"
+	ComponentName = "apps.kubeblocks.io/component-name"
+	PodName       = "apps.kubeblocks.io/pod-name"
+)
