@@ -54,7 +54,7 @@
   <ClusterAddTag
     v-model:is-show="isShowAddTag"
     :cluster-id="data.id"
-    :data="data.sortedTags"
+    :data="data.availableTags"
     :domain="data.masterDomain"
     @success="handleOperateSuccess" />
 </template>
@@ -89,7 +89,7 @@
   const isVertical = computed(() => props.mode === 'vertical');
 
   const totalList = computed(() =>
-    props.data.sortedTags.map((item) => ({
+    props.data.availableTags.map((item) => ({
       key: item.key,
       value: [item.value],
     })),
