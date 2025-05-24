@@ -24,7 +24,7 @@ import "time"
 // K8sCrdOpsRequestReqVo represents the request data structure of opsRequest meta.
 type K8sCrdOpsRequestReqVo struct {
 	CrdClusterID       uint64    `json:"crd_cluster_id" binding:"required"`
-	K8sClusterConfigID uint64    `json:"k_8_s_cluster_config_id"`
+	K8sClusterConfigID uint64    `json:"k8s_cluster_config_id"`
 	RequestID          uint64    `json:"request_id"`
 	OpsRequestName     string    `json:"opsrequest_name" binding:"required"`
 	OpsRequestType     string    `json:"opsrequest_type" binding:"required"`
