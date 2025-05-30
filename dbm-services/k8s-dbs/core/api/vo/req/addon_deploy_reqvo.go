@@ -19,7 +19,7 @@ limitations under the License.
 
 package req
 
-// AddonDeployReqVo addon 创建请求结构体
+// AddonDeployReqVo Addon 创建请求结构体
 type AddonDeployReqVo struct {
 	K8sClusterName    string `json:"k8sClusterName,omitempty"`
 	AddonType         string `json:"addonType,omitempty"`
