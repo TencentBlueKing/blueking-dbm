@@ -96,7 +96,8 @@ func (c *ClusterHelmRepoController) GetClusterHelmRepoByParam(ctx *gin.Context) 
 	chartName := ctx.Param("chart_name")
 	chartVersion := ctx.Param("chart_version")
 	if chartName == "" || chartVersion == "" {
-		entity.ErrorResponse(ctx, errors.NewGlobalError(errors.GetMetaDataErr, fmt.Errorf("cluster_name 参数不能为空")))
+		entity.ErrorResponse(ctx, errors.NewGlobalError(errors.GetMetaDataErr,
+			fmt.Errorf("chart_name 或 chart_version 参数不能为空")))
 		return
 	}
 	params := map[string]interface{}{
