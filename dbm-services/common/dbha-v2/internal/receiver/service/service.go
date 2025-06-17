@@ -63,17 +63,18 @@ func (r *Receiver) PushData(stream proto.ReceiverService_PushDataServer) error {
 	for {
 		select {
 		case <-ctx.Done():
+			logger.Error("receiver server exited due to canceled context")
 			return nil
 
 		default:
 			req, err := stream.Recv()
 			if err == io.EOF {
-				logger.Error("receiver server exited. recev return errmsg(%v)", err)
+				logger.Error("receiver server exited. recv return errmsg(%v)", err)
 				return nil
 			}
 
 			if err != nil {
-				logger.Error("receiver server exited. recev return errmsg(%v)", err)
+				logger.Error("receiver server exited. recv return errmsg(%v)", err)
 				return nil
 			}
 
