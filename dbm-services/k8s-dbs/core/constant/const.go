@@ -33,4 +33,9 @@ const (
 	InstanceName  = "app.kubernetes.io/instance"
 	ComponentName = "apps.kubeblocks.io/component-name"
 	PodName       = "apps.kubeblocks.io/pod-name"
+	ManagedBy     = "app.kubernetes.io/managed-by"
+	ServiceType   = "dbs_k8s_service_type"
 )
+
+// Kubeblocks kb 常量
+const Kubeblocks = "kubeblocks"
