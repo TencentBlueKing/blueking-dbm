@@ -30,9 +30,9 @@ type ComponentDetail struct {
 
 // Pod represents the Pod instance information in Kubernetes
 type Pod struct {
-	PodName      string          `json:"podName,omitempty"`
-	Role         string          `json:"role,omitempty"`
-	Status       corev1.PodPhase `json:"status,omitempty"`
-	Node         string          `json:"node,omitempty"`
-	CreateedTime string          `json:"createedTime,omitempty"`
+	PodName     string          `json:"podName,omitempty"`
+	Role        string          `json:"role,omitempty"`
+	Status      corev1.PodPhase `json:"status,omitempty"`
+	Node        string          `json:"node,omitempty"`
+	CreatedTime string          `json:"createdTime,omitempty"`
 }
