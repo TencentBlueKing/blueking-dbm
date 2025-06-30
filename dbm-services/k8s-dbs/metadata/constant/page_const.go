@@ -20,7 +20,7 @@ limitations under the License.
 package constant
 
 const (
-	DefaultFetchSizeStr = "50"
+	DefaultFetchSizeStr = "10"
 	DefaultPageStr      = "1"
 	DefaultFetchSize    = 50
 	MaxFetchSize        = 100
