@@ -19,9 +19,13 @@ limitations under the License.
 
 package constant
 
+import "time"
+
 // k8s service 类型
 const (
 	LoadBalancer = "LoadBalancer"
 	ClusterIP    = "ClusterIP"
 	NodePort     = "NodePort"
 )
+
+const K8sAPIServerTimeout = 60 * time.Second
