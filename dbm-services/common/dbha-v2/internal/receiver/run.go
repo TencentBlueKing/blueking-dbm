@@ -27,7 +27,6 @@ package receiver
 import (
 	"context"
 	"dbm-services/common/dbha-v2/internal/receiver/config"
-	"dbm-services/common/dbha-v2/internal/receiver/service"
 	"dbm-services/common/dbha-v2/pkg/logger"
 	"os"
 	"os/signal"
@@ -37,7 +36,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-func setupGracefulShutdown(svr *service.Receiver) {
+func setupGracefulShutdown(svr *Service) {
 	sigC := make(chan os.Signal, 1)
 	signal.Notify(sigC, syscall.SIGINT, syscall.SIGTERM)
 
@@ -80,12 +79,8 @@ func Run(cmd *cobra.Command, args []string) error {
 
 	logger.Debug("receiver config. %v", config.Cfg)
 
-	svr, err := service.NewReceiverServer(config.Cfg.Service.ListenAddress)
-	if err != nil {
-		return err
-	}
-
 	ctx := context.Background()
+	svr := &Service{}
 
 	setupGracefulShutdown(svr)
 

@@ -26,22 +26,22 @@ package config_test
 
 import (
 	"dbm-services/common/dbha-v2/internal/receiver/config"
-	"os"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/spf13/viper"
 )
 
 var receiverCfgFile = "../../../configs/receiver.yaml"
 
 func TestConfig(t *testing.T) {
-	content, err := os.ReadFile(receiverCfgFile)
-	if err != nil {
-		t.Errorf("read receiver config file failed, errmsg(%v)", err)
+	viper.SetConfigFile(receiverCfgFile)
+
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatalf("viper read in config failed, errmsg(%v)", err)
 	}
 
-	if err := yaml.Unmarshal(content, &config.Cfg); err != nil {
-		t.Errorf("unmarshal receiver config failed, errmsg(%v)", err)
+	if err := viper.Unmarshal(&config.Cfg); err != nil {
+		t.Fatalf("viper unmarshal failed, errmsg(%v)", err)
 	}
 
 	t.Log("reciever cfg:", config.Cfg)
