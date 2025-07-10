@@ -17,11 +17,15 @@
       class="mb-20"
       closable
       :title="t('迁移主从：主从机器上的所有实例成对迁移到新机器上，旧机器会下架掉。')" />
+    <BatchInput
+      :config="batchInputConfig"
+      @change="handleBatchInput" />
     <BkForm
-      class="mb-20"
+      class="mt-16 mb-20"
       form-type="vertical"
       :model="formData">
       <EditableTable
+        :key="tableKey"
         ref="table"
         class="mb-20"
         :model="formData.tableData">
@@ -80,7 +84,9 @@
   </SmartAction>
 </template>
 <script lang="ts" setup>
+  import type { _DeepPartial } from 'pinia';
   import { reactive, useTemplateRef } from 'vue';
+  import type { ComponentProps } from 'vue-component-type-helpers';
   import { useI18n } from 'vue-i18n';
 
   import type { TendbCluster } from '@services/model/ticket/ticket';
@@ -90,58 +96,59 @@
 
   import { TicketTypes } from '@common/const';
 
+  import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import BackupSource from '@views/db-manage/common/toolbox-field/form-item/backup-source/Index.vue';
   import TicketPayload, {
     createTickePayload,
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
 
+  import { random } from '@utils';
+
   import MasterHostColumnGroup, { type SelectorHost } from './components/MasterHostColumnGroup.vue';
   import SlaveHostColumnGroup from './components/SlaveHostColumnGroup.vue';
 
   interface RowData {
-    oldMaster: {
-      bk_biz_id: number;
-      bk_cloud_id: number;
-      bk_host_id: number;
-      cluster_id: number;
-      ip: string;
-      master_domain: string;
-      related_instances: string[];
-      spec_id: number;
-    };
-    oldSlave: {
-      bk_biz_id: number;
-      bk_cloud_id: number;
-      bk_host_id: number;
-      ip: string;
-      related_instances: string[];
-    };
+    oldMaster: ComponentProps<typeof MasterHostColumnGroup>['modelValue'];
+    oldSlave: ComponentProps<typeof SlaveHostColumnGroup>['modelValue'];
   }
 
   const { t } = useI18n();
   const tableRef = useTemplateRef('table');
 
-  const createTableRow = (data = {} as Partial<RowData>) => {
-    const initHost = () => ({
-      bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      bk_cloud_id: 0,
-      bk_host_id: 0,
-      ip: '',
-    });
-    return {
-      oldMaster: data.oldMaster || {
-        ...initHost(),
+  const batchInputConfig = [
+    {
+      case: '192.168.10.2',
+      key: 'master_ip',
+      label: t('目标主库主机'),
+    },
+  ];
+
+  const createTableRow = (data: _DeepPartial<RowData> = {}) => ({
+    oldMaster: Object.assign(
+      {
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        bk_cloud_id: 0,
+        bk_host_id: 0,
         cluster_id: 0,
+        ip: '',
         master_domain: '',
-        related_instances: [],
+        related_instances: [] as string[],
+        role: '',
         spec_id: 0,
       },
-      oldSlave: data.oldSlave || {
-        ...initHost(),
-        related_instances: [],
+      data.oldMaster,
+    ),
+    oldSlave: Object.assign(
+      {
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        bk_cloud_id: 0,
+        bk_host_id: 0,
+        ip: '',
+        related_instances: [] as string[],
       },
-    };
-  };
+      data.oldSlave,
+    ),
+  });
 
   const defaultData = () => ({
     backupSource: BackupSourceType.REMOTE,
@@ -151,42 +158,27 @@
   });
 
   const formData = reactive(defaultData());
+  const tableKey = ref(random());
 
   const selected = computed(() =>
     formData.tableData.filter((item) => item.oldMaster.bk_host_id).map((item) => item.oldMaster),
   );
   const selectedMap = computed(() => Object.fromEntries(selected.value.map((cur) => [cur.ip, true])));
 
-  interface ResourceHost {
-    hosts: {
-      bk_biz_id: number;
-      bk_cloud_id: number;
-      bk_host_id: number;
-      ip: string;
-    }[];
-    spec_id: number;
-  }
-
   useTicketDetail<TendbCluster.ResourcePool.MigrateCluster>(TicketTypes.TENDBCLUSTER_MIGRATE_CLUSTER, {
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
-      const { backup_source: backupSource, infos } = details;
       Object.assign(formData, {
-        backupSource,
+        backupSource: details.backup_source,
         need_checksum: details.need_checksum,
         payload: createTickePayload(ticketDetail),
-        tableData: infos.map((item) =>
+        tableData: details.infos.map((item) =>
           createTableRow({
             oldMaster: {
-              ...item.old_nodes.old_master[0],
-              cluster_id: 0,
-              master_domain: '',
-              related_instances: [],
-              spec_id: 0,
+              ip: item.old_nodes.old_master?.[0]?.ip || '',
             },
             oldSlave: {
-              ...item.old_nodes.old_slave[0],
-              related_instances: [],
+              ip: item.old_nodes.old_slave?.[0]?.ip || '',
             },
           }),
         ),
@@ -198,10 +190,6 @@
     backup_source: BackupSourceType;
     infos: {
       cluster_id: number;
-      old_nodes: {
-        old_master: ResourceHost['hosts'];
-        old_slave: ResourceHost['hosts'];
-      };
       resource_spec: {
         backend_group: {
           count: number;
@@ -251,14 +239,7 @@
         acc.push(
           createTableRow({
             oldMaster: {
-              bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-              bk_cloud_id: item.bk_cloud_id,
-              bk_host_id: item.bk_host_id,
-              cluster_id: item.cluster_id,
               ip: item.ip,
-              master_domain: item.master_domain,
-              related_instances: item.related_instances.map((item) => item.instance),
-              spec_id: item.spec_id,
             },
           }),
         );
@@ -266,5 +247,27 @@
       return acc;
     }, []);
     formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+  };
+
+  const handleBatchInput = (data: Record<string, any>[], isClear: boolean) => {
+    const dataList = data.reduce<RowData[]>((acc, item) => {
+      acc.push(
+        createTableRow({
+          oldMaster: {
+            ip: item.master_ip,
+          },
+        }),
+      );
+      return acc;
+    }, []);
+    if (isClear) {
+      tableKey.value = random();
+      formData.tableData = [...dataList];
+    } else {
+      formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+    }
+    setTimeout(() => {
+      tableRef.value?.validate();
+    }, 200);
   };
 </script>
