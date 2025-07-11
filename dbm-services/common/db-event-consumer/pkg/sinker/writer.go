@@ -8,14 +8,9 @@
 
 package sinker
 
-import (
-	"gorm.io/gorm"
-)
-
 type DSWriter interface {
 	Type() string
 	AutoMigrate(interface{}) error
 	WriteOne(obj interface{}) error
-	CustomWrite(interface{}, func(i interface{}, db *gorm.DB) error) error
 	WriteBatch(table interface{}, models interface{}) error
 }
