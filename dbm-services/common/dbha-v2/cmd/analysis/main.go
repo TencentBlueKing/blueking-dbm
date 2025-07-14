@@ -42,6 +42,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVarP(&analysis.ConfigFilePath, "config", "c", "./etc/analysis.yaml", "")
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.AddCommand(analysis.VersionCmd)
+
 	if err := rootCmd.Execute(); err != nil {
 		logger.Error("failed to start analysis server. errmsg:%s", err.Error())
 		return

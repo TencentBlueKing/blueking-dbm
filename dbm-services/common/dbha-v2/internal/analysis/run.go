@@ -25,13 +25,28 @@
 package analysis
 
 import (
+	"context"
+	"dbm-services/common/dbha-v2/internal/analysis/config"
 	"dbm-services/common/dbha-v2/pkg/logger"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
-var config Configuration
+func setupGracefulShutdown(svr *Service) {
+	sigC := make(chan os.Signal, 1)
+	signal.Notify(sigC, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		<-sigC
+		logger.Info("shutdown analysis server")
+		svr.Close()
+		os.Exit(0)
+	}()
+}
 
 // Run run analysis service
 func Run(cmd *cobra.Command, args []string) error {
@@ -48,21 +63,26 @@ func Run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := viper.Unmarshal(&config); err != nil {
+	if err := viper.Unmarshal(&config.Cfg); err != nil {
 		return err
 	}
 
 	logCfg := logger.Config{
-		FileName:   config.Log.Path,
-		LogLevel:   logger.Level(config.Log.Level),
-		MaxSizeMB:  config.Log.FileSizeMB,
-		MaxBackups: config.Log.FileCount,
+		FileName:   config.Cfg.Log.Path,
+		LogLevel:   logger.Level(config.Cfg.Log.Level),
+		MaxSizeMB:  config.Cfg.Log.FileCount,
+		MaxBackups: config.Cfg.Log.FileCount,
 	}
 
 	log := logger.NewZapLogger(logCfg)
 	logger.SetLogger(log)
 
-	logger.Debug("analysis configuration:%v", config)
+	logger.Debug("analysis configuration:%v", config.Cfg)
 
-	return nil
+	ctx := context.Background()
+	svr := &Service{}
+
+	setupGracefulShutdown(svr)
+
+	return svr.Run(ctx)
 }
