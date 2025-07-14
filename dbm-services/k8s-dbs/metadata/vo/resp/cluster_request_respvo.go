@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-// ClusterRequestRecordRespVo defines the response data structure of request record.
+// ClusterRequestRecordRespVo response vo 定义
 type ClusterRequestRecordRespVo struct {
 	ID             uint64    `json:"id"`
 	RequestID      string    `json:"requestId"`

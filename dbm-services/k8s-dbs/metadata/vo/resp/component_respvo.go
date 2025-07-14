@@ -21,7 +21,7 @@ package resp
 
 import "time"
 
-// K8sCrdComponentRespVo defines the response data structure of component meta.
+// K8sCrdComponentRespVo response vo 定义
 type K8sCrdComponentRespVo struct {
 	ID            uint64    `json:"id"`
 	CrdClusterID  uint64    `json:"crdClusterId"`

@@ -29,10 +29,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// buildClusterRouter cluster 管理路由构建
-func buildComponentRouter(db *gorm.DB, router *gin.Engine) {
+// BuildComponentRouter component 管理路由构建
+func BuildComponentRouter(db *gorm.DB, baseRouter *gin.RouterGroup) {
 	componentController := initComponentController(db)
-	componentGroup := router.Group(basePath + "/component")
+	componentGroup := baseRouter.Group("/component")
 	{
 		componentGroup.POST("/describe", componentController.DescribeComponent)
 		componentGroup.GET("/services", componentController.GetComponentService)
@@ -46,4 +46,8 @@ func initComponentController(db *gorm.DB) *controller.ComponentController {
 	k8sClusterConfigProvider := metaprovider.NewK8sClusterConfigProvider(k8sClusterConfigDbAccess)
 	componentProvider := coreprovider.NewComponentProvider(k8sClusterConfigProvider)
 	return controller.NewComponentController(componentProvider)
+}
+
+func init() {
+	RegisterAPIRouterBuilder(BuildComponentRouter)
 }
