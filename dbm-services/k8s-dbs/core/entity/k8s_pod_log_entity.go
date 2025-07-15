@@ -19,11 +19,10 @@ limitations under the License.
 
 package entity
 
-// K8sPodLogEntity k8s pod 日志 entity
-type K8sPodLogEntity struct {
-	K8sClusterName string `json:"k8sClusterName" binding:"required"`
-	ClusterName    string `json:"clusterName" binding:"required"`
-	Namespace      string `json:"namespace" binding:"required"`
-	PodName        string `json:"podName" binding:"required"`
-	Container      string `json:"container,omitempty"`
+import "time"
+
+// K8sLog 封装 k8s 日志消息
+type K8sLog struct {
+	Timestamp time.Time `json:"timestamp"`
+	Message   string    `json:"message"`
 }

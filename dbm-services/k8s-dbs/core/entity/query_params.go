@@ -26,3 +26,20 @@ type ComponentQueryParams struct {
 	Namespace      string `json:"namespace"`
 	ComponentName  string `json:"componentName"`
 }
+
+// K8sPodDetailQueryParams 封装 pod detail 请求
+type K8sPodDetailQueryParams struct {
+	K8sClusterName string `json:"k8sClusterName"`
+	ClusterName    string `json:"clusterName"`
+	Namespace      string `json:"namespace"`
+	PodName        string `json:"podName"`
+}
+
+// K8sPodLogQueryParams 封装 pod logs 请求
+type K8sPodLogQueryParams struct {
+	K8sClusterName string `json:"k8sClusterName" binding:"required"`
+	ClusterName    string `json:"clusterName" binding:"required"`
+	Namespace      string `json:"namespace" binding:"required"`
+	PodName        string `json:"podName" binding:"required"`
+	Container      string `json:"container,omitempty"`
+}
