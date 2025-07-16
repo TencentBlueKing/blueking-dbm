@@ -14,8 +14,7 @@ from rest_framework import serializers
 from backend.configuration.constants import DBType
 from backend.flow.engine.controller.mysql import MySQLController
 from backend.ticket import builders
-from backend.ticket.builders import TicketFlowBuilder
-from backend.ticket.builders.mysql.base import MySQLBaseOperateDetailSerializer
+from backend.ticket.builders.mysql.base import BaseMySQLTicketFlowBuilder, MySQLBaseOperateDetailSerializer
 from backend.ticket.constants import FlowRetryType, TicketType
 
 
@@ -39,7 +38,7 @@ class MySQLClusterStandardizeFlowParamBuilder(builders.FlowParamBuilder):
 
 
 @builders.BuilderFactory.register(TicketType.MYSQL_CLUSTER_STANDARDIZE)
-class MySQLClusterStandardizeFlowBuilder(TicketFlowBuilder):
+class MySQLClusterStandardizeFlowBuilder(BaseMySQLTicketFlowBuilder):
     default_need_itsm = False
     default_need_manual_confirm = True
     serializer = MySQLClusterStandardizeDetailSerializer
