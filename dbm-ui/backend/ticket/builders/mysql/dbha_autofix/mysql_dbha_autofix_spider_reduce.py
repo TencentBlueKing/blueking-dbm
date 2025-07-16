@@ -13,7 +13,7 @@ from backend.ticket.builders.tendbcluster.tendb_spider_reduce_nodes import Tendb
 from backend.ticket.constants import TicketType
 
 
-@builders.BuilderFactory.register(TicketType.MYSQL_DBHA_AUTOFIX_SPIDER_REDUCE, is_recycle=True)
+@builders.BuilderFactory.register(TicketType.MYSQL_DBHA_AF_SPIDER_REDUCE, is_recycle=True)
 class MysqlAutofixSpiderReduce(TendbSpiderReduceNodesFlowBuilder):
     """
     自愈专用
