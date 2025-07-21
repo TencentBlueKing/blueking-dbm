@@ -30,47 +30,48 @@ var Cfg = Configuration{}
 
 // DiscoveryConfig discovery configuration
 type DiscoveryConfig struct {
-	Endpoint string `yaml:"endpoint"    mapstructure:"endpoint"`
-	User     string `yaml:"user"        mapstructure:"user"`
-	Password string `yaml:"password"    mapstructure:"password"`
+	Endpoint string `yaml:"endpoint" mapstructure:"endpoint"`
+	User     string `yaml:"user"     mapstructure:"user"`
+	Password string `yaml:"password" mapstructure:"password"`
 }
 
 // WorkflowConfig workflow's configuration
 type WorkflowConfig struct {
-	WorkerCount  int           `yaml:"workerCount"    mapstructure:"workerCount"`
-	ScanInterval time.Duration `yaml:"scanInterval"   mapstructure:"scanInterval"`
+	WorkerBusinessCount     int           `yaml:"workerBusinessCount"     mapstructure:"workerBusinessCount"`
+	LockBusinessWaitTimeout time.Duration `yaml:"lockBusinessWaitTimeout" mapstructure:"lockBusinessWaitTimeout"`
+	ScanTimeout             time.Duration `yaml:"scanTimeout"             mapstructure:"scanTimeout"`
+	ScanInterval            time.Duration `yaml:"scanInterval"            mapstructure:"scanInterval"`
 }
 
 // NotifierConfig notifier's configuration
 type NotifierConfig struct {
-	Name     string `yaml:"name"        mapstructure:"name"`
-	Enable   bool   `yaml:"enable"      mapstructure:"enable"`
-	Endpoint string `yaml:"endpoint"    mapstructure:"endpoint"`
+	Name     string `yaml:"name"     mapstructure:"name"`
+	Enable   bool   `yaml:"enable"   mapstructure:"enable"`
+	Endpoint string `yaml:"endpoint" mapstructure:"endpoint"`
 }
 
 // StorageConfig storage's configuration
 type StorageConfig struct {
-	Name     string `yaml:"name"        mapstructure:"name"`
-	Enable   bool   `yaml:"enable"      mapstructure:"enable"`
-	Endpoint string `yaml:"endpoint"    mapstructure:"endpoint"`
-	User     string `yaml:"user"        mapstructure:"user"`
-	Password string `yaml:"password"    mapstructure:"password"`
+	Endpoints string `yaml:"endpoints" mapstructure:"endpoints"`
+	User      string `yaml:"user"      mapstructure:"user"`
+	Password  string `yaml:"password"  mapstructure:"password"`
 }
 
 // LogConfig log configuration
 type LogConfig struct {
-	Path       string `yaml:"path"       mapstructure:"path"`
-	Level      string `yaml:"level"      mapstructure:"level"`
-	FileCount  int    `yaml:"fileCount"  mapstructure:"fileCount"`
-	FileSizeMB int    `yaml:"fileSize"   mapstructure:"fileSize"`
+	Path       string `yaml:"path"      mapstructure:"path"`
+	Level      string `yaml:"level"     mapstructure:"level"`
+	FileCount  int    `yaml:"fileCount" mapstructure:"fileCount"`
+	FileSizeMB int    `yaml:"fileSize"  mapstructure:"fileSize"`
 }
 
 // Configuration receiver's configuration
 type Configuration struct {
-	Name      string          `yaml:"name"         mapstructure:"name"`
-	Version   string          `yaml:"version"      mapstructure:"version"`
-	Discovery DiscoveryConfig `yaml:"discovery"    mapstructure:"discovery"`
-	Workflow  WorkflowConfig  `yaml:"workflow"     mapstructure:"workflow"`
-	Storage   []StorageConfig `yaml:"storage"      mapstructure:"storage"`
-	Log       LogConfig       `yaml:"log"          mapstructure:"log"`
+	Name      string          `yaml:"name"      mapstructure:"name"`
+	Version   string          `yaml:"version"   mapstructure:"version"`
+	Discovery DiscoveryConfig `yaml:"discovery" mapstructure:"discovery"`
+	Workflow  WorkflowConfig  `yaml:"workflow"  mapstructure:"workflow"`
+	MetaCache StorageConfig   `yaml:"metacache" mapstructure:"metacache"`
+	DbhaData  StorageConfig   `yaml:"dbhadata"  mapstructure:"dbhadata"`
+	Log       LogConfig       `yaml:"log"       mapstructure:"log"`
 }
