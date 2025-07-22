@@ -18,3 +18,5 @@ type MysqlBackupStatusModel struct {
 func (m MysqlBackupStatusModel) TableName() string {
 	return "tb_mysql_backup_progress"
 }
+
+// replace
