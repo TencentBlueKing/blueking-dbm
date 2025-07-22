@@ -29,22 +29,78 @@ import (
 	"dbm-services/common/dbha-v2/internal/analysis/config"
 	"dbm-services/common/dbha-v2/internal/analysis/workflow"
 	"dbm-services/common/dbha-v2/pkg/gerrors"
+	"dbm-services/common/dbha-v2/pkg/hanet"
+	"dbm-services/common/dbha-v2/pkg/logger"
+	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
+	"dbm-services/common/dbha-v2/pkg/storage/hamysql"
 )
 
 type Service struct {
 	wflow *workflow.Workflow
+	dbs   []*hamysql.DB
+}
+
+func (s *Service) createStorage() error {
+	epoints, err := hanet.NewEndpoints(config.Cfg.Storage.Endpoint)
+	if err != nil {
+		logger.Error("invalid storage configuration, %v", err)
+		return gerrors.Newf(gerrors.InvalidConfiguration, "invalid storage configuration, %v", err)
+	}
+
+	for _, epoint := range epoints {
+		db, err := hamysql.New(
+			hamysql.OptionProto(epoint.Proto),
+			hamysql.OptionIP(epoint.Host),
+			hamysql.OptionPort(epoint.Port),
+			hamysql.OptionDBName(hamodel.DatabaseName),
+			hamysql.OptionUser(config.Cfg.Storage.User),
+			hamysql.OptionPassword(config.Cfg.Storage.Password),
+		)
+
+		if err != nil {
+			logger.Warn("create mysql storage failed, %v", err)
+			continue
+		}
+
+		s.dbs = append(s.dbs, db)
+	}
+
+	if len(s.dbs) == 0 {
+		logger.Error("not any usable db, endpoints(%s)", config.Cfg.Storage.Endpoint)
+		return gerrors.Newf(gerrors.ComponentFailure, "not any usable db, endpoints(%s)", config.Cfg.Storage.Endpoint)
+	}
+
+	return nil
+}
+
+func (s *Service) createNotifier() error {
+	return nil
+}
+
+func (s *Service) createWorkflow() error {
+	wflow, err := workflow.New(config.Cfg.Workflow, s.dbs)
+	if err != nil {
+		return err
+	}
+	s.wflow = wflow
+	return nil
 }
 
 func (s *Service) Run(ctx context.Context) error {
-	if len(config.Cfg.DbhaData.Endpoints) == 0 {
-		return gerrors.Newf(gerrors.InvalidConfiguration, "not set dbha")
+	// 1. create db storage
+	if err := s.createStorage(); err != nil {
+		return err
 	}
 
-	// 1. create dbha data storage
-
 	// 2. create notifier
+	if err := s.createNotifier(); err != nil {
+		return err
+	}
 
 	// 3. create workflow
+	if err := s.createWorkflow(); err != nil {
+		return err
+	}
 
 	// 4. run workflow
 	return s.wflow.Run(ctx)
