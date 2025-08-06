@@ -46,7 +46,7 @@ func TestExample(t *testing.T) {
 			return
 
 		case data := <-harvestC:
-			t.Logf("data:%v", data.Data)
+			t.Logf("data:%v", data.Value)
 			return
 		}
 	}
