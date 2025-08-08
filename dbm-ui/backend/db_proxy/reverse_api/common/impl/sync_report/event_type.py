@@ -17,3 +17,4 @@ class ReverseReportEventTypeEnum(StrStructuredEnum):
     MySQLDbbackupResult = EnumField("mysql_dbbackup_result", _("mysql_dbbackup_result"))
     MySQLDbbackupProgress = EnumField("mysql_dbbackup_progress", _("mysql_dbbackup_progress"))
     MySQLBinlogResult = EnumField("mysql_binlog_result", _("mysql_binlog_result"))
+    MySQLPartitionResult = EnumField("mysql_partition_result", _("mysql_partition_result"))
