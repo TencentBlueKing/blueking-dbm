@@ -34,7 +34,7 @@ func TestExample(t *testing.T) {
 	exp := example.NewExample(example.ExampleOptionDbType("example"), example.ExampleOptionReportInterval(10))
 	ctx := context.Background()
 
-	harvestC, err := exp.Harvest(ctx)
+	harvestC, err := exp.Harvest(ctx, "", "")
 
 	if err != nil {
 		t.Errorf("harvest db status failed, errmsg(%v)", err)
