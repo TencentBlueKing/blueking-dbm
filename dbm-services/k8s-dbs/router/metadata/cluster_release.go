@@ -35,10 +35,10 @@ func BuildClusterReleaseMetaRouter(db *gorm.DB, baseRouter *gin.RouterGroup) {
 	addonClusterReleaseDbAccess := metadbaccess.NewAddonClusterReleaseDbAccess(db)
 	addonClusterReleaseProvider := metaprovider.NewAddonClusterReleaseProvider(addonClusterReleaseDbAccess)
 	clusterReleaseController := metacontroller.NewClusterReleaseController(addonClusterReleaseProvider)
-	k8sClusterConfigMetaGroup := metaRouter.Group("/cluster_release")
+	clusterReleaseGroup := metaRouter.Group("/cluster_release")
 	{
-		k8sClusterConfigMetaGroup.GET("/id/:id", clusterReleaseController.GetClusterRelease)
-		k8sClusterConfigMetaGroup.GET("/name/:releaseName/namespace/:namespace",
+		clusterReleaseGroup.GET("/id/:id", clusterReleaseController.GetClusterRelease)
+		clusterReleaseGroup.GET("/name/:release_name/namespace/:namespace",
 			clusterReleaseController.GetClusterReleaseByParam)
 	}
 }
