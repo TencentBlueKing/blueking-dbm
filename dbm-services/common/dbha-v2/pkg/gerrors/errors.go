@@ -73,6 +73,10 @@ func Newf(c Code, format string, args ...interface{}) *Error {
 
 // NewE create a internal error withe the error
 func NewE(c Code, err error) *Error {
+	if err == nil {
+		return nil
+	}
+
 	return &Error{code: c, message: err.Error()}
 }
 
