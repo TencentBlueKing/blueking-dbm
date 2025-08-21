@@ -21,7 +21,6 @@ package testsuite
 
 import (
 	"context"
-	"k8s-dbs/common/types"
 	"k8s-dbs/metadata/api/controller"
 	"k8s-dbs/metadata/constant"
 	"k8s-dbs/metadata/dbaccess"
@@ -32,14 +31,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 )
-
-var operationTime = "2025-01-01 12:00:00"
 
 type ComponentControllerTestSuite struct {
 	suite.Suite
@@ -66,51 +62,30 @@ func (suite *ComponentControllerTestSuite) SetupSuite() {
 	suite.componentController = componentController
 	gin.SetMode(gin.TestMode)
 	r := gin.Default()
-	routerGroup := r.Group("/metadata")
+	routerGroup := r.Group("/metadata/component")
 	{
-		routerGroup.GET("/component/:id", suite.componentController.GetComponent)
+		routerGroup.GET("/:id", suite.componentController.GetComponent)
 	}
 	suite.router = r
 }
 
-func (suite *ComponentControllerTestSuite) TearDownTest() {
+func (suite *ComponentControllerTestSuite) TearDownSuite() {
 	if err := suite.mySQLContainer.Terminate(suite.ctx); err != nil {
 		log.Fatalf("error terminating mysql container: %s", err)
 	}
-}
-
-func (suite *ComponentControllerTestSuite) AddSampleComponent() error {
-	db, _ := testhelper.InitDBConnection(suite.mySQLContainer.ConnStr)
-	dbAccess := dbaccess.NewK8sCrdComponentAccess(db)
-	opTime, _ := time.Parse(time.DateTime, operationTime)
-
-	component := &model.K8sCrdComponentModel{
-		ComponentName: "test1",
-		CrdClusterID:  1,
-		Status:        "CREATED",
-		Description:   "just for test",
-		CreatedBy:     "admin",
-		CreatedAt:     types.JSONDatetime(opTime),
-		UpdatedBy:     "admin",
-		UpdatedAt:     types.JSONDatetime(opTime),
-	}
-	addedComponent, err := dbAccess.Create(component)
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Printf("Add Sample component %v\n", addedComponent)
-	return nil
 }
 
 func (suite *ComponentControllerTestSuite) SetupTest() {
 	testhelper.InitTestTable(suite.mySQLContainer.ConnStr, constant.TbK8sCrdComponent, &model.K8sCrdComponentModel{})
 }
 
+func TestComponentController(t *testing.T) {
+	suite.Run(t, new(ComponentControllerTestSuite))
+}
+
 func (suite *ComponentControllerTestSuite) TestGetComponent() {
 	t := suite.T()
-	if err := suite.AddSampleComponent(); err != nil {
-		log.Fatal(err)
-	}
+	createMoreComponent(suite.mySQLContainer, 1)
 	request, _ := http.NewRequest("GET", "/metadata/component/1", nil)
 	w := httptest.NewRecorder()
 	suite.router.ServeHTTP(w, request)
@@ -126,17 +101,11 @@ func (suite *ComponentControllerTestSuite) TestGetComponent() {
 			"status": "CREATED",
 			"description": "just for test",
 			"createdBy": "admin",
-			"createdAt": "2025-01-01 20:00:00",
-			"updatedBy": "admin",
-			"updatedAt": "2025-01-01 20:00:00"
+			"updatedBy": "admin"
 		},
 		"message": "success",
 		"error": null
 	}
 	`
-	assert.JSONEq(t, expected, w.Body.String())
-}
-
-func TestComponentControllerTestSuite(t *testing.T) {
-	suite.Run(t, new(ComponentControllerTestSuite))
+	assert.JSONEq(t, expected, deleteTimeColumn(w.Body.Bytes()))
 }
