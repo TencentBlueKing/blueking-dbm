@@ -16,3 +16,9 @@ class ProxyReduceCountFailedException(FlowValidateBaseException):
     ERROR_CODE = "35001"
     MESSAGE = _("集群proxy缩容没有可用的proxy")
     MESSAGE_TPL = _("{message}")
+
+
+class ProxySpecFailedException(FlowValidateBaseException):
+    ERROR_CODE = "35002"
+    MESSAGE = _("出现两个以后的proxy规格")
+    MESSAGE_TPL = _("{message}")
