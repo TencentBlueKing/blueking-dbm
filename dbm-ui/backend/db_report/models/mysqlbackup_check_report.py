@@ -22,3 +22,5 @@ class MysqlBackupCheckReport(BaseReportABS):
     subtype = models.CharField(
         max_length=64, choices=MysqlBackupCheckSubType.get_choices(), default="", help_text=_("备份检查子项")
     )
+    host = models.CharField(max_length=255, default="")
+    status_detail = models.TextField(default="")
