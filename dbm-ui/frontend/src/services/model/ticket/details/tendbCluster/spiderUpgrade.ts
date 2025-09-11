@@ -38,5 +38,7 @@ export interface SpiderUpgrade extends DetailBase {
       pkg_name: string;
     };
   }[];
-  is_safe: boolean;
+  ip_source: 'resource_pool';
+  is_check_process: boolean;
+  upgrade_local: boolean;
 }

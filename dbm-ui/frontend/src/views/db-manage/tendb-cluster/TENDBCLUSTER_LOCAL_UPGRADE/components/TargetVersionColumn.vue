@@ -26,14 +26,10 @@
         <div class="content-item">
           <div class="item-title">{{ t('绑定模块') }}：</div>
           <div class="item-content">
-            <TableEditSelect
-              ref="moduleSelectRef"
+            <InnerSelect
               is-plain
               :list="moduleSelectList"
               :model-value="newDbModuleId"
-              :placeholder="t('请选择')"
-              :pop-width="240"
-              :rules="moduleRules"
               @change="(value) => handleModuleChange(value as number)">
               <template #default="{ item }">
                 <div class="module-option-item">
@@ -66,7 +62,7 @@
                   </BkButton>
                 </div>
               </template>
-            </TableEditSelect>
+            </InnerSelect>
           </div>
         </div>
         <div class="content-item">
@@ -84,14 +80,10 @@
         <div class="content-item">
           <div class="item-title">{{ t('版本包文件') }}：</div>
           <div class="item-content">
-            <TableEditSelect
-              ref="packageSelectRef"
+            <InnerSelect
               is-plain
               :list="packageSelectList"
               :model-value="pkgId"
-              :placeholder="t('请选择')"
-              :pop-width="240"
-              :rules="packageRules"
               @change="(value) => handlePackageChange(value as number)">
               <template #default="{ item, index }">
                 <div class="target-version-select-option">
@@ -109,7 +101,7 @@
                   </BkTag>
                 </div>
               </template>
-            </TableEditSelect>
+            </InnerSelect>
           </div>
         </div>
       </div>
@@ -125,7 +117,7 @@
   import TendbClusterModel from '@services/model/tendbcluster/tendbcluster';
   import { getSpiderVersionModules } from '@services/source/mysqlToolbox';
 
-  import TableEditSelect, { type IListItem } from '@views/db-manage/mysql/common/edit/Select.vue';
+  import InnerSelect from '@views/db-manage/mysql/MYSQL_LOCAL_UPGRADE/components/InnerSelect.vue';
 
   type ModulesInfo = ServiceReturnType<typeof getSpiderVersionModules>[0];
 
@@ -168,57 +160,62 @@
   const route = useRoute();
   const router = useRouter();
 
-  const packageSelectList = ref<IListItem[]>([]);
-  const moduleSelectList = ref<IListItem[]>([]);
+  const packageSelectList = ref<
+    {
+      id: number;
+      name: string;
+    }[]
+  >([]);
+  const moduleSelectList = ref<
+    Array<
+      {
+        id: number;
+        info: string;
+        name: string;
+      } & ModulesInfo
+    >
+  >([]);
   const currentModule = ref<ModulesInfo>();
 
-  const packageRules = [
-    {
-      message: t('版本包文件不能为空'),
-      validator: (value: string) => Boolean(value),
-    },
-  ];
-  const moduleRules = [
-    {
-      message: t('绑定模块不能为空'),
-      validator: (value: string) => Boolean(value),
-    },
-  ];
   const rules = [
     {
       message: t('请确保选填完整'),
       trigger: 'blur',
-      validator: () => {
-        return new Promise((resolve) => {
-          // 整理提单参数一并抛出
-          modelValue.value = {
-            charset: currentModule.value?.charset || '',
-            db_module_name: currentModule.value?.db_module_name || '',
-            db_version: currentModule.value?.spider_version || '',
-            pkg_name: _.get(_.find(packageSelectList.value, { id: pkgId.value }), 'name', ''),
-          };
-          resolve(modelValue.value);
-        }).then(() => {
-          return _.every(modelValue.value, _.identity);
-        });
-      },
+      validator: () => _.every(modelValue.value, _.identity),
     },
   ];
 
   const { run: fetchModuleList } = useRequest(getSpiderVersionModules, {
     manual: true,
     onSuccess(data) {
-      const options = data.map((module) => ({
+      moduleSelectList.value = data.map((module) => ({
         ...module,
-        disabled: false,
         id: module.db_module_id,
         info: `${module.spider_version || ''}，${module.charset || ''}`,
         name: module.db_module_name,
       }));
-      moduleSelectList.value = options;
-      const [first] = options;
-      if (first) {
-        handleModuleChange(first.id);
+
+      const [firstModule] = moduleSelectList.value;
+      if (firstModule) {
+        newDbModuleId.value = firstModule.id;
+        currentModule.value = firstModule;
+
+        packageSelectList.value = firstModule.pkg_list.map((item) => ({
+          id: item.pkg_id,
+          name: item.pkg_name,
+        }));
+
+        const [firstPackage] = packageSelectList.value;
+        if (firstPackage) {
+          pkgId.value = firstPackage.id;
+        }
+
+        modelValue.value = {
+          charset: firstModule.charset,
+          db_module_name: firstModule.db_module_name,
+          db_version: firstModule.db_version,
+          pkg_name: firstPackage?.name || '',
+        };
       }
     },
   });
@@ -250,9 +247,10 @@
   });
 
   const handlePackageChange = (value: number) => {
-    const findVersion = packageSelectList.value.find((item) => item.id === value);
-    if (findVersion) {
+    const findPackage = packageSelectList.value.find((item) => item.id === value);
+    if (findPackage) {
       pkgId.value = value;
+      modelValue.value.pkg_name = findPackage.name;
     }
   };
 
@@ -261,15 +259,22 @@
     const findModule = moduleSelectList.value.find((item) => item.id === value) as unknown as ModulesInfo;
     if (!findModule) return;
     currentModule.value = findModule;
-    const options = findModule.pkg_list.map((item) => ({
+    const pkgList = findModule.pkg_list.map((item) => ({
       id: item.pkg_id,
       name: item.pkg_name,
     }));
-    packageSelectList.value = options;
-    const [first] = options;
-    if (first) {
-      pkgId.value = first.id;
+    packageSelectList.value = pkgList;
+    const [firstPackage] = pkgList;
+    if (firstPackage) {
+      pkgId.value = firstPackage.id;
     }
+
+    modelValue.value = {
+      charset: findModule.charset,
+      db_module_name: findModule.db_module_name,
+      db_version: findModule.db_version,
+      pkg_name: firstPackage?.name || '',
+    };
   };
 
   const handleCreateModule = () => {
