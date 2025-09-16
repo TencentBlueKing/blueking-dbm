@@ -12,81 +12,88 @@
 -->
 
 <template>
-  <InfoList>
-    <InfoItem :label="t('主机选择方式')">
-      {{ ticketDetails.details.source_type === SourceType.RESOURCE_AUTO ? t('资源池自动匹配') : t('资源池手动选择') }}
-    </InfoItem>
-  </InfoList>
   <InfoTable
     :data="ticketDetails.details.infos"
     row-key="cluster_ids">
     <InfoTableColumn
       col-key="cluster_ids"
-      fixed="left"
       :get-copy-value="
         (item: RowData) => item.cluster_ids.map((clusterId) => ticketDetails.details.clusters[clusterId].immute_domain)
       "
       :min-width="250"
       :title="t('目标集群')">
       <template #default="{ row: data }: { row: RowData }">
-        <div
+        <p
           v-for="clusterId in data.cluster_ids"
-          :key="clusterId"
-          style="line-height: 20px">
+          :key="clusterId">
           {{ ticketDetails.details.clusters[clusterId].immute_domain }}
-        </div>
+        </p>
       </template>
     </InfoTableColumn>
-    <template v-if="ticketDetails.details.source_type === SourceType.RESOURCE_AUTO">
-      <InfoTableColumn
-        col-key="spec_id"
-        :min-width="120"
-        :title="t('规格')">
-        <template #default="{ row: data }: { row: RowData }">
-          {{ ticketDetails.details.specs?.[data.resource_spec.new_proxy.spec_id]?.name || '--' }}
-        </template>
-      </InfoTableColumn>
-      <InfoTableColumn
-        col-key="label_names"
-        :min-width="200"
-        :title="t('资源标签')">
-        <template #default="{ row: data }: { row: RowData }">
-          <template v-if="data.resource_spec.new_proxy?.label_names?.length">
-            <BkTag
-              v-for="item in data.resource_spec.new_proxy.label_names"
-              :key="item">
-              {{ item }}
-            </BkTag>
-          </template>
+    <InfoTableColumn
+      col-key="current_proxy_num"
+      :min-width="120"
+      :title="t('当前数量（台）')">
+      <template #default="{ row: data }: { row: RowData }">
+        {{ data?.current_proxy_num || '--' }}
+      </template>
+    </InfoTableColumn>
+    <InfoTableColumn
+      col-key="resource_spec.new_proxies.count"
+      :min-width="120"
+      :title="t('扩容数量（台）')">
+      <template #default="{ row: data }: { row: RowData }">
+        {{ data.resource_spec.new_proxies?.count || '--' }}
+      </template>
+    </InfoTableColumn>
+    <InfoTableColumn
+      col-key="current_proxy_num"
+      :min-width="120"
+      :title="t('最终数量（台）')">
+      <template #default="{ row: data }: { row: RowData }">
+        {{
+          data?.current_proxy_num && data.resource_spec.new_proxies?.count
+            ? data.current_proxy_num + data.resource_spec.new_proxies.count
+            : '--'
+        }}
+      </template>
+    </InfoTableColumn>
+    <InfoTableColumn
+      col-key="spec_id"
+      :min-width="120"
+      :title="t('规格')">
+      <template #default="{ row: data }: { row: RowData }">
+        {{ ticketDetails.details.specs?.[data.resource_spec.new_proxies.spec_id]?.name || '--' }}
+      </template>
+    </InfoTableColumn>
+    <InfoTableColumn
+      col-key="label_names"
+      :min-width="200"
+      :title="t('资源标签')">
+      <template #default="{ row: data }: { row: RowData }">
+        <template v-if="data.resource_spec.new_proxies?.label_names?.length">
           <BkTag
-            v-else
-            theme="success">
-            {{ t('通用无标签') }}
+            v-for="item in data.resource_spec.new_proxies.label_names"
+            :key="item">
+            {{ item }}
           </BkTag>
         </template>
-      </InfoTableColumn>
-    </template>
-    <template v-if="ticketDetails.details.source_type === SourceType.RESOURCE_MANUAL">
-      <InfoTableColumn
-        col-key="new_proxy_ip"
-        :min-width="120"
-        :title="t('新Proxy主机')">
-        <template #default="{ row: data }: { row: RowData }">
-          {{ data.resource_spec.new_proxy.hosts?.[0]?.ip || '--' }}
-        </template>
-      </InfoTableColumn>
-    </template>
+        <BkTag
+          v-else
+          theme="success">
+          {{ t('通用无标签') }}
+        </BkTag>
+      </template>
+    </InfoTableColumn>
   </InfoTable>
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 
   import TicketModel, { type Mysql } from '@services/model/ticket/ticket';
-  import { SourceType } from '@services/types';
 
   import { TicketTypes } from '@common/const';
 
-  import InfoList, { Item as InfoItem } from '../../components/info-list/Index.vue';
   import InfoTable, { InfoTableColumn } from '../../components/info-table/Index.vue';
 
   interface Props {
