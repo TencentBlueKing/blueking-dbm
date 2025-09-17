@@ -14,3 +14,10 @@ var (
 	PtrTrue  = true
 	PtrFalse = false
 )
+
+const (
+	ModeInsert       = "insert"
+	ModeUpsert       = "upsert"
+	ModeInsertIgnore = "insert_ignore"
+	ModeReplace      = "replace"
+)

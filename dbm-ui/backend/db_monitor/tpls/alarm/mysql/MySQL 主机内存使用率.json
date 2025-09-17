@@ -1,8 +1,8 @@
 {
     "version": "v2",
     "bk_biz_id": 0,
-    "name": "MySQL 主机内存使用率",
-    "source": "bkmonitorv3",
+    "name": "MySQL \u4e3b\u673a\u5185\u5b58\u4f7f\u7528\u7387",
+    "source": "bk_monitorv3",
     "scenario": "os",
     "type": "monitor",
     "items": [
@@ -13,8 +13,7 @@
                 "continuous": 10,
                 "is_enabled": false,
                 "agg_dimension": [
-                    "bk_target_ip",
-                    "bk_target_cloud_id"
+                    "bk_target_ip"
                 ]
             },
             "target": [
@@ -35,19 +34,20 @@
                     "agg_interval": 60,
                     "agg_dimension": [
                         "bk_target_ip",
-                        "bk_target_cloud_id",
+                        "cluster_type",
                         "cluster_domain",
                         "instance_role",
-                        "appid",
-                        "ip"
+                        "appid"
                     ],
                     "agg_condition": [
                         {
                             "key": "cluster_type",
                             "value": [
-                                "tendbha"
+                                "tendbha",
+                                "tendbsingle"
                             ],
                             "method": "eq",
+                            "condition": "and",
                             "dimension_name": "dbm cluster type"
                         }
                     ],
@@ -58,13 +58,14 @@
             ],
             "algorithms": [
                 {
+                    "id": 57479,
                     "type": "Threshold",
                     "level": 2,
                     "config": [
                         [
                             {
                                 "method": "gte",
-                                "threshold": 92
+                                "threshold": 85.0
                             }
                         ]
                     ],
@@ -77,10 +78,11 @@
     ],
     "detects": [
         {
+            "id": 57516,
             "level": 2,
             "expression": "",
             "trigger_config": {
-                "count": 3,
+                "count": 5,
                 "uptime": {
                     "calendars": [],
                     "time_ranges": [
@@ -101,7 +103,7 @@
     ],
     "actions": [],
     "notice": {
-        "config_id": 157667,
+        "config_id": 48162,
         "user_groups": [],
         "user_type": "main",
         "signal": [
@@ -224,7 +226,7 @@
         "relate_type": "NOTICE",
         "config": {
             "need_poll": true,
-            "notify_interval": 21600,
+            "notify_interval": 7200,
             "interval_notify_mode": "standard",
             "template": [
                 {
@@ -257,9 +259,10 @@
     "app": "",
     "path": "",
     "priority": 0,
-    "priority_group_key": "",
+    "priority_group_key": "b29211641444e986",
     "edit_allowed": true,
     "metric_type": "time_series",
+    "config_source": "UI",
     "alert_count": 0,
     "shield_alert_count": 0,
     "shield_info": {
