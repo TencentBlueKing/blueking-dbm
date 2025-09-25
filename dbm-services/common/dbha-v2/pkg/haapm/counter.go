@@ -24,7 +24,11 @@
 
 package haapm
 
-import "dbm-services/common/go-pubpkg/apm/metric"
+import (
+	"dbm-services/common/go-pubpkg/apm/metric"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
 
 // HaCounter is a Metric that represents a single numerical value that only ever
 // goes up. That implies that it cannot be used to count items whose number can
@@ -36,22 +40,82 @@ import "dbm-services/common/go-pubpkg/apm/metric"
 //
 // To create HaCounter instances, use NewHaCounter.
 type HaCounter struct {
-	metric *metric.Metric
+	metric      *metric.Metric
+	labelNames  []string
+	labelValues map[string]string
 }
 
 func (m *HaCounter) ToMetric() *metric.Metric {
 	return (*metric.Metric)(m.metric)
 }
 
+func (m *HaCounter) UpdateLabel(lvs map[string]string) *HaCounter {
+	if len(m.labelNames) == 0 {
+		panic("Update the gauge value with the new label values.")
+	}
+
+	for key, val := range lvs {
+		m.labelValues[key] = val
+	}
+
+	return m
+}
+
 func (m *HaCounter) Inc() {
-	m.metric.Inc()
+	if len(m.labelNames) == 0 {
+		m.metric.Collector.(prometheus.Counter).Inc()
+	}
+
+	// Must keep the label value sequence the same as the label names.
+	values := m.getLabelValues()
+
+	if len(values) == len(m.labelNames) && len(m.labelValues) == len(m.labelNames) {
+		m.metric.Collector.(*prometheus.CounterVec).WithLabelValues(values...).Inc()
+		return
+	}
+
+	// Reset the label values.
+	m.resetLabelValues()
 }
 
 func (m *HaCounter) Add(val float64) {
-	m.metric.Add(val)
+	if len(m.labelNames) == 0 {
+		m.metric.Collector.(prometheus.Counter).Add(val)
+		return
+	}
+
+	// Must keep the label value sequence the same as the label names.
+	values := m.getLabelValues()
+
+	if len(values) == len(m.labelNames) && len(m.labelValues) == len(m.labelNames) {
+		m.metric.Collector.(*prometheus.CounterVec).WithLabelValues(values...).Add(val)
+		return
+	}
+
+	// Reset the label values.
+	m.resetLabelValues()
 }
 
-func NewHaCounter(name, help string, labels ...string) *HaCounter {
+func (m *HaCounter) getLabelValues() []string {
+	values := []string{}
+
+	for _, name := range m.labelNames {
+		if val, ok := m.labelValues[name]; ok {
+			values = append(values, val)
+		}
+	}
+
+	return values
+}
+
+func (m *HaCounter) resetLabelValues() {
+	m.labelValues = map[string]string{}
+	for _, name := range m.labelNames {
+		m.labelValues[name] = "" // set default label value
+	}
+}
+
+func NewHaCounter(name, help string, labelNames ...string) *HaCounter {
 	counter := &HaCounter{}
 	counter.metric = &metric.Metric{
 		ID:          name,
@@ -59,12 +123,14 @@ func NewHaCounter(name, help string, labels ...string) *HaCounter {
 		Description: help,
 	}
 
-	if len(labels) == 0 {
+	if len(labelNames) == 0 {
 		counter.metric.Type = MetricTypeCounter.String()
-	} else {
-		counter.metric.Type = MetricTypeCounterVec.String()
-		counter.metric.Labels = append(counter.metric.Labels, labels...)
+		return counter
 	}
+
+	counter.metric.Type = MetricTypeCounterVec.String()
+	counter.labelNames = append(counter.labelNames, labelNames...)
+	counter.metric.Labels = counter.labelNames
 
 	return counter
 }
