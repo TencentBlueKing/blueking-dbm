@@ -12,6 +12,7 @@ from django.utils.translation import ugettext_lazy as _
 from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum
+from backend.db_meta.enums import MachineType
 from backend.db_meta.models import AppCache
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.mongodb import MongoDBController
@@ -46,7 +47,8 @@ class MongoDBAddShardDetailSerializer(BaseMongoDBOperateDetailSerializer):
 
 
 class MongoDBAddShardFlowParamBuilder(builders.FlowParamBuilder):
-    controller = MongoDBController.increase_node
+    controller = MongoDBController.cluster_add_shard
+    validator = None
 
     def format_ticket_data(self):
         bk_biz_id = self.ticket_data["bk_biz_id"]
@@ -56,7 +58,7 @@ class MongoDBAddShardFlowParamBuilder(builders.FlowParamBuilder):
 class MongoDBAddShardResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder):
     def format(self):
         # 资源申请的一些参数补充
-        self.patch_info_affinity_location()
+        self.patch_info_common_affinity(role="mongodb", remain_machine_type=MachineType.MONGODB, tolerance=0.5)
 
     def post_callback(self):
         with self.next_flow_manager() as next_flow:
