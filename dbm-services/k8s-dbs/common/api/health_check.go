@@ -20,6 +20,8 @@ limitations under the License.
 package api
 
 import (
+	commconst "k8s-dbs/common/constant"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,5 +29,6 @@ const HealthCheckURL = "/common/health"
 
 // HealthCheck 集群健康检查 API
 func HealthCheck(ctx *gin.Context) {
+	ctx.Set(commconst.APIName, commconst.APIHealth)
 	SuccessResponse(ctx, nil, "OK")
 }

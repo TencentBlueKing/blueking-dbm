@@ -26,4 +26,6 @@ const (
 	MaxFetchSize        = 100
 	ParamsPage          = "page"
 	ParamsLimit         = "limit"
+	DefaultPage         = 1
+	DefaultPageLimit    = 10
 )
