@@ -31,14 +31,11 @@ import (
 
 var Metrics []*metric.Metric
 
-var (
-	UptimeMetric *haapm.HaGauge
-)
+func InitAPM(serviceID, serviceName string) {
+	haapm.AppStartupMetric.UpdateLabel(map[string]string{
+		haapm.MetricLabelServiceID:   serviceID,
+		haapm.MetricLabelServiceName: serviceName,
+	})
 
-func InitAPM(serviceID string) {
-	UptimeMetric = haapm.NewHaGauge("dbha_analysis_startup_time_sec",
-		"The duration of how long the analysis server has been running.",
-		"service-id", "service-name")
-
-	Metrics = append(Metrics, UptimeMetric.ToMetric())
+	Metrics = append(Metrics, haapm.AppStartupMetric.ToMetric())
 }
