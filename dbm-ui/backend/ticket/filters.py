@@ -44,6 +44,7 @@ class TicketListFilter(filters.FilterSet):
             "ticket_type": ["exact", "in"],
             "create_at": ["gte", "lte"],
             "creator": ["exact", "in"],
+            "group": ["exact", "in"],
         }
 
     def __init__(self, *args, **kwargs):
