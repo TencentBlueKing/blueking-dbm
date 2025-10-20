@@ -39,3 +39,8 @@ const (
 	DefaultReceiverBufferSize         = 1024
 	DefaultAdminBufferSize            = 1024
 )
+
+const (
+	DirModePermission  = 0755
+	FileModePermission = 0644
+)
