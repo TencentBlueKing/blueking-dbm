@@ -20,6 +20,11 @@ limitations under the License.
 package metric
 
 import (
+	commconst "k8s-dbs/common/constant"
+	coreentity "k8s-dbs/core/entity"
+	"log/slog"
+
+	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -48,3 +53,44 @@ var ClusterAPITotalCounter = promauto.NewCounterVec(
 	},
 	ClusterAPITotalMetricTags,
 )
+
+// ReportClusterAPIMetrics cluster api 指标上报
+func ReportClusterAPIMetrics(c *gin.Context, basicMetricTags BaseMetricTags) {
+	// 获取 APIGroup
+	apiGroup := commconst.GetAPIGroup(c.GetString(commconst.APIName))
+	if apiGroup != commconst.APIGroupCluster {
+		return
+	}
+
+	requestEntity, ok := c.Get(commconst.APIRequestEntity)
+	if !ok {
+		slog.Warn("无法获取 cluster api 操作请求参数")
+		return
+	}
+
+	clusterRequest, ok := requestEntity.(*coreentity.Request)
+	if !ok {
+		slog.Warn("请求实体类型断言失败")
+		return
+	}
+
+	clusterMetricTags := ClusterAPIMetricTags{
+		K8sClusterName: clusterRequest.K8sClusterName,
+		Namespace:      clusterRequest.Namespace,
+		ClusterName:    clusterRequest.ClusterName,
+		BaseMetricTags: basicMetricTags,
+	}
+
+	ClusterAPITotalCounter.WithLabelValues(
+		clusterMetricTags.APIName,
+		clusterMetricTags.Method,
+		clusterMetricTags.K8sClusterName,
+		clusterMetricTags.Namespace,
+		clusterMetricTags.ClusterName,
+		clusterMetricTags.BkUserName,
+		clusterMetricTags.BkAppCode,
+		clusterMetricTags.Status,
+		clusterMetricTags.ResultCode,
+		clusterMetricTags.Result,
+	).Inc()
+}

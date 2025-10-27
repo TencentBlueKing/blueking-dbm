@@ -37,3 +37,11 @@ type ClusterAPIMetricTags struct {
 	ClusterName    string
 	BaseMetricTags
 }
+
+// AddonAPIMetricTags Addon API 标签
+type AddonAPIMetricTags struct {
+	K8sClusterName string
+	AddonType      string
+	AddonVersion   string
+	BaseMetricTags
+}
