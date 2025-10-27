@@ -22,6 +22,7 @@
  * SOFTWARE.
  */
 
+// Package switcher provides database switching functionality for DBHA
 package switcher
 
 import (
@@ -32,6 +33,7 @@ import (
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
 )
 
+// Request contains all data needed for database switching operation
 type Request struct {
 	BkBizID             int
 	Hadb                *storage.DbhaData
@@ -39,12 +41,19 @@ type Request struct {
 	BreakdownInts       []*hamodel.DbmMetadata
 	MetaInsts           []*hamodel.DbmMetadata
 	SwitchingStrategies []*hamodel.DbSwitchingStrategy
+
+	// metadata needed when switching
+
+	// map: ip:port -> MySQLInstanceMetadata
+	MySQLInsData map[string]MySQLInstanceMetadata
 }
 
+// Response contains the result of switching operation
 type Response struct {
 	Err error
 }
 
+// Switcher defines the interface for database switching implementations
 type Switcher interface {
 	DbTypeName() haprobe.DbType
 	Switch(ctx context.Context, req *Request) *Response
