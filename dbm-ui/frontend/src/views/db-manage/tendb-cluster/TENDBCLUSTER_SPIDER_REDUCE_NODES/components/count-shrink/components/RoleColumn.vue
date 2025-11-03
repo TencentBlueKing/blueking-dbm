@@ -1,6 +1,6 @@
 <template>
   <EditableColumn
-    field="cluster.role"
+    field="role"
     :label="t('缩容节点类型')"
     :min-width="200"
     required>
