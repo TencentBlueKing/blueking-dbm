@@ -21,3 +21,9 @@ class ActPayloadFlowException(SqlserverFlowBaseException):
     ERROR_CODE = "001"
     MESSAGE = _("解析act payload结构异常")
     MESSAGE_TPL = _("{message}")
+
+
+class MigrateFlowException(SqlserverFlowBaseException):
+    ERROR_CODE = "002"
+    MESSAGE = _("构建集群迁移FLow异常")
+    MESSAGE_TPL = _("{message}")
