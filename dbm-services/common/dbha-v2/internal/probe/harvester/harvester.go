@@ -25,27 +25,11 @@
 package harvester
 
 import (
-	"strings"
-
-	"dbm-services/common/dbha-v2/internal/probe/config"
 	"dbm-services/common/dbha-v2/internal/probe/harvester/mysql"
-	"dbm-services/common/dbha-v2/internal/probe/harvester/plugin"
-	"dbm-services/common/dbha-v2/pkg/gerrors"
-	"dbm-services/common/dbha-v2/pkg/logger"
 )
 
 var (
-	ErrUnknownPlugin = gerrors.Newf(gerrors.Unknown, "unknown harvester plugin")
+	// NewPluginMySql To avoid potential ambiguity caused by directly using 'mysql',
+	// the method for creating the mysql plugin has been renamed here.
+	NewPluginMySql = mysql.NewMySql
 )
-
-// NewPlugin creates a new probe plugin.
-func NewPlugin(cfg config.HarvesterConfig) (plugin.Plugin, error) {
-	switch strings.ToLower(cfg.Name) {
-	case strings.ToLower(mysql.Name):
-		return mysql.NewMySql(cfg)
-
-	default:
-		logger.Error("unknown harvester plugin: %s", cfg.Name)
-		return nil, ErrUnknownPlugin
-	}
-}
