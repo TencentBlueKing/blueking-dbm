@@ -41,7 +41,7 @@ type Outputter interface {
 func NewOutputter(cfg config.SinkConfig) (Outputter, error) {
 	switch strings.ToLower(cfg.Name) {
 	case strings.ToLower(mySQLName):
-		return newMysql(cfg.Endpoints, cfg.User, cfg.Password)
+		return newMySql(cfg.Endpoints, cfg.User, cfg.Password)
 
 	default:
 		return nil, gerrors.Newf(gerrors.Unsupported, "unsupported storage(%s)", cfg.Name)
