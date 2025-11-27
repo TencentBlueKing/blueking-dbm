@@ -40,7 +40,7 @@ func RestartMysqldCommand() *cobra.Command {
 	}
 	cmd := &cobra.Command{
 		Use:   "restart-mysqld",
-		Short: "修改mysql配置",
+		Short: "重启 mysqld 进程",
 		Example: fmt.Sprintf(
 			`dbactuator mysql restart-mysqld %s %s`,
 			subcmd.CmdBaseExampleStr, subcmd.ToPrettyJson(act.Payload.Example()),
