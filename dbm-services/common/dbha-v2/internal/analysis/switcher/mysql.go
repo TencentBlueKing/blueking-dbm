@@ -32,10 +32,6 @@ import (
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
 )
 
-var (
-	ErrMySqlPartialSuccess = gerrors.Newf(gerrors.Failure, "the switching achieved partial success")
-)
-
 var _ Switcher = (*Mysql)(nil)
 
 // Mysql implements the Switcher interface for MySQL database instances
@@ -49,7 +45,7 @@ func (m *Mysql) DbTypeName() haprobe.DbType {
 
 // Switch handles MySQL instance switching operations
 // Note: This function may be called concurrently, avoid unnecessary duplicate switching
-// Note: For TenDBCluster, handle partial switch failures when multiple instances on same host
+// Note: Handle partial switch failures when multiple instances on same host
 func (m *Mysql) Switch(ctx context.Context, req *Request) *Response {
 	rsp := &Response{
 		MySqlFailureInsts: map[MetadataKey]*MySQLInstanceMetadata{},
@@ -73,7 +69,6 @@ func (m *Mysql) Switch(ctx context.Context, req *Request) *Response {
 		success, swErr := SwitchSingleInstance(swInst)
 		if success {
 			logger.Info("successfully switched the single instance: %s", instKey)
-
 			continue
 		}
 
@@ -85,6 +80,6 @@ func (m *Mysql) Switch(ctx context.Context, req *Request) *Response {
 		return rsp
 	}
 
-	rsp.Err = ErrMySqlPartialSuccess
+	rsp.Err = ErrSwitchPartialSuccess
 	return rsp
 }
