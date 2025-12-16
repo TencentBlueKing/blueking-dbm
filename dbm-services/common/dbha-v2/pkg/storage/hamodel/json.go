@@ -42,7 +42,7 @@ type JSON[T any] struct {
 }
 
 // Scan Implement the SQL driver interface.
-func (j *JSON[T]) Scan(value interface{}) error {
+func (j *JSON[T]) Scan(value any) error {
 	if value == nil {
 		return nil
 	}
