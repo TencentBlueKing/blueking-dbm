@@ -15,7 +15,9 @@ from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 class DBMAMcpTools(StrStructuredEnum):
     DBM = EnumField("dbm-mcp", "DBM")
+    DBMETA_QUERY = EnumField("dbmeta-query", "dbmeta-query")
     MYSQL_QUERY = EnumField("mysql-query", "mysql-query")
+    MYSQL_BILL = EnumField("mysql-bill", "mysql-bill")
 
 
 class DBMMCPTags(StrStructuredEnum):
