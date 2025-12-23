@@ -42,6 +42,11 @@ func main() {
 	rootCmd.PersistentFlags().StringVarP(&receiver.ConfigFilePath, "config", "c", "./etc/receiver.yaml", "")
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.AddCommand(receiver.VersionCmd)
+	rootCmd.AddCommand(receiver.HealthCmd)
+	rootCmd.AddCommand(receiver.StartCmd)
+	rootCmd.AddCommand(receiver.StopCmd)
+	rootCmd.AddCommand(receiver.RestartCmd)
+	rootCmd.AddCommand(receiver.ReloadCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		logger.Error("failed to start receiver server. errmsg:%s", err.Error())
