@@ -15,4 +15,4 @@ from django.apps import AppConfig
 
 class DbmAiagentConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
-    name = "dbm_aiagent"
+    name = "backend.dbm_aiagent"
