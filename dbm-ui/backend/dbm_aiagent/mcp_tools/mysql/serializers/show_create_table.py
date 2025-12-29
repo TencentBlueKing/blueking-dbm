@@ -15,6 +15,7 @@ from backend.dbm_aiagent.mcp_tools.mysql.serializers.usefully_choices import mys
 
 
 class ShowCreateTableInputSerializer(serializers.Serializer):
+    bk_biz_id = serializers.IntegerField(help_text=_("业务 ID"))
     cluster_domain = serializers.CharField(help_text=_("集群域名"))
     cluster_type = serializers.ChoiceField(choices=mysql_cluster_type_choices, help_text=_("集群类型"))
     dbname = serializers.CharField(help_text=_("库名"))
@@ -22,6 +23,7 @@ class ShowCreateTableInputSerializer(serializers.Serializer):
 
 
 class ShowCreateTableOutputSerializer(serializers.Serializer):
+    bk_biz_id = serializers.IntegerField(help_text=_("业务 ID"))
     cluster_domain = serializers.CharField(help_text=_("集群域名"))
     cluster_type = serializers.CharField(help_text=_("集群类型"))
     dbname = serializers.CharField(help_text=_("库名"))
