@@ -10,7 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 
 import importlib
-from typing import Callable, Optional, Type
+from typing import Callable, List, Optional, Tuple, Type
 
 
 def get_class_from_qualname(func: Callable) -> Optional[Type]:
@@ -31,3 +31,11 @@ def get_class_from_qualname(func: Callable) -> Optional[Type]:
         return getattr(module, class_name, None)
 
     return None
+
+
+def list_to_choices(values: List[str]) -> List[Tuple[str, str]]:
+    res = []
+    for ele in values:
+        res.append((ele, ele))
+
+    return res
