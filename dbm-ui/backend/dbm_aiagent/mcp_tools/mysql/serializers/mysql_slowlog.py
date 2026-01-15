@@ -27,6 +27,19 @@ class MysqlSlowlogInputSerializer(serializers.Serializer):
 
 
 class MysqlSlowlogOutputSerializer(serializers.Serializer):
+    cluster_domain = serializers.CharField(help_text=_("集群域名"))
+    slowlogs = serializers.JSONField(
+        help_text=_(
+            "慢日志列表."
+            "slow_query.query_digest_text 是慢日志摘要字段，也叫 digest_text 或者 fingerprint。"
+            "slow_query.query_digest_md5 是慢日志摘要字段的 MD5 值，也叫 digest 或者 query_digest"
+        )
+    )
+
+
+class MysqlOneSlowlogInputSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 ID"))
     cluster_domain = serializers.CharField(help_text=_("集群域名"))
-    slowlogs = serializers.JSONField(help_text=_("慢日志列表"))
+    query_digest = serializers.CharField(help_text=_("慢日志摘要，query_digest 与 slow_query.query_digest_md5 是同一个意思"))
+    start_time = serializers.DateTimeField(help_text=_("开始时间"))
+    end_time = serializers.DateTimeField(help_text=_("结束时间"))
