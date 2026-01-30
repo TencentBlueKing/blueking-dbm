@@ -16,4 +16,5 @@ urlpatterns = [
     path("mysql/", include("backend.dbm_aiagent.mcp_tools.mysql.urls")),
     path("sqlserver/", include("backend.dbm_aiagent.mcp_tools.sqlserver.urls")),
     path("redis/", include("backend.dbm_aiagent.mcp_tools.redis.urls")),
+    path("kafka/", include("backend.dbm_aiagent.mcp_tools.kafka.urls")),
 ]
