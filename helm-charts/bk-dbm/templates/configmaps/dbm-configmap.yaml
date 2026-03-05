@@ -50,6 +50,7 @@ data:
   DBA_APP_BK_BIZ_ID: "{{ .Values.dbm.envs.dbaAppBkBizId }}"
   CORS_ALLOWED_ORIGINS: "{{ .Values.dbm.envs.corsAllowedOrigins | default "" }}"
   WINDOW_SSH_PORT: "{{ .Values.dbm.envs.windowSSHPort | default 36000 }}"
+  DEFAULT_USERNAME: "{{ .Values.bk.bkAdminUser | default "admin"}}"
   # 云区域容器化
   CLOUD_CONTAINER_ENABLE: "{{ .Values.global.cloudContainer }}"
   # REDIS
