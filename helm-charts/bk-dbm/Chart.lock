@@ -71,5 +71,8 @@ dependencies:
 - name: k8s-dbs
   repository: file://charts/k8s-dbs
   version: 3.0.13
-digest: sha256:0fab9e0be82882c1796afe311b7397c00953430ce540d5989e74c4935a72ca36
-generated: "2026-12-24T11:00:41.991134+08:00"
+- name: tenant-router
+  repository: file://charts/tenant-router
+  version: 0.1.0
+digest: sha256:0d3fdc07eea4aa738c0dfe4c82fb662b8b033d6ecc9dd5714dbf2225d52d8896
+generated: "2026-12-04T11:24:00.514656+08:00"
