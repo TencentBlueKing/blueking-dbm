@@ -140,6 +140,7 @@ http {
         proxy_connect_allow 443 563;
         # 不能启用 realip：\$remote_addr 必须是真实的 TCP 对端，不能被客户端的 XFF 改写
         proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Bk-Tenant-Id {{tenant_id}};
         proxy_set_header X-Forwarded-For \$remote_addr;
 
         location ^~ /apis/proxypass/reverse_api/ {
