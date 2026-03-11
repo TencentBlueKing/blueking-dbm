@@ -22,12 +22,15 @@
  * SOFTWARE.
  */
 
+// Package constant defines shared constants for dbha-v2 (delimiters, defaults, timeouts, etc.).
 package constant
 
 import "time"
 
 const (
 	Delimiter                         = ";"
+	DbmApiNameMetadata                = "metadata"
+	DefaultLocalIPInterface           = "eth1"
 	DefaultClientPingTime             = 5 * time.Second
 	DefaultServerPingTime             = 5 * time.Minute
 	DefaultPingTimeout                = 10 * time.Second
