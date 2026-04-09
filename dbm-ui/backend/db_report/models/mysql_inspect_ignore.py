@@ -22,6 +22,9 @@ class MysqlInspectIgnore(models.Model):
     cluster = models.CharField(max_length=255, help_text=_("集群域名"))
     subtype = models.CharField(max_length=64, help_text=_("忽略的巡检类型"))
     reason = models.TextField(default="", help_text=_("忽略原因"))
+    policy = models.CharField(
+        max_length=64, help_text=_("exclude or include. default empty means exclude"), default="exclude"
+    )
     is_enabled = models.BooleanField(default=True, help_text=_("是否启用"))
 
     class Meta:
