@@ -12,14 +12,13 @@ specific language governing permissions and limitations under the License.
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import ListResourceViewSet, ResourceTreeViewSet
+from .views import ListResourceViewSet
 
 router = DefaultRouter(trailing_slash=True)
 
 urlpatterns = [
     # 提供资源(集群)通用属性的查询
     path("resources/", ListResourceViewSet.as_view({"get": "list"})),
-    path("resource_tree/", ResourceTreeViewSet.as_view({"get": "get_resource_tree"})),
 ]
 
 urlpatterns += router.urls
