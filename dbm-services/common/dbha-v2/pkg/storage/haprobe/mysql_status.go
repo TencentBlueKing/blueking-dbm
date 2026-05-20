@@ -37,6 +37,12 @@ type MySqlStatus struct {
 	// Global Status
 	GlobalStatus *MySqlGlobalStatus `json:"global_status,omitempty"`
 
+	// Heartbeat Status
+	HeartbeatStatus *MySqlHeartbeatStatus `json:"heartbeat_status,omitempty"`
+
+	// Slave Status
+	SlaveStatus *MySqlSlaveStatus `json:"slave_status,omitempty"`
+
 	// Storage Engines
 	InnoDB *InnoDBStatus `json:"innodb,omitempty"`
 }
