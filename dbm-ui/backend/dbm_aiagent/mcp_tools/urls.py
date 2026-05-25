@@ -18,4 +18,5 @@ urlpatterns = [
     path("redis/", include("backend.dbm_aiagent.mcp_tools.redis.urls")),
     path("mongodb/", include("backend.dbm_aiagent.mcp_tools.mongodb.urls")),
     path("kafka/", include("backend.dbm_aiagent.mcp_tools.kafka.urls")),
+    path("resource/", include("backend.dbm_aiagent.mcp_tools.resource.urls")),
 ]
