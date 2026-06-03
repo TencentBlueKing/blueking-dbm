@@ -15,3 +15,4 @@ from .disable import disable
 from .enable import enable
 from .scale_up import scale_up
 from .shrink import shrink
+from .upgrade import upgrade
