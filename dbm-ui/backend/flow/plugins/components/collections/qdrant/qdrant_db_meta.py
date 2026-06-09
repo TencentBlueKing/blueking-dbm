@@ -15,6 +15,7 @@ from typing import List
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service
 
+import backend.flow.utils.qdrant.qdrant_context_dataclass as flow_context
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.qdrant.qdrant_db_meta import QdrantDBMeta
 
@@ -27,8 +28,14 @@ class QdrantDBMetaService(BaseService):
     """
 
     def _execute(self, data, parent_data):
+        kwargs = data.get_one_of_inputs("kwargs")
         global_data = data.get_one_of_inputs("global_data")
         trans_data = data.get_one_of_inputs("trans_data")
+
+        if trans_data is None or trans_data == "${trans_data}":
+            # 表示没有加载上下文内容，则在此添加
+            trans_data = getattr(flow_context, kwargs["set_trans_data_dataclass"])()
+
         global_data["region"] = trans_data.region_code
         global_data["domain"] = trans_data.domain
         qdrant_meta = QdrantDBMeta(ticket_data=global_data)
