@@ -29,7 +29,7 @@ class K8sQdrantRestartFlow(K8sQdrantBaseFlow):
 
     def deploy_qdrant_flow(self):
         """
-        部署qdrant集群
+        重启qdrant集群
         """
         # Builder 传参 为封装好角色IP的数据结构
         qdrant_pipeline = Builder(root_id=self.root_id, data=self.data)

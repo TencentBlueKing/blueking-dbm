@@ -10,5 +10,6 @@ specific language governing permissions and limitations under the License.
 """
 
 from .create import create
+from .delete import delete
 from .disable import disable
 from .enable import enable
