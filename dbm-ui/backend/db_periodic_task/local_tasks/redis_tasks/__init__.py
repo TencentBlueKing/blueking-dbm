@@ -13,5 +13,6 @@ from .task import (  # noqa: F401
     redis_backend_data_skew_check_task,
     redis_backend_load_skew_check_task,
     redis_cluster_memory_growth_check_task,
+    redis_conf_check_task,
     redis_exporter_check_task,
 )
