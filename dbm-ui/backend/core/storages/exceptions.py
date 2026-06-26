@@ -37,3 +37,8 @@ class FilesRegisterFileSourceError(CoreBaseException):
 class FilesTransferError(CoreBaseException):
     MESSAGE = _("文件传输失败")
     ERROR_CODE = 4
+
+
+class StagingFileError(CoreBaseException):
+    MESSAGE = _("暂存区文件异常")
+    ERROR_CODE = 5
