@@ -23,6 +23,8 @@ from . import (
     riak,
     sqlserverha,
     sqlserversingle,
+    surrealdbha,
+    surrealdbsingle,
     tendbha,
     tendbsingle,
     tendiscache,
