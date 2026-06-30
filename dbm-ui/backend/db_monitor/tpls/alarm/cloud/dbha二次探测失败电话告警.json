@@ -237,7 +237,8 @@
       "DBM",
       "DBM_CLOUD",
       "DBM_DBHA",
-      "DBM_NEED_DISPATCH"
+      "DBM_NEED_DISPATCH",
+      "NO_MONITOR_TARGET"
     ],
     "app": "",
     "path": "",
