@@ -13,7 +13,7 @@ import logging
 from django.utils.translation import gettext as _
 from rest_framework.response import Response
 
-from backend.flow.engine.controller.surrealdb_single import SurrealDBSingleController
+from backend.flow.engine.controller.surrealdb import SurrealDBController
 from backend.flow.views.base import FlowTestView
 from backend.utils.basic import generate_root_id
 
@@ -22,7 +22,7 @@ logger = logging.getLogger("root")
 
 class InstallSurrealDBSingleSceneApiView(FlowTestView):
     """
-    api: /apis/v1/flow/scene/install_surrealdb_single
+    api: /apis/v1/flow/scene/install_k8s_surrealdb_single
     params:
     {
         "bk_biz_id": 2005000002,
@@ -56,5 +56,5 @@ class InstallSurrealDBSingleSceneApiView(FlowTestView):
 
         root_id = generate_root_id()
         logger.info("define root_id: {}".format(root_id))
-        SurrealDBSingleController(root_id=root_id, ticket_data=request.data).surrealdb_apply_scene()
+        SurrealDBController(root_id=root_id, ticket_data=request.data).surrealdb_single_apply_scene()
         return Response({"root_id": root_id})
