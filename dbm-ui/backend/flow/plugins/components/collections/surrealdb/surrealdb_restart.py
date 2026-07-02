@@ -12,53 +12,31 @@ specific language governing permissions and limitations under the License.
 import logging.config
 from typing import List
 
-from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service
 
 from backend.components import KubernetesApi
 from backend.flow.plugins.components.collections.common.base_service import BaseService
+from backend.flow.plugins.components.collections.surrealdb.utils import fetch_cluster_detail
 
 logger = logging.getLogger("flow")
 
 
 class RestartSurrealDBService(BaseService):
     """
-    调用dbs创建接口重启 surrealdb 集群
+    调用dbs接口重启 surrealdb 集群
     """
 
     def _execute(self, data, parent_data) -> bool:
         global_data = data.get_one_of_inputs("global_data")
-
-        cluster_id = global_data["cluster_id"]
-        cluster_detail = KubernetesApi.cluster_detail({"cluster_id": cluster_id}, use_admin=True)
-        if not cluster_detail or not isinstance(cluster_detail, dict):
-            self.log_error(_("集群 {} 不存在, 请检查集群是否存在").format(cluster_id))
-            return False
-
-        # 防御性校验必需字段, 避免 API 返回结构不完整时抛出 KeyError
-        k8s_cluster_config = cluster_detail.get("k8sClusterConfig") or {}
-        k8s_cluster_name = k8s_cluster_config.get("clusterName")
-        namespace = cluster_detail.get("namespace")
-        cluster_name = cluster_detail.get("clusterName")
-
-        missing_fields = [
-            name
-            for name, value in [
-                ("k8sClusterConfig.clusterName", k8s_cluster_name),
-                ("namespace", namespace),
-                ("clusterName", cluster_name),
-            ]
-            if not value
-        ]
-        if missing_fields:
-            self.log_error(_("集群 {} 详情信息不完整, 缺失字段: {}").format(cluster_id, ", ".join(missing_fields)))
+        cluster_detail = fetch_cluster_detail(self, global_data["cluster_id"])
+        if cluster_detail is None:
             return False
 
         params = {
-            "k8sClusterName": k8s_cluster_name,
-            "namespace": namespace,
-            "clusterName": cluster_name,
+            "k8sClusterName": cluster_detail["k8sClusterConfig"]["clusterName"],
+            "namespace": cluster_detail["namespace"],
+            "clusterName": cluster_detail["clusterName"],
             "async_to_dbm": False,
             "bk_username": global_data["created_by"],
         }
