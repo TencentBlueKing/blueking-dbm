@@ -29,9 +29,11 @@ import (
 	"encoding/hex"
 )
 
-// Named-event layout: Local\dbha-probe-<first16hex(sha1(key))><suffix>.
+// Named-event layout: Global\dbha-probe-<first16hex(sha1(key))><suffix>.
+// Global\ is required so a Session-0 SYSTEM-owned probe can be stopped from an
+// interactive user session (Local\ is per-session and would make stop miss).
 const (
-	eventNamePrefix   = `Local\dbha-probe-`
+	eventNamePrefix   = `Global\dbha-probe-`
 	stopEventSuffix   = "-stop"
 	reloadEventSuffix = "-reload"
 )
