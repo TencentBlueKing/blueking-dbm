@@ -63,7 +63,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "Host cpu",
+          "description": "Host CPU usage of MongoDB instance machines.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -110,8 +110,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -157,53 +156,14 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_bk_target_ip",
-              "query_configs": [
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "instance_role",
-                    "bk_target_ip",
-                    "instance_port"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "avg_without_time",
-                  "metric_field": "usage",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.cpu_summary",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "eq",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "query_configs": [],
               "refId": "A",
-              "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:cpu_summary:usage{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"})",
+              "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:cpu_summary:usage{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
               "step": "1m",
               "type": "range"
             }
           ],
-          "title": "Cpu",
+          "title": "CPU",
           "type": "timeseries"
         },
         {
@@ -211,7 +171,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "bkmonitor:dbm_system:mem:pct_used",
+          "description": "Host memory used percent.\nbkmonitor:dbm_system:mem:pct_used",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -257,8 +217,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -308,53 +267,14 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_bk_target_ip",
-              "query_configs": [
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "instance_role",
-                    "bk_target_ip",
-                    "instance_port"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "avg_without_time",
-                  "metric_field": "usage",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.cpu_summary",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "eq",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "query_configs": [],
               "refId": "A",
-              "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:mem:pct_used{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"})",
+              "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:mem:pct_used{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
               "step": "1m",
               "type": "range"
             }
           ],
-          "title": "memory usage",
+          "title": "Memory Usage",
           "type": "timeseries"
         },
         {
@@ -362,7 +282,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "shardsvr DiskUsed% 主机磁盘使用率",
+          "description": "Host disk used percent by mount point.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -402,16 +322,16 @@
               },
               "decimals": 1,
               "mappings": [],
+              "max": 100,
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
-              "unit": "short"
+              "unit": "percent"
             },
             "overrides": []
           },
@@ -456,51 +376,14 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_ip $tag_mount_point",
-              "query_configs": [
-                {
-                  "alias": "$tag_ip",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "in_use",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.disk",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "eq",
-                      "value": [
-                        "proxy"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "query_configs": [],
               "refId": "A",
               "source": "bkmonitor:dbm_system:disk:in_use{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}",
               "step": "1m",
               "type": "range"
             }
           ],
-          "title": "shardsvr DiskUsed%",
+          "title": "Disk Used %",
           "type": "timeseries"
         },
         {
@@ -508,7 +391,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "流量使用率：每核分配48M或96MB(<=2core)\n包量使用率：每核分配9w或15w(<=2core)\n适用于大部分腾讯云cvm",
+          "description": "NIC utilization vs per-core bandwidth baseline (Tencent CVM: 48MB/core, or 96MB if <=2 cores; packet budget 9w/15w).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -552,8 +435,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -610,241 +492,7 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_ip 流量",
-              "query_configs": [
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": false,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_recv",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "eq",
-                      "value": [
-                        "proxy"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_sent",
-                  "refId": "b",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "c",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "d",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_recv",
-                  "refId": "e",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_sent",
-                  "refId": "f",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "g",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "h",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                }
-              ],
+              "query_configs": [],
               "refId": "A",
               "source": " # 1. 计算分子：(网络接收速率 + 网络发送速率) * 100\n (\n    (\n      max by(ip, bk_target_cloud_id,instance_role) (max_over_time(bkmonitor:dbm_system:net:speed_recv{cluster_domain=\"$cluster_domain\", device_name=\"eth1\", instance_role=~\"$instance_role\"}[1m]))\n      +\n      max by(ip, bk_target_cloud_id,instance_role) (max_over_time(bkmonitor:dbm_system:net:speed_sent{cluster_domain=\"$cluster_domain\", device_name=\"eth1\", instance_role=~\"$instance_role\"}[1m]))\n    ) * 100\n  )\n  /\n  # 2. 计算分母：(去重后的核心数 * 对应基准带宽)\n  (\n    # 逻辑 A：核心数 <= 2，用 96M 基准\n    (\n      count by(ip, bk_target_cloud_id,instance_role) (group by(ip, bk_target_cloud_id, device_name,instance_role) (bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\", instance_role=~\"$instance_role\"})) <= 2\n    ) * (96 * 1024 * 1024)\n    or\n    # 逻辑 B：核心数 > 2，用 48M 基准\n    (\n      count by(ip, bk_target_cloud_id,instance_role) (group by(ip, bk_target_cloud_id, device_name,instance_role) (bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\", instance_role=~\"$instance_role\"})) > 2\n    ) * (48 * 1024 * 1024)\n  )",
               "step": "1m",
@@ -870,242 +518,8 @@
               "host": [],
               "mode": "code",
               "module": [],
-              "promqlAlias": "$tag_instance_role $tag_ip 流量",
-              "query_configs": [
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": false,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_recv",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "eq",
-                      "value": [
-                        "proxy"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_sent",
-                  "refId": "b",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "c",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "d",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_recv",
-                  "refId": "e",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "MAX",
-                  "metric_field": "speed_sent",
-                  "refId": "f",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "device_name",
-                      "method": "eq",
-                      "value": [
-                        "eth1"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "g",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                },
-                {
-                  "alias": "",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "bk_target_cloud_id"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "COUNT",
-                  "metric_field": "usage",
-                  "refId": "h",
-                  "result_table_id": "dbm_system.cpu_detail",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": []
-                }
-              ],
+              "promqlAlias": "$tag_instance_role $tag_ip 包量",
+              "query_configs": [],
               "refId": "B",
               "source": "(\n  100 * (\n    max by(ip, bk_target_cloud_id, instance_role) (\n        bkmonitor:dbm_system:net:speed_packets_recv{\n          cluster_domain=\"$cluster_domain\",\n          device_name=\"eth1\",\n          instance_role=~\"$instance_role\"\n        }\n\n    ) +\n    max by(ip, bk_target_cloud_id, instance_role) (\n        bkmonitor:dbm_system:net:speed_packets_sent{\n          cluster_domain=\"$cluster_domain\",\n          device_name=\"eth1\",\n          instance_role=~\"$instance_role\"\n        }\n\n    )\n  ) /  (96 * 1024 * 1024)  /\n  sum by(ip, bk_target_cloud_id, instance_role) (\n       bkmonitor:dbm_system:cpu_detail:usage{\n        cluster_domain=\"$cluster_domain\",\n        instance_role=~\"$instance_role\"\n      }\n  )   and\n    sum by(ip, bk_target_cloud_id, instance_role) (\n        bkmonitor:dbm_system:cpu_detail:usage{\n          cluster_domain=\"$cluster_domain\",\n          instance_role=~\"$instance_role\"\n        }\n    ) <= 2\n   or\n  (\n    100 * (\n      max by(ip, bk_target_cloud_id, instance_role) (\n          bkmonitor:dbm_system:net:speed_packets_recv{\n            cluster_domain=\"$cluster_domain\",\n            device_name=\"eth1\",\n            instance_role=~\"$instance_role\"\n          }\n      ) +\n      max by(ip, bk_target_cloud_id, instance_role) (\n          bkmonitor:dbm_system:net:speed_packets_sent{\n            cluster_domain=\"$cluster_domain\",\n            device_name=\"eth1\",\n            instance_role=~\"$instance_role\"\n          }\n      )\n    ) / (48 * 1024 * 1024)/\n    sum by(ip, bk_target_cloud_id, instance_role) (\n         bkmonitor:dbm_system:cpu_detail:usage{\n          cluster_domain=\"$cluster_domain\",\n          instance_role=~\"$instance_role\"\n        }\n    )  and\n\n    sum by(ip, bk_target_cloud_id, instance_role) (\n        bkmonitor:dbm_system:cpu_detail:usage{\n          cluster_domain=\"$cluster_domain\",\n          instance_role=~\"$instance_role\"\n        }\n    ) > 2\n  )\n)",
               "step": "1m",
@@ -1120,7 +534,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "shardsvr 磁盘读写速率",
+          "description": "Host disk read/write throughput (KB/s).",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -1164,8 +578,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -1213,49 +626,12 @@
               "format": "time_series",
               "hide": false,
               "host": [],
-              "mode": "ui",
+              "mode": "code",
               "module": [],
-              "promqlAlias": "$tag_ip",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip  write",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "wkb_s",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.io",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "promqlAlias": "$tag_instance_role $tag_ip write",
+              "query_configs": [],
               "refId": "A",
-              "source": "max by(ip) (max_over_time(bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\"}[1m]))",
+              "source": "max by (ip, instance_role) (max_over_time(bkmonitor:dbm_system:io:wkb_s{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[1m]))",
               "step": "1m",
               "type": "range"
             },
@@ -1270,54 +646,17 @@
               "format": "time_series",
               "hide": false,
               "host": [],
-              "mode": "ui",
+              "mode": "code",
               "module": [],
-              "promqlAlias": "$tag_ip",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip read",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "rkb_s",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.io",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "promqlAlias": "$tag_instance_role $tag_ip read",
+              "query_configs": [],
               "refId": "B",
-              "source": "max by(ip) (max_over_time(bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\"}[1m]))",
+              "source": "max by (ip, instance_role) (max_over_time(bkmonitor:dbm_system:io:rkb_s{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[1m]))",
               "step": "1m",
               "type": "range"
             }
           ],
-          "title": "shardsvr disk read/write ",
+          "title": "Disk Read/Write",
           "type": "timeseries"
         },
         {
@@ -1325,7 +664,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "主机流量",
+          "description": "Host network receive/transmit throughput.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -1369,8 +708,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -1416,50 +754,12 @@
               "expressionList": [],
               "format": "time_series",
               "host": [],
-              "mode": "ui",
+              "mode": "code",
               "module": [],
-              "promqlAlias": "$tag_ip",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip  out",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "instance_role"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "speed_sent",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "promqlAlias": "$tag_instance_role $tag_ip out",
+              "query_configs": [],
               "refId": "A",
-              "source": "max by(ip) (max_over_time(bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\"}[1m]))",
+              "source": "max by (ip, instance_role) (max_over_time(bkmonitor:dbm_system:net:speed_sent{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[1m]))",
               "step": "1m",
               "type": "range"
             },
@@ -1474,50 +774,12 @@
               "format": "time_series",
               "hide": false,
               "host": [],
-              "mode": "ui",
+              "mode": "code",
               "module": [],
-              "promqlAlias": "$tag_ip",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip  in",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "instance_role"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "speed_recv",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "promqlAlias": "$tag_instance_role $tag_ip in",
+              "query_configs": [],
               "refId": "B",
-              "source": "max by(ip) (max_over_time(bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\"}[1m]))",
+              "source": "max by (ip, instance_role) (max_over_time(bkmonitor:dbm_system:net:speed_recv{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[1m]))",
               "step": "1m",
               "type": "range"
             }
@@ -1530,7 +792,7 @@
             "type": "bkmonitor-timeseries-datasource",
             "uid": "${DS_蓝鲸监控_- 指标数据}"
           },
-          "description": "主机包量",
+          "description": "Host network receive/transmit packet rate.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -1574,8 +836,7 @@
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
-                    "value": null
+                    "color": "green"
                   }
                 ]
               },
@@ -1624,44 +885,7 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_ip  out",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip  out",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "instance_role"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "speed_packets_sent",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "time_field": "",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "query_configs": [],
               "refId": "A",
               "source": "max by (ip, instance_role) (bkmonitor:dbm_system:net:speed_packets_sent{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
               "step": "1m",
@@ -1681,45 +905,7 @@
               "mode": "code",
               "module": [],
               "promqlAlias": "$tag_instance_role $tag_ip  in",
-              "query_configs": [
-                {
-                  "alias": "$tag_instance_role $tag_ip  in",
-                  "data_source_label": "bk_monitor",
-                  "data_type_label": "time_series",
-                  "display": true,
-                  "filter_dict": {},
-                  "functions": [],
-                  "group_by": [
-                    "ip",
-                    "instance_role"
-                  ],
-                  "interval": 60,
-                  "interval_unit": "s",
-                  "method": "max_without_time",
-                  "metric_field": "speed_recv",
-                  "refId": "a",
-                  "result_table_id": "dbm_system.net",
-                  "result_table_label": "os",
-                  "time_field": "time",
-                  "where": [
-                    {
-                      "key": "cluster_domain",
-                      "method": "eq",
-                      "value": [
-                        "$cluster_domain"
-                      ]
-                    },
-                    {
-                      "condition": "and",
-                      "key": "instance_role",
-                      "method": "reg",
-                      "value": [
-                        "$instance_role"
-                      ]
-                    }
-                  ]
-                }
-              ],
+              "query_configs": [],
               "refId": "B",
               "source": "max by (ip, instance_role) (bkmonitor:dbm_system:net:speed_packets_recv{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
               "step": "1m",
@@ -1764,7 +950,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Version",
+      "description": "MongoDB version label from exporter.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1808,9 +994,6 @@
           "values": true
         },
         "showPercentChange": false,
-        "text": {
-          "valueSize": 18
-        },
         "textMode": "name",
         "wideLayout": true
       },
@@ -1829,35 +1012,7 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_mongodb",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [],
-              "interval": "auto",
-              "interval_unit": "s",
-              "method": "MAX",
-              "metric_field": "mongodb_mongod_version_info",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_doamin"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
           "source": "topk(1,max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_version_info{cluster_domain=\"$cluster_domain\"} ) by (mongodb) or max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_version_info{cluster_domain=\"$cluster_domain\"} ) by (mongodb) )",
           "step": "1m",
@@ -1873,7 +1028,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows the storage engine used on the instance",
+      "description": "Storage engine in use on the instance.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1954,7 +1109,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows the number of members in the replica set",
+      "description": "Configured replica set member count.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2034,7 +1189,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows the number of members in the replica set",
+      "description": "Number of members with mongodb_up == 1.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2106,7 +1261,7 @@
           "type": "range"
         }
       ],
-      "title": "Up Member",
+      "title": "Up Members",
       "type": "stat"
     },
     {
@@ -2114,7 +1269,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_member_replication_lag)",
+      "description": "Max replication lag across replica set members.\nver >= 3.6",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2196,7 +1351,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_member_replication_lag)",
+      "description": "Oplog time window (latest-earliest optime, fallback head-tail timestamps).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2264,7 +1419,7 @@
           "promqlAlias": "",
           "query_configs": [],
           "refId": "A",
-          "source": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_oplog_latestOptime{cluster_domain=\"$cluster_domain\"} - bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_oplog_earliestOptime{cluster_domain=\"$cluster_domain\"} )  ",
+          "source": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_oplog_latestOptime{cluster_domain=\"$cluster_domain\"} - bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_oplog_earliestOptime{cluster_domain=\"$cluster_domain\"})\nor\nmax(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_oplog_head_timestamp{cluster_domain=\"$cluster_domain\"} - bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_oplog_tail_timestamp{cluster_domain=\"$cluster_domain\"})",
           "step": "1m",
           "type": "instant"
         }
@@ -2278,7 +1433,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows how long ago the last election occurred",
+      "description": "Time since the last replica set election.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2360,7 +1515,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "实例所在硬件的cpu核数和内存。要注意有时候是和别的mongo共用主机\n ",
+      "description": "Host CPU cores and memory for each instance. May share the host with other MongoDB processes.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2501,6 +1656,139 @@
                 "value": 155
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value #C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "disk_total"
+              },
+              {
+                "id": "unit",
+                "value": "kbytes"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.align"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "disk_total"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value #D"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "disk_used"
+              },
+              {
+                "id": "unit",
+                "value": "kbytes"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "custom.align"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "disk_used"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value #E"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "disk_used%"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 70
+                    },
+                    {
+                      "color": "red",
+                      "value": 85
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.align"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "disk_used%"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
           }
         ]
       },
@@ -2546,34 +1834,7 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [],
-              "interval": "auto",
-              "interval_unit": "s",
-              "method": "count_without_time",
-              "metric_field": "usage",
-              "refId": "a",
-              "result_table_id": "dbm_system.cpu_detail",
-              "result_table_label": "os",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
           "source": "count(bkmonitor:dbm_system:cpu_detail:usage{cluster_domain=\"$cluster_domain\"}) by (bk_target_ip,instance_role,instance_port)",
           "step": "1m",
@@ -2592,44 +1853,74 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [
-                "bk_target_ip",
-                "instance_role"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "count_without_time",
-              "metric_field": "total",
-              "refId": "a",
-              "result_table_id": "dbm_system.mem",
-              "result_table_label": "os",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "B",
           "source": "sum by (bk_target_ip,instance_role,instance_port) (bkmonitor:dbm_system:mem:total{cluster_domain=\"$cluster_domain\"})   ",
           "step": "1m",
           "type": "instant"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "table",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [],
+          "refId": "C",
+          "source": "max by (bk_target_ip, instance_role, instance_port) (\n  label_replace(\n    custom:dbm_report_channel:mongo_datadir_disk_total_kb{cluster_domain=\"$cluster_domain\"},\n    \"instance_port\", \"$1\", \"port\", \"(.*)\"\n  )\n)",
+          "step": "1m",
+          "type": "instant"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "table",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [],
+          "refId": "D",
+          "source": "max by (bk_target_ip, instance_role, instance_port) (\n  label_replace(\n    custom:dbm_report_channel:mongo_datadir_disk_used_kb{cluster_domain=\"$cluster_domain\"},\n    \"instance_port\", \"$1\", \"port\", \"(.*)\"\n  )\n)",
+          "step": "1m",
+          "type": "instant"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "table",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [],
+          "refId": "E",
+          "source": "100 *\nmax by (bk_target_ip, instance_role, instance_port) (\n  label_replace(\n    custom:dbm_report_channel:mongo_datadir_disk_used_kb{cluster_domain=\"$cluster_domain\"},\n    \"instance_port\", \"$1\", \"port\", \"(.*)\"\n  )\n)\n/\nmax by (bk_target_ip, instance_role, instance_port) (\n  label_replace(\n    custom:dbm_report_channel:mongo_datadir_disk_total_kb{cluster_domain=\"$cluster_domain\"},\n    \"instance_port\", \"$1\", \"port\", \"(.*)\"\n  )\n)",
+          "step": "1m",
+          "type": "instant"
         }
       ],
-      "title": "Cpu and Memory",
+      "title": "CPU and Memory",
       "transformations": [
         {
           "id": "merge",
@@ -2645,7 +1936,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Host cpu",
+      "description": "Host CPU usage of selected instance roles.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2716,53 +2007,185 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role $tag_bk_target_ip",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [
-                "instance_role",
-                "bk_target_ip",
-                "instance_port"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "avg_without_time",
-              "metric_field": "usage",
-              "refId": "a",
-              "result_table_id": "dbm_system.cpu_summary",
-              "result_table_label": "os",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                },
-                {
-                  "condition": "and",
-                  "key": "instance_role",
-                  "method": "eq",
-                  "value": [
-                    "$instance_role"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
-          "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:cpu_summary:usage{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"})",
+          "source": "avg by (instance_role, bk_target_ip, instance_port) (bkmonitor:dbm_system:cpu_summary:usage{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
           "step": "1m",
           "type": "range"
         }
       ],
-      "title": "cpu",
+      "title": "CPU",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Minimum process uptime across members; a drop usually means a recent restart.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 5
+      },
+      "hideTimeOverride": true,
+      "id": 418,
+      "interval": "1m",
+      "maxDataPoints": 100,
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [],
+          "refId": "A",
+          "source": "min(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_instance_uptime_seconds{cluster_domain=\"$cluster_domain\"})\nor\nmin(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_instance_uptime_seconds{cluster_domain=\"$cluster_domain\"})\nor\nmin(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_uptime{cluster_domain=\"$cluster_domain\"})",
+          "step": "1m",
+          "type": "instant"
+        }
+      ],
+      "timeFrom": "1m",
+      "title": "Uptime",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Current max data-dir disk used% across members, excluding backup.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 5
+      },
+      "hideTimeOverride": true,
+      "id": 421,
+      "interval": "1m",
+      "maxDataPoints": 100,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [],
+          "refId": "A",
+          "source": "max(\n  100 *\n  max by (instance, instance_role) (\n    custom:dbm_report_channel:mongo_datadir_disk_used_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"}\n  )\n  /\n  max by (instance, instance_role) (\n    custom:dbm_report_channel:mongo_datadir_disk_total_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"}\n  )\n)",
+          "step": "1m",
+          "type": "instant"
+        }
+      ],
+      "timeFrom": "1m",
+      "title": "Max Data Dir Used%",
       "type": "stat"
     },
     {
@@ -2774,8 +2197,7 @@
         "y": 10
       },
       "id": 325,
-      "panels": [],
-      "title": "QPS && CONN",
+      "title": "Workload",
       "type": "row"
     },
     {
@@ -2783,7 +2205,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "",
+      "description": "Aggregate op counters by type for the replica set.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2886,7 +2308,7 @@
           "promqlAlias": "$tag_type",
           "query_configs": [],
           "refId": "B",
-          "source": "sum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m]) ) by (type)\nor \nsum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_total{cluster_domain=\"$cluster_domain\",cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m])) by (type)",
+          "source": "sum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]) ) by (type)\nor \nsum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_total{cluster_domain=\"$cluster_domain\",cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m])) by (type)",
           "step": "1m",
           "type": "range"
         }
@@ -2899,7 +2321,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "",
+      "description": "Current client connections per member (legend PRI/SEC from rs_state).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2999,15 +2421,15 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "connection $tag_instance_role",
+          "promqlAlias": "$tag_instance_role $tag_rs_state connection",
           "query_configs": [],
           "refId": "A",
-          "source": "max by (instance,instance_role) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_connections{cluster_domain=\"$cluster_domain\",state=\"current\",instance_role=~\"$instance_role\"}) or max by (instance,instance_role) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_connections{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",state=\"current\"})",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_connections{cluster_domain=\"$cluster_domain\",state=\"current\",instance_role=~\"$instance_role\"})\n            or\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_connections{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",state=\"current\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "1m",
           "type": "range"
         }
       ],
-      "title": "connection",
+      "title": "Connections",
       "type": "timeseries"
     },
     {
@@ -3015,7 +2437,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Operations suffix 1表示primary 2表示secondary",
+      "description": "Per-member op counters by type; legend uses PRI/SEC from rs_state.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3122,58 +2544,10 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "$tag_instance_role $tag_type $tag_rs_state",
-          "query_configs": [
-            {
-              "alias": "$tag_type",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [
-                {
-                  "id": "irate",
-                  "params": [
-                    {
-                      "id": "window",
-                      "value": "2m"
-                    }
-                  ]
-                }
-              ],
-              "group_by": [
-                "type"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "SUM",
-              "metric_field": "mongodb_mongod_op_counters_total",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                },
-                {
-                  "condition": "and",
-                  "key": "instance_role",
-                  "method": "eq",
-                  "value": [
-                    "$instance_role"
-                  ]
-                }
-              ]
-            }
-          ],
+          "promqlAlias": "$tag_instance_role $tag_rs_state $tag_type",
+          "query_configs": [],
           "refId": "B",
-          "source": "sum by (type,instance_role,rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m])) \nor \nsum by (type,instance_role,rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m]))",
+          "source": "label_replace(\n    label_replace(\n        (\n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_total{cluster_domain=\"$cluster_domain\", instance_role=~\"$instance_role\"}[2m]))\n            or \n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_total{cluster_domain=\"$cluster_domain\", instance_role=~\"$instance_role\"}[2m]))\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "1m",
           "type": "range"
         }
@@ -3186,7 +2560,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "",
+      "description": "Per-member replication op counters by type; legend uses PRI/SEC from rs_state.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3287,15 +2661,15 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "repl-$tag_type $tag_instance_role",
+          "promqlAlias": "$tag_instance_role $tag_rs_state $tag_type",
           "query_configs": [],
           "refId": "B",
-          "source": "irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_repl_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m])  \nor \nirate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_repl_total{cluster_domain=\"$cluster_domain\",cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role$\"}[2m])  ",
+          "source": "label_replace(\n    label_replace(\n        (\n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_counters_repl_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n            or\n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_op_counters_repl_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "1m",
           "type": "range"
         }
       ],
-      "title": "Member Replication  Operations",
+      "title": "Member Replication Operations",
       "type": "timeseries"
     },
     {
@@ -3303,7 +2677,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "",
+      "description": "Oplog apply operations rate on members.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3350,7 +2724,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -3402,7 +2777,7 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "Apply $tag_instance_role",
+          "promqlAlias": "$tag_instance_role Apply",
           "query_configs": [],
           "refId": "B",
           "source": "irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_repl_apply_ops_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m])",
@@ -3410,7 +2785,7 @@
           "type": "range"
         }
       ],
-      "title": "oplog Operations",
+      "title": "Oplog Operations",
       "type": "timeseries"
     },
     {
@@ -3418,7 +2793,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "mongodb_mongod_replset_my_state",
+      "description": "Replica set member state code (value mappings: PRIMARY/SECONDARY/...).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3460,13 +2835,60 @@
           },
           "decimals": 0,
           "links": [],
-          "mappings": [],
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "STARTUP"
+                },
+                "1": {
+                  "index": 1,
+                  "text": "PRIMARY"
+                },
+                "10": {
+                  "index": 9,
+                  "text": "REMOVED"
+                },
+                "2": {
+                  "index": 2,
+                  "text": "SECONDARY"
+                },
+                "3": {
+                  "index": 3,
+                  "text": "RECOVERING"
+                },
+                "5": {
+                  "index": 4,
+                  "text": "STARTUP2"
+                },
+                "6": {
+                  "index": 5,
+                  "text": "UNKNOWN"
+                },
+                "7": {
+                  "index": 6,
+                  "text": "ARBITER"
+                },
+                "8": {
+                  "index": 7,
+                  "text": "DOWN"
+                },
+                "9": {
+                  "index": 8,
+                  "text": "ROLLBACK"
+                }
+              },
+              "type": "value"
+            }
+          ],
           "min": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               }
             ]
           },
@@ -3485,16 +2907,14 @@
       "options": {
         "legend": {
           "calcs": [
-            "lastNotNull",
-            "max",
-            "changeCount"
+            "lastNotNull"
           ],
           "displayMode": "table",
           "placement": "right",
           "showLegend": true,
-          "sortBy": "Max",
-          "sortDesc": true,
-          "width": 350
+          "width": 350,
+          "sortBy": "Last *",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
@@ -3523,55 +2943,7 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role",
-          "query_configs": [
-            {
-              "alias": "$tag_type",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [
-                {
-                  "id": "irate",
-                  "params": [
-                    {
-                      "id": "window",
-                      "value": "2m"
-                    }
-                  ]
-                }
-              ],
-              "group_by": [
-                "type"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "SUM",
-              "metric_field": "mongodb_mongod_op_counters_total",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                },
-                {
-                  "condition": "and",
-                  "key": "instance_role",
-                  "method": "eq",
-                  "value": [
-                    "$instance_role"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "B",
           "source": "bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_my_state{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}",
           "step": "1m",
@@ -3598,55 +2970,7 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role changes",
-          "query_configs": [
-            {
-              "alias": "$tag_type",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [
-                {
-                  "id": "irate",
-                  "params": [
-                    {
-                      "id": "window",
-                      "value": "2m"
-                    }
-                  ]
-                }
-              ],
-              "group_by": [
-                "type"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "SUM",
-              "metric_field": "mongodb_mongod_op_counters_total",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                },
-                {
-                  "condition": "and",
-                  "key": "instance_role",
-                  "method": "eq",
-                  "value": [
-                    "$instance_role"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
           "source": "changes(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_my_state{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m])",
           "step": "1m",
@@ -3661,7 +2985,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows the time range in the oplog and the oldest backed up operation.",
+      "description": "Oplog recoverable time range (head to tail timestamps).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3707,7 +3031,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -3795,7 +3120,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "",
+      "description": "New connections created over the last 2 minutes.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3841,7 +3166,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -3902,7 +3228,7 @@
           "type": "range"
         }
       ],
-      "title": "new connection Created[2m]",
+      "title": "New Connections",
       "type": "timeseries"
     },
     {
@@ -3910,7 +3236,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "Shows the delay between an operation occurring on the primary and that same operation getting applied on the selected member",
+      "description": "Replication lag from primary to each non-self member.\nver >= 3.6",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -3956,7 +3282,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -3979,9 +3306,8 @@
       "options": {
         "legend": {
           "calcs": [
-            "mean",
             "max",
-            "min"
+            "lastNotNull"
           ],
           "displayMode": "table",
           "placement": "right",
@@ -4010,10 +3336,10 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "$tag_instance_role",
+          "promqlAlias": "$tag_name $tag_state",
           "query_configs": [],
           "refId": "A",
-          "source": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_member_replication_lag{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}) by (instance_role)",
+          "source": "max(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_replset_member_replication_lag{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",self=\"0\"}) by (state,name)",
           "step": "1m",
           "type": "range"
         }
@@ -4026,7 +3352,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "du  -s  {datadir}，数据会有10分钟的延迟",
+      "description": "Data directory size (du-like); metric can lag up to ~10 minutes.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4073,7 +3399,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -4133,7 +3460,981 @@
           "type": "range"
         }
       ],
-      "title": "dataSize",
+      "title": "Data Size",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Assert rate by type; watch user/warning spikes.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 51
+      },
+      "id": 410,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state $tag_type",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_asserts_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n            or\n            sum by (type, instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_asserts_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Asserts",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Open cursors by state (total/pinned/noTimeout).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 51
+      },
+      "id": 411,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state $tag_state",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (state, instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_cursor_open{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n            or\n            max by (state, instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_metrics_cursor_open{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Open Cursors",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Secondary apply buffer count and size bytes; backlog signal.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*bytes.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 59
+      },
+      "id": 414,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state count",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_repl_buffer_count{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state bytes",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_repl_buffer_size_bytes{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Repl Apply Buffer",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Secondary oplog pull / repl network ops rate.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 59
+      },
+      "id": 415,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            sum by (instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_repl_network_ops_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n            or\n            sum by (instance_role, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_metrics_repl_network_ops_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Repl Network Ops",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Process memory resident and virtual (MB), vs host Memory Usage.\nver >= 3.6",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "decmbytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 67
+      },
+      "id": 416,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance resident",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_mem_resident{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n            or\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_sys_memory_usage_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance virtual",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_mem_virtual{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Mongo Mem resident/virtual",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Multi-document transactions currently active and open.\nver >= 4.0",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 67
+      },
+      "id": 417,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state active",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_transactions_currentActive{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state open",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_transactions_currentOpen{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Transactions",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Mongo data directory disk used and total (custom:dbm_report_channel mongo_datadir_disk_*_kb). Instance-level report metric.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "kbytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 75
+      },
+      "id": 419,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance used",
+          "query_configs": [],
+          "refId": "A",
+          "source": "max by (instance, instance_role) (\n  custom:dbm_report_channel:mongo_datadir_disk_used_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}\n)",
+          "step": "1m",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance total",
+          "query_configs": [],
+          "refId": "B",
+          "source": "max by (instance, instance_role) (\n  custom:dbm_report_channel:mongo_datadir_disk_total_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}\n)",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Data Dir Disk Used/Total",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "mongo_datadir_disk_used_kb / mongo_datadir_disk_total_kb * 100",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 75
+      },
+      "id": 420,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance",
+          "query_configs": [],
+          "refId": "A",
+          "source": "100 *\nmax by (instance, instance_role) (\n  custom:dbm_report_channel:mongo_datadir_disk_used_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}\n)\n/\nmax by (instance, instance_role) (\n  custom:dbm_report_channel:mongo_datadir_disk_total_kb{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}\n)",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Data Dir Disk Used%",
       "type": "timeseries"
     },
     {
@@ -4142,11 +4443,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 83
       },
       "id": 390,
       "panels": [],
-      "title": "WritedTiger",
+      "title": "WiredTiger",
       "type": "row"
     },
     {
@@ -4154,7 +4455,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "mongodb_mongod_global_lock_current_queue\nrequire version >=3.6",
+      "description": "Global lock current queue (not WiredTiger queue).\nver >= 3.6",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4198,7 +4499,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -4214,7 +4516,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 52
+        "y": 84
       },
       "id": 389,
       "interval": "1m",
@@ -4250,35 +4552,15 @@
           "host": [],
           "mode": "code",
           "module": [],
-          "promqlAlias": "$tag_instance_role  $tag_instance $tag_type",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [],
-              "interval": "auto",
-              "interval_unit": "s",
-              "method": "AVG",
-              "metric_field": "mongodb_mongod_global_lock_current_queue",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": []
-            }
-          ],
+          "promqlAlias": "$tag_instance_role $tag_instance $tag_type",
+          "query_configs": [],
           "refId": "A",
-          "source": "bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_global_lock_current_queue{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type!=\"total\"}",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, type, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_global_lock_current_queue{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type!=\"total\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "1m",
           "type": "range"
         }
       ],
-      "title": "WiredTiger Queue ",
+      "title": "Global Lock Queue",
       "type": "timeseries"
     },
     {
@@ -4286,7 +4568,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "mongodb_mongod_wiredtiger_session_open_sessions_total \nrequire version >=3.6",
+      "description": "WiredTiger open sessions.\nver >= 3.6",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4330,7 +4612,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -4346,7 +4629,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 52
+        "y": 84
       },
       "id": 392,
       "interval": "1m",
@@ -4384,29 +4667,9 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role $tag_instance",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [],
-              "interval": "auto",
-              "interval_unit": "s",
-              "method": "AVG",
-              "metric_field": "mongodb_mongod_global_lock_current_queue",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": []
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
-          "source": "bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_session_open_sessions_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type!=\"total\"}",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_session_open_sessions_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type!=\"total\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "1m",
           "type": "range"
         }
@@ -4419,7 +4682,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "mongodb_mongod_wiredtiger_session_open_sessions_total \n\nrequire version >=3.6",
+      "description": "WiredTiger dirty cache pages / total pages.\nver >= 3.6",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4463,7 +4726,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               },
               {
                 "color": "red",
@@ -4479,7 +4743,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 60
+        "y": 92
       },
       "id": 393,
       "interval": "1m",
@@ -4517,27 +4781,7 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role $tag_instance",
-          "query_configs": [
-            {
-              "alias": "",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [],
-              "group_by": [],
-              "interval": "auto",
-              "interval_unit": "s",
-              "method": "AVG",
-              "metric_field": "mongodb_mongod_global_lock_current_queue",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": []
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
           "source": "bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_cache_pages{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type=\"dirty\" } / ignoring(type) bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_cache_pages{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type=\"total\" }",
           "step": "1m",
@@ -4552,7 +4796,7 @@
         "type": "bkmonitor-timeseries-datasource",
         "uid": "${DS_蓝鲸监控_- 指标数据}"
       },
-      "description": "avg(irate(mongodb_mongod_metrics_query_executor_total))",
+      "description": "Query executor scanned objects rate.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4597,12 +4841,12 @@
           },
           "decimals": 1,
           "mappings": [],
-          "max": -2,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
+                "color": "green",
+                "value": null
               }
             ]
           },
@@ -4614,7 +4858,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 60
+        "y": 92
       },
       "id": 394,
       "interval": "1m",
@@ -4651,55 +4895,484 @@
           "mode": "code",
           "module": [],
           "promqlAlias": "$tag_instance_role $tag_instance $tag_state",
-          "query_configs": [
-            {
-              "alias": "$tag_instance $tag_state",
-              "data_label": "exporter_dbm_mongodb_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [
-                {
-                  "id": "irate",
-                  "params": [
-                    {
-                      "id": "window",
-                      "value": "2m"
-                    }
-                  ]
-                }
-              ],
-              "group_by": [
-                "state",
-                "instance"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "AVG",
-              "metric_field": "mongodb_mongod_metrics_query_executor_total",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mongodb_exporter.__default__",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                }
-              ]
-            }
-          ],
+          "query_configs": [],
           "refId": "A",
           "source": "avg by (state, instance,instance_role) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_metrics_query_executor_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))",
           "step": "1m",
           "type": "range"
         }
       ],
-      "title": "scan object",
+      "title": "Scan Objects",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "WiredTiger cache bytes used / cache max.\nver >= 3.6",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "max": 1,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 100
+      },
+      "id": 412,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance",
+          "query_configs": [],
+          "refId": "A",
+          "source": "max by (instance_role, instance) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_cache_bytes{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type=\"total\"})\n/\nmax by (instance_role, instance) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_cache_max_bytes{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"})",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "WT Cache Used%",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Process page fault rate.\nver >= 3.2",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 100
+      },
+      "id": 413,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_instance",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            sum by (instance_role, instance, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_extra_info_page_faults_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n            or\n            sum by (instance_role, instance, rs_state) (irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_extra_info_page_faults{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\"}[2m]))\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Page Faults",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 108
+      },
+      "id": 401,
+      "panels": [],
+      "title": "Latency",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Average operation latency (latency_total / ops_total).\nver >= 4.0",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "µs"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 109
+      },
+      "id": 399,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_type",
+          "query_configs": [],
+          "refId": "A",
+          "source": "sum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_latencies_latency_total{cluster_domain=\"$cluster_domain\",instance_role!=\"backup\"}[5m])) by (instance_role, type) / sum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_latencies_ops_total{cluster_domain=\"$cluster_domain\",instance_role!=\"backup\"}[5m])) by (instance_role, type)",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Op Latencies",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Operation latency ops rate by type.\nver >= 4.0",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 109
+      },
+      "id": 400,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_type",
+          "query_configs": [],
+          "refId": "A",
+          "source": "sum(irate(bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_op_latencies_ops_total{cluster_domain=\"$cluster_domain\",instance_role!=\"backup\"}[5m])) by (instance_role, type)",
+          "step": "1m",
+          "type": "range"
+        }
+      ],
+      "title": "Op Latency Ops",
       "type": "timeseries"
     }
   ],
@@ -4918,9 +5591,9 @@
     ]
   },
   "timezone": "browser",
-  "title": "mongoreplicaset",
+  "title": "MongoReplicaSet",
   "uid": "MongoReplicaSet",
-  "version": 97,
+  "version": 129,
   "weekStart": "",
   "__inputs": [
     {
