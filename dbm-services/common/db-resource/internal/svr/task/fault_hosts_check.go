@@ -56,8 +56,9 @@ func FaultHostCheck() (err error) {
 				continue
 			}
 			logger.Info("host %s fault info %v", hostId, item)
-			err = model.DB.Self.Table(model.TbRpDetailName()).Where(" bk_host_id = ? ",
-				hostId).Updates(map[string]interface{}{"status": model.FaultHazard, "update_time": time.Now()}).
+			err = model.DB.Self.Table(model.TbRpDetailName()).
+				Where("bk_host_id = ? and status = ?", hostId, model.Unused).
+				Updates(map[string]interface{}{"status": model.FaultHazard, "update_time": time.Now()}).
 				Error
 			if err != nil {
 				logger.Error("update machine status failed %s", err.Error())
