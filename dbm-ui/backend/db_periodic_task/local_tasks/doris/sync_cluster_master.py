@@ -26,11 +26,11 @@ logger = logging.getLogger("celery")
 @app.task
 def sync_cluster_master(bk_biz_id: int):
     cluster_type = ClusterType.Doris.value
-    logger.info("doris sync cluster master started")
+    logger.info("doris sync cluster master started, bk_biz_id=%s", bk_biz_id)
     try:
         cluster_master_stats = query_cluster_master_by_monitor(bk_biz_id)
-    except Exception as e:
-        logger.error("query_cluster_master_by_monitor error: %d -> %s", bk_biz_id, e)
+    except Exception:
+        logger.exception("query_cluster_master_by_monitor error, bk_biz_id=%s", bk_biz_id)
         return
 
     cache.set(
