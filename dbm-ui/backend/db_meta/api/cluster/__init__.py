@@ -14,6 +14,7 @@ from . import (
     es,
     hdfs,
     influxdb,
+    k8s_vm,
     kafka,
     mongocluster,
     mongorepset,
