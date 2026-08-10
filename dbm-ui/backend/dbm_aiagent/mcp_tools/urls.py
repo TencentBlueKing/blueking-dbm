@@ -19,4 +19,5 @@ urlpatterns = [
     path("mongodb/", include("backend.dbm_aiagent.mcp_tools.mongodb.urls")),
     path("kafka/", include("backend.dbm_aiagent.mcp_tools.kafka.urls")),
     path("resource/", include("backend.dbm_aiagent.mcp_tools.resource.urls")),
+    path("pulsar/", include("backend.dbm_aiagent.mcp_tools.pulsar.urls")),
 ]
