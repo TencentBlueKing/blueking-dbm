@@ -32,7 +32,7 @@ func QueryKafkaMetaWithBkDataId(sinker *Sinker, bkdata *config.BkmApiInfo) error
 	params.Add("bk_data_id", strconv.Itoa(sinker.RuntimeConfig.BkDataId))
 
 	metaApiPath := "app/metadata/get_data_id" // bkmonitorv3:metadata_get_data_id
-	urlPath, err := url.JoinPath(bkdata.BkApiUrl, metaApiPath)
+	urlPath, err := url.JoinPath(bkdata.BkmonitorApiUrl, metaApiPath)
 	if err != nil {
 		slog.Error("join api path", err)
 		return err
