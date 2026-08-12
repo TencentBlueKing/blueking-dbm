@@ -7,6 +7,28 @@ externalDatabase.dbmStats 配了 fe_http_address 说明统计库是 doris，否�
 */}}
 {{- $statsExt := (index .Values.externalDatabase "dbmStats") | default dict -}}
 {{- $statsFeHttp := $statsExt.fe_http_address | default "" -}}
+{{/*
+kafka 优先取 externalKafka（enabled 且 brokers 非空），否则回落存量的 db-event-consumer.kafka_info
+*/}}
+{{- $kafka := .Values.externalKafka | default dict -}}
+{{- $kafkaAuth := $kafka.auth | default dict -}}
+{{- $legacyKafka := $dec.kafka_info | default dict -}}
+{{- $kafkaInfo := dict
+      "brokers" $legacyKafka.brokers
+      "port" $legacyKafka.broker_port
+      "username" $legacyKafka.auth_info_username
+      "password" $legacyKafka.auth_info_password
+      "sasl_mechanisms" $legacyKafka.auth_info_sasl_mechanisms
+      "security_protocol" $legacyKafka.auth_info_security_protocol -}}
+{{- if and $kafka.enabled $kafka.brokers -}}
+{{- $kafkaInfo = dict
+      "brokers" $kafka.brokers
+      "port" $kafka.port
+      "username" $kafkaAuth.username
+      "password" $kafkaAuth.password
+      "sasl_mechanisms" $kafkaAuth.sasl_mechanisms
+      "security_protocol" $kafkaAuth.security_protocol -}}
+{{- end -}}
 
 apiVersion: v1
 kind: ConfigMap
@@ -20,13 +42,13 @@ data:
   config.yaml: |-
     kafka_info:
       cluster_config:
-        brokers: {{ index $dec "kafka_info" "brokers" }}
-        port: {{ index $dec "kafka_info" "broker_port" }}
+        brokers: {{ $kafkaInfo.brokers | default "" | quote }}
+        port: {{ $kafkaInfo.port | default 9092 }}
       auth_info:
-        username: {{ index $dec "kafka_info" "auth_info_username" }}
-        password: {{ index $dec "kafka_info" "auth_info_password" }}
-        sasl_mechanisms: {{ index $dec "kafka_info" "auth_info_sasl_mechanisms" }}
-        security_protocol: {{ index $dec "kafka_info" "auth_info_security_protocol" }}
+        username: {{ $kafkaInfo.username | default "" | quote }}
+        password: {{ $kafkaInfo.password | default "" | quote }}
+        sasl_mechanisms: {{ $kafkaInfo.sasl_mechanisms | default "" | quote }}
+        security_protocol: {{ $kafkaInfo.security_protocol | default "" | quote }}
     log:
       console: true
       debug: true
