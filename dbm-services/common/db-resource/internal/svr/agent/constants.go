@@ -20,3 +20,7 @@ const (
 	// LLMHTTPClientTimeout HTTP 客户端超时时间，需大于 LLMAnalysisTimeout 以便 context 先取消
 	LLMHTTPClientTimeout = 420 * time.Second
 )
+
+// DefaultAnalysisTemperature 未配置 temperature 时的默认采样温度。
+// 资源分析属于诊断类任务，取低值以保证多次分析结论稳定
+const DefaultAnalysisTemperature float32 = 0.3
