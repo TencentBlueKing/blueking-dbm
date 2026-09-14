@@ -19,6 +19,7 @@ from . import (
     mongocluster,
     mongorepset,
     nosqlcomm,
+    oracle,
     pulsar,
     qdrantha,
     riak,
