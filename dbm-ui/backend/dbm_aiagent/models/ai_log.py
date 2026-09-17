@@ -20,5 +20,6 @@ class TicketFlowAILog(models.Model):
     update_at = models.DateTimeField(_("更新时间"), auto_now=True)
 
     class Meta:
+        app_label = "dbm_aiagent"
         verbose_name = _("工单流程AI日志")
         verbose_name_plural = _("工单流程AI日志")
