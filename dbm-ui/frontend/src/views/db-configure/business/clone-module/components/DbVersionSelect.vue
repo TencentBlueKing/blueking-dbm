@@ -21,7 +21,7 @@
     :prefix="prefix"
     @change="(val: string | number) => emit('change', val)">
     <DbOption
-      v-for="item of versionList"
+      v-for="item of sortedVersionList"
       :key="item"
       :label="item"
       :value="item">
@@ -54,7 +54,7 @@
     prefix?: string;
     /** 查询 key（用于区分不同版本接口，如 mysql / spider） */
     queryKey?: string;
-    /** 源版本号（用于标注源版本标签） */
+    /** 源版本号（用于标注源版本标签并置顶） */
     sourceVersion?: string;
   }
 
@@ -82,6 +82,12 @@
   } = useRequest(listPackages, {
     manual: true,
   });
+
+  const sortedVersionList = computed(() =>
+    [...(versionList.value || [])].sort(
+      (a, b) => Number(b === props.sourceVersion) - Number(a === props.sourceVersion),
+    ),
+  );
 
   // 监听 queryKey 变化获取版本列表
   watch(
