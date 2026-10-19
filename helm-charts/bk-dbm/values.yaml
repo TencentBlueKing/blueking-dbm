@@ -730,8 +730,8 @@ db-event-consumer:
    - name: dbmStatsDorisHttp
      type: doris_http
      dsn:
-       address: "1.1.1.1:9030"
-       fe_http_address: "1.1.1.1:8030"
+       address: "127.0.0.1:9030"
+       fe_http_address: "127.0.0.1:8030q"
        user: "******"
        password: "******"
        database: "bk_dbm_stats"
