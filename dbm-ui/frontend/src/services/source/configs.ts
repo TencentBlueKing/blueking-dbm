@@ -27,6 +27,7 @@ export interface ParameterConfigItem {
   conf_name: string;
   conf_name_lc?: string;
   conf_value?: string;
+  conf_value_runtime?: string | null;
   /**
    * 参数来源（后端返回，区分系统内置与平台自定义）
    * - ''（空值）：系统定义且未修改，不显示删除/恢复操作
@@ -35,7 +36,16 @@ export interface ParameterConfigItem {
    */
   create_from?: '' | 'def' | 'plat';
   description: string;
+  difference_detail?: {
+    conf_value_runtime?: string | null;
+    flag_difference: -1 | 0 | 1;
+    instance: string;
+    instance_role: string;
+    updated_at: string | null;
+  }[];
   extra_info?: string;
+  // 1：不一致，0：一致，-1：未知；仅集群运行配置接口返回。
+  flag_difference?: -1 | 0 | 1;
   flag_disable?: number;
   flag_encrypt?: number;
   flag_locked?: number;
@@ -45,6 +55,7 @@ export interface ParameterConfigItem {
   level_name?: string;
   need_restart?: number;
   op_type: string;
+  runtime_error?: string;
   up_level_value?: {
     conf_value: string;
     level_name: string;
@@ -131,11 +142,25 @@ export function getLevelConfig(
     description: string;
     name: string;
     permission: Record<string, boolean>;
+    runtime_error?: string;
     updated_at?: string;
     updated_by?: string;
     version: string;
   }>(`${path}/get_level_config/`, params, payload);
 }
+
+// 获取集群配置及运行值，其它层级不能调用此接口。
+export function getLevelConfigWithClusterRuntime(
+  params: { level_name: 'cluster' } & Parameters<typeof getLevelConfig>[0],
+  payload = {} as IRequestPayload,
+) {
+  return http.post<Awaited<ReturnType<typeof getLevelConfig>>>(
+    `${path}/get_level_config_with_cluster_runtime/`,
+    params,
+    payload,
+  );
+}
+
 /**
  * 查询平台配置详情
  */
@@ -412,12 +437,28 @@ export function getListClusterModuleConfFiles(params: {
 }) {
   return http.get<
     {
+      // 后端标记该配置文件是否支持「应用设定值」（下发到集群实例）；占位 Tab 无此字段
+      can_apply?: boolean;
       conf_file: string;
       conf_type: string;
       name: string;
       namespace: string;
     }[]
   >(`${path}/list_cluster_module_conf_files/`, params);
+}
+
+// 应用设定值（推送层级配置），返回流程 root_id 供查询进度
+// 待 PEER 确认：路径按后端 ConfigViewSet.push_level_config action 推断
+export function pushLevelConfig(params: {
+  bk_biz_id: number | string;
+  cluster_id: number | string;
+  conf_file: string;
+  conf_type: string;
+  created_by: string;
+}) {
+  return http.post<{
+    root_id: string;
+  }>(`${path}/push_level_config/`, params);
 }
 
 // 删除模块配置

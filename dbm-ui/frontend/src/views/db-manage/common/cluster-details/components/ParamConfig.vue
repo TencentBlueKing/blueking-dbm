@@ -60,6 +60,7 @@
             </template>
           </BkAlert>
           <ParamTable
+            :can-apply="tab.can_apply"
             :cluster-id="cluster.id"
             :cluster-type="cluster.cluster_type"
             :conf-type="tab.conf_type"
@@ -152,6 +153,9 @@
   const activeTab = ref('');
   const confTabs = ref<ServiceReturnType<typeof getListClusterModuleConfFiles>>([]);
 
+  // tab 的唯一标识与模板 BkTabPanel name、写回 URL 的值保持一致
+  const getTabName = (tab: { conf_file: string; conf_type: string }) => `${tab.conf_type}-${tab.conf_file}`;
+
   const { run: fetchConfTabs } = useRequest(getListClusterModuleConfFiles, {
     manual: true,
     onSuccess(res) {
@@ -165,14 +169,10 @@
           namespace: 'operationRecord',
         },
       ];
-      // 优先从 URL 参数恢复 activeTab
+      // 优先从 URL 参数恢复 activeTab，非法时落到第一个 tab
       const urlTab = route.query[URL_PARAM_CONF_TAB_KEY];
-      const isValidTab = confTabs.value.some((tab) => tab.conf_file === urlTab);
-      if (isValidTab) {
-        activeTab.value = String(urlTab);
-      } else {
-        activeTab.value = res[0]?.conf_file || '';
-      }
+      const targetTab = confTabs.value.find((tab) => getTabName(tab) === urlTab) ?? confTabs.value[0];
+      activeTab.value = targetTab ? getTabName(targetTab) : '';
     },
   });
 
