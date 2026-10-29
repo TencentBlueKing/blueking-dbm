@@ -57,6 +57,8 @@ def test_worker_success_persists_fields(ai_inspect_table, inspect_tasks):
     assert row.report_id == _RID
     assert row.share_url == _URL
     assert row.summary == "s"
+    assert row.score is None
+    assert row.score_detail["status"] == "unavailable"
     assert row.agent_cost_ms >= 0
     delete_mock.assert_called_with(lock_key)
     ingest_mock.assert_called_once()
@@ -67,6 +69,34 @@ def test_worker_success_persists_fields(ai_inspect_table, inspect_tasks):
     assert kwargs["cluster_domain"] == row.cluster_domain
     assert kwargs["summary"] == "s"
     assert kwargs["detail_url"] == _URL
+    assert kwargs["score"] is None
+
+
+def test_worker_success_persists_and_ingests_score(ai_inspect_table, inspect_tasks):
+    Model = ai_inspect_table
+    row = _seed_row(Model)
+    agent_json = (
+        f'{{"report_id": "{_RID}", "share_url": "{_URL}", "summary": "scored", '
+        '"checks": ['
+        '{"code": "config_rationality", "status": "completed", "reason": "ok"}, '
+        '{"code": "config_consistency", "status": "completed", "reason": "ok"}, '
+        '{"code": "version_compatibility", "status": "completed", "reason": "ok"}'
+        '], "findings": [{'
+        '"issue_key": "resource:max_connections:master", "category": "resource", '
+        '"parameters": ["max_connections"], '
+        '"scope": {"role": "master", "instances": ["1.1.1.1:3306"]}, '
+        '"severity": "medium", "evidence": "cur=100", "impact": "too low"'
+        "}]}"
+    )
+    with patch.object(inspect_tasks.cache, "delete"), patch(_AGENT_ASK, return_value=agent_json), patch.object(
+        inspect_tasks, "ingest_summary"
+    ) as ingest_mock:
+        inspect_tasks.run_mysql_config_ai_inspect(row.id, "k-scored")
+    row.refresh_from_db()
+    assert row.status == MysqlConfigAiInspectStatus.SUCCESS.value
+    assert row.score == 95.0
+    assert row.score_detail["status"] == "scored"
+    assert ingest_mock.call_args.kwargs["score"] == 95.0
 
 
 def test_worker_success_tendbcluster_portrait_db_type(ai_inspect_table, inspect_tasks):
