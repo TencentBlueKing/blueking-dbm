@@ -22,6 +22,14 @@ def parse_result_mod(django_db_setup, django_db_blocker):
 
 
 @pytest.fixture
+def scoring_mod(django_db_setup, django_db_blocker):
+    with django_db_blocker.unblock():
+        from backend.db_periodic_task.local_tasks.mysql_config_ai_inspect import scoring
+
+        return scoring
+
+
+@pytest.fixture
 def batch_mod(django_db_setup, django_db_blocker):
     with django_db_blocker.unblock():
         from backend.db_periodic_task.local_tasks.mysql_config_ai_inspect import batch

@@ -55,6 +55,8 @@ def test_model_default_pending_row(ai_inspect_table):
     assert row.report_id == ""
     assert row.share_url == ""
     assert row.summary == ""
+    assert row.score is None
+    assert row.score_detail == {}
     assert row.agent_cost_ms == 0
 
 
