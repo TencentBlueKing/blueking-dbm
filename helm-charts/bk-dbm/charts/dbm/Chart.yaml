@@ -1,6 +1,6 @@
 apiVersion: v2
-appVersion: 1.5.0-alpha.6603
+appVersion: 1.5.0-alpha.6675
 description: A Helm chart for dbm
 name: dbm
 type: application
-version: 0.1.58
+version: 0.1.59

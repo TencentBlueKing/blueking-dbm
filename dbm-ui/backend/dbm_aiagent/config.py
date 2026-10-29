@@ -200,7 +200,7 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "tools": [],
     },
     {
-        "title": "DBM TenDBHA/TenDBCluster SQL语法检查",
+        "title": "数据库管理-SQL语法检查",
         "name": "sql-syntax-check",
         "description": """SQL syntax check and validation services for TenDBHA/TenDBCluster.
         SQL语法检查与验证服务，适用于TenDBHA/TenDBCluster集群。
@@ -219,6 +219,7 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         # 主动授权 app_code
         "target_app_codes": [env.APP_CODE, "ai-dbm"],
         "labels": ["sql-syntax-check"],
+        "category_names": ["Automation"],
         # 是否启用：1-启用，0-停止
         "status": 1,
         # 是否公开
@@ -506,12 +507,13 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "tools": [],
     },
     {
-        "title": "[DBM] 公共服务",
+        "title": "数据库管理-公共服务",
         "name": "dbm-public-market",
         "description": """dbm 公共服务""",
         # 仅面向外部 OAuth 客户端（所含工具均已存在于内部 MCP Server 中），不绑定给内部 Agent，避免无用户态后台调用失败
         "target_app_codes": [env.APP_CODE],
         "labels": ["dbm-public-market"],
+        "category_names": ["Automation"],
         # 是否启用：1-启用，0-停止
         "status": 1,
         # 是否公开
