@@ -19,7 +19,7 @@ dependencies:
   version: 7.9.8
 - name: dbm
   repository: file://charts/dbm
-  version: 0.1.58
+  version: 0.1.59
 - name: dbconfig
   repository: file://charts/dbconfig
   version: 0.1.16
@@ -77,5 +77,5 @@ dependencies:
 - name: tenant-router
   repository: file://charts/tenant-router
   version: 0.1.0
-digest: sha256:0d3fdc07eea4aa738c0dfe4c82fb662b8b033d6ecc9dd5714dbf2225d52d8896
-generated: "2026-12-04T11:24:00.514656+08:00"
+digest: sha256:9ba1f3ce09395930dbce6a60509a3b86cf0f0bdc2b1790cb2ed6f7d516bfac37
+generated: "2026-12-04T11:25:13.527875+08:00"
