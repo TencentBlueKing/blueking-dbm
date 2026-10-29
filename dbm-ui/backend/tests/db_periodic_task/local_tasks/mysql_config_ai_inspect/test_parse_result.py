@@ -74,3 +74,19 @@ def test_parse_regex_fallback_from_prose(parse_result_mod):
 def test_parse_regex_mismatched_uuid_fails(parse_result_mod):
     text = f'"report_id": "{_RID}" url https://dbm.example.com/ai-chat/share/{_OTHER}/'
     assert parse_result_mod.parse_config_ai_inspect_res(text) is None
+
+
+def test_parse_preserves_checks_and_findings(parse_result_mod):
+    text = (
+        f'{{"report_id": "{_RID}", "share_url": "{_ABS_URL}", "summary": "ok", '
+        '"checks": [{"code": "config_rationality", "status": "completed", "reason": "ok"}], '
+        '"findings": []}'
+    )
+    res = parse_result_mod.parse_config_ai_inspect_res(text)
+    assert res is not None
+    assert res["checks"] == [{"code": "config_rationality", "status": "completed", "reason": "ok"}]
+    assert res["findings"] == []
+
+
+def test_parse_non_dict_json_returns_none(parse_result_mod):
+    assert parse_result_mod.parse_config_ai_inspect_res("[1, 2, 3]") is None
