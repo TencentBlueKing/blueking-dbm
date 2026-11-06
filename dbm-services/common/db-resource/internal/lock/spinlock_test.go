@@ -206,6 +206,42 @@ func TestSpinLockWithContext(t *testing.T) {
 	t.Logf("Lock acquisition correctly cancelled after %v: %v", duration, err)
 }
 
+type blockingCtxLocker struct {
+	blockFor time.Duration
+}
+
+func (b *blockingCtxLocker) TryLock() error {
+	return b.TryLockContext(context.Background())
+}
+
+func (b *blockingCtxLocker) TryLockContext(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(b.blockFor):
+		return fmt.Errorf("still busy")
+	}
+}
+
+func (b *blockingCtxLocker) Unlock() error { return nil }
+
+// TestSpinLockWithContext_PropagatesToTryLockContext 验证外层 ctx 透传到底层 TryLockContext 并能立即中断阻塞请求
+func TestSpinLockWithContext_PropagatesToTryLockContext(t *testing.T) {
+	spinLock := NewSpinLock(&blockingCtxLocker{blockFor: 2 * time.Second}, 10, 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	err := spinLock.LockWithContext(ctx)
+	elapsed := time.Since(start)
+	if err == nil || !contains(err.Error(), "cancelled") {
+		t.Fatalf("expected cancelled error, got: %v", err)
+	}
+	if elapsed > 300*time.Millisecond {
+		t.Fatalf("expected fast cancellation via TryLockContext, took %v", elapsed)
+	}
+}
+
 // TestSpinLockConcurrency 测试并发访问
 func TestSpinLockConcurrency(t *testing.T) {
 	const numGoroutines = 10
