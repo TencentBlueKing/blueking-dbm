@@ -57,31 +57,31 @@ func GetRedisClient() *redis.Client {
 	return rdb
 }
 
-// RedisLock redis lock with timeout context support
+// RedisLock redis lock with per-operation timeout support
 type RedisLock struct {
 	Name    string
 	RandKey string
 	Expiry  time.Duration
-	ctx     context.Context
-	cancel  context.CancelFunc
 }
 
-// NewRedisLock 创建新的Redis锁实例
+// NewRedisLock 创建新的Redis锁实例（总等待超时由外层 SpinLock.LockWithContext 统一控制）
 func NewRedisLock(name, randKey string, expiry time.Duration) *RedisLock {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	return &RedisLock{
 		Name:    name,
 		RandKey: randKey,
 		Expiry:  expiry,
-		ctx:     ctx,
-		cancel:  cancel,
 	}
 }
 
-// TryLock try to lock with proper context and error handling
+// TryLock try to lock with default background parent context
 func (r *RedisLock) TryLock() error {
-	if r.ctx == nil {
-		return fmt.Errorf("lock context is nil, use NewRedisLock to create instance")
+	return r.TryLockContext(context.Background())
+}
+
+// TryLockContext try to lock with caller context and per-attempt Redis timeout
+func (r *RedisLock) TryLockContext(parent context.Context) error {
+	if parent == nil {
+		parent = context.Background()
 	}
 
 	client := GetRedisClient()
@@ -89,8 +89,8 @@ func (r *RedisLock) TryLock() error {
 		return fmt.Errorf("redis client is not initialized")
 	}
 
-	// 使用带超时的上下文
-	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
+	// 单次 SetNX 限制 5s 超时，同时响应调用方 parent 取消（如客户端断连或总抢锁超时）
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 
 	ok, err := client.SetNX(ctx, r.Name, r.RandKey, r.Expiry).Result()
@@ -109,10 +109,6 @@ func (r *RedisLock) TryLock() error {
 
 // Unlock unlock with proper context and atomic operation
 func (r *RedisLock) Unlock() error {
-	if r.cancel != nil {
-		defer r.cancel() // 确保context被取消
-	}
-
 	client := GetRedisClient()
 	if client == nil {
 		return fmt.Errorf("redis client is not initialized")

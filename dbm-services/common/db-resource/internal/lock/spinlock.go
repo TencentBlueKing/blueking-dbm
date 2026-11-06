@@ -98,13 +98,21 @@ func (l *SpinLock) LockWithContext(ctx context.Context) error {
 		default:
 		}
 
-		// 尝试获取锁
-		err := l.lock.TryLock()
+		// 尝试获取锁（若底层锁支持上下文透传则绑定当前 ctx）
+		var err error
+		if ctxLocker, ok := l.lock.(interface{ TryLockContext(context.Context) error }); ok {
+			err = ctxLocker.TryLockContext(ctx)
+		} else {
+			err = l.lock.TryLock()
+		}
 		if err == nil {
 			atomic.StoreInt64(&l.acquired, 1)
 			duration := time.Duration(time.Now().UnixNano() - atomic.LoadInt64(&l.startTime))
 			logger.Info("successfully acquired lock after %d attempts in %v", i+1, duration)
 			return nil
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("lock acquisition cancelled: %w", ctx.Err())
 		}
 		lastErr = err
 

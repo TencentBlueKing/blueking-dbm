@@ -11,10 +11,14 @@
 package lock
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
+
+	"dbm-services/common/db-resource/internal/config"
 )
 
 // TestRedisLockBasicOperation 测试基本锁操作
@@ -134,4 +138,99 @@ func TestRedisLockWrongOwner(t *testing.T) {
 	if err != nil {
 		t.Errorf("Failed to unlock with correct owner: %v", err)
 	}
+}
+
+// setupLocalRedisConfig 初始化本地 Redis 配置，连接不可达时跳过集成测试
+func setupLocalRedisConfig(t *testing.T) {
+	t.Helper()
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:6379"
+	}
+	config.AppConfig.Redis.Addr = addr
+	config.AppConfig.Redis.Password = os.Getenv("REDIS_PASSWORD")
+
+	client := GetRedisClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		t.Skipf("local redis (%s) unavailable, skipping integration test: %v", addr, err)
+	}
+}
+
+// TestLocalRedisSpinLock 验证真实本地 Redis 下 RedisLock + SpinLock 的加锁、竞争接力、超时取消与防误删
+func TestLocalRedisSpinLock(t *testing.T) {
+	setupLocalRedisConfig(t)
+
+	lockKey := fmt.Sprintf("dbrms:test:spinlock:%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = GetRedisClient().Del(ctx, lockKey).Err()
+	})
+
+	t.Run("contention and handoff", func(t *testing.T) {
+		holder := NewRedisLock(lockKey, "holder-req", 15*time.Second)
+		if err := holder.TryLock(); err != nil {
+			t.Fatalf("holder TryLock failed: %v", err)
+		}
+
+		// 错误 owner 无法解锁
+		wrongOwner := NewRedisLock(lockKey, "other-req", 15*time.Second)
+		if err := wrongOwner.Unlock(); err == nil {
+			t.Fatal("expected wrong owner unlock to fail")
+		}
+
+		// 600ms 后 holder 释放锁，waiter 应通过 SpinLock 自动接力抢到锁
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			if err := holder.Unlock(); err != nil {
+				t.Errorf("holder Unlock failed: %v", err)
+			}
+		}()
+
+		waiter := NewSpinLockWithConfig(
+			NewRedisLock(lockKey, "waiter-req", 15*time.Second),
+			SpinLockConfig{
+				MaxTries:          20,
+				BaseInterval:      100 * time.Millisecond,
+				MaxInterval:       200 * time.Millisecond,
+				BackoffMultiplier: 1.2,
+				JitterEnabled:     false,
+				EnableProgressLog: true,
+				LogInterval:       5,
+			},
+		)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := waiter.LockWithContext(ctx); err != nil {
+			t.Fatalf("waiter LockWithContext failed: %v", err)
+		}
+		if err := waiter.Unlock(); err != nil {
+			t.Fatalf("waiter Unlock failed: %v", err)
+		}
+	})
+
+	t.Run("context cancel stops spin immediately", func(t *testing.T) {
+		holder := NewRedisLock(lockKey, "holder-req-2", 15*time.Second)
+		if err := holder.TryLock(); err != nil {
+			t.Fatalf("holder TryLock failed: %v", err)
+		}
+		defer func() { _ = holder.Unlock() }()
+
+		waiter := NewSpinLock(NewRedisLock(lockKey, "waiter-req-2", 15*time.Second), 60, 150*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
+		defer cancel()
+
+		start := time.Now()
+		err := waiter.LockWithContext(ctx)
+		elapsed := time.Since(start)
+		if err == nil {
+			t.Fatal("expected waiter to fail on context timeout")
+		}
+		if elapsed > time.Second {
+			t.Fatalf("expected fast cancellation near 350ms, took %v", elapsed)
+		}
+	})
 }
