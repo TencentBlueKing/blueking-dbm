@@ -11,6 +11,9 @@ export type ScopeType = 'cluster' | 'tag';
 // 标签匹配条件类型
 export type TagMatchType = 'single' | 'in' | 'exists';
 
+export type ExpireType =
+  'itsm_expire' | 'pause' | 'confirm_modify' | 'resource_replenish' | 'inner_flow_expire' | 'flow_todo_expire';
+
 export default class TicketFlowDescribe {
   bk_biz_id: number;
   cluster_ids: ClusterIdItem[];
@@ -21,16 +24,21 @@ export default class TicketFlowDescribe {
   }[];
   configs: {
     expire_config: {
+      confirm_modify?: number;
       flow_todo_expire: number;
       inner_flow_expire: number;
       itsm_expire: number;
+      pause?: number;
+      resource_replenish?: number;
     };
     need_itsm: boolean;
     need_itsm_duplicated: boolean;
     need_manual_confirm: boolean;
   };
   creator: string;
-  editable: boolean;
+  // true：允许编辑，false：单据预设，null：逐单判定。
+  editable_need_itsm: boolean | null;
+  editable_need_manual_confirm: boolean | null;
   flow_desc: string[];
   group: string;
   has_child_config: boolean;
@@ -42,6 +50,7 @@ export default class TicketFlowDescribe {
     ticket_config_set: boolean;
   };
   remark: string;
+  supported_expire_types: { label: string; value: ExpireType }[];
   ticket_type: string;
   ticket_type_display: string;
   update_at: string;
@@ -63,7 +72,8 @@ export default class TicketFlowDescribe {
       need_manual_confirm: false,
     };
     this.creator = payload.creator || '';
-    this.editable = payload.editable || false;
+    this.editable_need_itsm = payload.editable_need_itsm ?? null;
+    this.editable_need_manual_confirm = payload.editable_need_manual_confirm ?? null;
     this.flow_desc = payload.flow_desc || [];
     this.group = payload.group || '';
     this.has_child_config = payload.has_child_config || false;
@@ -75,6 +85,7 @@ export default class TicketFlowDescribe {
       ticket_config_set: false,
     };
     this.remark = payload.remark || '';
+    this.supported_expire_types = payload.supported_expire_types || [];
     this.ticket_type = payload.ticket_type || '';
     this.ticket_type_display = payload.ticket_type_display || '';
     this.update_at = payload.update_at || '';
@@ -84,6 +95,12 @@ export default class TicketFlowDescribe {
   // 集群列表
   get clusterDomainList() {
     return this.clusters.map((cluster) => cluster.immute_domain);
+  }
+
+  get effectiveExpireTypes() {
+    return this.supported_expire_types.filter(
+      (item) => item.value !== 'pause' || this.editable_need_manual_confirm !== true || this.configs.need_manual_confirm,
+    );
   }
 
   // 是否子策略
@@ -113,6 +130,18 @@ export default class TicketFlowDescribe {
   get isTagKeyInvalid(): boolean {
     if (this.scopeType !== 'tag' || !this.tagKey) return false;
     return this.cluster_tags.some((item) => item.is_invalid === true);
+  }
+
+  // 编辑侧滑固定展示六个状态，按流程顺序排列。
+  get orderedExpireTypes(): ExpireType[] {
+    return [
+      'itsm_expire',
+      'pause',
+      'confirm_modify',
+      'resource_replenish',
+      'inner_flow_expire',
+      'flow_todo_expire',
+    ];
   }
 
   /**

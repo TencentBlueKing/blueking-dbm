@@ -10,6 +10,9 @@
 
 ## A 类：命中即修
 
+- [model getter 不能调用依赖 Vue setup 上下文的 API](doc/model-getter-no-setup-api.md) —— 新增或修改
+  `src/services/model/**`、`src/services/source/**` 的 `.ts`，并写 `useI18n` / `inject` / `getCurrentInstance` /
+  `useRouter` / `useRoute` / `useStore`
 - [单据详情与提单入口对齐并复用同族展示](doc/ticket-detail-entry-alignment.md) —— 新增或修改
   `ticket-center/common/ticket-detail/components/task-info/com-factory/**`，涉及 `backupinfo` 或目标规格展示
 - [validate 失败走 reject，不 resolve `false`](doc/validate-failure-contract.md) —— 用到 `DbForm` / `EditableTable` 的
@@ -34,8 +37,8 @@
   `v-if="$slots.xxx"` 容器，或给自研基础组件新增插槽出口
 - [BkComposeFormItem 里放本地 Db* 组件，第二个控件会掉到下一行](doc/compose-form-item-db-component.md) —— 往
   `<BkComposeFormItem>` 里放 `DbSelect` / `DbInput` / `DbTagInput`，或用它做「输入 + 单位」这类并排布局
-- [表单项用 DbFormItem、输入框用 DbInput](doc/db-form-item-db-input.md) —— 本次新增或改到的模板里有
-  `BkFormItem` / `bk-form-item` / `BkInput` / `bk-input`（ESLint 只报 warn，不拦提交）
+- [表单项用 DbFormItem、输入框用 DbInput](doc/db-form-item-db-input.md) —— 本次新增或改到的模板里有 `BkFormItem` /
+  `bk-form-item` / `BkInput` / `bk-input`（ESLint 只报 warn，不拦提交）
 - [单据详情里的改单数据（内容版本、改单记录）走 props，不用 provide / inject](doc/ticket-modify-data-props.md) —— 改
   `views/ticket-center/common/action-confirm/**` 或 `views/ticket-center/common/ticket-detail/**` 里提交
   `version`、使用改单记录的代码，或新增流程类型入口 / 流程状态组件 / 待办类型
