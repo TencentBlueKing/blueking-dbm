@@ -11,11 +11,11 @@ specific language governing permissions and limitations under the License.
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set
 
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.api.cluster_state.fields.base import NativeStateField
-from backend.db_meta.api.cluster_state.values import StateDetail, StateValue
+from backend.db_meta.api.cluster_state.values import StateDetail, StateFilter, StateValue
 from backend.db_meta.enums import DrillDownType, StateValueType
 from backend.db_meta.exceptions import ClusterStateException
 from backend.db_meta.models import Cluster
@@ -47,20 +47,28 @@ class RunningTicketField(NativeStateField):
         except (TypeError, ValueError):
             raise ClusterStateException(message=_("状态字段 {} 的取值 {} 不合法").format(self.key, value))
 
-    def batch_get(self, cluster_ids: List[int]) -> Dict[int, StateValue]:
-        """一次查询读取整页集群的运行中单据，取值为去重后倒序的单据 ID 列表，没有单据时为空列表"""
-        records = self.running_records().filter(cluster_id__in=cluster_ids).values_list("cluster_id", "ticket_id")
+    def batch_get(self, cluster_ids: List[int], filters: Optional[List[StateFilter]] = None) -> Dict[int, StateValue]:
+        """
+        一次查询读取运行中单据，取值为去重后倒序的单据 ID 列表，没有单据时为空列表。
+        只支持 IN，在 SQL 中过滤：命中关联了其中任一运行中单据的集群。
+        过滤时只返回命中的集群，取值仍为该集群的全部运行中单据
+        """
+        records = self.running_records().filter(cluster_id__in=cluster_ids)
+        if filters:
+            records = records.filter(
+                cluster_id__in=self.running_records().filter(ticket_id__in=filters[0].values).values("cluster_id")
+            )
+
         cluster_ticket_ids: Dict[int, Set[int]] = defaultdict(set)
-        for cluster_id, ticket_id in records:
+        for cluster_id, ticket_id in records.values_list("cluster_id", "ticket_id"):
             cluster_ticket_ids[cluster_id].add(ticket_id)
+
+        # 过滤时没有单据的集群不会命中，只返回查到的集群
+        result_ids = cluster_ticket_ids if filters else cluster_ids
         return {
             cluster_id: self.make_state(sorted(cluster_ticket_ids.get(cluster_id, set()), reverse=True))
-            for cluster_id in cluster_ids
+            for cluster_id in result_ids
         }
-
-    def filter_q(self, op: str, values: List[Any]) -> Q:
-        """只支持 IN：命中关联了其中任一运行中单据的集群"""
-        return Q(id__in=self.running_records().filter(ticket_id__in=values).values("cluster_id"))
 
     def get_detail(self, cluster: Cluster, state: StateValue) -> Optional[StateDetail]:
         """运行中单据列表，以表格形式返回"""
