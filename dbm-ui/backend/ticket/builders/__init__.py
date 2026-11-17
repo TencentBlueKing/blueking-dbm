@@ -29,6 +29,7 @@ from backend.db_services.dbbase.constants import IpSource
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket.constants import TICKET_EXPIRE_DEFAULT_CONFIG, FlowRetryType, FlowType, TicketType
 from backend.ticket.exceptions import TicketResourceApplyException
+from backend.ticket.flow_config import FlowNodeDescription
 from backend.ticket.models import Flow, Ticket, TicketFlowsConfig
 from backend.utils.register import re_import_modules
 
@@ -477,7 +478,12 @@ class TicketFlowBuilder:
     # 默认过期时间配置
     default_expire_config: dict = TICKET_EXPIRE_DEFAULT_CONFIG
     # 是否用户可修改单据流程(在单据配置表中)
-    editable: bool = True
+    # 沿用基类 need_itsm 时使用默认值 True；重写后固定返回布尔值时设为 False，
+    # 根据提单参数、业务设置等条件判断是否审批时设为 None。
+    editable_need_itsm: bool | None = True
+    # 沿用基类 need_manual_confirm 时使用默认值 True；重写后固定返回布尔值时设为 False，
+    # 根据提单参数等条件判断是否人工确认时设为 None。
+    editable_need_manual_confirm: bool | None = True
     # 参数校验器
     validator = None
 
@@ -529,13 +535,13 @@ class TicketFlowBuilder:
 
     @property
     def need_itsm(self):
-        """是否需要itsm审批节点。后续默认从单据配置表获取。子类可覆写，覆写以后editable为False"""
+        """判断是否需要 ITSM 审批节点，默认读取生效的单据流程配置。"""
         need_itsm = any([c.configs["need_itsm"] for c in self.ticket_configs])
         return need_itsm
 
     @property
     def need_manual_confirm(self):
-        """是否需要人工确认节点。后续默认从单据配置表获取。子类可覆写，覆写以后editable为False"""
+        """判断是否需要人工确认节点，默认读取生效的单据流程配置。"""
         need_manual_confirm = any([c.configs.get("need_manual_confirm") for c in self.ticket_configs])
         return need_manual_confirm
 
@@ -658,9 +664,9 @@ class TicketFlowBuilder:
     @classmethod
     def _add_itsm_pause_describe(cls, flow_desc, flow_config_map):
         if flow_config_map[cls.ticket_type]["need_itsm"]:
-            flow_desc.append(FlowType.get_choice_label(FlowType.BK_ITSM))
+            flow_desc.append(FlowNodeDescription(FlowType.BK_ITSM, FlowType.get_choice_label(FlowType.BK_ITSM)))
         if flow_config_map[cls.ticket_type].get("need_manual_confirm"):
-            flow_desc.append(FlowType.get_choice_label(FlowType.PAUSE))
+            flow_desc.append(FlowNodeDescription(FlowType.PAUSE, FlowType.get_choice_label(FlowType.PAUSE)))
         return flow_desc
 
     @classmethod
@@ -670,13 +676,16 @@ class TicketFlowBuilder:
         单据构造类的默认流程描述，固定为：
         单据审批(可选, 默认有) --> 人工确认(可选, 默认有) --> 资源申请(由单据参数判断) ---> inner节点
         如果子类覆写了custom_ticket_flows/init_ticket_flows，则同时需要覆写该方法
+        重写时，每个步骤都应返回 FlowNodeDescription，并标注对应的 FlowType。
         """
         need_resource = (cls.resource_apply_builder or cls.resource_batch_apply_builder) is not None
         flow_desc = cls._add_itsm_pause_describe(flow_desc=[], flow_config_map=flow_config_map)
         if need_resource:
-            flow_desc.append(FlowType.get_choice_label(FlowType.RESOURCE_APPLY))
+            flow_desc.append(
+                FlowNodeDescription(FlowType.RESOURCE_APPLY, FlowType.get_choice_label(FlowType.RESOURCE_APPLY))
+            )
         if cls.inner_flow_name:
-            flow_desc.append(cls.inner_flow_name)
+            flow_desc.append(FlowNodeDescription(FlowType.INNER_FLOW, cls.inner_flow_name))
 
         return flow_desc
 

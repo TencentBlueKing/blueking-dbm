@@ -147,7 +147,6 @@ def ticket_flows_config(db):
         bk_biz_id=PLAT_BIZ_ID,
         group=DBType.MySQL.value,
         ticket_type=TicketType.MYSQL_SINGLE_APPLY,
-        editable=True,
         configs={"need_itsm": False, "need_manual_confirm": False},
         creator="admin",
         updater="admin",
@@ -417,7 +416,7 @@ class TestTicket:
         )
 
         result = base_ticket.get_terminate_reason()
-        assert "30" in result
+        assert "720" in result
         flow.delete()
 
     def test_get_terminate_reason_user_terminated(self, base_ticket):
@@ -776,7 +775,6 @@ class TestTicketFlowsConfig:
             bk_biz_id=constant.BK_BIZ_ID,
             group=DBType.MySQL.value,
             ticket_type=TicketType.MYSQL_SINGLE_APPLY,
-            editable=True,
             configs={"need_itsm": True, "need_manual_confirm": True},
             creator="admin",
             updater="admin",
@@ -801,7 +799,6 @@ class TestTicketFlowsConfig:
             ],
             group=DBType.MySQL.value,
             ticket_type=TicketType.MYSQL_SINGLE_APPLY,
-            editable=True,
             configs={"need_itsm": True, "need_manual_confirm": False},
             creator="admin",
             updater="admin",

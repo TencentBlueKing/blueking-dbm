@@ -49,7 +49,9 @@ class CloudDNSReduceFlowBuilder(BaseCloudTicketFlowBuilder):
     serializer = CloudDNSReduceDetailSerializer
     inner_flow_builder = CloudDNSReduceFlowParamBuilder
     inner_flow_name = _("DNS 服务裁撤")
-    editable = False
+    editable_need_itsm = False
+    editable_need_manual_confirm = False
+    default_need_itsm = False
 
     @property
     def need_itsm(self):
