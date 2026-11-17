@@ -8,19 +8,18 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from typing import Any, Dict, List
+from typing import Dict, List, Optional
 
-from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.api.cluster_state.fields.base import NativeStateField
-from backend.db_meta.api.cluster_state.values import StateValue
+from backend.db_meta.api.cluster_state.values import StateFilter, StateValue
 from backend.db_meta.enums import ClusterPhase, ClusterStatus, StateValueType
 from backend.db_meta.models import Cluster
 
 
 class PhaseField(NativeStateField):
-    """集群阶段，数据来源：Cluster.phase"""
+    """集群阶段，数据来源：Cluster.phase。只支持 IN，多个取值之间 OR，在 SQL 中过滤"""
 
     key = "phase"
     name = _("集群阶段")
@@ -29,18 +28,19 @@ class PhaseField(NativeStateField):
     filterable = True
     choices = ClusterPhase.get_choices()
 
-    def batch_get(self, cluster_ids: List[int]) -> Dict[int, StateValue]:
-        """一次查询读取整页集群的 phase"""
-        phases = Cluster.objects.filter(id__in=cluster_ids).values_list("id", "phase")
-        return {cluster_id: self.make_state(phase) for cluster_id, phase in phases}
-
-    def filter_q(self, op: str, values: List[Any]) -> Q:
-        """只支持 IN"""
-        return Q(phase__in=values)
+    def batch_get(self, cluster_ids: List[int], filters: Optional[List[StateFilter]] = None) -> Dict[int, StateValue]:
+        """一次查询读取 phase"""
+        clusters = Cluster.objects.filter(id__in=cluster_ids)
+        if filters:
+            clusters = clusters.filter(phase__in=filters[0].values)
+        return {cluster_id: self.make_state(phase) for cluster_id, phase in clusters.values_list("id", "phase")}
 
 
 class StatusField(NativeStateField):
-    """集群健康状态，数据来源：Cluster.status"""
+    """
+    集群健康状态，数据来源：Cluster.status，展示文案以 ClusterStatus 为准。
+    只支持 IN，多个取值之间 OR，在 SQL 中过滤
+    """
 
     key = "status"
     name = _("集群状态")
@@ -49,11 +49,9 @@ class StatusField(NativeStateField):
     filterable = True
     choices = ClusterStatus.get_choices()
 
-    def batch_get(self, cluster_ids: List[int]) -> Dict[int, StateValue]:
-        """一次查询读取整页集群的 status"""
-        statuses = Cluster.objects.filter(id__in=cluster_ids).values_list("id", "status")
-        return {cluster_id: self.make_state(status) for cluster_id, status in statuses}
-
-    def filter_q(self, op: str, values: List[Any]) -> Q:
-        """只支持 IN"""
-        return Q(status__in=values)
+    def batch_get(self, cluster_ids: List[int], filters: Optional[List[StateFilter]] = None) -> Dict[int, StateValue]:
+        """一次查询读取 status"""
+        clusters = Cluster.objects.filter(id__in=cluster_ids)
+        if filters:
+            clusters = clusters.filter(status__in=filters[0].values)
+        return {cluster_id: self.make_state(status) for cluster_id, status in clusters.values_list("id", "status")}

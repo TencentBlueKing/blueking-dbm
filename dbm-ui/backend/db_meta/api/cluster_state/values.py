@@ -16,6 +16,19 @@ from backend.db_meta.enums import StateDetailType
 
 
 @dataclass
+class StateFilter:
+    """
+    传给字段 batch_get 的单个过滤条件，由 ClusterStateService 按 lookup 解析、校验后构造，
+    如 capacity__gte=80 -> StateFilter(op="gte", values=[80])，phase=["online", "offline"] -> StateFilter("in", [...])
+    """
+
+    # 过滤操作符，StateFilterOperator 的值：in / gte / lte，只会是字段 supported_operators 中的一种
+    op: str
+    # 过滤值，已按字段的 value_type 校验与归一化（如 "true" 已转为 True，"80" 已转为 80）；gte / lte 只有一个值
+    values: List[Any]
+
+
+@dataclass
 class StateValue:
     """单个集群单个字段的读取结果"""
 

@@ -8,7 +8,8 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from backend.db_meta.api.cluster_state.fields.common import CapacityField, DBHADisabledField, PortraitReportField
+
+from backend.db_meta.api.cluster_state.fields.common import CapacityField, DBHAField, PortraitReportField
 from backend.db_meta.api.cluster_state.fields.common.independently_hosted import IndependentlyHostedField
 from backend.db_meta.api.cluster_state.fields.mysql.dbha_autofix import DBHAAFStateField
 from backend.db_meta.api.cluster_state.registry import register_state_schema
@@ -24,7 +25,7 @@ class TenDBSingleStateSchema(CommonClusterStateSchema):
 class MySQLHAStateSchema(CommonClusterStateSchema):
     """TenDBHA / TenDBCluster 共有的状态字段，不注册"""
 
-    dbha_disabled = DBHADisabledField()
+    dbha = DBHAField()
     capacity = CapacityField()
     portrait_report = PortraitReportField()
     independently_hosted = IndependentlyHostedField()

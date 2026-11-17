@@ -8,12 +8,16 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import random
 
 import pytest
 
 from backend.db_meta.api.cluster_state import ClusterStateService
+from backend.db_meta.api.cluster_state.filters import filter_by_states
 from backend.db_meta.enums import ClusterPhase, ClusterType
+from backend.db_meta.exceptions import ClusterStateException
+from backend.db_meta.models import Cluster
 from backend.exceptions import ValidationError
 from backend.tests.db_meta.api.cluster_state.base import StateFieldTestCase, create_cluster
 from backend.ticket.constants import FlowType, TicketStatus, TicketType
@@ -75,9 +79,35 @@ class TestTenDBSingleCommonFields(StateFieldTestCase):
         ]
         for param, raw, expected in cases:
             assert self.filter_cluster_ids(param, raw, clusters) == expected, (param, raw)
+        # 按其中一张单据过滤，取值仍为集群的全部运行中单据
+        states = ClusterStateService.batch_get(ids, keys=["running_ticket"], running_ticket=running_2.id)
+        assert {cid: item["running_ticket"].value for cid, item in states.items()} == {
+            ids[0]: sorted([running_1.id, running_2.id], reverse=True)
+        }
+        # {key} 与 {key}__in 同为 in，不能同时传，列表接口中转为参数错误
+        with pytest.raises(ClusterStateException, match="重复"):
+            ClusterStateService.batch_get(ids, running_ticket=running_1.id, running_ticket__in=[running_2.id])
+        queryset = Cluster.objects.filter(id__in=ids)
+        with pytest.raises(ValidationError):
+            filter_by_states(
+                queryset,
+                [self.cluster_type],
+                {"state__running_ticket": str(running_1.id), "state__running_ticket__in": str(running_2.id)},
+            )
         for param, raw in [("state__running_ticket__gte", "1"), ("state__running_ticket", "abc")]:
             with pytest.raises(ValidationError):
                 self.filter_cluster_ids(param, raw, clusters)
+
+    def test_phase_status_in_values_are_or(self, clusters):
+        offline = clusters[0]
+        offline.phase = ClusterPhase.OFFLINE.value
+        offline.save(update_fields=["phase"])
+        ids = [cluster.id for cluster in clusters]
+        assert set(ClusterStateService.batch_get(ids, phase__in=["offline", "online"])) == set(ids)
+        assert set(ClusterStateService.batch_get(ids, phase="offline")) == {offline.id}
+        assert set(ClusterStateService.batch_get(ids, status__in=["normal", "abnormal"])) == set(ids)
+        with pytest.raises(ClusterStateException, match="重复"):
+            ClusterStateService.batch_get(ids, phase="offline", phase__in=["online"])
 
     def test_running_ticket_list_and_detail(self, clusters, tickets):
         cluster_infos = [self.cluster_info(cluster) for cluster in clusters]
@@ -97,4 +127,6 @@ class TestTenDBSingleCommonFields(StateFieldTestCase):
         assert self.filter_cluster_ids("state__status", "normal", clusters) == {c.id for c in clusters}
 
         state = self.get_state(clusters[1], "phase")
-        assert (state.value, state.display) == ("offline", "禁用")
+        assert (state.value, state.display) == ("offline", "已禁用")
+        assert self.get_state(clusters[0], "phase").display == "已启用"
+        assert self.get_state(clusters[0], "status").display == "正常"

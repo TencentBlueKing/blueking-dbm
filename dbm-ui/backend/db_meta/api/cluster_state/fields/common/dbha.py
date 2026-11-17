@@ -11,15 +11,15 @@ specific language governing permissions and limitations under the License.
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timezone as dt_timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.api.cluster_state.fields.base import NativeStateField
-from backend.db_meta.api.cluster_state.values import StateValue
+from backend.db_meta.api.cluster_state.values import StateFilter, StateValue
 from backend.db_meta.enums import StateValueType
 from backend.db_meta.exceptions import ClusterStateException
 from backend.db_meta.models import Cluster, ClusterDBHAExt
@@ -37,27 +37,32 @@ class DBHADisabledDetail:
     creator: str
 
 
-class DBHADisabledField(NativeStateField):
+class DBHAField(NativeStateField):
     """
-    DBHA 开关，数据来源：ClusterDBHAExt，判断规则与 Cluster.is_dbha_disabled 一致（屏蔽截止时间未过期）。
+    集群高可用切换开关，数据来源：ClusterDBHAExt，判断规则与 Cluster.is_dbha_disabled 相反。
+    true 为开启（没有未过期的屏蔽记录），false 为屏蔽。
     写入委托给 Cluster.disable_dbha / enable_dbha，DBHA 拉取实例时的排除逻辑不变
     """
 
-    key = "dbha_disabled"
-    name = _("DBHA 禁用")
-    help_text = _("集群是否屏蔽了 DBHA 切换，取自 ClusterDBHAExt")
+    key = "dbha"
+    name = _("高可用切换")
+    help_text = _("集群高可用切换是否开启。false 表示屏蔽了 DBHA 切换，取自 ClusterDBHAExt")
     value_type = StateValueType.BOOL.value
-    default_value = False
+    default_value = True
     filterable = True
     writable = True
+    choices = [(True, _("开启")), (False, _("屏蔽"))]
 
     @classmethod
     def disabled_records(cls) -> QuerySet:
         """屏蔽未过期的记录；过期记录由 DBHA 拉取实例的接口定期清理，这里按 end_time 判断"""
         return ClusterDBHAExt.objects.filter(end_time__gte=timezone.now())
 
-    def batch_get(self, cluster_ids: List[int]) -> Dict[int, StateValue]:
-        """一次查询读取整页集群的屏蔽记录，detail 为屏蔽起止时间"""
+    def batch_get(self, cluster_ids: List[int], filters: Optional[List[StateFilter]] = None) -> Dict[int, StateValue]:
+        """
+        一次查询读取屏蔽记录，detail 为屏蔽起止时间。只支持 IN：true 为开启（未屏蔽），false 为屏蔽，
+        读出后在内存中过滤（屏蔽记录只有这批集群中被屏蔽的少数几行）
+        """
         records = self.disabled_records().filter(cluster_id__in=cluster_ids)
         details = {
             record.cluster_id: DBHADisabledDetail(
@@ -65,24 +70,18 @@ class DBHADisabledField(NativeStateField):
             )
             for record in records
         }
-        return {
-            cluster_id: self.make_state(cluster_id in details, detail=details.get(cluster_id))
+        states = {
+            cluster_id: self.make_state(cluster_id not in details, detail=details.get(cluster_id))
             for cluster_id in cluster_ids
         }
-
-    def filter_q(self, op: str, values: List[Any]) -> Q:
-        """只支持 IN；同时过滤 true 和 false 等于不过滤"""
-        disabled = Q(id__in=self.disabled_records().values("cluster_id"))
-        if set(values) == {True, False}:
-            return Q()
-        return disabled if values[0] else ~disabled
+        return self.filter_states(states, filters)
 
     def mark(self, cluster: Cluster, value: Any, extra: Any = None, operator: str = "") -> None:
         """
-        value 为 True 时屏蔽 DBHA，extra 可传 {"end_time": 屏蔽截止时间（datetime 或可解析的字符串）}，
-        不传为永久屏蔽；value 为 False 时解除屏蔽
+        value 为 True 时开启高可用切换（解除屏蔽）；value 为 False 时屏蔽 DBHA，
+        extra 可传 {"end_time": 屏蔽截止时间（datetime 或可解析的字符串）}，不传为永久屏蔽
         """
-        if not self.normalize_value(value):
+        if self.normalize_value(value):
             self.unmark(cluster, operator)
             return
         end_time = (extra or {}).get("end_time") or DBHA_DISABLED_FOREVER

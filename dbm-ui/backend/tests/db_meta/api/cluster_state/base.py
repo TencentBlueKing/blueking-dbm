@@ -14,7 +14,7 @@ from django.utils.crypto import get_random_string
 
 from backend.db_meta.api.cluster_state import ClusterStateService
 from backend.db_meta.api.cluster_state.fields.base import StateValue
-from backend.db_meta.api.cluster_state.filters import build_state_filter_q
+from backend.db_meta.api.cluster_state.filters import filter_by_states
 from backend.db_meta.models import Cluster
 
 
@@ -46,7 +46,6 @@ class StateFieldTestCase:
         return self.get_states([cluster])[cluster.id][key]
 
     def filter_cluster_ids(self, param: str, raw: str, clusters: List[Cluster]) -> Set[int]:
-        """在给定集群范围内执行 state__ 过滤，返回命中的集群ID"""
-        query = build_state_filter_q([self.cluster_type], {param: raw})
-        queryset = Cluster.objects.filter(id__in=[cluster.id for cluster in clusters]).filter(query)
-        return set(queryset.values_list("id", flat=True))
+        """在给定集群范围内执行列表接口的 state__ 过滤，返回命中的集群ID"""
+        queryset = Cluster.objects.filter(id__in=[cluster.id for cluster in clusters])
+        return set(filter_by_states(queryset, [self.cluster_type], {param: raw}).values_list("id", flat=True))
