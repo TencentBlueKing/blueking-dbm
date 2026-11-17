@@ -8,10 +8,11 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import copy
 from typing import Any, Dict, Optional, Tuple
 
-from backend.db_meta.api.cluster_state.fields.base import StateField
+from backend.db_meta.api.cluster_state.fields.base import RESERVED_FIELD_KEYS, StateField
 
 
 class ClusterStateSchemaMeta(type):
@@ -31,6 +32,7 @@ class ClusterStateSchemaMeta(type):
             if isinstance(value, StateField):
                 mcs.check_not_shadowing(name, bases, attr)
                 mcs.check_declared_key(name, attr, value)
+                mcs.check_not_reserved(name, attr)
                 # 拷贝后再注入 key，避免同一个字段实例被多个 Schema 以不同属性名引用时 key 互相覆盖
                 state_field = copy.copy(value)
                 state_field.key = attr
@@ -60,6 +62,17 @@ class ClusterStateSchemaMeta(type):
                 f"attribute name must be the same"
             )
 
+    @staticmethod
+    def check_not_reserved(name: str, attr: str) -> None:
+        """
+        过滤条件以 key=取值 / key__gte=取值 传给 ClusterStateService.batch_get，
+        字段名不能与其参数名重名，也不能包含 __，否则无法区分字段名和操作符
+        """
+        if attr in RESERVED_FIELD_KEYS or "__" in attr:
+            raise TypeError(
+                f"{name}.{attr}: state field name must not be one of {sorted(RESERVED_FIELD_KEYS)} or contain '__'"
+            )
+
 
 class ClusterStateSchema(metaclass=ClusterStateSchemaMeta):
     """
@@ -68,7 +81,7 @@ class ClusterStateSchema(metaclass=ClusterStateSchemaMeta):
     写法（每个组件一个文件，放在 schemas/<组件>.py，由 registry.autodiscover 自动导入）：
 
         class MySQLHAStateSchema(CommonClusterStateSchema):      # 不注册的父类，供多个集群类型共用
-            dbha_disabled = DBHADisabledField()                  # 属性名必须等于字段类声明的 key
+            dbha = DBHAField()                                   # 属性名必须等于字段类声明的 key
             capacity = CapacityField(help_text=_("..."))         # 实例化时可覆盖字段属性（key 除外）
 
         @register_state_schema(cluster_types=[ClusterType.TenDBHA.value])
@@ -79,6 +92,7 @@ class ClusterStateSchema(metaclass=ClusterStateSchemaMeta):
     - 一般继承 CommonClusterStateSchema 以获得公共字段（phase / status / running_ticket）
     - 一个集群类型只能被一个 Schema 注册，重复注册由 system check 报 cluster_state.E001
     - 字段名不能与 Schema 自身的方法重名；字段类声明了 key 时属性名必须与之一致，否则定义时抛 TypeError
+    - 字段名不能是 clusters / keys / strict / cluster_types，也不能包含 __（过滤条件以 kwargs 传入），否则定义时抛 TypeError
     - 本类声明的字段会被拷贝一份再注入 key（字段类未声明 key 时即属性名）；继承来的字段与父类是同一个实例
 
     使用方一般不直接操作 Schema，读写都经 ClusterStateService，key 用字段类常量，如 CapacityField.key。
