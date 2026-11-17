@@ -98,14 +98,12 @@ def mysql_single_flow_configs(test_ticket_bk_biz_id):
         bk_biz_id=PLAT_BIZ_ID,
         group=DBType.MySQL.value,
         ticket_type=TicketType.MYSQL_SINGLE_APPLY.value,
-        editable=True,
         configs=configs["global"],
     )
     biz_cfg = TicketFlowsConfig.objects.create(
         bk_biz_id=test_ticket_bk_biz_id,
         group=DBType.MySQL.value,
         ticket_type=TicketType.MYSQL_SINGLE_APPLY.value,
-        editable=True,
         configs=configs["biz"],
     )
 
@@ -429,7 +427,7 @@ class TestTicketViewSet:
             url,
             {
                 "db_type": DBType.MySQL.value,
-                "ticket_type": TicketType.MYSQL_SINGLE_APPLY.value,
+                "ticket_types": TicketType.MYSQL_SINGLE_APPLY.value,
                 "bk_biz_id": test_ticket_bk_biz_id,
             },
         )
@@ -438,8 +436,15 @@ class TestTicketViewSet:
         data = response.json().get("data")
         assert isinstance(data, list)
         assert len(data) >= 1
+        assert {row["ticket_type"] for row in data} == {TicketType.MYSQL_SINGLE_APPLY.value}
         assert "flow_desc" in data[0]
         assert isinstance(data[0]["flow_desc"], list)
+        assert isinstance(data[0]["supported_expire_types"], list)
+        expire_types = {item["value"]: item["label"] for item in data[0]["supported_expire_types"]}
+        assert {"confirm_modify", "inner_flow_expire", "flow_todo_expire"} <= expire_types.keys()
+        assert "itsm_expire" in expire_types
+        assert "pause" not in expire_types
+        assert "timer" not in expire_types
 
     @patch("backend.ticket.handler.Ticket.create_ticket")
     @patch("backend.ticket.handler.HostHandler.details")
@@ -841,7 +846,7 @@ class TestTicketViewSet:
                 "configs": {
                     FlowTypeConfig.NEED_ITSM.value: False,
                     FlowTypeConfig.NEED_MANUAL_CONFIRM.value: False,
-                    FlowTypeConfig.EXPIRE_CONFIG.value: {"enable": False},
+                    FlowTypeConfig.EXPIRE_CONFIG.value: {"inner_flow_expire": 2},
                 },
                 "config_ids": [],
                 "cluster_ids": [],

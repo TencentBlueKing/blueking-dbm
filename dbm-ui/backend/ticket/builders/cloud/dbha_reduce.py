@@ -58,7 +58,9 @@ class CloudDBHAReduceFlowBuilder(BaseCloudTicketFlowBuilder):
     serializer = CloudDBHAReduceDetailSerializer
     inner_flow_builder = CloudDBHAReduceFlowParamBuilder
     inner_flow_name = _("DBHA 服务裁撤")
-    editable = False
+    editable_need_itsm = False
+    editable_need_manual_confirm = False
+    default_need_itsm = False
 
     @property
     def need_itsm(self):

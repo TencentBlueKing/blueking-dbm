@@ -40,7 +40,9 @@ class CloudDNSReloadFlowBuilder(BaseCloudTicketFlowBuilder):
     serializer = CloudDNSAddDetailSerializer
     inner_flow_builder = CloudDNSAddFlowParamBuilder
     inner_flow_name = _("DNS 服务新增")
-    editable = False
+    editable_need_itsm = False
+    editable_need_manual_confirm = False
+    default_need_itsm = False
 
     @property
     def need_itsm(self):
