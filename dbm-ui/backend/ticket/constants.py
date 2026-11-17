@@ -826,6 +826,7 @@ class FlowContext(StrStructuredEnum):
 
     ACK = EnumField("ack", _("当前流程是否确认执行"))
     EXPIRE_TIME = EnumField("expire_time", _("超时时间"))
+    EXPIRE_TIME_HOURS = EnumField("expire_time_hours", _("超时小时数"))
     REMARK = EnumField("remark", _("流程备注"))
     MODIFY_SUMMARY = EnumField("modify_summary", _("改单说明摘要"))
     NEXT_FLOW = EnumField("next_flow", _("下一流程ID"))
@@ -1008,6 +1009,18 @@ class TicketExpireType(StrStructuredEnum):
     CONFIRM_MODIFY = EnumField("confirm_modify", _("待确认修改"))
 
 
+# 超时配置项展示名称，与单据状态名称保持一致。
+TICKET_EXPIRE_TYPE_DISPLAY = {
+    TicketExpireType.PAUSE: _("待执行"),
+    TicketExpireType.ITSM: _("待审批"),
+    TicketExpireType.CONFIRM_MODIFY: _("待确认修改"),
+    TicketExpireType.RESOURCE_REPLENISH: _("待补货"),
+    TicketExpireType.INNER_FLOW: _("已失败"),
+    TicketExpireType.FLOW_TODO: _("待继续"),
+    TicketExpireType.TIMER: _("定时中"),
+}
+
+
 # 【单据超时保护配置】
 TICKET_EXPIRE_DEFAULT_CONFIG = {
     TicketExpireType.ITSM: -1,
@@ -1022,9 +1035,9 @@ TICKET_EXPIRE_DEFAULT_CONFIG = {
 FLOW_TYPE__EXPIRE_TYPE_CONFIG = {
     FlowType.BK_ITSM: TicketExpireType.ITSM,
     FlowType.INNER_FLOW: TicketExpireType.INNER_FLOW,
-    FlowType.PAUSE: TicketExpireType.FLOW_TODO,
-    FlowType.RESOURCE_APPLY: TicketExpireType.FLOW_TODO,
-    FlowType.RESOURCE_BATCH_APPLY: TicketExpireType.FLOW_TODO,
+    FlowType.PAUSE: TicketExpireType.PAUSE,
+    FlowType.RESOURCE_APPLY: TicketExpireType.RESOURCE_REPLENISH,
+    FlowType.RESOURCE_BATCH_APPLY: TicketExpireType.RESOURCE_REPLENISH,
     FlowType.CONFIRM_MODIFY: TicketExpireType.CONFIRM_MODIFY,
 }
 
