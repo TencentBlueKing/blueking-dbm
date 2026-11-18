@@ -8,8 +8,8 @@ import { getUserList } from '@services/source/user';
 
 import { clusterRedisTypeList, clusterTypeInfos, ClusterTypes } from '@common/const';
 
+import ClusterTag from '@components/db-table/components/ClusterTag.vue';
 import DatetimeRange from '@components/db-table/components/DatetimeRange.vue';
-import MultCascader from '@components/db-table/components/MultCascader.vue';
 import MultipleInput from '@components/db-table/components/MultipleInput.vue';
 import MultipleSelect from '@components/db-table/components/MultipleSelect.vue';
 
@@ -136,13 +136,14 @@ const baseFilter = {
     showConfirmAndReset: true,
   },
   tag: {
-    component: markRaw(MultCascader),
+    // 标签键不能直接勾选，用「任意值」表示选中整个标签键，与搜索栏「标签」条件的交互一致
+    component: markRaw(ClusterTag),
     popupProps: {
       attach: 'body',
       placement: 'bottom',
     },
     props: {
-      checkStrictly: true,
+      // 父级为标签键（tag_keys#key，选中表示该键的任意值），子级为标签值（tag_ids#id）
       remoteMethod: () =>
         listTag(
           {
@@ -172,7 +173,6 @@ const baseFilter = {
             value: `tag_keys#${tagKey}`,
           }));
         }),
-      showAllLevels: true,
     },
     showConfirmAndReset: true,
   },

@@ -6968,5 +6968,9 @@
   "这行勿动！新增翻译请在上一行添加！": "",
   "后自动终止": "before automatic termination",
   "已选 n 项": "{n} items selected",
-  "清空选择": "Clear selection"
+  "清空选择": "Clear selection",
+  "运行概况": "Runtime Overview",
+  "集群信息": "Cluster Info",
+  "查看全部n项": "View all {n} items",
+  "这行勿动！新增翻译请在上一行添加！": ""
 }

@@ -6,9 +6,10 @@
     <div
       v-if="isShow"
       style="display: flex">
+      <!-- 拆分出的标签 id 相同，用下标作 key -->
       <ValueTag
-        v-for="valueItem in valueList"
-        :key="valueItem.id"
+        v-for="(valueItem, index) in valueList"
+        :key="index"
         ref="tagRefs"
         style="flex: 0 0 auto">
         {{ valueItem.name }}
