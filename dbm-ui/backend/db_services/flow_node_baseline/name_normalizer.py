@@ -49,6 +49,7 @@ from backend.db_report.models import FlowNodeNameAlias, NameMatchSource
 from backend.db_services.flow_node_baseline.constants import (
     CATEGORIES_HARD_LIMIT,
     CATEGORIES_WARN_THRESHOLD,
+    LLM_CALL_RETRY_BACKOFF_SECONDS,
     LLM_CALL_RETRY_TIMES,
     LLM_CALL_TIMEOUT_SECONDS,
     LLM_JSON_EXTRACT_PATTERN,
@@ -127,8 +128,12 @@ class _LLMSemanticMatcher:
         prompt: str = self._build_prompt(ticket_type, component_code, cleaned_name, existing_names)
 
         # 首次 + 重试；最多共 (LLM_CALL_RETRY_TIMES + 1) 次
+        # 重试前退避：超时多源于服务侧突发拥塞（延迟基准实测同一 prompt 16s→33s 波动），
+        # 立即重试大概率撞入同一慢窗口导致双次超时落 fallback
         last_error: str = ""
         for attempt in range(LLM_CALL_RETRY_TIMES + 1):
+            if attempt > 0:
+                time.sleep(LLM_CALL_RETRY_BACKOFF_SECONDS)
             try:
                 raw_response: str = self._call_llm(prompt)
                 parsed: Dict = self._parse_response(raw_response, existing_names)
@@ -358,6 +363,49 @@ class NameNormalizer:
             ticket_type, component_code, cleaned_name, existing_names, llm_result
         )
 
+    def renormalize_cleaned_name(self, ticket_type: str, component_code: str, cleaned_name: str) -> NormalizeResult:
+        """对一个**已存在**的 cleaned_name 重新跑归一化决策（供 fallback 修复重试用）。
+
+        与 normalize() 的差异：
+          - 入参已是清洗后的 cleaned_name，不再走 NameCleaner
+          - 不查 alias 缓存（调用方就是要绕过缓存强制重算），直接进 LLM 决策
+          - 候选类别集合会**排除自身 normalized_name**，避免 LLM "匹配到自己"
+          - 候选为空（没有其它类别可并入）→ 直接判为独立新类别并清除 fallback 标记
+
+        :return: NormalizeResult；若 LLM 再次失败，match_source 仍为 LLM_FALLBACK（留待下轮重试）
+        边界：
+          - _get_existing_categories 超过硬上限会抛 ValueError，由调用方逐条兜底
+        """
+        # 候选集排除自身：fallback 记录的 normalized_name == cleaned_name，
+        # 不排除会让 LLM 把它和"自己"比较，毫无意义
+        existing_names: List[str] = [
+            name for name in self._get_existing_categories(ticket_type, component_code) if name != cleaned_name
+        ]
+
+        # 没有其它类别可并入 → 接受为独立类别，清掉 fallback / needs_review
+        if not existing_names:
+            self._persist_alias(
+                ticket_type,
+                component_code,
+                cleaned_name,
+                normalized_name=cleaned_name,
+                match_source=NameMatchSource.LLM_NEW_CLUSTER.value,
+                confidence=None,
+                reasoning="resolved on retry: no other categories to merge into",
+                needs_review=False,
+            )
+            return NormalizeResult(
+                normalized_name=cleaned_name,
+                cleaned_name=cleaned_name,
+                match_source=NameMatchSource.LLM_NEW_CLUSTER.value,
+                hit_alias_cache=False,
+            )
+
+        llm_result: Dict = self._matcher.match(ticket_type, component_code, cleaned_name, existing_names)
+        return self._resolve_and_persist_llm_result(
+            ticket_type, component_code, cleaned_name, existing_names, llm_result
+        )
+
     def clear_cache(self) -> None:
         """清空内存缓存；长时间运行场景（如全量回填）分批处理时可主动释放内存。
 
@@ -453,6 +501,16 @@ class NameNormalizer:
         边界：
           - 数量 > CATEGORIES_WARN_THRESHOLD → warning 日志（提示清洗规则可能漏参数）
           - 数量 > CATEGORIES_HARD_LIMIT → 抛 ValueError 熔断，避免打爆 LLM prompt
+          - 排除 match_source=LLM_FALLBACK 的记录：这些记录的 normalized_name 恒等于
+            自身 cleaned_name，是"LLM 调用失败降级"产生的**未确认**自成一类，本质是待修复
+            的垂圾桶而非真实语义类别。若不排除，会把它们当作合法候选喂给 LLM：
+            (a) normalize() 主流程下，新样本可能被误判合并进一个本身就是错误降级产物的桶；
+            (b) FallbackAliasSweeper 重试同 (tt, code) 下另一条 fallback 记录时，会把"尚未
+                修复的桶 A"也当作候选，一旦被误合并，A 后续被单独修复改指向别处后，
+                该记录就会变成指向不存在类别的"幽灵类别"（孤儿桶）
+            该记录一旦被成功归一化（match_source 变为 LLM_MATCHED / LLM_NEW_CLUSTER /
+            FIRST_SEEN），会在下次查询中自然计入候选集，不影响最终收敛，只是保守地延后
+            （符合"宁漏勿误"设计原则）
         """
         cache_key: Tuple[str, str] = (ticket_type, component_code)
 
@@ -467,6 +525,7 @@ class NameNormalizer:
         #   3. 静默截断会掩盖清洗规则漏参数 / LLM 误判造成的新桶爆炸问题
         distinct_names: List[str] = list(
             FlowNodeNameAlias.objects.filter(ticket_type=ticket_type, component_code=component_code)
+            .exclude(match_source=NameMatchSource.LLM_FALLBACK.value)
             .values_list("normalized_name", flat=True)
             .distinct()
         )
@@ -510,6 +569,15 @@ class NameNormalizer:
         """将归一化决策写入 alias 表，同步刷新内存缓存。
 
         使用 update_or_create 保证幂等；已存在且 manual_locked=True 的记录不被覆盖。
+
+        重要约束（update_fields 必须显式包含 "update_at"）：
+          AuditedModel.update_at 字段是 auto_now=True；Django 的 auto_now 语义是——
+          若调用 save(update_fields=[...])，**只有显式列在 update_fields 内的 auto_now
+          字段才会被刷新到当前时间**，未列出则该字段在本次 UPDATE 中完全不被触碰
+          （既不写入 SQL，也不改变 DB 现值）。FallbackAliasSweeper._load_fallback_records()
+          按 update_at 升序取最旧 N 条做重试；若本方法的 update_fields 漏了 "update_at"，
+          重试失败后记录的 update_at 永远不刷新，下一轮 sweep 会重复捞到同一批最旧记录，
+          导致队列中更"新"的 fallback 记录永久排不上号（队头阻塞 / 饿死）。
         """
         cache_key: Tuple[str, str, str] = (ticket_type, component_code, cleaned_name)
         cat_cache_key: Tuple[str, str] = (ticket_type, component_code)
@@ -557,13 +625,14 @@ class NameNormalizer:
                         "needs_review",
                         "hit_count",
                         "last_hit_at",
+                        "update_at",  # auto_now 字段必须显式列出才会刷新，见上方方法 docstring
                     ]
                 )
             else:
                 # manual_locked=True：保留人工设定，仅刷新命中信息
                 existing.hit_count = (existing.hit_count or 0) + 1
                 existing.last_hit_at = timezone.now()
-                existing.save(update_fields=["hit_count", "last_hit_at"])
+                existing.save(update_fields=["hit_count", "last_hit_at", "update_at"])
                 normalized_name = existing.normalized_name  # 上层缓存以人工设定为准
 
         # 更新内存缓存
