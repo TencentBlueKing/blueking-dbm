@@ -242,6 +242,7 @@
   });
 
   const handleChange = (value: IValue[]) => {
+    console.log('from hcagnge = ', value);
     const result = formatResult(value);
 
     // 已有新的输出，作废还未返回的回显
