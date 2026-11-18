@@ -15,23 +15,25 @@
           v-model="renderTagCount"
           :data="data"
           :focused="isFocused"
-          :value-list="localSelectValueList" />
+          :value-list="renderValueList" />
+        <!-- 拆分出的标签 id 相同，用 id + 标签名区分 -->
         <template
-          v-for="(item, index) in renderTagList"
-          :key="item.id">
+          v-for="item in renderTagList"
+          :key="`${item.id}#${item.name}`">
           <RenderValue
             :data="data"
+            :edit-value="selectValueMap[item.id]"
             :value="item"
-            @change="(value) => handleValueTagEditChange(value, index)"
+            @change="handleValueTagEditChange"
             @error="handleError"
-            @remove="handleValueTagRemove(item)" />
+            @remove="handleValueTagRemove" />
         </template>
         <TagFlod
           v-if="!isFocused"
           key="tagFold"
           :data="data"
           :render-tag-count="renderTagCount"
-          :value-list="localSelectValueList" />
+          :value-list="renderValueList" />
         <CreateArea
           v-if="(isFocused || isSelectedValueEmpty) && toBeSelectData.length > 0"
           key="createArea"
@@ -88,6 +90,10 @@
       component?: Component;
       default?: boolean;
       description?: string;
+      // 配置后按分组拆成多个标签：返回取值所属分组的名称，标签名为「搜索项名称 › 分组名称」，
+      // 返回空字符串的取值归入以搜索项名称命名的标签；不配置时整个搜索项展示为一个标签。
+      // 拆分后点 × 只移除该标签的取值，点任意一个标签编辑时回填、提交的都是整个搜索项的取值
+      getValueGroupName?: (value: IValue['values'][number]) => string;
       id: string;
       list?: {
         children?: {
@@ -171,13 +177,35 @@
     return _.filter(props.data, (item) => !selectedIdMap[item.id]);
   });
 
+  // 配置了 getValueGroupName 的搜索项按分组拆成多个标签
+  const renderValueList = computed(() =>
+    localSelectValueList.value.reduce<IValue[]>((result, item) => {
+      const getValueGroupName = _.find(props.data, (config) => config.id === item.id)?.getValueGroupName;
+      // 没有取值时仍保留一个标签，否则搜索项被占用却看不到
+      if (!getValueGroupName || item.values.length < 1) {
+        result.push(item);
+        return result;
+      }
+      Object.entries(_.groupBy(item.values, getValueGroupName)).forEach(([groupName, values]) => {
+        result.push({
+          ...item,
+          name: groupName ? `${item.name} › ${groupName}` : item.name,
+          values,
+        });
+      });
+      return result;
+    }, []),
+  );
+
   const renderTagList = computed(() => {
-    const wholeList = [...localSelectValueList.value];
     if (renderTagCount.value < 0 || isFocused.value) {
-      return wholeList;
+      return renderValueList.value;
     }
-    return wholeList.slice(0, renderTagCount.value);
+    return renderValueList.value.slice(0, renderTagCount.value);
   });
+
+  // 搜索项 id 与整个搜索项取值的映射，拆分出的标签编辑时回填、提交整个搜索项的取值
+  const selectValueMap = computed(() => _.keyBy(localSelectValueList.value, 'id'));
 
   let lastSelectValueListMemo: IValue[] = [];
   const triggerChange = () => {
@@ -247,17 +275,33 @@
     isFocusedStartSelect.value = true;
   };
 
-  const handleValueTagEditChange = (payload: IValue, index: number) => {
-    const lastSelectValueList = [...localSelectValueList.value];
-    lastSelectValueList[index] = payload;
-    localSelectValueList.value = lastSelectValueList;
+  // 移除标签对应的取值：拆分出的标签只移除本标签的取值，取值全部移除后整个搜索项一起移除
+  const removeRenderValue = (renderValue: IValue) => {
+    const removeValueSet = new Set(renderValue.values.map((valueItem) => valueItem.value));
+    localSelectValueList.value = localSelectValueList.value.reduce<IValue[]>((result, item) => {
+      if (item.id !== renderValue.id) {
+        result.push(item);
+        return result;
+      }
+      const values = item.values.filter((valueItem) => !removeValueSet.has(valueItem.value));
+      if (values.length > 0) {
+        result.push({
+          ...item,
+          values,
+        });
+      }
+      return result;
+    }, []);
+  };
+
+  // 编辑结果覆盖整个搜索项的取值，重新拆分后各标签按新取值展示
+  const handleValueTagEditChange = (payload: IValue) => {
+    localSelectValueList.value = localSelectValueList.value.map((item) => (item.id === payload.id ? payload : item));
     changeEventTriggerWithChange();
   };
 
-  const handleValueTagRemove = (payload: IValue) => {
-    const lastSelectValueList = [...localSelectValueList.value];
-    _.remove(lastSelectValueList, (item) => item === payload);
-    localSelectValueList.value = lastSelectValueList;
+  const handleValueTagRemove = (renderValue: IValue) => {
+    removeRenderValue(renderValue);
     changeEventTriggerWithChange();
     updateMenuPop();
   };
@@ -271,12 +315,11 @@
   };
 
   const handleRemove = () => {
-    if (localSelectValueList.value.length < 1) {
+    if (renderValueList.value.length < 1) {
       return;
     }
-    const lastSelectValueList = [...localSelectValueList.value];
-    lastSelectValueList.pop();
-    localSelectValueList.value = lastSelectValueList;
+    // 退格删除最后一个标签
+    removeRenderValue(renderValueList.value[renderValueList.value.length - 1]);
     changeEventTriggerWithChange();
   };
   const handleClear = () => {
