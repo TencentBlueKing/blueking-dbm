@@ -251,12 +251,21 @@ class FlowSampleCollector:
         bk_biz_ids: Optional[List[int]],
         ticket_types: Optional[List[str]],
     ) -> Iterator[NodeDurationSample]:
-        """处理单个时间切片：扫 flow_tree + 关联 flow_node。"""
-        flow_qs = FlowTree.objects.filter(
-            status__in=self._ALLOWED_FLOW_STATUS,
-            updated_at__gte=slice_start,
-            updated_at__lt=slice_end,
-        ).only("root_id", "bk_biz_id", "ticket_type", "tree")
+        """处理单个时间切片：扫 flow_tree + 关联 flow_node。
+
+        必须显式 .order_by() 清空排序（勿删）：FlowTree.Meta.ordering 会被 Django 隐式
+        套用为 ORDER BY created_at，但过滤索引不含该字段，导致 filesort 超限报 1038
+        （生产已实测），下游不依赖顺序，清空后按索引扫描即可，iterator 分批也才生效。
+        """
+        flow_qs = (
+            FlowTree.objects.filter(
+                status__in=self._ALLOWED_FLOW_STATUS,
+                updated_at__gte=slice_start,
+                updated_at__lt=slice_end,
+            )
+            .order_by()
+            .only("root_id", "bk_biz_id", "ticket_type", "tree")
+        )
 
         if bk_biz_ids:
             flow_qs = flow_qs.filter(bk_biz_id__in=bk_biz_ids)

@@ -36,6 +36,9 @@ init_flow_node_baseline Django Command：flow 节点耗时基线的存量初始�
   # 只统计不写库（做容量评估）
   python manage.py init_flow_node_baseline --dry-run
 
+  # NameCleaner 清洗规则发生破坏性变更后的发布切换（先清旧 alias 再重归一化，推荐按 ticket-type 分批）
+  python manage.py init_flow_node_baseline --purge-alias --ticket-type MYSQL_PARTITION_V2
+
   # 定点修复业务级基线（bk-biz-id 与 ticket-type 必填；不重建全局基线 bk_biz_id=0）
   python manage.py init_flow_node_baseline --repair --bk-biz-id 591 --ticket-type MYSQL_PARTITION_V2
 
@@ -74,10 +77,11 @@ class Command(BaseCommand):
     """flow 节点耗时基线存量/修复 Django Command。
 
     职责：
-      - 解析命令行参数（时间窗、biz、ticket_type、模式、dry_run 等）
+      - 解析命令行参数（时间窗、biz、ticket_type、模式、dry_run、purge_alias 等）
       - 校验参数合法性：
           * --repair 强制要求 --bk-biz-id 与 --ticket-type 非空
           * 非 --repair（rebuild）模式禁止使用 --bk-biz-id（避免污染全局基线）
+          * --purge-alias 仅允许在 rebuild 模式下使用（与 --repair 同传则拒绝）
       - 委托给 FlowBaselineService.rebuild() 或 .repair()
       - 打印结构化运行摘要，供人工审阅与日志留痕
 
@@ -88,9 +92,11 @@ class Command(BaseCommand):
     副作用：
       - 触发对 FlowNodeDurationBaseline / FlowNodeNameAlias / FlowNodeBaselineWatermark 的读写
       - 触发对 LLM 的调用（NameNormalizer 内部按需调用）
+      - --purge-alias 场景下会先删除非人工锁定的 FlowNodeNameAlias 记录（见 FlowBaselineService._purge_name_alias）
     边界：
       - --repair 且未指定 --bk-biz-id 或 --ticket-type → 抛 CommandError
       - 非 --repair 模式使用 --bk-biz-id → 抛 CommandError
+      - --repair 与 --purge-alias 同传 → 抛 CommandError（alias 无 bk_biz_id 维度，会误伤其它业务）
       - --since 与 --lookback-days 都指定 → 优先使用 --since，忽略 --lookback-days
       - --since / --until 格式非法 → 抛 CommandError
     """
@@ -176,6 +182,19 @@ class Command(BaseCommand):
             default=False,
             help=_("定点修复模式；此模式下 --bk-biz-id 与 --ticket-type 必填，仅重建业务级基线，不动全局基线"),
         )
+        parser.add_argument(
+            "--purge-alias",
+            dest="purge_alias",
+            action="store_true",
+            default=False,
+            help=_(
+                "发布切换开关：仅在 rebuild 模式下生效（--repair 下使用会被拒绝）。"
+                "清洗规则（NameCleaner）发生破坏性变更后，先清空本次 --ticket-type 范围内"
+                "非人工锁定（manual_locked=False）的 FlowNodeNameAlias 记录，再重新采样归一化，"
+                "避免新旧规则产物在同一 (ticket_type, component_code) 下并存。"
+                "不传 --ticket-type 时会清理全部 ticket_type 下的 alias 记录，请谨慎使用。"
+            ),
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         """Command 入口：解析参数 → 校验 → 委托 Service → 打印摘要。"""
@@ -186,6 +205,7 @@ class Command(BaseCommand):
         lookback_days: Optional[int] = options.get("lookback_days")
         dry_run: bool = bool(options.get("dry_run"))
         repair: bool = bool(options.get("repair"))
+        purge_alias: bool = bool(options.get("purge_alias"))
 
         # --db-type 展开为 ticket_types 并与 --ticket-type 合并
         db_types: Optional[List[str]] = self._normalize_str_list(options.get("db_types"))
@@ -227,6 +247,15 @@ class Command(BaseCommand):
                 "'--repair --bk-biz-id X --ticket-type Y' instead."
             )
 
+        # --purge-alias 仅在 rebuild 模式下生效：repair 只影响部分业务，而 FlowNodeNameAlias
+        # 无 bk_biz_id 维度，清理会误伤其它业务共享的同一 (tt, code) 映射
+        if repair and purge_alias:
+            raise CommandError(
+                "--purge-alias is only allowed under rebuild mode (without --repair). "
+                "FlowNodeNameAlias has no bk_biz_id dimension; purging it under --repair "
+                "would affect other businesses sharing the same (ticket_type, component_code)."
+            )
+
         service: FlowBaselineService = FlowBaselineService()
 
         try:
@@ -253,14 +282,23 @@ class Command(BaseCommand):
                 self.stdout.write(
                     self.style.WARNING(
                         f"[REBUILD] ticket_types={ticket_types or 'ALL'} "
-                        f"since={since or 'default'} until={until or 'now'} dry_run={dry_run}"
+                        f"since={since or 'default'} until={until or 'now'} "
+                        f"dry_run={dry_run} purge_alias={purge_alias}"
                     )
                 )
+                if purge_alias and not dry_run:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"[PURGE-ALIAS] clearing non-manual-locked FlowNodeNameAlias, "
+                            f"ticket_types={ticket_types or 'ALL'}"
+                        )
+                    )
                 summary = service.rebuild(
                     ticket_types=ticket_types,
                     since=since,
                     until=until,
                     dry_run=dry_run,
+                    purge_alias=purge_alias,
                 )
         except CommandError:
             raise

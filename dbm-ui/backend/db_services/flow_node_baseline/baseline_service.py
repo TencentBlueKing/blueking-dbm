@@ -43,7 +43,7 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 from django.db import transaction
 from django.utils import timezone
 
-from backend.db_report.models import FlowNodeBaselineWatermark, FlowNodeDurationBaseline
+from backend.db_report.models import FlowNodeBaselineWatermark, FlowNodeDurationBaseline, FlowNodeNameAlias
 from backend.db_services.flow_node_baseline.baseline_aggregator import BaselineAggregator
 from backend.db_services.flow_node_baseline.constants import (
     GLOBAL_BASELINE_BK_BIZ_ID,
@@ -155,6 +155,7 @@ class FlowBaselineService:
         since: Optional[datetime] = None,
         until: Optional[datetime] = None,
         dry_run: bool = False,
+        purge_alias: bool = False,
     ) -> BaselineRunSummary:
         """全量重建基线（存量初始化 + 手动重跑均走此路径）。
 
@@ -167,6 +168,11 @@ class FlowBaselineService:
         :param since: 时间窗起点；None 使用 STOCK_DEFAULT_LOOKBACK_DAYS 回溯
         :param until: 时间窗终点；None 使用当前时间
         :param dry_run: 只统计不写库；供调试与容量评估使用
+        :param purge_alias: 发布切换开关。NameCleaner 清洗规则发生破坏性变更（如正则产出的
+          占位符形态改变）后，存量 FlowNodeNameAlias 记录的 cleaned_name 已不适配新规则，
+          置为 True 可在重建前先清空本次 ticket_types 范围内非人工锁定的 alias 记录，
+          避免新旧规则产物在同一 (tt, code) 下并存、污染 LLM 候选集甚至触发
+          CATEGORIES_HARD_LIMIT 熔断；详见 _purge_name_alias 边界说明。dry_run=True 时忽略本参数
         :return: BaselineRunSummary
         边界：
           - 会清空匹配 ticket_types 范围内的 FlowNodeDurationBaseline 记录（含 bk_biz_id=0，dry_run=False 时）
@@ -180,7 +186,9 @@ class FlowBaselineService:
               * 该 (ticket_type, component_code) 下首次出现任意类别（FIRST_SEEN 分支）
               * raw_name 清洗后为空
           - 单次 LLM 调用最坏耗时 ≈ LLM_CALL_TIMEOUT_SECONDS × (LLM_CALL_RETRY_TIMES + 1)
-            （当前配置 = 20s × 2 = 40s）；正常成功耗时通常在 1~5s。
+            + LLM_CALL_RETRY_BACKOFF_SECONDS × LLM_CALL_RETRY_TIMES
+            （当前配置 = 45s × 2 + 10s ≈ 100s）；正常成功耗时通常在 10~15s
+            （2026-11 延迟基准实测：中位 10~13s，尾部 30s+，与 prompt 长度无关）。
           - LLM 调用次数上界：Σ over (ticket_type, component_code) 分片 [ unique_cleaned_name_count - 1 ]，
             实际远小于"unique(tt, code, cleaned_name) 组合总数"，因为大量样本会命中
             已有 alias 或走 FIRST_SEEN 分支。单个 (tt, code) 下的类别数受
@@ -196,6 +204,10 @@ class FlowBaselineService:
             normalized_name = cleaned_name 且 needs_review=True，不阻塞 rebuild，
             事后可通过筛选 FlowNodeNameAlias.needs_review=True 交给 DBA 人工核对。
         """
+        # 清洗规则破坏性变更的发布切换入口：先清旧 alias（保留人工锁定），再重新归一化
+        if purge_alias and not dry_run:
+            self._purge_name_alias(ticket_types)
+
         # 内部通道保留 bk_biz_ids 参数（此处永远传 None），便于未来若不再维护全局基线时，
         # 快速恢复"按业务过滤"的重建能力
         return self._do_rebuild(
@@ -670,6 +682,37 @@ class FlowBaselineService:
             deleted_global,
             purge_global,
         )
+
+    def _purge_name_alias(self, ticket_types: Optional[List[str]]) -> int:
+        """清空指定 ticket_types 范围内非人工锁定的 FlowNodeNameAlias 记录。
+
+        使用场景：NameCleaner 清洗规则（正则 / I18n 反查）发生破坏性变更后，旧的
+        cleaned_name -> normalized_name 映射已不再适配新规则（如 <IP_LIST> → <IP> 的占位符
+        形态改变）。若不清理，_get_existing_categories() 会把旧规则残留的 normalized_name
+        与新规则产物一起塞进同一 (tt, code) 的 LLM 候选集，产生新旧双桶并存、无效 LLM
+        调用，甚至把候选集数量推过 CATEGORIES_HARD_LIMIT 触发熔断。配合 rebuild(purge_alias=True)
+        调用，由 Command 在发布后一次性走通"清理 + 全量重归一化"的切换流程。
+
+        :param ticket_types: 限定清理范围；None 表示清理全部 ticket_type 下的 alias 记录
+        :return: 实际删除的记录数
+        边界：
+          - manual_locked=True 的记录（DBA 人工修正）永不清理 —— 这是 NameNormalizer 的
+            不变量（_persist_alias 对人工锁定记录有保护，任何自动流程都不得覆盖），
+            本方法与之保持一致，不提供"连人工锁定一起清"的选项
+          - FlowNodeNameAlias 无 bk_biz_id 维度，清理范围只受 ticket_types 过滤，
+            与 rebuild() 的"全业务参与"语义天然一致
+          - 仅应在非 dry_run 场景调用；调用方（rebuild）已保证
+        """
+        qs = FlowNodeNameAlias.objects.filter(manual_locked=False)
+        if ticket_types:
+            qs = qs.filter(ticket_type__in=ticket_types)
+        deleted, _ = qs.delete()
+        logger.warning(
+            "[FlowBaselineService] purge_alias done, deleted=%d ticket_types=%s (manual_locked kept)",
+            deleted,
+            ticket_types or "ALL",
+        )
+        return deleted
 
     def _snapshot_baseline_versions(
         self,
