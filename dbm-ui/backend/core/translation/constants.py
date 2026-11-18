@@ -66,7 +66,15 @@ EXCLUDE_FILE_PATHS = [
 ALL_EXCLUDE_DIRS = set(EXCLUDE_DIRS + EXCLUDE_FILE_PATHS)
 
 # 寻找未翻译语言时，忽略特定文件下的特定语言
-EXCLUDE_LANGUAGES_IN_FILE = {}
+# 注意：key 为 language_finder 扫描时的文件相对路径（-p backend/ 下的路径形式）
+EXCLUDE_LANGUAGES_IN_FILE = {
+    # 节点名清洗规则中的功能性中文（正则模式/替换模板/i18n 反查别名 value），非用户可见文案，不可翻译
+    "backend/db_services/flow_node_baseline/constants.py": [
+        "第\\d+批",
+        "第<N>批",
+        "redis建立主从 元数据",
+    ],
+}
 
 
 class Language(StrStructuredEnum):
