@@ -25,6 +25,7 @@ from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, Affinit
 from backend.constants import DOMAIN_PATTERN
 from backend.db_meta.constants import AppManagedStatus
 from backend.db_meta.enums import AccessLayer, ClusterPhase, ClusterType, InstanceInnerRole, InstanceStatus
+from backend.db_meta.enums.cluster_type import DOMAIN_SUFFIX_MAX_LABELS, DOMAIN_SUFFIX_MAX_LEN
 from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.models import (
     AppCache,
@@ -413,6 +414,14 @@ class CommonValidate(object):
             )
 
     @classmethod
+    def validate_cluster_domain_suffix(cls, suffix):
+        """校验集群域名后缀格式与总长度。"""
+        if not ClusterType.is_domain_suffix_valid(suffix):
+            raise serializers.ValidationError(
+                _("集群域名后缀[{}]不合法，需为1到{}段合法域名且总长度不超过{}").format(suffix, DOMAIN_SUFFIX_MAX_LABELS, DOMAIN_SUFFIX_MAX_LEN)
+            )
+
+    @classmethod
     def _validate_domain_valid(cls, domain):
         if not cls.domain_pattern.match(domain):
             raise serializers.ValidationError(_("[{}]集群无法通过正则性校验{}").format(domain, cls.domain_pattern))
@@ -423,14 +432,16 @@ class CommonValidate(object):
             raise serializers.ValidationError(_("该域名已被其他集群使用, 请重新设置域名"))
 
     @classmethod
-    def validate_generate_domain(cls, cluster_domain_prefix, cluster_name, db_app_abbr):
-        """校验域名是否合法，仅适用于{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.db"""
-        domain = f"{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.db"
+    def validate_generate_domain(cls, cluster_type, cluster_domain_prefix, cluster_name, db_app_abbr):
+        """按集群类型解析域名后缀，再校验按组件前缀生成的域名。"""
+        suffix = ClusterType.get_domain_suffix(cluster_type)
+        cls.validate_cluster_domain_suffix(suffix)
+        domain = f"{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.{suffix}"
         cls._validate_domain_valid(domain)
 
     @classmethod
-    def validate_mysql_domain(cls, db_module_name, db_app_abbr, cluster_name):
-        mysql_domain = MASTER_DOMAIN_INITIAL_VALUE.format(
+    def validate_mysql_domain(cls, db_module_name, db_app_abbr, cluster_name, *, template=MASTER_DOMAIN_INITIAL_VALUE):
+        mysql_domain = template.format(
             db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=cluster_name
         )
         cls._validate_domain_valid(mysql_domain)

@@ -33,6 +33,7 @@ from backend.bk_web.swagger import (
     common_swagger_auto_schema,
 )
 from backend.configuration.constants import DBType
+from backend.configuration.models import FunctionController
 from backend.db_meta.models import Cluster
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.iam_app.dataclass import ResourceEnum
@@ -554,8 +555,12 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     @action(methods=["GET"], detail=False, filter_class=None, pagination_class=None, serializer_class=TicketTypeSLZ)
     def flow_types(self, request, *args, **kwargs):
         is_apply = self.params_validate(self.get_serializer_class())["is_apply"]
+        is_community = FunctionController.is_community_enabled()
         ticket_type_list = []
         for choice in TicketType.get_choices():
+            # 社区版开放 mysql/redis/kafka/es 及资源池等公共单据，并屏蔽 CLB、DTS 等功能单据
+            if is_community and not TicketType.is_community_supported(choice[0]):
+                continue
             if not is_apply or choice[0] in BuilderFactory.apply_ticket_type:
                 ticket_type_list.append({"key": choice[0], "value": choice[1]})
         return Response(ticket_type_list)
@@ -570,9 +575,15 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     def ticket_group_types(self, request, *args, **kwargs):
         is_apply = self.params_validate(self.get_serializer_class())["is_apply"]
 
+        is_community = FunctionController.is_community_enabled()
+
         grouped_tickets = defaultdict(list)
 
         for ticket_type in TicketType.get_values():
+            # 社区版开放 mysql/redis/kafka/es 及资源池等公共单据，并屏蔽 CLB、DTS 等功能单据
+            if is_community and not TicketType.is_community_supported(ticket_type):
+                continue
+
             db_type = TicketType.get_db_type_by_ticket(ticket_type)
 
             # 找不到该DB类型，设为common

@@ -187,6 +187,20 @@ class TicketEnumField(EnumField):
         self.__iam__init__(subgroup, register_iam)
 
 
+# 社区版开放的组件类型，其它组件（如 tendbcluster/mongodb/sqlserver/cloud 等）均不开放
+COMMUNITY_SUPPORTED_DB_TYPES = (DBType.MySQL.value, DBType.Redis.value, DBType.Kafka.value, DBType.Es.value)
+# 社区版不开放的功能单据关键字：CLB(负载均衡)、DTS(数据传输)、Polaris(名字服务)等依赖外部云服务的能力
+COMMUNITY_UNSUPPORTED_TICKET_KEYWORDS = ("CLB", "DTS", "POLARIS")
+# 社区版仍需开放的公共基础设施单据：资源池导入、主机回收等，单据中心筛选和提单都依赖它们
+COMMUNITY_SUPPORTED_COMMON_TICKETS = (
+    "RESOURCE_IMPORT",
+    "RECYCLE_OLD_HOST",
+    "RECYCLE_APPLY_HOST",
+    "ADMIN_PASSWORD_MODIFY",
+    "OS_DISK_BENCHMARK",
+)
+
+
 class TicketType(StrStructuredEnum):
     @classmethod
     def get_choice_value(cls, label: str) -> str:
@@ -219,6 +233,15 @@ class TicketType(StrStructuredEnum):
             if not raise_exception:
                 return ""
             raise TicketBaseException(_("无法找到{}关联的组件类型").format(ticket_type))
+
+    @classmethod
+    def is_community_supported(cls, ticket_type: str) -> bool:
+        """社区版是否开放该单据：支持 mysql/redis/kafka/es 及资源池等公共单据，并屏蔽 CLB、DTS 等功能单据"""
+        if ticket_type in COMMUNITY_SUPPORTED_COMMON_TICKETS:
+            return True
+        if cls.get_db_type_by_ticket(ticket_type) not in COMMUNITY_SUPPORTED_DB_TYPES:
+            return False
+        return not any(keyword in ticket_type.upper() for keyword in COMMUNITY_UNSUPPORTED_TICKET_KEYWORDS)
 
     @classmethod
     def get_cluster_type_by_ticket(cls, ticket_type):

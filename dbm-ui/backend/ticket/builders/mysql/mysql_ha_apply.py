@@ -15,7 +15,6 @@ from typing import Dict, List
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE
 from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
@@ -44,7 +43,9 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
     )
 
     def validate(self, attrs):
-        super().validate(attrs)
+        attrs = super().validate(attrs)
+        # 建单时固化 slave，与 master 一起写入 ticket.details
+        self._fill_apply_domains(attrs, roles=("slave",))
 
         # 验证输入的机器数量是否预期
         if attrs["ip_source"] == IpSource.RESOURCE_POOL:
@@ -69,12 +70,15 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
         for index, domain in enumerate(domains):
-            domains[index]["master"] = MASTER_DOMAIN_INITIAL_VALUE.format(
-                db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-            )
-            domains[index]["slave"] = SLAVE_DOMAIN_INITIAL_VALUE.format(
-                db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-            )
+            # 历史单据优先展示 details 中已生成的域名，避免后缀变更后展示被覆盖
+            if not domain.get("master"):
+                domains[index]["master"] = ClusterType.get_mysql_domain_template("master").format(
+                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
+                )
+            if not domain.get("slave"):
+                domains[index]["slave"] = ClusterType.get_mysql_domain_template("slave").format(
+                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
+                )
         return domains
 
 
@@ -87,12 +91,12 @@ class MysqlHAApplyFlowParamBuilder(MysqlSingleApplyFlowParamBuilder):
         return [
             {
                 "name": domain["key"],
-                "master": MASTER_DOMAIN_INITIAL_VALUE.format(
-                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                ).replace("_", "-"),
-                "slave": SLAVE_DOMAIN_INITIAL_VALUE.format(
-                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                ).replace("_", "-"),
+                "master": ClusterType.get_mysql_domain_template("master")
+                .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
+                .replace("_", "-"),
+                "slave": ClusterType.get_mysql_domain_template("slave")
+                .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
+                .replace("_", "-"),
             }
             for domain in self.ticket_data["domains"]
         ]
