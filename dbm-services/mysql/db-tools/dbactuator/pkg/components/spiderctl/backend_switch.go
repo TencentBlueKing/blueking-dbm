@@ -14,15 +14,20 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/gofrs/flock"
 
 	"dbm-services/common/go-pubpkg/cmutil"
@@ -220,12 +225,7 @@ func (r *SpiderClusterBackendSwitchComp) CommInit() (err error) {
 	r.ipPortServersMap = ipPortServersMap
 	r.svrNameServersMap = svrNameServersMap
 
-	// connect spider
-	logger.Info("connecting all spider ...")
-	r.spidersConn, r.masterSpidersLockConn, err = connSpiders(servers)
-	if err != nil {
-		return err
-	}
+	// SwitchSlaveRoute 流程不涉及 Spider 加锁/检查，无需建立 spidersConn 与 masterSpidersLockConn，避免连接泄漏
 	logger.Info("connect backend instance ...")
 	r.newMastersConn = make(map[string]*native.DbWorker)
 	r.newSlavesConn = make(map[string]*native.DbWorker)
@@ -256,12 +256,12 @@ func (r *SpiderClusterBackendSwitchComp) InitSwitchSlaveRt(taskid string) (err e
 	r.newMasterPosInfos = posMap
 	// check position
 	for _, swpair := range r.Params.SwitchPairs {
-		// if swpair.ShardID < 0 {
-		// 	return fmt.Errorf("%s: shard_id invalid", swpair.Slave.IpPort())
-		// }
-		_, exist := r.newMasterPosInfos[swpair.Slave.IpPort()]
+		pos, exist := r.newMasterPosInfos[swpair.Slave.IpPort()]
 		if !exist {
 			return fmt.Errorf("%s: not found change master pos info ", swpair.Slave.IpPort())
+		}
+		if pos.File == "" {
+			return fmt.Errorf("%s: change master binlog file is empty", swpair.Slave.IpPort())
 		}
 	}
 	// 读取 switch slave rt sql
@@ -293,6 +293,10 @@ func (r *SpiderClusterBackendSwitchComp) InitSwitchSlaveRt(taskid string) (err e
 		host := readInfo("host", switch_sql)
 		port := readPort(switch_sql)
 		password := readInfo("password", switch_sql)
+		if user == "" || host == "" || port == "" {
+			return fmt.Errorf("parse slave switch sql failed (empty user/host/port): %s",
+				mysqlcomm.CleanSvrPassword(switch_sql))
+		}
 		conn, err := native.NewDbWorker(fmt.Sprintf(
 			"%s:%s@tcp(%s:%s)/%s?parseTime=True&loc=Local&timeout=10s",
 			user, password, host, port, ""))
@@ -464,21 +468,24 @@ func connSpiders(servers []native.Server) (conns map[string]*native.DbWorker, lo
 // checkReplicationRelation 检查remotedb remotedr 同步关系是否正常
 func (r *SpiderClusterBackendSwitchComp) checkReplicationRelation() (err error) {
 	for _, switch_pair := range r.Params.SwitchPairs {
-		slaveptname, err := r.getSvrName(switch_pair.Slave.IpPort())
+		slaveAddr := switch_pair.Slave.IpPort()
+		slaveptname, err := r.getSvrName(slaveAddr)
 		if err != nil {
 			return err
 		}
+		logger.Info("check replication relation for slave %s (%s) -> master %s",
+			slaveAddr, slaveptname, switch_pair.Master.IpPort())
 		slaveStaus, err := r.tdbCtlConn.ShowSlaveStatus(slaveptname)
 		if err != nil {
-			return err
+			return fmt.Errorf("[%s](%s) show slave status failed: %w", slaveAddr, slaveptname, err)
 		}
 		// 检查从库实际的复制主库是否正确
 		replMaster := fmt.Sprintf("%s:%d", slaveStaus.MasterHost, slaveStaus.MasterPort)
 		if strings.Compare(replMaster, switch_pair.Master.IpPort()) != 0 {
-			return fmt.Errorf("the %s real repl from %s,but the send param master is %s", switch_pair.Slave.IpPort(),
+			return fmt.Errorf("the %s real repl from %s,but the send param master is %s", slaveAddr,
 				replMaster, switch_pair.Master.IpPort())
 		}
-		err = r.tdbCtlConn.CheckSlaveReplStatus(func() (resp native.ShowSlaveStatusResp, err error) {
+		err = r.tdbCtlConn.CheckSlaveReplStatus(slaveAddr, func() (resp native.ShowSlaveStatusResp, err error) {
 			return r.tdbCtlConn.ShowSlaveStatus(slaveptname)
 		})
 		if err != nil {
@@ -612,14 +619,19 @@ func (r *SpiderClusterBackendSwitchComp) connTdbctl() (err error) {
 		User: r.GeneralParam.RuntimeAccountParam.AdminUser,
 		Pwd:  r.GeneralParam.RuntimeAccountParam.AdminPwd,
 	}.Conn()
+	if err != nil {
+		return err
+	}
 	r.tdbCtlConn = &native.TdbctlDbWork{DbWorker: *conn}
-	return err
+	return nil
 }
 
 // CutOver cut over
 func (r *SpiderClusterBackendSwitchComp) CutOver() (err error) {
 	var tdbctlNotFlushed bool
 	var flushRoutingFailed bool
+	// routeAltered 标记是否已开始修改中控路由表；Step 1 flushTables 失败时路由尚未变更，不应触发回滚 SQL
+	var routeAltered bool
 	// get file lock
 	if err = r.CutOverCtx.GetFileLock(); err != nil {
 		logger.Error("get file lock failed %s", err.Error())
@@ -632,11 +644,15 @@ func (r *SpiderClusterBackendSwitchComp) CutOver() (err error) {
 	}()
 
 	logger.Info("the switching operation will be performed")
-	// 注册路由回滚逻辑：切换失败时自动回滚
+	// 注册路由回滚逻辑：仅在已开始变更路由且切换失败时自动回滚
 	defer func() {
 		if flushRoutingFailed {
 			logger.Error("[不可重试] FLUSH ROUTING 执行失败，部分节点内存路由状态不确定，" +
 				"自动回滚已跳过，请人工确认各节点路由状态后执行 TDBCTL CHECK ROUTING 并手动处理")
+			return
+		}
+		if err != nil && !routeAltered {
+			logger.Info("[未切换] 尚未修改路由表，跳过路由回滚")
 			return
 		}
 		if err != nil && len(r.primaryShardrollbackSqls) > 0 {
@@ -679,9 +695,9 @@ func (r *SpiderClusterBackendSwitchComp) CutOver() (err error) {
 	}
 
 	if r.Params.Force {
-		err = r.cutOverForce(&tdbctlNotFlushed, &flushRoutingFailed)
+		err = r.cutOverForce(&tdbctlNotFlushed, &flushRoutingFailed, &routeAltered)
 	} else {
-		err = r.cutOverNormal(&tdbctlNotFlushed, &flushRoutingFailed)
+		err = r.cutOverNormal(&tdbctlNotFlushed, &flushRoutingFailed, &routeAltered)
 	}
 	if err != nil {
 		return err
@@ -700,10 +716,16 @@ func (r *SpiderClusterBackendSwitchComp) CutOver() (err error) {
 }
 
 // cutOverForce 强制切换模式：跳过 flush tables、锁定Spider、复制状态检查
-func (r *SpiderClusterBackendSwitchComp) cutOverForce(tdbctlNotFlushed *bool, flushRoutingFailed *bool) (err error) {
+func (r *SpiderClusterBackendSwitchComp) cutOverForce(
+	tdbctlNotFlushed *bool,
+	flushRoutingFailed *bool,
+	routeAltered *bool,
+) (err error) {
 	logger.Info("force switch mode: skip flush tables, lock spider and replication check")
 
 	*tdbctlNotFlushed = true
+	// 在开始执行 ALTER NODE 前标记 routeAltered，避免多条 SQL 中途失败时漏掉前序分片的回滚
+	*routeAltered = true
 	// 执行路由切换SQL
 	if _, err = r.tdbCtlConn.ExecMore(r.primaryShardSwitchSqls); err != nil {
 		return err
@@ -768,26 +790,28 @@ func (c *CutOverCtx) logRoutingChanges(beforeSnapshot map[string]native.Server, 
 }
 
 // cutOverNormal 正常切换模式：完整的安全检查流程
-func (r *SpiderClusterBackendSwitchComp) cutOverNormal(tdbctlNotFlushed *bool, flushRoutingFailed *bool) (err error) {
+func (r *SpiderClusterBackendSwitchComp) cutOverNormal(
+	tdbctlNotFlushed *bool,
+	flushRoutingFailed *bool,
+	routeAltered *bool,
+) (err error) {
 	*tdbctlNotFlushed = true
 	// Step 1: 在每个Spider节点执行 flush tables
 	if err = r.flushTablesAtEverySpiderNode(); err != nil {
 		logger.Error("[未切换，可重试]: flush tables failed: %v", err)
 		return err
 	}
-	// Step 2: 执行路由切换SQL
+	// Step 2: 执行路由切换SQL（开始修改路由前标记 routeAltered，确保部分分片成功时能触发自动回滚）
+	*routeAltered = true
 	logger.Info("执行 TDBCTL ALTER NODE WITH SYNC，路由变更将写入 tdbctl 及各 spider 节点 mysql.servers（内存路由缓存将在 Step 5 统一刷新）...")
 	if _, err = r.tdbCtlConn.ExecMore(r.primaryShardSwitchSqls); err != nil {
 
 		return err
 	}
 	logger.Info("[已变更-自动保护] 路由切换SQL(WITH SYNC)执行成功，SPT路由已写入 tdbctl 及各 spider 节点 mysql.servers；若后续步骤失败将自动触发回滚")
-	// Step 3: 锁定所有 Master Spider 写入并检查复制状态
-	logger.Info("准备锁定所有 Master Spider 节点，开始锁定...")
-	if err = r.lockMasterSpidersWrite(); err != nil {
-		logger.Error("锁定所有 Master Spider 节点失败: %v", err)
-		return err
-	}
+	// Step 3: 锁定所有 Master Spider 写入并检查复制状态。
+	// 必须在加锁前注册解锁 defer：既覆盖加锁失败退出后的兜底清理，也保证 cutOverNormal 返回时先释放 FTWRL，
+	// 再触发外层 CutOver 的路由回滚 FLUSH ROUTING CACHE（避免回滚刷路由时与未释放的 FTWRL 自死锁）。
 	defer func() {
 		if uerr := r.UnlockMasterSpiders(); uerr != nil {
 			logger.Error("unlock failed: %v", uerr)
@@ -795,6 +819,11 @@ func (r *SpiderClusterBackendSwitchComp) cutOverNormal(tdbctlNotFlushed *bool, f
 			logger.Info("unlock master spiders successfully")
 		}
 	}()
+	logger.Info("准备锁定所有 Master Spider 节点，开始锁定...")
+	if err = r.lockMasterSpidersWrite(); err != nil {
+		logger.Error("锁定所有 Master Spider 节点失败: %v", err)
+		return err
+	}
 	logger.Info("Spider节点锁定成功，开始检查复制状态")
 	if err = checkReplicationStatus(r.slavesConn); err != nil {
 		return err
@@ -830,27 +859,22 @@ func (r *SpiderClusterBackendSwitchComp) cutOverNormal(tdbctlNotFlushed *bool, f
 	return nil
 }
 
-// CutOverSlave TODO
+// CutOverSlave 切换从分片路由并刷新中控路由缓存。
+// 通过与主分片切换共用同一个文件锁 fdLock，保证同中控节点上多批次路由变更互斥执行。
 func (r *SpiderClusterBackendSwitchComp) CutOverSlave() (err error) {
-	// var tdbctlFlushed bool
-	// switch spider rout
-	// defer func() {
-	// 	if err != nil && len(r.slaveShardrollbackSqls) > 0 {
-	// 		_, xerr := r.tdbCtlConn.ExecMore(r.slaveShardrollbackSqls)
-	// 		if xerr != nil {
-	// 			logger.Error("rollbackup tdbctl router failed %s", xerr.Error())
-	// 		}
-	// 		logger.Info("rollback route successfully~")
-	// 		if tdbctlFlushed {
-	// 			return
-	// 		}
-	// 		if ferr := r.flushRoutingForce(); ferr != nil {
-	// 			logger.Error("execute flush rollback route failed %s", err.Error())
-	// 			return
-	// 		}
-	// 		logger.Info("excute flush rollback route successfully~")
-	// 	}
-	// }()
+	if len(r.slaveShardSwitchSqls) == 0 {
+		return fmt.Errorf("slaveShardSwitchSqls is empty")
+	}
+	if err = r.CutOverCtx.GetFileLock(); err != nil {
+		logger.Error("get file lock failed %s", err.Error())
+		return err
+	}
+	defer func() {
+		if uerr := r.fdLock.Unlock(); uerr != nil {
+			logger.Error("unlock file lock failed %s", uerr.Error())
+		}
+	}()
+
 	if _, err = r.tdbCtlConn.ExecMore(r.slaveShardSwitchSqls); err != nil {
 		logger.Error("执行切换从分片路由失败: %v", err)
 		return err
@@ -933,20 +957,25 @@ func (r *SpiderClusterBackendSwitchComp) OutputBinLogPosCtx() (err error) {
 func (r *SpiderClusterBackendSwitchComp) recordBinLogPos() (err error) {
 	r.newMasterPosInfos = make(map[string]native.MasterStatusResp)
 	for _, swpair := range r.Params.SwitchPairs {
-		conn, ok := r.slavesConn[swpair.Slave.IpPort()]
+		addr := swpair.Slave.IpPort()
+		conn, ok := r.slavesConn[addr]
 		if !ok {
-			return fmt.Errorf("get  %s conn failed", swpair.Slave.IpPort())
+			return fmt.Errorf("get  %s conn failed", addr)
 		}
 		pos, err := conn.ShowMasterStatus()
 		if err != nil {
 			return err
 		}
-		logger.Info("%s,current pos is binlog_file:%s,binlog_pos:%d,gitid_sets:%s", swpair.Slave.IpPort(), pos.File,
+		// ShowMasterStatus 在查无结果（如未开启 binlog）时返回空结构且 err=nil，必须拦截防止无 binlog 节点被切为主库
+		if pos.File == "" {
+			return fmt.Errorf("show master status on %s returned empty binlog file (binlog may be disabled)", addr)
+		}
+		logger.Info("%s,current pos is binlog_file:%s,binlog_pos:%d,gitid_sets:%s", addr, pos.File,
 			pos.Position,
 			pos.ExecutedGtidSet)
-		r.newMasterPosInfos[swpair.Slave.IpPort()] = pos
+		r.newMasterPosInfos[addr] = pos
 	}
-	return
+	return nil
 }
 
 // GrantReplForNewSlave grant repl for new slave
@@ -1010,10 +1039,18 @@ func (r *SpiderClusterBackendSwitchComp) ChangeMasterToNewMaster() (err error) {
 	replUser := r.GeneralParam.RuntimeAccountParam.ReplUser
 	replPwd := r.GeneralParam.RuntimeAccountParam.ReplPwd
 	for _, swpair := range r.Params.SwitchPairs {
-		conn := r.newSlavesConn[swpair.Master.IpPort()]
-		pos := r.newMasterPosInfos[swpair.Slave.IpPort()]
+		masterAddr := swpair.Master.IpPort()
+		slaveAddr := swpair.Slave.IpPort()
+		conn, ok := r.newSlavesConn[masterAddr]
+		if !ok || conn == nil {
+			return fmt.Errorf("get new slave %s conn failed (not found in newSlavesConn)", masterAddr)
+		}
+		pos, ok := r.newMasterPosInfos[slaveAddr]
+		if !ok || pos.File == "" {
+			return fmt.Errorf("get new master %s binlog pos failed (missing or empty binlog file)", slaveAddr)
+		}
 		// mysql 8.4: CHANGE REPLICATION SOURCE TO ...
-		logger.Info("[%s] 执行 change master to [%s]", swpair.Master.IpPort(), swpair.Slave.IpPort())
+		logger.Info("[%s] 执行 change master to [%s]", masterAddr, slaveAddr)
 		if err = conn.ChangeMaster(
 			swpair.Slave.Host, replUser, replPwd, swpair.Slave.Port, pos.File, pos.Position); err != nil {
 			return err
@@ -1105,64 +1142,351 @@ func (c *CutOverCtx) CheckSpiderAppProcesslist() (err error) {
 	return
 }
 
-func (c *CutOverCtx) lockMasterSpidersWrite() (err error) {
-	for addr, lockConn := range c.masterSpidersLockConn {
-		_, err = lockConn.ExecContext(context.Background(), "set lock_wait_timeout = 10;")
-		if err != nil {
-			return fmt.Errorf("set lock_wait_timeout at %s failed,err:%w", addr, err)
-		}
-		fn := func() (e error) {
-			_, e = lockConn.ExecContext(context.Background(), "flush table with read lock;")
-			if e != nil {
-				return fmt.Errorf("lock tables at %s,err:%w", addr, e)
-			}
-			return e
-		}
-		if err = cmutil.Retry(cmutil.RetryConfig{Times: 3, DelayTime: 1 * time.Second}, fn); err != nil {
-			return err
-		}
+// Spider 锁与刷表操作超时配置（定义为包级变量以便单元测试注入毫秒级超时，生产环境使用以下默认值）。
+var (
+	// spiderSetupOpTimeout 会话参数设置（set lock_wait_timeout）、SELECT 1 探活及重借连接的单步超时
+	spiderSetupOpTimeout = 5 * time.Second
+	// spiderFTWRLOpTimeout 客户端等待 FTWRL 的兜底超时；必须大于服务端 lock_wait_timeout=10s，
+	// 使常规慢查询阻塞由服务端在 10s 温和返回 Error 1205（保持 *sql.Conn 连接可用），仅在宿主机/网络黑洞时由 15s 客户端超时兜底断连
+	spiderFTWRLOpTimeout = 15 * time.Second
+	// spiderFlushOpTimeout 单次无锁 FLUSH TABLES 清理表缓存的超时
+	spiderFlushOpTimeout = 10 * time.Second
+	// spiderUnlockOpTimeout 单次 UNLOCK TABLES 释放表锁的超时
+	spiderUnlockOpTimeout = 5 * time.Second
+	// spiderLockRetryDelay 整轮加锁重试及刷表/解锁单节点重试的等待间隔
+	spiderLockRetryDelay = 1 * time.Second
+)
+
+// spiderLockMaxRounds Master Spider 整轮原子加锁的最大尝试轮数
+const spiderLockMaxRounds = 3
+
+// lockMasterSpidersWrite 按“整轮全有或全无”的原子语义并发对所有 Master Spider 节点加全局读锁（FTWRL），最多重试 3 轮。
+//
+// 设计原因：若按单节点各自独立重试 3 次，慢节点会耗时约 32s，导致已提前锁成功的其他 Spider 节点陪绑封写 32s。
+// 改为整轮并发后，任一节点在当前轮次失败会立即并发释放本轮已加锁节点，放开业务写入；
+// 随后在主协程探活并从 spidersConn 重借失活连接，间隔 1s 再发起下一轮并发加锁。
+func (c *CutOverCtx) lockMasterSpidersWrite() error {
+	totalNodes := len(c.masterSpidersLockConn)
+	if totalNodes == 0 {
+		logger.Info("lock master spiders skipped: masterSpidersLockConn is empty")
+		return nil
 	}
-	return
+	stepStart := time.Now()
+	logger.Info("start locking %d master spider nodes concurrently (limit=%d, max_rounds=%d, server_lock_wait_timeout=10s, client_timeout=%s)",
+		totalNodes, defaultSpiderParallelLimit, spiderLockMaxRounds, spiderFTWRLOpTimeout)
+
+	var lastErr error
+	for round := 1; round <= spiderLockMaxRounds; round++ {
+		roundStart := time.Now()
+		logger.Info("[round %d/%d] starting concurrent FTWRL across %d master spider nodes",
+			round, spiderLockMaxRounds, totalNodes)
+
+		lockedConns, failedAddrs, roundErr := c.tryLockMasterSpidersOneRound(round)
+		roundElapsed := time.Since(roundStart).Round(time.Millisecond)
+		if roundErr == nil {
+			logger.Info("[round %d/%d] all %d master spider nodes locked successfully (round_elapsed=%s, total_elapsed=%s)",
+				round, spiderLockMaxRounds, totalNodes, roundElapsed, time.Since(stepStart).Round(time.Millisecond))
+			return nil
+		}
+		lastErr = roundErr
+		logger.Warn("[round %d/%d] lock master spiders failed (locked=%d, failed=%d, failed_nodes=%v, round_elapsed=%s): %v",
+			round, spiderLockMaxRounds, len(lockedConns), len(failedAddrs), failedAddrs, roundElapsed, roundErr)
+
+		// 本轮存在失败节点：优先释放本轮已取得 FTWRL 的节点；若解锁本身失败则服务端锁状态未知，立即熔断终止重试
+		if rerr := c.rollbackLockedSpiders(round, lockedConns); rerr != nil {
+			logger.Error("[round %d/%d] aborting lock retries due to unconfirmed rollback unlock: %v",
+				round, spiderLockMaxRounds, rerr)
+			return fmt.Errorf("round %d/%d lock failed (%w) and rollback unlock failed: %w",
+				round, spiderLockMaxRounds, roundErr, rerr)
+		}
+		if round == spiderLockMaxRounds {
+			break
+		}
+		// 仅在主协程同步检查并替换失活的 *sql.Conn，避免并发读写 c.masterSpidersLockConn
+		if cerr := c.refreshBrokenSpiderLockConns(round, failedAddrs); cerr != nil {
+			logger.Error("[round %d/%d] aborting lock retries because broken spider lockConn could not be refreshed: %v",
+				round, spiderLockMaxRounds, cerr)
+			return fmt.Errorf("round %d/%d lock failed (%w) and refresh lock conn failed: %w",
+				round, spiderLockMaxRounds, roundErr, cerr)
+		}
+		logger.Warn("[round %d/%d] partial FTWRL rolled back and connections verified, sleeping %s before round %d",
+			round, spiderLockMaxRounds, spiderLockRetryDelay, round+1)
+		time.Sleep(spiderLockRetryDelay)
+	}
+	logger.Error("lock master spiders exhausted all %d rounds (total_elapsed=%s): %v",
+		spiderLockMaxRounds, time.Since(stepStart).Round(time.Millisecond), lastErr)
+	return lastErr
 }
 
-// flushTablesAtEverySpiderNode flush tables at every master spider node
-func (c *CutOverCtx) flushTablesAtEverySpiderNode() (err error) {
-	for addr, lockConn := range c.masterSpidersLockConn {
-		fn := func() (e error) {
-			_, e = lockConn.ExecContext(context.Background(), "FLUSH TABLES")
-			if e != nil {
-				return fmt.Errorf("lock tables at %s,err:%w", addr, e)
-			}
-			return e
-		}
-		if err = cmutil.Retry(cmutil.RetryConfig{Times: 3, DelayTime: 1 * time.Second}, fn); err != nil {
-			return err
-		}
-	}
-	return
-}
+// tryLockMasterSpidersOneRound 执行单轮并发加锁，返回本轮已成功持锁的连接表、失败节点地址列表及汇总错误。
+//
+// 注意：此处故意传入 context.Background() 而不使用“任一失败即联动 cancel”的共享 ctx——
+// 因为在 database/sql 中一旦通过客户端 ctx 取消正在执行的 *sql.Conn 请求，go-sql-driver 会直接断开底层 TCP 连接并将该 *sql.Conn 永久标坏；
+// 不联动取消可让其他在途节点通过服务端 lock_wait_timeout=10s 正常返回，最大限度保留健康的专用连接供下一轮复用。
+func (c *CutOverCtx) tryLockMasterSpidersOneRound(round int) (map[string]*sql.Conn, []string, error) {
+	var (
+		mu          sync.Mutex
+		lockedConns = make(map[string]*sql.Conn, len(c.masterSpidersLockConn))
+		failedAddrs []string
+	)
+	err := parallelForEach(context.Background(), c.masterSpidersLockConn, defaultSpiderParallelLimit,
+		func(_ context.Context, addr string, lockConn *sql.Conn) error {
+			nodeStart := time.Now()
+			logger.Info("[round %d/%d] spider %s: setting lock_wait_timeout=10 and acquiring FTWRL",
+				round, spiderLockMaxRounds, addr)
 
-// UnlockMasterSpiders unlock master spider nodes
-func (c *CutOverCtx) UnlockMasterSpiders() (err error) {
-	for addr, lockConn := range c.masterSpidersLockConn {
-		err = cmutil.Retry(cmutil.RetryConfig{
-			Times:     3,
-			DelayTime: 1 * time.Second,
-		}, func() error {
-			_, ierr := lockConn.ExecContext(context.Background(), "unlock tables")
-			if ierr != nil {
-				return ierr
+			// 会话级 lock_wait_timeout 必须在与 FTWRL 相同的专用 *sql.Conn 上执行才生效
+			setupCtx, setupCancel := context.WithTimeout(context.Background(), spiderSetupOpTimeout)
+			_, serr := lockConn.ExecContext(setupCtx, "set lock_wait_timeout = 10;")
+			setupCancel()
+			if serr != nil {
+				elapsed := time.Since(nodeStart).Round(time.Millisecond)
+				logger.Warn("[round %d/%d] spider %s: set lock_wait_timeout=10 failed (elapsed=%s): %v",
+					round, spiderLockMaxRounds, addr, elapsed, serr)
+				mu.Lock()
+				failedAddrs = append(failedAddrs, addr)
+				mu.Unlock()
+				return fmt.Errorf("set lock_wait_timeout at %s failed,err:%w", addr, serr)
 			}
-			// 归还连接到连接池
-			logger.Info("unlock lock tables at %s successfully", addr)
-			lockConn.Close()
+
+			ftwrlStart := time.Now()
+			lockCtx, lockCancel := context.WithTimeout(context.Background(), spiderFTWRLOpTimeout)
+			_, lerr := lockConn.ExecContext(lockCtx, "flush table with read lock;")
+			lockCancel()
+			if lerr != nil {
+				logger.Warn("[round %d/%d] spider %s: flush table with read lock failed (ftwrl_elapsed=%s, total_elapsed=%s): %v",
+					round, spiderLockMaxRounds, addr,
+					time.Since(ftwrlStart).Round(time.Millisecond),
+					time.Since(nodeStart).Round(time.Millisecond), lerr)
+				mu.Lock()
+				failedAddrs = append(failedAddrs, addr)
+				mu.Unlock()
+				return fmt.Errorf("lock tables at %s,err:%w", addr, lerr)
+			}
+
+			logger.Info("[round %d/%d] spider %s: acquired FTWRL successfully (elapsed=%s)",
+				round, spiderLockMaxRounds, addr, time.Since(nodeStart).Round(time.Millisecond))
+			mu.Lock()
+			lockedConns[addr] = lockConn
+			mu.Unlock()
 			return nil
 		})
-		if err != nil {
-			return fmt.Errorf("unlock lock tables at %s failed,err:%w", addr, err)
-		}
+	return lockedConns, failedAddrs, err
+}
+
+// rollbackLockedSpiders 并发释放单轮加锁失败时已取得 FTWRL 的节点。
+// 解锁成功后不调用 lockConn.Close()，因为 (*sql.Conn).Close() 会使该连接句柄永久变为 sql.ErrConnDone 而无法在下一轮重试中复用；
+// 若某节点连回滚解锁都失败，则在主协程强制关闭其底层连接池断开服务端会话，并返回错误终止后续重试。
+func (c *CutOverCtx) rollbackLockedSpiders(round int, lockedConns map[string]*sql.Conn) error {
+	if len(lockedConns) == 0 {
+		logger.Info("[round %d/%d] no spider node acquired FTWRL in this failed round, skip rollback unlock",
+			round, spiderLockMaxRounds)
+		return nil
 	}
-	return
+	logger.Warn("[round %d/%d] rolling back FTWRL on %d already-locked spider nodes",
+		round, spiderLockMaxRounds, len(lockedConns))
+
+	var (
+		mu               sync.Mutex
+		unconfirmedAddrs []string
+	)
+	err := parallelForEach(context.Background(), lockedConns, defaultSpiderParallelLimit,
+		func(_ context.Context, addr string, lockConn *sql.Conn) error {
+			ustart := time.Now()
+			uctx, ucancel := context.WithTimeout(context.Background(), spiderUnlockOpTimeout)
+			_, uerr := lockConn.ExecContext(uctx, "unlock tables")
+			ucancel()
+			elapsed := time.Since(ustart).Round(time.Millisecond)
+			if uerr != nil {
+				logger.Error("[round %d/%d] spider %s: rollback unlock tables failed (elapsed=%s): %v",
+					round, spiderLockMaxRounds, addr, elapsed, uerr)
+				mu.Lock()
+				unconfirmedAddrs = append(unconfirmedAddrs, addr)
+				mu.Unlock()
+				return fmt.Errorf("rollback unlock tables at %s failed,err:%w", addr, uerr)
+			}
+			logger.Info("[round %d/%d] spider %s: rollback unlock tables succeeded (elapsed=%s)",
+				round, spiderLockMaxRounds, addr, elapsed)
+			return nil
+		})
+	// 统一在并发结束后由主协程移除并强关失联节点，保证 masterSpidersLockConn map 无并发写
+	for _, addr := range unconfirmedAddrs {
+		logger.Error("[round %d/%d] spider %s: force closing lockConn and db pool after rollback unlock failure",
+			round, spiderLockMaxRounds, addr)
+		c.forceCloseSpiderLockNode(addr)
+	}
+	return err
+}
+
+// refreshBrokenSpiderLockConns 在主协程逐一探活本轮加锁失败节点的专用 *sql.Conn。
+// *sql.Conn 绑定单一物理连接，一旦因客户端 ctx 超时（15s）或网络闪断被标为坏连接便无法自动重连；
+// 此时关闭旧句柄并从底层 spidersConn 连接池重新借出新 *sql.Conn 替换，用 SELECT 1 而非 Ping 以兼容 Spider 协议与单元测试驱动。
+func (c *CutOverCtx) refreshBrokenSpiderLockConns(round int, failedAddrs []string) error {
+	for _, addr := range failedAddrs {
+		lockConn, ok := c.masterSpidersLockConn[addr]
+		if !ok || lockConn == nil {
+			continue
+		}
+		pctx, pcancel := context.WithTimeout(context.Background(), spiderSetupOpTimeout)
+		_, perr := lockConn.ExecContext(pctx, "SELECT 1")
+		pcancel()
+		if perr == nil {
+			// 服务端普通报错（如 Error 1205 锁等待超时）不会破坏 TCP 会话，原连接可直接用于下一轮
+			logger.Info("[round %d/%d] spider %s: lockConn health check (SELECT 1) passed, reusing existing connection",
+				round, spiderLockMaxRounds, addr)
+			continue
+		}
+		logger.Warn("[round %d/%d] spider %s: lockConn health check failed (%v), closing and re-borrowing from spidersConn",
+			round, spiderLockMaxRounds, addr, perr)
+		_ = lockConn.Close()
+		worker, wok := c.spidersConn[addr]
+		if !wok || worker == nil || worker.Db == nil {
+			delete(c.masterSpidersLockConn, addr)
+			return fmt.Errorf("spider %s lock conn broken (%w) and spidersConn unavailable", addr, perr)
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), spiderSetupOpTimeout)
+		newConn, cerr := worker.Db.Conn(cctx)
+		ccancel()
+		if cerr != nil {
+			logger.Error("[round %d/%d] spider %s: re-borrow lockConn failed (%v), force closing db pool",
+				round, spiderLockMaxRounds, addr, cerr)
+			worker.Close()
+			delete(c.masterSpidersLockConn, addr)
+			return fmt.Errorf("re-acquire spider %s lock conn failed: %w", addr, cerr)
+		}
+		c.masterSpidersLockConn[addr] = newConn
+		logger.Info("[round %d/%d] spider %s: re-borrowed fresh lockConn successfully",
+			round, spiderLockMaxRounds, addr)
+	}
+	return nil
+}
+
+// forceCloseSpiderLockNode 强制销毁指定 Spider 节点的专用持锁连接与底层 *sql.DB 连接池（仅允许在主协程调用）。
+// 仅调用 (*sql.Conn).Close() 只会将未标坏的连接归还到 *sql.DB 空闲池，服务端会话不断开则 FTWRL 仍会残留；
+// 同步关闭 spidersConn[addr] 连接池可确保物理 TCP 连接被切断，使服务端立即释放该会话持有的全局读锁。
+func (c *CutOverCtx) forceCloseSpiderLockNode(addr string) {
+	if lockConn, ok := c.masterSpidersLockConn[addr]; ok && lockConn != nil {
+		_ = lockConn.Close()
+		delete(c.masterSpidersLockConn, addr)
+	}
+	if worker, ok := c.spidersConn[addr]; ok && worker != nil {
+		worker.Close()
+	}
+}
+
+// isConnUnusableErr 判断错误是否已导致专用 *sql.Conn 物理连接断开或被驱动标坏，原地重试无法恢复。
+func isConnUnusableErr(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, sql.ErrConnDone) ||
+		errors.Is(err, driver.ErrBadConn) ||
+		errors.Is(err, mysql.ErrInvalidConn) ||
+		errors.Is(err, io.EOF)
+}
+
+// flushTablesAtEverySpiderNode 并发在所有 Master Spider 节点执行无锁 FLUSH TABLES 清理表缓存。
+// 每次重试尝试（attempt）内部独立创建超时 Context；若命中连接不可用错误则立即终止该节点重试（避免在死连接上空等）。
+func (c *CutOverCtx) flushTablesAtEverySpiderNode() error {
+	totalNodes := len(c.masterSpidersLockConn)
+	if totalNodes == 0 {
+		logger.Info("flush tables skipped: masterSpidersLockConn is empty")
+		return nil
+	}
+	stepStart := time.Now()
+	logger.Info("start executing FLUSH TABLES on %d master spider nodes concurrently (limit=%d, per_attempt_timeout=%s, max_attempts=3)",
+		totalNodes, defaultSpiderParallelLimit, spiderFlushOpTimeout)
+
+	err := parallelForEach(context.Background(), c.masterSpidersLockConn, defaultSpiderParallelLimit,
+		func(_ context.Context, addr string, lockConn *sql.Conn) error {
+			var lastErr error
+			for attempt := 1; attempt <= 3; attempt++ {
+				attemptStart := time.Now()
+				ctx, cancel := context.WithTimeout(context.Background(), spiderFlushOpTimeout)
+				_, e := lockConn.ExecContext(ctx, "FLUSH TABLES")
+				cancel()
+				if e == nil {
+					logger.Info("spider %s: FLUSH TABLES succeeded (attempt=%d/3, elapsed=%s)",
+						addr, attempt, time.Since(attemptStart).Round(time.Millisecond))
+					return nil
+				}
+				lastErr = fmt.Errorf("flush tables at %s,err:%w", addr, e)
+				logger.Warn("spider %s: FLUSH TABLES attempt %d/3 failed (elapsed=%s): %v",
+					addr, attempt, time.Since(attemptStart).Round(time.Millisecond), e)
+				if isConnUnusableErr(e) {
+					logger.Warn("spider %s: FLUSH TABLES conn unusable on attempt %d/3, aborting retries", addr, attempt)
+					break
+				}
+				if attempt < 3 {
+					time.Sleep(spiderLockRetryDelay)
+				}
+			}
+			return lastErr
+		})
+	totalElapsed := time.Since(stepStart).Round(time.Millisecond)
+	if err != nil {
+		logger.Error("FLUSH TABLES failed on master spider nodes (total_elapsed=%s): %v", totalElapsed, err)
+		return err
+	}
+	logger.Info("FLUSH TABLES completed on all %d master spider nodes (total_elapsed=%s)", totalNodes, totalElapsed)
+	return nil
+}
+
+// UnlockMasterSpiders 并发释放所有 Master Spider 节点的表锁并归还专用连接。
+// 单节点解锁失败绝不阻断其余健康节点继续解锁；若命中连接不可用错误则立即终止该节点重试并交由主协程
+// 调用 forceCloseSpiderLockNode 强关底层连接池以切断服务端会话释放 FTWRL，最后清空 masterSpidersLockConn 保证重复调用幂等。
+func (c *CutOverCtx) UnlockMasterSpiders() error {
+	totalNodes := len(c.masterSpidersLockConn)
+	if totalNodes == 0 {
+		logger.Info("unlock master spiders skipped: no active lockConn remaining")
+		return nil
+	}
+	stepStart := time.Now()
+	logger.Info("start unlocking %d master spider nodes concurrently (limit=%d, per_attempt_timeout=%s, max_attempts=3)",
+		totalNodes, defaultSpiderParallelLimit, spiderUnlockOpTimeout)
+
+	var (
+		mu          sync.Mutex
+		failedAddrs []string
+	)
+	err := parallelForEach(context.Background(), c.masterSpidersLockConn, defaultSpiderParallelLimit,
+		func(_ context.Context, addr string, lockConn *sql.Conn) error {
+			var lastErr error
+			for attempt := 1; attempt <= 3; attempt++ {
+				attemptStart := time.Now()
+				ctx, cancel := context.WithTimeout(context.Background(), spiderUnlockOpTimeout)
+				_, ierr := lockConn.ExecContext(ctx, "unlock tables")
+				cancel()
+				if ierr == nil {
+					// 归还连接到连接池
+					logger.Info("unlock lock tables at %s successfully (attempt=%d/3, elapsed=%s)",
+						addr, attempt, time.Since(attemptStart).Round(time.Millisecond))
+					_ = lockConn.Close()
+					return nil
+				}
+				lastErr = ierr
+				logger.Warn("spider %s: unlock tables attempt %d/3 failed (elapsed=%s): %v",
+					addr, attempt, time.Since(attemptStart).Round(time.Millisecond), ierr)
+				if isConnUnusableErr(ierr) {
+					logger.Warn("spider %s: unlock tables conn unusable on attempt %d/3, aborting retries to force close", addr, attempt)
+					break
+				}
+				if attempt < 3 {
+					time.Sleep(spiderLockRetryDelay)
+				}
+			}
+			mu.Lock()
+			failedAddrs = append(failedAddrs, addr)
+			mu.Unlock()
+			return fmt.Errorf("unlock lock tables at %s failed,err:%w", addr, lastErr)
+		})
+	for _, addr := range failedAddrs {
+		logger.Error("spider %s: unlock tables failed, force closing lockConn and db pool to ensure server FTWRL release", addr)
+		c.forceCloseSpiderLockNode(addr)
+	}
+	clear(c.masterSpidersLockConn)
+	logger.Info("unlock master spiders finished: total=%d, unlocked=%d, force_closed=%d, total_elapsed=%s",
+		totalNodes, totalNodes-len(failedAddrs), len(failedAddrs), time.Since(stepStart).Round(time.Millisecond))
+	return err
 }
 
 func (c *CutOverCtx) flushRoutingForce() (err error) {

@@ -881,24 +881,31 @@ func (h *DbWorker) ShowPrivForUser(created bool, userhost string) (grants []stri
 	return
 }
 
-// CheckSlaveReplStatus TODO
-// 检查从库的同步状态是否Ok
-func (h *DbWorker) CheckSlaveReplStatus(fn func() (resp ShowSlaveStatusResp, err error)) (err error) {
+// CheckSlaveReplStatus 检查指定从库的复制线程状态与延迟是否正常（最多重试 10 次）
+// slaveAddr 为被检查的从库地址（如 ip:port），用于错误与重试日志定位具体实例
+func (h *DbWorker) CheckSlaveReplStatus(
+	slaveAddr string,
+	fn func() (resp ShowSlaveStatusResp, err error),
+) (err error) {
+	prefix := ""
+	if slaveAddr != "" {
+		prefix = fmt.Sprintf("[%s] ", slaveAddr)
+	}
 	return util.Retry(
 		util.RetryConfig{Times: 10, DelayTime: 1},
 		func() error {
 			ss, err := fn()
 			if err != nil {
-				return err
+				return fmt.Errorf("%s%w", prefix, err)
 			}
 			if !ss.ReplSyncIsOk() {
-				return fmt.Errorf("主从同步状态异常,IoThread:%s,SqlThread:%s", ss.SlaveIORunning, ss.SlaveSQLRunning)
+				return fmt.Errorf("%s主从同步状态异常,IoThread:%s,SqlThread:%s", prefix, ss.SlaveIORunning, ss.SlaveSQLRunning)
 			}
 			if !ss.SecondsBehindMaster.Valid {
-				return fmt.Errorf("SecondsBehindMaster Val Is Null")
+				return fmt.Errorf("%sSecondsBehindMaster Val Is Null", prefix)
 			}
 			if ss.SecondsBehindMaster.Int64 > 10 {
-				return fmt.Errorf("SecondsBehindMaster Great Than 10 Sec")
+				return fmt.Errorf("%sSecondsBehindMaster Great Than 10 Sec", prefix)
 			}
 			return nil
 		},
