@@ -11,10 +11,12 @@
 package spiderctl
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
+	"time"
 
 	"github.com/gofrs/flock"
 
@@ -424,42 +426,25 @@ func (s *SpiderClusterBackendMigrateCutoverComp) CutOver() (err error) {
 		logger.Error("get file lock failed %s", err.Error())
 		return err
 	}
-	defer func() {
-		if uerr := s.fdLock.Unlock(); uerr != nil {
-			logger.Error("unlock file lock failed %s", uerr.Error())
-			return
-		}
-	}()
-	// 切换前从中控查询路由快照，切换成功后做真实对比
-	svrNamesToTrack := make([]string, 0, len(s.cutOverPairs)*2)
-	for _, pair := range s.cutOverPairs {
-		svrNamesToTrack = append(svrNamesToTrack, pair.MasterSvr.ServerName)
-		if s.existRemoteSlave {
-			svrNamesToTrack = append(svrNamesToTrack, pair.SlaveSvr.ServerName)
-		}
-	}
-	beforeSnapshot, snapErr := s.selectServersByNames(svrNamesToTrack)
-	if snapErr != nil {
-		logger.Warn("切换前路由快照查询失败，切换完成后将无法输出对比信息: %v", snapErr)
-	}
 
 	var tdbctlNotFlushed bool
 	var flushRoutingFailed bool
 	// change the central control route
 	// release the lock until after performing the rollback routing
 	defer func() {
+		// 文件锁统一在此释放：内层 defer 保证回滚完成后、函数返回前执行，覆盖所有分支
+		defer func() {
+			if uerr := s.fdLock.Unlock(); uerr != nil {
+				logger.Error("unlock file lock failed %s", uerr.Error())
+			}
+		}()
 		if flushRoutingFailed {
 			logger.Error("[不可重试] FLUSH ROUTING 执行失败，部分节点内存路由状态不确定，" +
 				"自动回滚已跳过，请人工确认各节点路由状态后执行 TDBCTL CHECK ROUTING 并手动处理")
 			return
 		}
 		rollbackSqls := slices.Concat(s.primaryShardrollbackSqls, s.slaveShardrollbackSqls)
-		if err == nil {
-			if uerr := s.fdLock.Unlock(); uerr != nil {
-				logger.Error("switch success but unlock file lock failed %s", uerr.Error())
-				return
-			}
-		} else if err != nil && len(rollbackSqls) > 0 {
+		if err != nil && len(rollbackSqls) > 0 {
 			for _, sql := range rollbackSqls {
 				logger.Info("执行路由回滚SQL(WITH SYNC): %s", mysqlcomm.CleanSvrPassword(sql))
 			}
@@ -491,6 +476,19 @@ func (s *SpiderClusterBackendMigrateCutoverComp) CutOver() (err error) {
 		}
 	}()
 
+	// 切换前从中控查询路由快照，切换成功后做真实对比
+	svrNamesToTrack := make([]string, 0, len(s.cutOverPairs)*2)
+	for _, pair := range s.cutOverPairs {
+		svrNamesToTrack = append(svrNamesToTrack, pair.MasterSvr.ServerName)
+		if s.existRemoteSlave {
+			svrNamesToTrack = append(svrNamesToTrack, pair.SlaveSvr.ServerName)
+		}
+	}
+	beforeSnapshot, snapErr := s.selectServersByNames(svrNamesToTrack)
+	if snapErr != nil {
+		logger.Warn("切换前路由快照查询失败，切换完成后将无法输出对比信息: %v", snapErr)
+	}
+
 	tdbctlNotFlushed = true
 
 	if err = s.flushTablesAtEverySpiderNode(); err != nil {
@@ -515,10 +513,9 @@ func (s *SpiderClusterBackendMigrateCutoverComp) CutOver() (err error) {
 		return err
 	}
 	logger.Info("check replication status ok")
-	// record the binlog position information during the handover
-	if err = s.RecordBinlogPos(); err != nil {
-		return err
-	}
+	// 成对迁移中 destSlave 已提前挂载在 destMaster 下，无需依赖此处位点重建主从；
+	// 因此位点记录仅作排障/审计日志留档，采用受限并发 + 短超时尽力采集，失败不阻断切换。
+	s.RecordBinlogPos()
 	logger.Info("doing tdbctl flush routing cache ... ")
 	if err = s.flushRoutingCache(); err != nil {
 		flushRoutingFailed = true
@@ -550,20 +547,65 @@ func (s *SpiderClusterBackendMigrateCutoverComp) StopRepl() (err error) {
 	return nil
 }
 
-// RecordBinlogPos 记录binlog位点信息
-func (s *SpiderClusterBackendMigrateCutoverComp) RecordBinlogPos() (err error) {
-	for hostPort, destMasterConn := range s.destMasterConn {
-		logger.Info("record %s master status", hostPort)
-		pos, err := destMasterConn.ShowMasterStatus()
-		if err != nil {
-			logger.Warn("%s show master status failed %s", hostPort, err.Error())
-			return nil
-		}
-		logger.Info("%s,current pos is  binlog_file:%s,binlog_pos:%d,gtid_executed:%s", hostPort, pos.File,
-			pos.Position,
-			pos.ExecutedGtidSet)
+const (
+	// recordBinlogPosPerNodeTimeout 单个目标主库执行 SHOW MASTER STATUS 的超时上限（兜底无 readTimeout 的黑洞连接）
+	recordBinlogPosPerNodeTimeout = 2 * time.Second
+	// recordBinlogPosTotalTimeout 整步位点采集的总耗时硬上限（防止多实例连续超时累加拖长 FTWRL 封写窗口）
+	recordBinlogPosTotalTimeout = 4 * time.Second
+)
+
+// RecordBinlogPos 串行记录各目标主库在切换封写窗口内的 binlog 位点日志。
+// 该步骤在 Master Spider 持有 FTWRL 全局读锁期间执行，仅用于排障与审计留档；
+// 通过单实例短超时（2s）及整步总超时（4s）兜底异常挂起连接，单实例报错仅记录 Warn 并继续处理后续实例，不阻断切换。
+func (s *SpiderClusterBackendMigrateCutoverComp) RecordBinlogPos() {
+	s.recordBinlogPos(recordBinlogPosPerNodeTimeout, recordBinlogPosTotalTimeout)
+}
+
+// recordBinlogPos 在总超时预算内逐个查询并输出各目标主库的位点信息及统计日志。
+func (s *SpiderClusterBackendMigrateCutoverComp) recordBinlogPos(
+	perNodeTimeout time.Duration,
+	totalTimeout time.Duration,
+) {
+	totalNodes := len(s.destMasterConn)
+	if totalNodes == 0 {
+		logger.Info("record binlog pos skipped: destMasterConn is empty")
+		return
 	}
-	return nil
+	stepStart := time.Now()
+	logger.Info("start recording binlog pos on %d dest master instances (per_node_timeout=%s, total_timeout=%s)",
+		totalNodes, perNodeTimeout, totalTimeout)
+
+	totalCtx, totalCancel := context.WithTimeout(context.Background(), totalTimeout)
+	defer totalCancel()
+
+	var succeeded, failed int
+	for hostPort, destMasterConn := range s.destMasterConn {
+		if err := totalCtx.Err(); err != nil {
+			skipped := totalNodes - succeeded - failed
+			logger.Warn("record binlog pos total timeout (%s) reached, skipping remaining %d instances: %v",
+				totalTimeout, skipped, err)
+			break
+		}
+		nodeStart := time.Now()
+		logger.Info("record %s master status (timeout=%s)", hostPort, perNodeTimeout)
+		// 基于 totalCtx 派生单节点超时，同时受单实例超时与整步剩余总预算双重约束；显式调用 instCancel 避免循环内堆积 defer
+		instCtx, instCancel := context.WithTimeout(totalCtx, perNodeTimeout)
+		pos, qerr := destMasterConn.ShowMasterStatusContext(instCtx)
+		instCancel()
+		elapsed := time.Since(nodeStart).Round(time.Millisecond)
+		if qerr != nil {
+			failed++
+			logger.Warn("%s show master status failed %s (elapsed=%s)", hostPort, qerr.Error(), elapsed)
+			continue
+		}
+		succeeded++
+		logger.Info("%s,current pos is  binlog_file:%s,binlog_pos:%d,gtid_executed:%s (elapsed=%s)",
+			hostPort, pos.File, pos.Position, pos.ExecutedGtidSet, elapsed)
+	}
+
+	skipped := totalNodes - succeeded - failed
+	logger.Info("record binlog pos finished: total=%d, succeeded=%d, failed=%d, skipped=%d, total_elapsed=%s",
+		totalNodes, succeeded, failed, skipped, time.Since(stepStart).Round(time.Millisecond))
 }
 
 // switchSpt 切换主分片 with sync
