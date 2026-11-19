@@ -96,6 +96,15 @@ class RedisClusterApplyDetailSerializer(
         bk_biz_id, ticket_type = self.context["bk_biz_id"], self.context["ticket_type"]
         CommonValidate.validate_duplicate_cluster_name(bk_biz_id, ticket_type, attrs["cluster_name"])
 
+        # 部署前校验域名后缀与生成域名，避免非法配置拖到流程执行阶段才失败
+        suffix = ClusterType.get_domain_suffix(attrs["cluster_type"])
+        CommonValidate.validate_cluster_domain_suffix(suffix)
+        domain_prefix = ClusterType.get_domain_prefix_map().get(attrs["cluster_type"])
+        if domain_prefix:
+            CommonValidate._validate_domain_valid(
+                f"{domain_prefix}.{attrs['cluster_name']}.{attrs['db_app_abbr']}.{suffix}"
+            )
+
         # proxy密码校验，如果是用户输入，则必须满足密码强度
         if attrs.get("proxy_pwd"):
             verify_result = DBPasswordHandler.verify_password_strength(
@@ -237,10 +246,13 @@ class RedisClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
             ClusterType.TendisPredixyTendisplusInstance,
         ]:
             domain_prefix = "tendisplus"
-        domain_name = "{}.{}.{}.db".format(
+        suffix = ClusterType.get_domain_suffix(ticket_type)
+        CommonValidate.validate_cluster_domain_suffix(suffix)
+        domain_name = "{}.{}.{}.{}".format(
             domain_prefix,
             self.ticket_data["cluster_name"],
             self.ticket_data["db_app_abbr"],
+            suffix,
         )
         # 校验域名是否合法
         CommonValidate._validate_domain_valid(domain_name)

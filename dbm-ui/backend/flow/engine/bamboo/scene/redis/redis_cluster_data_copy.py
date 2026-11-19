@@ -21,7 +21,7 @@ from django.utils.translation import gettext as _
 from backend.components import DRSApi
 from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
-from backend.db_meta.enums import InstanceRole, InstanceStatus
+from backend.db_meta.enums import ClusterType, InstanceRole, InstanceStatus
 from backend.db_meta.models import AppCache, Cluster
 from backend.db_proxy.constants import ExtensionType
 from backend.db_proxy.models import DBExtension
@@ -364,8 +364,13 @@ class RedisClusterDataCopyFlow(object):
         install_param["region"] = src_cluster_info["region"]
         install_param["cluster_port"] = int(src_cluster_info["cluster_port"]) + 100
         domain_prefix = self.__get_domain_prefix_by_cluster_type(install_param["cluster_type"])
-        install_param["cluster_domain"] = "{}{}.{}.{}.db".format(
-            domain_prefix, install_param["cluster_port"], install_param["cluster_name"], app_info.db_app_abbr
+        suffix = ClusterType.get_domain_suffix(install_param["cluster_type"])
+        install_param["cluster_domain"] = "{}{}.{}.{}.{}".format(
+            domain_prefix,
+            install_param["cluster_port"],
+            install_param["cluster_name"],
+            app_info.db_app_abbr,
+            suffix,
         )
         install_param["proxy"] = info["proxy"]
         install_param["backend_group"] = info["backend_group"]

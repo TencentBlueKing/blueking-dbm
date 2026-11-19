@@ -15,7 +15,6 @@ from typing import Dict, List
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE
 from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
@@ -44,7 +43,9 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
     )
 
     def validate(self, attrs):
-        super().validate(attrs)
+        attrs = super().validate(attrs)
+        # 建单时固化 slave，与 master 一起写入 ticket.details
+        self._fill_apply_domains(attrs, roles=("slave",))
 
         # 验证输入的机器数量是否预期
         if attrs["ip_source"] == IpSource.RESOURCE_POOL:
@@ -68,13 +69,18 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
         db_module_name = self.get_db_module_name(instance)
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
+        templates = {}
         for index, domain in enumerate(domains):
-            domains[index]["master"] = MASTER_DOMAIN_INITIAL_VALUE.format(
-                db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-            )
-            domains[index]["slave"] = SLAVE_DOMAIN_INITIAL_VALUE.format(
-                db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-            )
+            # 历史单据优先展示 details 中已生成的域名，避免后缀变更后展示被覆盖
+            for role in ("master", "slave"):
+                if not domain.get(role):
+                    if role not in templates:
+                        templates[role] = ClusterType.get_mysql_domain_template(role)
+                    domains[index][role] = (
+                        templates[role]
+                        .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
+                        .replace("_", "-")
+                    )
         return domains
 
 
@@ -84,18 +90,19 @@ class MysqlHAApplyFlowParamBuilder(MysqlSingleApplyFlowParamBuilder):
     def format_cluster_domains(self) -> List[Dict[str, str]]:
         db_module_name = DBModule.objects.get(db_module_id=self.ticket_data["db_module_id"]).alias_name
         db_app_abbr = AppCache.get_app_attr(self.ticket_data["bk_biz_id"])
-        return [
-            {
-                "name": domain["key"],
-                "master": MASTER_DOMAIN_INITIAL_VALUE.format(
+        templates = {role: ClusterType.get_mysql_domain_template(role) for role in ("master", "slave")}
+        # 优先使用建单时固化的域名，缺失(历史单据/非表单入口)时按当前模板兜底
+        clusters = []
+        for domain in self.ticket_data["domains"]:
+            cluster = {"name": domain["key"]}
+            for role in ("master", "slave"):
+                value = domain.get(role) or templates[role].format(
                     db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                ).replace("_", "-"),
-                "slave": SLAVE_DOMAIN_INITIAL_VALUE.format(
-                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                ).replace("_", "-"),
-            }
-            for domain in self.ticket_data["domains"]
-        ]
+                )
+                # 域名不允许出现 下划线"_" ，使用 连字符"-" 替换
+                cluster[role] = value.replace("_", "-")
+            clusters.append(cluster)
+        return clusters
 
     @classmethod
     def insert_ip_into_apply_infos(cls, ticket_data, apply_infos: List[Dict]):

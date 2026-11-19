@@ -67,9 +67,10 @@ class BigDataDetailsSerializer(TicketBaseValidateSerializerMixin, serializers.Se
         CommonValidate.validate_duplicate_cluster_name(bk_biz_id, ticket_type, cluster_name)
 
     @classmethod
-    def validate_domain(cls, cluster_domain_prefix, cluster_name, db_app_abbr):
+    def validate_domain(cls, cluster_type, cluster_name, db_app_abbr):
         """校验域名是否合法"""
-        CommonValidate.validate_generate_domain(cluster_domain_prefix, cluster_name, db_app_abbr)
+        cluster_domain_prefix = ClusterType.get_domain_prefix_map().get(cluster_type, cluster_type)
+        CommonValidate.validate_generate_domain(cluster_type, cluster_domain_prefix, cluster_name, db_app_abbr)
 
 
 class BigDataSingleClusterOpsDetailsSerializer(BigDataDetailsSerializer):

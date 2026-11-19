@@ -37,6 +37,7 @@ from backend.configuration.serializers import (
     ListBizSettingsSerializer,
     UpdateBizSettingsSerializer,
 )
+from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache
 from backend.db_services.cmdb.biz import get_resource_biz
 from backend.db_services.ipchooser.constants import IDLE_HOST_MODULE
@@ -136,6 +137,7 @@ class SystemSettingsViewSet(viewsets.SystemViewSet):
             "DBA_ROBOT": SystemSettings.get_setting_value(key=SystemSettingsEnum.DBA_ROBOT.value, default={}),
             "ENABLE_DBM_AI": env.ENABLE_DBM_AI,
             "DNS_DOMAIN_SERVICE_ENABLED": env.DNS_DOMAIN_SERVICE_ENABLED,
+            "CLUSTER_DOMAIN_SUFFIX": ClusterType.get_domain_suffix(ClusterType.TenDBHA),
             "USER_MANAGE_FRONTEND_APIGW_DOMAIN": env.USER_MANAGE_FRONTEND_APIGW_DOMAIN,
             "LOG_DOWNLOAD_PAGE_SIZE": SystemSettings.get_setting_value(
                 SystemSettingsEnum.LOG_DOWNLOAD_PAGE_SIZE.value, default=DEFAULT_LOG_DOWNLOAD_PAGE_SIZE
