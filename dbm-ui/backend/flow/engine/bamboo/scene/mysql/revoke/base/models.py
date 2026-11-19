@@ -222,7 +222,7 @@ class RevokeUnit:
     :param role: 硬编码角色字符串，取值：proxy / backend_master / backend_slave /
         spider / remote_master / remote_slave / single / spider_slave / spider_mnt
     :param expected_ports: 本单在该机器上申领的端口列表（多实例场景 N 个）；
-        F3/F4 判据据此按端口精确过滤；group_cleanup 据此按端口精确摘 DNS
+        F3 据此把 evidence 圈定在本单端口内（供段 3 精确清理），F2.d 据此构造 ip:port 匹配集合
     :param cluster_type: 集群类型（决定 F2.c tdbctl 判据是否启用；本次 HA 场景固定为 tendbha）
     """
 
@@ -364,7 +364,7 @@ class ResourceGroup:
 
     :param group_id: 组唯一标识（如 "apply_info_0"）
     :param units: 组内所有 RevokeUnit
-    :param cluster_domains: 组承载的所有集群主域名
+    :param cluster_domains: 组承载的所有集群主域名，目前可以不传，不会参与任何决策类逻辑，只是参与日志打印逻辑。
     :param clb_regions: F2.b CLB 校验所需的 region 列表。由 Extractor 装配：
         - 部署类单据（Single/HA/Spider Apply）：填 ``ticket_data["city"]`` 单元素元组
         - 非部署类单据（Add/Restore Slave / Migrate / Proxy Add/Switch）：由
