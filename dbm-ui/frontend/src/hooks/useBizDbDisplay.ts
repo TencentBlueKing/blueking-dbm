@@ -28,6 +28,9 @@ import {
   UserPersonalSettings,
 } from '@common/const';
 
+import { checkDbEnabled } from '@utils';
+
+
 export function useBizDbDisplay(options?: { ignoreClusterCount?: boolean; manual?: boolean }) {
   const funControllerStore = useFunController();
   const userProfileStore = useUserProfile();
@@ -53,7 +56,7 @@ export function useBizDbDisplay(options?: { ignoreClusterCount?: boolean; manual
       let finalTabList = Object.values(DBTypeInfos);
 
       if (!clusterInstanceCount.value) {
-        tabList.value = finalTabList;
+        tabList.value = finalTabList.filter((item) => checkDbEnabled(item.id));
         return;
       }
 
@@ -134,7 +137,7 @@ export function useBizDbDisplay(options?: { ignoreClusterCount?: boolean; manual
         console.log(err);
       }
 
-      tabList.value = finalTabList;
+      tabList.value = finalTabList.filter((item) => checkDbEnabled(item.id));
     },
     {
       immediate: true,

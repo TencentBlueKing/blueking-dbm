@@ -39,6 +39,8 @@
 
   import { DBTypes, UserPersonalSettings } from '@common/const';
 
+  import { checkDbEnabled } from '@utils';
+
   interface Props {
     // tab 标签的计数配置
     countConfig?: Record<string, number>;
@@ -67,7 +69,7 @@
 
   const renderTabs = computed(() => {
     const includeList = dbaComponents.value
-      .filter((item) => includeSet.value.has(item.db_type))
+      .filter((item) => includeSet.value.has(item.db_type) && checkDbEnabled(item.db_type as DBTypes))
       .map((item) => ({
         id: item.db_type,
         name: item.db_type_display,
