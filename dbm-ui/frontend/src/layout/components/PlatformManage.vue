@@ -35,6 +35,7 @@
         MySQL
       </DbMenuItem>
       <DbMenuItem
+        v-if="isTendbClusterDbaEnabled"
         v-db-console="'platformManage.dbaManage.tendbCluster'"
         icon="tendbcluster"
         route-name="DbaManageTendbCluster">
@@ -47,6 +48,7 @@
         Redis
       </DbMenuItem>
       <DbMenuItem
+        v-if="isSqlServerDbaEnabled"
         icon="sqlserver"
         route-name="DbaManageSQLServerWebQuery">
         SQLServer
@@ -108,6 +110,10 @@
 
   import { useFunController, useSystemEnviron } from '@stores';
 
+  import { DBTypes } from '@common/const';
+
+  import { checkDbEnabled } from '@utils';
+
   import { useActiveKey } from './hooks/useActiveKey';
   import DbMenuGroup from './menu/Group.vue';
   import DbMenu from './menu/Index.vue';
@@ -120,6 +126,9 @@
   const funControllerStore = useFunController();
   const systemEnvironStore = useSystemEnviron();
   const { ENABLE_DBM_AI } = systemEnvironStore.urls;
+
+  const isTendbClusterDbaEnabled = checkDbEnabled(DBTypes.TENDBCLUSTER);
+  const isSqlServerDbaEnabled = checkDbEnabled(DBTypes.SQLSERVER);
 
   const menuRef = ref<InstanceType<typeof DbMenu>>();
 

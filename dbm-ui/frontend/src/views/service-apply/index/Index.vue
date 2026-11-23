@@ -111,7 +111,7 @@
 
   import { TicketTypes, UserPersonalSettings } from '@common/const';
 
-  import { makeMap } from '@utils';
+  import { checkApplyTicketEnabled, makeMap } from '@utils';
 
   import haTipImg from '@images/architecture-01.png';
   import singleTipImg from '@images/architecture-02.png';
@@ -344,6 +344,9 @@
 
   const displayServices = services.map((serviceItem) => {
     const displayChildren = serviceItem.children.filter((childItem) => {
+      if (!checkApplyTicketEnabled(childItem.id)) {
+        return false;
+      }
       const { controllerId } = childItem;
       const { id: moduleId } = serviceItem;
       const funControllerData = funControllerStore.funControllerData.getFlatData(moduleId);
@@ -372,8 +375,8 @@
   const historyCacheIdDisplayList = computed(() =>
     historyCacheIdList.value.filter((cacheItem) => {
       const childItem = serviceIdMap[cacheItem];
-      // 历史里的服务已从目录下线，直接丢掉
-      if (!childItem) {
+      // 历史里的服务已从目录下线或 DB 未开放，直接丢掉
+      if (!childItem || !checkApplyTicketEnabled(cacheItem)) {
         return false;
       }
       const { controllerId, moduleId } = childItem;
