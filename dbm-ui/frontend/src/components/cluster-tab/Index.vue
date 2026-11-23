@@ -29,6 +29,8 @@
 
   import { clusterTypeInfos, ClusterTypes, DBTypes, UserPersonalSettings } from '@common/const';
 
+  import { checkDbEnabled } from '@utils';
+
   interface Props {
     excludes?: ClusterTypes[];
   }
@@ -58,7 +60,7 @@
     if (excludesMap[id]) {
       return result;
     }
-    if (data[dbType as keyof typeof data]) {
+    if (checkDbEnabled(dbType) && data[dbType as keyof typeof data]) {
       result.push({ id, name });
     }
     return result;

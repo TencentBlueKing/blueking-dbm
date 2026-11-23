@@ -189,6 +189,8 @@
 
   import DbAppSelect from '@components/db-app-select/Index.vue';
 
+  import { checkDbEnabled } from '@utils';
+
   import { moreFields, type SearchParams } from '../../search';
   import fieldLabels from '../field-labels';
 
@@ -313,7 +315,16 @@
             result.set(value, { label: value, value });
           }
         });
-        return [field, [...result.values()]];
+        const itemsWithFallback = [...result.values()];
+        // DB 类型在回填后过滤，避免旧收藏和下钻值绕过社区版限制，通用始终保留。
+        return [
+          field,
+          field === 'resource_type'
+            ? itemsWithFallback.filter(
+                (item) => item.value === SpecialOptions.PUBLIC || checkDbEnabled(item.value as DBTypes),
+              )
+            : itemsWithFallback,
+        ];
       }),
     );
   });

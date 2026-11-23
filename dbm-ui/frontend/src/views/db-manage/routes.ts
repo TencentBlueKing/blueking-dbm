@@ -19,6 +19,10 @@ import { registerBusinessModule, registerModule } from '@router';
 
 import { useFunController } from '@stores';
 
+import { DBTypes } from '@common/const';
+
+import { checkDbEnabled } from '@utils';
+
 import { t } from '@locales/index';
 
 import { getRoutes as getTodoRoutes } from './todo/routes';
@@ -36,6 +40,14 @@ const dbaModules = import.meta.glob<{ default: (params: FunctionControllModel) =
     eager: true,
   },
 );
+
+// dba 工具箱路由目录名到 DB 类型，用于社区版注册时过滤
+const dbaRouteDbTypeMap: Record<string, DBTypes> = {
+  mysql: DBTypes.MYSQL,
+  redis: DBTypes.REDIS,
+  sqlserver: DBTypes.SQLSERVER,
+  'tendb-cluster': DBTypes.TENDBCLUSTER,
+};
 
 export default function getRoutes() {
   const { funControllerData } = useFunController();
@@ -71,7 +83,8 @@ export default function getRoutes() {
       component: () => import('@views/db-manage/Index.vue'),
       children: Object.values(dbaModules).reduce((result, item) => {
         const routes = item.default(funControllerData);
-        if (Array.isArray(routes) && routes.length > 0) {
+        const dbType = dbaRouteDbTypeMap[routes[0]?.path as string];
+        if (Array.isArray(routes) && routes.length > 0 && dbType && checkDbEnabled(dbType)) {
           result.push(routes[0]);
         }
         return result;

@@ -34,6 +34,8 @@
 
   import { DBTypeInfos, DBTypes, UserPersonalSettings } from '@common/const';
 
+  import { checkDbEnabled } from '@utils';
+
   interface Props {
     exclude?: DBTypes[];
     labelConfig?: Record<DBTypes, string>;
@@ -66,7 +68,7 @@
     const renderList = Object.values(DBTypeInfos).reduce((result, item) => {
       const { id, moduleId, name } = item;
       const data = funControllerStore.funControllerData.getFlatData(moduleId);
-      if (data[id] && !props.exclude.includes(id)) {
+      if (checkDbEnabled(id) && data[id] && !props.exclude.includes(id)) {
         result.push({
           id,
           name: props.labelConfig?.[id] || name,

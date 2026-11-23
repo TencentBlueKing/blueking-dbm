@@ -70,6 +70,8 @@
 
   import { ClusterCountMap, ClusterK8sCountMap, ClusterTypes, DBTypeInfos, DBTypes } from '@common/const';
 
+  import { checkDbEnabled } from '@utils';
+
   import Table from './components/Table.vue';
 
   interface Props {
@@ -97,12 +99,14 @@
     users: [] as string[],
   });
 
+  const enabledDbTypeInfos = Object.values(DBTypeInfos).filter((item) => checkDbEnabled(item.id));
+
   const dbTypeMap = computed(() => {
     const applyDbTypes: DBTypes[] = [];
     const unapplyDbTypes: DBTypes[] = [];
 
     if (props.countData) {
-      Object.keys(DBTypeInfos).forEach((dbType) => {
+      enabledDbTypeInfos.forEach(({ id: dbType }) => {
         const clusterTypes = ClusterCountMap[dbType] || ClusterK8sCountMap[dbType];
         let clusterCount = 0;
 
@@ -116,9 +120,9 @@
         }
 
         if (clusterCount > 0) {
-          applyDbTypes.push(dbType as DBTypes);
+          applyDbTypes.push(dbType);
         } else {
-          unapplyDbTypes.push(dbType as DBTypes);
+          unapplyDbTypes.push(dbType);
         }
       });
     }
@@ -148,7 +152,7 @@
     const defalutAdminsMap = Object.fromEntries(
       Object.values(defalutAdminsData.value?.data || {}).map((item) => [item.db_type, item]),
     );
-    const defalutAdminsList = Object.values(DBTypeInfos).map(
+    const defalutAdminsList = enabledDbTypeInfos.map(
       (item) => defalutAdminsMap[item.id] || getDefaultDbTypeAdmin(item.id),
     );
     return Object.fromEntries(defalutAdminsList.map((item) => [item.db_type, item]));
