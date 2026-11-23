@@ -17,6 +17,7 @@ from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.mysql.dts.mysql_dts_tickets import (
     DtsMigrateFlowBuilder,
     DtsMigrateFlowParamBuilder,
+    DtsMigratePrecheckFlowParamBuilder,
     MigrateTargetSerializer,
     MysqlDtsClusterDestroyDetailSerializer,
     MysqlDtsClusterDestroyFlowBuilder,
@@ -25,6 +26,7 @@ from backend.ticket.builders.mysql.dts.mysql_dts_tickets import (
     MysqlDtsClusterReinstallFlowParamBuilder,
     MysqlHaToClusterMigrateFlowBuilder,
     MysqlHaToClusterMigrateFlowParamBuilder,
+    MysqlHaToClusterPrecheckFlowParamBuilder,
     MysqlMigrateBaseDetailSerializer,
     MysqlRenameMigrateDetailSerializer,
     MysqlRenameMigrateFlowBuilder,
@@ -32,11 +34,13 @@ from backend.ticket.builders.mysql.dts.mysql_dts_tickets import (
     MysqlToMysqlMigrateDetailSerializer,
     MysqlToMysqlMigrateFlowBuilder,
     MysqlToMysqlMigrateFlowParamBuilder,
+    _has_related_destroy_for_clusters,
     _maybe_create_destroy_after_migrate,
     _patch_migrate_task_names,
+    _related_destroy_ticket_ids,
     _validate_mysql_to_mysql_cluster_types,
 )
-from backend.ticket.constants import EXCLUSIVE_TICKET_EXCEL_PATH, TicketFlowStatus, TicketStatus, TicketType
+from backend.ticket.constants import EXCLUSIVE_TICKET_EXCEL_PATH, FlowType, TicketFlowStatus, TicketStatus, TicketType
 from backend.ticket.exceptions import TicketParamsVerifyException
 from backend.ticket.flow_config import FlowNodeDescription
 from backend.ticket.serializers import TicketDetailsSerializer
@@ -45,10 +49,10 @@ from backend.utils.excel import ExcelHandler
 
 class DtsMigrateFlowDescriptionTest(SimpleTestCase):
     def test_precheck_description_is_a_flow_node(self):
-        for builder, has_precheck in (
-            (MysqlToMysqlMigrateFlowBuilder, True),
-            (MysqlHaToClusterMigrateFlowBuilder, False),
-            (MysqlRenameMigrateFlowBuilder, True),
+        for builder in (
+            MysqlToMysqlMigrateFlowBuilder,
+            MysqlHaToClusterMigrateFlowBuilder,
+            MysqlRenameMigrateFlowBuilder,
         ):
             for need_itsm in (False, True):
                 with self.subTest(builder=builder.__name__, need_itsm=need_itsm):
@@ -56,10 +60,7 @@ class DtsMigrateFlowDescriptionTest(SimpleTestCase):
                     nodes = builder.describe_ticket_flows(config)
                     self.assertTrue(all(isinstance(node, FlowNodeDescription) for node in nodes))
                     labels = [str(node.label) for node in nodes]
-                    if has_precheck:
-                        self.assertEqual(labels[int(need_itsm)], "MySQL DTS 迁移预检查")
-                    else:
-                        self.assertNotIn("MySQL DTS 迁移预检查", labels)
+                    self.assertEqual(labels[int(need_itsm)], "MySQL DTS 迁移预检查")
 
 
 def _minimal_deploy(**overrides):
@@ -1141,6 +1142,11 @@ class MigrateTargetSpiderSerializerTest(SimpleTestCase):
         self.assertTrue(slz.is_valid(), slz.errors)
         self.assertIsNone(slz.validated_data["target_spider"])
 
+    def test_shared_target_does_not_consume_spider_mnt(self):
+        slz = MigrateTargetSerializer(data={"cluster_id": 200, "spider_mnt": "127.0.0.1"})
+        self.assertTrue(slz.is_valid(), slz.errors)
+        self.assertEqual(slz.validated_data, {"cluster_id": 200, "target_spider": None})
+
     @patch("backend.ticket.builders.mysql.dts.mysql_dts_tickets.Cluster.objects.filter")
     def test_mysql_to_mysql_rejects_target_spider(self, mock_filter):
         cluster = _mock_cluster(200, ClusterType.TenDBHA.value)
@@ -1294,6 +1300,17 @@ class MysqlMigrateFlowParamBuilderUidTest(SimpleTestCase):
         self.assertEqual(ticket_data["ticket_id"], 18801)
         self.assertNotIn("migrate_type", ticket_data)
         self.assertNotIn("migrate_plan", ticket_data)
+
+    def test_precheck_get_params_keeps_ticket_type(self):
+        builder = MysqlHaToClusterPrecheckFlowParamBuilder(
+            self._ticket(TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value)
+        )
+        ticket_data = builder.get_params()["ticket_data"]
+        self.assertEqual(ticket_data["uid"], 18801)
+        self.assertEqual(ticket_data["ticket_type"], TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value)
+        self.assertEqual(ticket_data["created_by"], "tester")
+        self.assertEqual(ticket_data["bk_biz_id"], 1)
+        self.assertEqual(ticket_data["infos"][0]["migrate"]["one_to_one"]["source"]["cluster_id"], 100)
 
 
 class MysqlRenameMigrateSerializerTest(SimpleTestCase):
@@ -2189,7 +2206,7 @@ class MysqlDtsDestroyAfterMigrateHookTest(SimpleTestCase):
                 "recycle_hosts": True,
             }
         )
-        ticket.ticket_type = TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value
+        ticket.ticket_type = TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value
         _maybe_create_destroy_after_migrate(ticket)
         mock_create.assert_called_once()
         self.assertEqual(mock_create.call_args.kwargs["details"]["dts_cluster_id"], 11)
@@ -2344,7 +2361,7 @@ class MysqlDtsDestroyAfterMigrateHookTest(SimpleTestCase):
                     ),
                 ],
             },
-            ticket_type=TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value,
+            ticket_type=TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value,
         )
         ticket.current_flow = MagicMock(return_value=SimpleNamespace(status=TicketFlowStatus.SUCCEEDED))
         ticket.add_related_ticket = MagicMock()
@@ -2366,6 +2383,38 @@ class MysqlDtsDestroyAfterMigrateHookTest(SimpleTestCase):
         # 不应抛出
         _maybe_create_destroy_after_migrate(ticket)
         ticket.add_related_ticket.assert_not_called()
+
+
+class RelatedDestroyTicketIdsTest(SimpleTestCase):
+    """关联销毁单 ID 必须读 Ticket.flows（related_name），不能用默认 flow_set。"""
+
+    def test_related_destroy_ids_reads_flows_related_name(self):
+        checksum_flow = SimpleNamespace(flow_type=FlowType.DELIVERY.value, details={"related_ticket": 1268})
+        destroy_flow = SimpleNamespace(flow_type=FlowType.DELIVERY.value, details={"related_ticket": 1270})
+        inner_flow = SimpleNamespace(flow_type=FlowType.INNER_FLOW.value, details={})
+        flows = MagicMock()
+        flows.filter.return_value = [checksum_flow, destroy_flow, inner_flow]
+        ticket = SimpleNamespace(flows=flows)
+
+        self.assertEqual(_related_destroy_ticket_ids(ticket), [1268, 1270])
+        flows.filter.assert_called_once_with(flow_type=FlowType.DELIVERY.value)
+
+    def test_related_destroy_ids_empty_without_flows_attr(self):
+        # 旧代码误用 flow_set，Ticket 上不存在该属性时应返回空而不是抛错
+        ticket = SimpleNamespace()
+        self.assertEqual(_related_destroy_ticket_ids(ticket), [])
+
+    @patch("backend.ticket.builders.mysql.dts.mysql_dts_tickets.Ticket.objects.filter")
+    def test_has_related_destroy_matches_cluster_ids(self, mock_filter):
+        flows = MagicMock()
+        flows.filter.return_value = [
+            SimpleNamespace(flow_type=FlowType.DELIVERY.value, details={"related_ticket": 1270})
+        ]
+        ticket = SimpleNamespace(flows=flows)
+        mock_filter.return_value = [
+            SimpleNamespace(details={"dts_cluster_id": 45}, ticket_type=TicketType.MYSQL_DTS_CLUSTER_DESTROY)
+        ]
+        self.assertTrue(_has_related_destroy_for_clusters(ticket, [45]))
 
 
 class MysqlDtsMigrateSucceededDestroyTriggerTest(SimpleTestCase):
@@ -2401,7 +2450,7 @@ class MysqlDtsMigrateSucceededDestroyTriggerTest(SimpleTestCase):
     @patch("backend.ticket.flow_manager.manager.notify.send_msg.apply_async")
     @patch("backend.ticket.flow_manager.manager.add_ticket_audit_event.apply_async")
     def test_failed_does_not_trigger_destroy_task(self, _mock_audit, _mock_notify, mock_destroy):
-        manager, _ticket = self._manager(TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value)
+        manager, _ticket = self._manager(TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value)
         manager.ticket_status_trigger(TicketStatus.RUNNING, TicketStatus.FAILED)
         mock_destroy.assert_not_called()
 
@@ -2422,7 +2471,7 @@ class MysqlDtsMigrateTerminateRecycleTest(SimpleTestCase):
     def test_three_migrate_types_are_apply_tickets(self):
         apply_types = (
             TicketType.MYSQL_DTS_DATA_MIGRATE.value,
-            TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value,
+            TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value,
             TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME.value,
         )
         for ticket_type in apply_types:
@@ -2440,7 +2489,7 @@ class MysqlDtsMigrateTerminateRecycleTest(SimpleTestCase):
 
         for ticket_type in (
             TicketType.MYSQL_DTS_DATA_MIGRATE.value,
-            TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value,
+            TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value,
             TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME.value,
         ):
             mock_recycle.reset_mock()
@@ -2572,7 +2621,7 @@ class MysqlDtsExclusiveTicketMapTest(SimpleTestCase):
 
     def test_dts_migrate_not_exclusive_with_mysql_checksum_cron(self):
         exclusive_map = self._exclusive_bool_map()
-        # MYSQL_HA_TO_CLUSTER_MIGRATE 互斥关系由 exclusive_ticket.xlsx 补齐后再加回
+        # MYSQL_DTS_DATA_MIGRATE_HETERO 互斥关系由 exclusive_ticket.xlsx 补齐后再加回
         migrate_types = [
             TicketType.MYSQL_DTS_DATA_MIGRATE.value,
             TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME.value,
@@ -2588,12 +2637,12 @@ class MysqlDtsExclusiveTicketMapTest(SimpleTestCase):
                 msg=f"{migrate} should not be exclusive with active {checksum}",
             )
 
-    @skip("exclusive_ticket.xlsx 待补齐 MYSQL_HA_TO_CLUSTER_MIGRATE / 库改名迁移 与 TenDB Cluster 校验定时任务的并行关系")
+    @skip("exclusive_ticket.xlsx 待补齐 MYSQL_DTS_DATA_MIGRATE_HETERO / 库改名迁移 与 TenDB Cluster 校验定时任务的并行关系")
     def test_ha_to_cluster_migrate_not_exclusive_with_tendbcluster_checksum_cron(self):
         exclusive_map = self._exclusive_bool_map()
         checksum = TicketType.TENDBCLUSTER_CHECKSUM_CRON.value
         for migrate in (
-            TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE.value,
+            TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO.value,
             TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME.value,
         ):
             self.assertFalse(exclusive_map[checksum].get(migrate, True))
@@ -2905,8 +2954,6 @@ class CollationCompatibleTicketTest(SimpleTestCase):
         self.assertEqual(plans[1].dts_task_config.on_duplicate, "replace")
 
     def test_precheck_param_builder_forwards_top_and_row_task(self):
-        from backend.ticket.builders.mysql.dts.mysql_dts_tickets import DtsMigratePrecheckFlowParamBuilder
-
         ticket = SimpleNamespace(
             id=1,
             bk_biz_id=1,
