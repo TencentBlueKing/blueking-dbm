@@ -150,3 +150,91 @@ class MysqlDtsExportSchemaFlowTest(SimpleTestCase):
                     "file_name": "../bad.txt",
                 },
             ).run_flow()
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Builder")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Cluster.objects.filter")
+    def test_rejects_cluster_outside_biz(self, mock_filter, mock_builder):
+        cluster = self._mock_cluster()
+        cluster.bk_biz_id = 200
+        mock_filter.return_value.first.return_value = cluster
+
+        with self.assertRaises(ValueError) as ctx:
+            MysqlDtsExportSchemaFlow(
+                root_id="root123",
+                data={
+                    "bk_biz_id": "100",
+                    "cluster_id": 42,
+                    "sync_scope": {"db_patterns": ["app_db"], "table_patterns": ["*"]},
+                },
+            ).run_flow()
+
+        self.assertIn("不属于业务", str(ctx.exception))
+        mock_builder.assert_not_called()
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Cluster.objects.filter")
+    def test_rejects_missing_cluster(self, mock_filter):
+        mock_filter.return_value.first.return_value = None
+
+        with self.assertRaises(ValueError) as ctx:
+            MysqlDtsExportSchemaFlow(
+                root_id="root123",
+                data={
+                    "bk_biz_id": 100,
+                    "cluster_id": 42,
+                    "sync_scope": {"db_patterns": ["app_db"], "table_patterns": ["*"]},
+                },
+            ).run_flow()
+
+        self.assertIn("不属于业务", str(ctx.exception))
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.add_db_actuator_download_act")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Builder")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.get_version_and_charset")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.expand_scope_tables")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.resolve_cluster_master_endpoint")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Cluster.objects.filter")
+    def test_tendbsingle_source_is_allowed(
+        self,
+        mock_filter,
+        mock_resolve_master,
+        mock_expand,
+        mock_charset,
+        mock_builder,
+        mock_download_act,
+    ):
+        cluster = self._mock_cluster()
+        cluster.cluster_type = ClusterType.TenDBSingle
+        mock_filter.return_value.first.return_value = cluster
+        mock_resolve_master.return_value = ("127.0.0.10", 20000)
+        mock_expand.return_value = {"app_db": ["orders"]}
+        mock_charset.return_value = ("utf8mb4", "MySQL-5.7")
+        mock_builder.return_value = MagicMock()
+
+        MysqlDtsExportSchemaFlow(
+            root_id="root-single",
+            data={
+                "bk_biz_id": 100,
+                "cluster_id": 42,
+                "sync_scope": {"db_patterns": ["app_db"], "table_patterns": ["*"]},
+            },
+        ).run_flow()
+
+        mock_builder.return_value.run_pipeline.assert_called_once_with(is_drop_random_user=True)
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Cluster.objects.filter")
+    def test_rejects_tendbcluster_source(self, mock_filter):
+        cluster = self._mock_cluster()
+        cluster.cluster_type = ClusterType.TenDBCluster
+        mock_filter.return_value.first.return_value = cluster
+
+        with self.assertRaises(ValueError) as ctx:
+            MysqlDtsExportSchemaFlow(
+                root_id="root123",
+                data={
+                    "bk_biz_id": 100,
+                    "cluster_id": 42,
+                    "sync_scope": {"db_patterns": ["app_db"], "table_patterns": ["*"]},
+                },
+            ).run_flow()
+
+        self.assertIn("TenDBHA/TenDBSingle", str(ctx.exception))

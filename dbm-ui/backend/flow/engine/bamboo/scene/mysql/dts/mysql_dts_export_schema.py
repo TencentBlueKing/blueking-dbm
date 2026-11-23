@@ -33,10 +33,10 @@ logger = logging.getLogger("flow")
 
 
 class MysqlDtsExportSchemaFlow:
-    """导出迁移表结构 Flow：按同步范围从源 TenDBHA 集群导出表结构 DDL，经模拟执行改写分片键后上传 bkrepo。
+    """导出迁移表结构 Flow：按同步范围从源 TenDBHA / TenDBSingle 集群导出表结构 DDL，经模拟执行改写分片键后上传 bkrepo。
 
     scene 测试接口直接触发（不挂迁移流程），ticket_data 需透传以下调用参数：
-    - bk_biz_id / cluster_id：业务 ID 与源 TenDBHA 集群 ID；
+    - bk_biz_id / cluster_id：业务 ID 与源 TenDBHA / TenDBSingle 集群 ID；
     - sync_scope：库表范围，构建期展开为精确库表，避免运行期再做 DRS 查询；
     - ticket_type：Builder 推导 db_type 及随机账号所需，必填；
     - created_by：Builder 写入 pipeline 的创建人；
@@ -55,10 +55,11 @@ class MysqlDtsExportSchemaFlow:
         self.data.setdefault("uid", self.data.get("ticket_id") or self.root_id)
         bk_biz_id = int(self.data["bk_biz_id"])
         cluster = Cluster.objects.filter(id=self.data["cluster_id"]).first()
-        if not cluster:
-            raise ValueError(_("集群 {} 不存在").format(self.data["cluster_id"]))
-        if cluster.cluster_type != ClusterType.TenDBHA:
-            raise ValueError(_("导出表结构仅支持 TenDBHA 源集群，实际为 {}").format(cluster.cluster_type))
+        # 场景测试接口和业务接口都会进到这里。必须按业务归属拒绝，避免跨业务在源主库建临时账号并导出表结构。
+        if not cluster or cluster.bk_biz_id != bk_biz_id:
+            raise ValueError(_("集群 {} 不存在或不属于业务 {}").format(self.data["cluster_id"], bk_biz_id))
+        if cluster.cluster_type not in (ClusterType.TenDBHA, ClusterType.TenDBSingle):
+            raise ValueError(_("导出表结构仅支持 TenDBHA/TenDBSingle 源集群，实际为 {}").format(cluster.cluster_type))
         bk_cloud_id = cluster.bk_cloud_id
         master_ip, master_port = resolve_cluster_master_endpoint(cluster)
 

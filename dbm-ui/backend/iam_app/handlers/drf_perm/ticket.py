@@ -94,6 +94,9 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         # DB实例权限克隆执行, 查询源客户端IP已在哪些集群
         elif ticket_type in [TicketType.MYSQL_INSTANCE_CLONE_RULES, TicketType.TENDBCLUSTER_INSTANCE_CLONE_RULES]:
             instance_ids_getter = self.clonepriv_instance_cluster_ids_getter
+        elif ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO:
+            # 动作只关联目标 TenDBCluster。fetch_cluster_ids 会同时捞到源 MySQL，不能当成 TenDBCluster 实例。
+            instance_ids_getter = self.instance_hetero_target_cluster_ids_getter
         else:
             instance_ids_getter = self.instance_cluster_ids_getter
 
@@ -158,6 +161,22 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         cluster_ids = fetch_cluster_ids(details)
         # 排除非int型的cluster id(比如redis的构造实例恢复集群使用ip表示的)
         cluster_ids = [int(id) for id in cluster_ids if isinstance(id, int) or (isinstance(id, str) and id.isdigit())]
+        return cluster_ids
+
+    def instance_hetero_target_cluster_ids_getter(self, request, view):
+        """异构迁移只鉴权 one_to_one.target.cluster_id，源 cluster_id 不是 TenDBCluster 资源。"""
+        tickets = request.data.get("tickets", []) if self.batch else [request.data]
+        cluster_ids = []
+        seen = set()
+        for ticket in tickets:
+            if not isinstance(ticket, dict):
+                continue
+            details = ticket.get("details") or ticket
+            for cluster_id in _hetero_target_cluster_ids(details):
+                if cluster_id in seen:
+                    continue
+                seen.add(cluster_id)
+                cluster_ids.append(cluster_id)
         return cluster_ids
 
     @staticmethod
@@ -290,12 +309,41 @@ class CreateTicketMysqlOrTendbclusterPermission(IAMPermission):
         return self.has_permission(request, view)
 
 
+def _hetero_target_cluster_ids(details) -> List[int]:
+    """从异构迁移单据里取出目标 TenDBCluster。只认 one_to_one.target.cluster_id。"""
+    if not isinstance(details, dict):
+        return []
+    infos = details.get("infos")
+    rows = infos if isinstance(infos, list) and infos else [details]
+    cluster_ids = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        migrate = row.get("migrate")
+        if not isinstance(migrate, dict):
+            continue
+        one_to_one = migrate.get("one_to_one")
+        if not isinstance(one_to_one, dict):
+            continue
+        target = one_to_one.get("target")
+        if not isinstance(target, dict):
+            continue
+        cluster_id = target.get("cluster_id")
+        if isinstance(cluster_id, bool):
+            continue
+        if isinstance(cluster_id, int) or (isinstance(cluster_id, str) and cluster_id.isdigit()):
+            cluster_ids.append(int(cluster_id))
+    return cluster_ids
+
+
 def create_ticket_permission(ticket_type: TicketType, batch: bool = False) -> List[IAMPermission]:
     action = BuilderFactory.get_ticket_iam_action(ticket_type)
     if not action:
         # 对于未注册到iam的单据动作，默认只开放给superuser
         logger.warning(_("单据动作ID:{} 不存在").format(action))
         return [RejectPermission()]
+    # 库改名的目标可能是 MySQL 或 TenDBCluster，按集群类型拆开鉴同一个单资源动作。
+    # 异构迁移是目标 TenDBCluster 单资源，走 CreateTicketOneResourcePermission，不能进这个拆分器。
     if ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME:
         return [CreateTicketMysqlOrTendbclusterPermission(ticket_type=ticket_type, batch=batch)]
     if len(action.related_resource_types) <= 1:

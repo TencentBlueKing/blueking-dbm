@@ -1137,6 +1137,19 @@ class ActionEnum:
         common_labels=[CommonActionLabel.DEVELOPER, CommonActionLabel.BIZ_MAINTAIN],
     )
 
+    # 只挂目标 TenDBCluster。V3 双资源是 AND，但 V4 一动作只能挂一种资源，前端 simple_* 也拒绝
+    # 非业务的双资源动作。拆成两次单资源鉴权会在无权限申请链接里 IndexError。
+    # 源 MySQL 不进这个动作；label 为空，不进常用操作。下次 IAM 模型同步会按单资源 upsert。
+    MYSQL_DTS_DATA_MIGRATE_HETERO = ActionMeta(
+        id="mysql_dts_data_migrate_hetero",
+        name=_("MySQL DTS 异构迁移"),
+        name_en="mysql_dts_data_migrate_hetero",
+        type="execute",
+        related_resource_types=[ResourceEnum.TENDBCLUSTER],
+        group=_("TenDBCluster"),
+        subgroup=_("数据处理"),
+    )
+
     TENDBCLUSTER_APPLY = ActionMeta(
         id=TicketType.TENDBCLUSTER_APPLY.lower(),
         related_actions=[DB_MANAGE.id],
