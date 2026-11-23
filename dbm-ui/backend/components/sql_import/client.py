@@ -134,6 +134,16 @@ class _SQLSimulationApi(BaseApi):
         )
         # 使用示例：
         # {
+        #     "path": "mysql/dts_schema/123",
+        #     "file": "schema.sql"
+        # }
+        self.parse_file_schema_shardkey = self.generate_data_api(
+            method="POST",
+            url="/syntax/parse/file/schema/shardkey",
+            description=_("解析表结构文件的库表、分片键及行号"),
+        )
+        # 使用示例：
+        # {
         #     "bk_repo_base_path": "mysql/dts_schema/123",
         #     "sql_file": "schema_raw.sql",
         #     "upload_path": "mysql/dts_schema/123",
