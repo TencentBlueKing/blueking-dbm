@@ -12,124 +12,130 @@
 -->
 
 <template>
-  <DtsMigrateWrapper>
-    <SmartAction>
-      <BatchInput
-        :config="batchInputConfig"
-        @change="handleBatchInput" />
-      <EditableTable
-        :key="tableKey"
-        ref="tableRef"
-        class="mt-16 mb-20"
-        :model="formData.tableData">
-        <EditableRow
-          v-for="(item, index) in formData.tableData"
-          :key="index">
-          <ClusterColumn
-            v-model="item.source_cluster"
-            allow-repeat
-            field="source_cluster.master_domain"
-            :label="t('源集群')"
-            :selected="selectedSourceClusters"
-            @batch-edit="handleBatchEditSourceCluster" />
-          <DbNameColumn
-            v-model="item.source_db_list"
-            check-not-exist
-            :cluster-id="item.source_cluster?.id"
-            field="source_db_list"
-            :label="t('源 DB')"
-            required
-            @batch-edit="handleBatchEdit" />
-          <DbNameColumn
-            v-model="item.ignore_db_list"
-            :cluster-id="item.source_cluster?.id"
-            field="ignore_db_list"
-            :label="t('忽略 DB')"
-            @batch-edit="handleBatchEdit" />
-          <TableNameColumn
-            v-model="item.source_table_list"
-            check-not-exist
-            :cluster-id="item.source_cluster?.id"
-            field="source_table_list"
-            :label="t('源表')"
-            required
-            @batch-edit="handleBatchEdit" />
-          <TableNameColumn
-            v-model="item.ignore_table_list"
-            :cluster-id="item.source_cluster?.id"
-            field="ignore_table_list"
-            :label="t('忽略表')"
-            @batch-edit="handleBatchEdit" />
-          <TargetClusterColumn
-            v-model="item.target_cluster"
-            :cluster="item.source_cluster"
-            :selected="selectedTargetClusters"
-            source-field="source_cluster" />
-          <SpecColumn
-            v-model="item.spec_id"
-            :cluster-type="DBTypes.MYSQL"
-            :current-spec-id-list="getSpecIdList(item.source_cluster)"
-            field="spec_id"
-            :label="t('dts-worker 规格')"
-            :machine-type="MachineTypes.MYSQL_BACKEND"
-            required
-            selectable
-            @batch-edit="handleBatchEdit" />
-          <ResourceTagColumn
-            v-model="item.labels"
-            @batch-edit="handleBatchEdit" />
-          <AvailableResourceColumn
-            :params="{
-              city: item.source_cluster.region,
-              subzones: item.source_cluster.cluster_subzones.join(','),
-              for_bizs: [currentBizId, 0],
-              resource_types: [DBTypes.MYSQL, 'PUBLIC'],
-              spec_id: item.spec_id,
-              labels: item.labels.map((label) => label.id).join(','),
-            }" />
-          <OperationColumn
-            v-model:table-data="formData.tableData"
-            :create-row-method="createTableRow" />
-        </EditableRow>
-      </EditableTable>
-      <BkFormItem
-        :label="t('数据冲突处理')"
-        required>
-        <BkRadioGroup v-model="formData.conflictHandle">
-          <BkRadio label="replace">
-            {{ t('覆盖旧数据') }}
-          </BkRadio>
-          <BkRadio label="ignore">
-            {{ t('保留旧数据') }}
-          </BkRadio>
-          <BkRadio label="error">
-            {{ t('报错并停止') }}
-          </BkRadio>
-        </BkRadioGroup>
-      </BkFormItem>
-      <BkFormItem
-        :label="t('备份位置')"
-        required>
-        <BkRadioGroup v-model="formData.backupLocale">
-          <BkRadio label="master"> Master </BkRadio>
-          <BkRadio label="slave"> Slave </BkRadio>
-        </BkRadioGroup>
-      </BkFormItem>
-      <TicketPayload v-model="formData.payload" />
-      <template #action>
-        <BkButton
-          class="mr-8 w-88"
-          :loading="isSubmitting"
-          theme="primary"
-          @click="handleSubmit">
-          {{ t('提交') }}
-        </BkButton>
-        <DbResetButton
-          class="ml-8"
-          :confirm-handler="handleReset"
-          :disabled="isSubmitting" />
-      </template>
-    </SmartAction>
+  <DtsMigrateWrapper :data="formData">
+    <BatchInput
+      :config="batchInputConfig"
+      @change="handleBatchInput" />
+    <EditableTable
+      :key="tableKey"
+      ref="tableRef"
+      class="mt-16 mb-20"
+      :model="formData.tableData">
+      <EditableRow
+        v-for="(item, index) in formData.tableData"
+        :key="index">
+        <ClusterColumn
+          v-model="item.source_cluster"
+          allow-repeat
+          field="source_cluster.master_domain"
+          :label="t('源集群')"
+          :selected="selectedSourceClusters"
+          @batch-edit="handleBatchEditSourceCluster" />
+        <DbNameColumn
+          v-model="item.source_db_list"
+          check-not-exist
+          :cluster-id="item.source_cluster?.id"
+          field="source_db_list"
+          :label="t('源 DB')"
+          required
+          @batch-edit="handleBatchEdit" />
+        <DbNameColumn
+          v-model="item.ignore_db_list"
+          :cluster-id="item.source_cluster?.id"
+          field="ignore_db_list"
+          :label="t('忽略 DB')"
+          @batch-edit="handleBatchEdit" />
+        <TableNameColumn
+          v-model="item.source_table_list"
+          check-not-exist
+          :cluster-id="item.source_cluster?.id"
+          field="source_table_list"
+          :label="t('源表')"
+          required
+          @batch-edit="handleBatchEdit" />
+        <TableNameColumn
+          v-model="item.ignore_table_list"
+          :cluster-id="item.source_cluster?.id"
+          field="ignore_table_list"
+          :label="t('忽略表')"
+          @batch-edit="handleBatchEdit" />
+        <TargetClusterColumn
+          v-model="item.target_cluster"
+          :cluster="item.source_cluster"
+          :selected="selectedTargetClusters"
+          source-field="source_cluster" />
+        <SpecColumn
+          v-model="item.spec_id"
+          :cluster-type="DBTypes.MYSQL"
+          :current-spec-id-list="getSpecIdList(item.source_cluster)"
+          field="spec_id"
+          :label="t('dts-worker 规格')"
+          :machine-type="MachineTypes.MYSQL_BACKEND"
+          required
+          selectable
+          @batch-edit="handleBatchEdit" />
+        <ResourceTagColumn
+          v-model="item.labels"
+          @batch-edit="handleBatchEdit" />
+        <AvailableResourceColumn
+          :params="{
+            city: item.source_cluster.region,
+            subzones: item.source_cluster.cluster_subzones.join(','),
+            for_bizs: [currentBizId, 0],
+            resource_types: [DBTypes.MYSQL, 'PUBLIC'],
+            spec_id: item.spec_id,
+            labels: item.labels.map((label) => label.id).join(','),
+          }" />
+        <OperationColumn
+          v-model:table-data="formData.tableData"
+          :create-row-method="createTableRow" />
+      </EditableRow>
+    </EditableTable>
+    <DbFormItem
+      :label="t('数据冲突处理')"
+      required>
+      <BkRadioGroup v-model="formData.conflictHandle">
+        <BkRadio label="replace">
+          {{ t('覆盖旧数据') }}
+        </BkRadio>
+        <BkRadio label="ignore">
+          {{ t('保留旧数据') }}
+        </BkRadio>
+        <BkRadio label="error">
+          {{ t('报错并停止') }}
+        </BkRadio>
+      </BkRadioGroup>
+    </DbFormItem>
+    <DbFormItem
+      :label="t('备份位置')"
+      required>
+      <BkRadioGroup v-model="formData.backupLocale">
+        <BkRadio label="master"> Master </BkRadio>
+        <BkRadio label="slave"> Slave </BkRadio>
+      </BkRadioGroup>
+    </DbFormItem>
+    <DbFormItem
+      :label="t('字符校验集兼容性')"
+      required>
+      <BkRadioGroup v-model="formData.collationCompatible">
+        <BkRadio label="strict">{{ t('严格（强制指定字符集/排序集）') }}</BkRadio>
+        <BkRadio label="loose">{{ t('宽松（不额外指定字符集/排序集）') }}</BkRadio>
+      </BkRadioGroup>
+    </DbFormItem>
+    <TicketPayload v-model="formData.payload" />
+    <template #action>
+      <BkButton
+        class="mr-8 w-88"
+        :loading="isSubmitting"
+        theme="primary"
+        @click="handleSubmit">
+        {{ t('提交') }}
+      </BkButton>
+      <DbResetButton
+        class="ml-8"
+        :confirm-handler="handleReset"
+        :disabled="isSubmitting" />
+    </template>
   </DtsMigrateWrapper>
 </template>
 <script lang="ts" setup>
@@ -260,6 +266,7 @@
 
   const defaultData = () => ({
     backupLocale: 'slave' as 'master' | 'slave',
+    collationCompatible: 'strict' as 'strict' | 'loose',
     conflictHandle: 'error' as 'error' | 'replace' | 'ignore',
     payload: createTicketPayload(),
     sourceRole: 'master' as 'master' | 'slave',
@@ -311,6 +318,7 @@
       );
       Object.assign(formData, {
         backupLocale: details.backup_locale || 'slave',
+        collationCompatible: details.task?.collation_compatible || 'strict',
         conflictHandle: details.task?.on_duplicate || 'error',
         payload: createTicketPayload(ticketDetail),
         tableData: tableData.length ? tableData : [createTableRow()],
@@ -358,6 +366,7 @@
       source_role: 'master' | 'slave';
     }[];
     task: {
+      collation_compatible: 'strict' | 'loose';
       on_duplicate: 'error' | 'replace' | 'ignore';
     };
   }>(TicketTypes.MYSQL_DTS_DATA_MIGRATE);
@@ -405,6 +414,7 @@
             source_role: formData.sourceRole,
           })),
           task: {
+            collation_compatible: formData.collationCompatible,
             on_duplicate: formData.conflictHandle,
           },
         },
