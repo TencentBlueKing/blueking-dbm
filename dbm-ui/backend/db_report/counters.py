@@ -9,7 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 from collections import defaultdict
-from typing import Dict
+from typing import Dict, Optional
 
 from django.db.models import Count, Q
 
@@ -26,11 +26,11 @@ TODO_REPORT_STATES = [ReportStateType.ABNORMAL, ReportStateType.WARNING]
 TODO_REPORT_TIME_RANGE = "now -1d"
 
 
-def _filter_time_range(queryset, time_range: str):
-    """按 time_range 过滤创建时间，复用列表面板的时间解析口径；time_range 为空表示不限时间"""
-    if not time_range:
+def _filter_time_range(queryset, time_range: str, min_days: Optional[int] = None):
+    """按 time_range 过滤创建时间，复用列表面板的时间解析口径；低频报表按 min_days 兜底最小时间窗"""
+    if not time_range and min_days is None:
         return queryset
-    filter_instance = ReportListFilter(data={}, queryset=queryset)
+    filter_instance = ReportListFilter(data={}, queryset=queryset, min_time_range_days=min_days)
     return filter_instance.filter_time_range(queryset, "time_range", time_range)
 
 
@@ -53,7 +53,7 @@ def calc_report_count(
         manage_bizs, assist_bizs = DBAdministrator.get_manage_bizs(db_type, username)
         for report_cls in report_classes:
             queryset = report_cls.queryset.filter(state__in=TODO_REPORT_STATES)
-            queryset = _filter_time_range(queryset, time_range)
+            queryset = _filter_time_range(queryset, time_range, getattr(report_cls, "min_time_range_days", None))
             if bk_biz_id:
                 queryset = queryset.filter(bk_biz_id=bk_biz_id)
             if exclude_bk_biz_ids:
