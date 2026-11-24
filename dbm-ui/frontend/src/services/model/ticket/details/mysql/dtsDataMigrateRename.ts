@@ -53,6 +53,7 @@ export interface DtsDataMigrateRename extends DetailBase {
   }[];
   specs?: DetailSpecs;
   task: {
+    collation_compatible?: 'strict' | 'loose';
     on_duplicate: 'error' | 'replace' | 'ignore';
   };
 }

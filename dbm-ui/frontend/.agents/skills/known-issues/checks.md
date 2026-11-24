@@ -21,6 +21,10 @@
   `useRouter` / `useRoute` / `useStore`
 - [实例导出使用主机 ID，不是实例 ID](doc/instance-export-host-ids.md) —— 新增或修改 `DropdownExportExcel` 的
   `export-type="instance"`，且 `:ids` 来自取 `item.id` 的 `selectedIdList`；应使用公共选择 hook 的 `selectedHostIdList`
+- [下拉框创建与跳转动作放扩展插槽，不作为选项](doc/select-action-extension.md) ——
+  Select 中新增添加 / 新建 / 跳转动作，或用特殊选项值和 change 回调触发操作
+- [同族工具箱单据复用入口，不重复展示子方式](doc/toolbox-sibling-entry.md) —— 新增工具箱单据，同族页面已有方式切换且
+  `toolboxMenuList.ts` 已有代表入口和 `bind`
 - [单据详情与提单入口对齐并复用同族展示](doc/ticket-detail-entry-alignment.md) —— 新增或修改
   `ticket-center/common/ticket-detail/components/task-info/com-factory/**`，涉及 `backupinfo` 或目标规格展示
 - [validate 失败走 reject，不 resolve `false`](doc/validate-failure-contract.md) —— 用到 `DbForm` / `EditableTable` 的
@@ -93,8 +97,12 @@
 
 ## 已下沉到工具，不用再扫
 
+- 函数参数对象直接属性赋值 → `eslint.config.mjs` 已有 `no-param-reassign`（`props: true`），原地更新用
+  `Object.assign`，见 [doc/no-param-reassign.md](doc/no-param-reassign.md)
 - `setTimeout(..., 210)` 等标签输入失焦 → `eslint.config.mjs` 的 `no-restricted-syntax`，报错信息指向
+
   [doc/tag-input-blur-delay.md](doc/tag-input-blur-delay.md)
+
 - `<DbQuickSearch>` 传 `placeholder` → `eslint.config.mjs` 的 `vue/no-restricted-v-bind` /
   `vue/no-restricted-static-attribute`，报错信息指向
   [doc/db-quick-search-placeholder.md](doc/db-quick-search-placeholder.md)

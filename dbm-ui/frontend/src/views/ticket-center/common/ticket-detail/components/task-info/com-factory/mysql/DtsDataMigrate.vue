@@ -138,6 +138,7 @@
     </TicketInfoTableColumn>
   </TicketInfoTable>
   <InfoList>
+    <InfoItem :label="t('字符校验集兼容性')">{{ collationCompatibleText }}</InfoItem>
     <InfoItem :label="t('数据冲突处理')">
       {{ conflictHandleText || '--' }}
     </InfoItem>
@@ -194,6 +195,12 @@
     }
     expandedKeys.value = newSet;
   };
+
+  const collationCompatibleText = computed(() =>
+    props.ticketDetails.details.task?.collation_compatible === 'loose'
+      ? t('宽松（不额外指定字符集/排序集）')
+      : t('严格（强制指定字符集/排序集）'),
+  );
 
   const conflictHandleTextMap = {
     error: t('报错并停止'),

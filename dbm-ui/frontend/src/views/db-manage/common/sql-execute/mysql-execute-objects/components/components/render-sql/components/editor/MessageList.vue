@@ -195,7 +195,6 @@
     flex-direction: column;
     font-size: 12px;
     background: #252526;
-    border-top: 4px solid #ea3636;
 
     &.is-warning {
       border-top-color: #ff9c01;
