@@ -20,8 +20,10 @@ from django.utils.translation import gettext as _
 from backend import env
 from backend.configuration.constants import DBType
 from backend.core.notify.handlers import NotifyAdapter
-from backend.db_meta.enums import ClusterType, InstanceRole, TenDBClusterSpiderRole
+from backend.db_meta.enums import ClusterStatus, ClusterType, InstanceRole, TenDBClusterSpiderRole
+from backend.db_meta.enums.comm import TagType
 from backend.db_meta.models import Cluster
+from backend.db_meta.models.cluster import BUILTIN_CLUSTER_TAG_KEYS
 from backend.db_monitor.views.callbacks.base import AlarmCallback
 from backend.db_report.portrait import MysqlPortraitDimensionCode, ingest_summary
 from backend.db_report.portrait.exceptions import PortraitSDKBaseException
@@ -227,26 +229,73 @@ class MySQLAlarm(AlarmCallback):
         ],
     }
 
+    @staticmethod
+    def _match_condition(condition: dict, strategy_name: str, event_level, cluster_type: str = "") -> bool:
+        """判断单个策略条件是否命中（keyword、level、cluster_type）"""
+        if condition["keyword"] == "" or condition["keyword"] not in strategy_name:
+            return False
+        level_list = condition.get("level", [])
+        if level_list and event_level is not None and event_level not in level_list:
+            return False
+        cluster_type_list = condition.get("cluster_type", [])
+        if cluster_type_list and cluster_type and cluster_type not in cluster_type_list:
+            return False
+        return True
+
+    @classmethod
+    def _has_candidate_handler(cls, strategy_name: str, event_level, cluster_type: str = "") -> bool:
+        """前置判断策略名、告警级别、集群类型是否至少命中一个处理条件，避免无关告警查询数据库"""
+        return any(
+            cls._match_condition(condition, strategy_name, event_level, cluster_type)
+            for conditions in cls.STRATEGY_HANDLERS.values()
+            for condition in conditions
+        )
+
+    @classmethod
+    def _is_ignored_cluster(cls, cluster: Cluster) -> bool:
+        """判断集群是否为需要忽略告警 AI 分析的临时/演练集群"""
+        if cluster.status == ClusterStatus.TEMPORARY.value:
+            return True
+        return cluster.tags.filter(
+            key__in=BUILTIN_CLUSTER_TAG_KEYS,
+            is_builtin=True,
+            type=TagType.CLUSTER,
+        ).exists()
+
     @classmethod
     def callback(cls, callback_data: dict):
         """根据策略名、告警级别、集群类型分发到对应的异步处理任务"""
         callback_message = callback_data.get("callback_message", {})
         strategy_name = callback_message.get("strategy", {}).get("name", "")
         event_level = callback_message.get("event", {}).get("level")
+        dimensions = callback_message.get("event", {}).get("dimensions", {})
+        cluster_type = dimensions.get("cluster_type", "")
+        if not cls._has_candidate_handler(strategy_name, event_level, cluster_type):
+            return
+
         alarm_time = callback_message.get("latest_anomaly_record", {}).get("create_time")
         # 将 alarm_time 从 UTC 转换为东八区时间
         if alarm_time:
             alarm_time = utc_to_cst_tz(alarm_time)
 
         # 优先从 dimensions 中获取 cluster_type，没有则通过 cluster_domain 查询
-        dimensions = callback_message.get("event", {}).get("dimensions", {})
         cluster_domain = dimensions.get("cluster_domain")
-        cluster_type = dimensions.get("cluster_type", "")
         bk_biz_id = int(dimensions.get("appid", 0))
-        if (not cluster_type or not bk_biz_id) and cluster_domain:
-            cluster = Cluster.objects.filter(immute_domain=cluster_domain).first()
-            cluster_type = cluster.cluster_type if cluster else None
-            bk_biz_id = cluster.bk_biz_id
+        cluster = (
+            Cluster.objects.filter(immute_domain=cluster_domain)
+            .only("id", "status", "cluster_type", "bk_biz_id")
+            .first()
+            if cluster_domain
+            else None
+        )
+        if cluster:
+            if cls._is_ignored_cluster(cluster):
+                logger.info(_("[MySQLAlarm] 集群 {} 为临时/演练集群，跳过告警 AI 分析").format(cluster_domain))
+                return
+            if not cluster_type:
+                cluster_type = cluster.cluster_type
+            if not bk_biz_id:
+                bk_biz_id = cluster.bk_biz_id
 
         alarm_base_info = {
             "bk_biz_id": bk_biz_id,
@@ -261,16 +310,7 @@ class MySQLAlarm(AlarmCallback):
 
         for handler_name, conditions in cls.STRATEGY_HANDLERS.items():
             for condition in conditions:
-                # 匹配策略名关键字
-                if condition["keyword"] == "" or condition["keyword"] not in strategy_name:
-                    continue
-                # 匹配告警级别（未设置或为空时不限制）
-                level_list = condition.get("level", [])
-                if level_list and event_level is not None and event_level not in level_list:
-                    continue
-                # 匹配集群类型（未设置或为空时不限制）
-                cluster_type_list = condition.get("cluster_type", [])
-                if cluster_type_list and cluster_type and cluster_type not in cluster_type_list:
+                if not cls._match_condition(condition, strategy_name, event_level, cluster_type):
                     continue
 
                 # 频率限制检查（超限则跳过当前 handler，不影响其他 handler）
