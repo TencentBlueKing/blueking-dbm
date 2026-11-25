@@ -8,8 +8,10 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import posixpath
 import re
+from typing import Any
 
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
@@ -125,6 +127,7 @@ class MigrateTopology(StrStructuredEnum):
 class MigrateType(StrStructuredEnum):
     MYSQL_TO_MYSQL = EnumField("mysql_to_mysql", _lazy("mysql_to_mysql"))
     HA_TO_CLUSTER = EnumField("ha_to_cluster", _lazy("ha_to_cluster"))
+    CLUSTER_TO_CLUSTER: Any = EnumField("cluster_to_cluster", _lazy("cluster_to_cluster"))
 
 
 class CollationCompatible(StrStructuredEnum):
