@@ -26,6 +26,22 @@ const (
 	LockWaitTimeoutSec = 5
 )
 
+// 切换轮询的公共默认值：加锁前预检 1s×30，持锁复核 0.5s×60、连续通过 3 次。
+const (
+	// StatusTimeoutSec 查询任务状态的 HTTP 超时
+	StatusTimeoutSec = defaultAPITimeoutSec
+	// DefaultPrecheckPollMax 加锁前预检最大轮询次数
+	DefaultPrecheckPollMax = 30
+	// PrecheckPollInterval 加锁前预检轮询间隔
+	PrecheckPollInterval = 1 * time.Second
+	// DefaultCatchupPollMax 持锁复核最大轮询次数（含首次）
+	DefaultCatchupPollMax = 60
+	// CatchupPollInterval 持锁复核轮询间隔
+	CatchupPollInterval = 500 * time.Millisecond
+	// DefaultCatchupRecheck 持锁复核连续通过次数
+	DefaultCatchupRecheck = 3
+)
+
 const (
 	// stopWhileLockedServerTimeout 持锁窗口内让 Master 放弃停止的上限。
 	stopWhileLockedServerTimeout = 15 * time.Second
@@ -44,7 +60,13 @@ type SyncStatus struct {
 	Synced              bool     `json:"synced"`
 }
 
-// TaskStage worker 子任务阶段。出错时为 Paused，错误原文在 error_msg。
+// TaskStage worker 子任务阶段。
+// stop 返回后轮询 status 的 stage 判定约定：
+//   - Running：stop 刚发出，worker 还没处理（继续等；一直 Running 到超时说明 stop 未生效）
+//   - Pausing：syncer 正在收尾，等当前事务结束（继续等）
+//   - Paused 且 error_msg 为空：停止完成，正常成功态
+//   - Paused 且 error_msg 非空：出错暂停，不是正常停止（判失败）
+//   - Stopped / Finished：任务未启动过，或已删除/已跑完（也算已停）
 type TaskStage string
 
 const (
