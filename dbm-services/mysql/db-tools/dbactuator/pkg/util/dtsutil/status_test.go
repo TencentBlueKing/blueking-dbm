@@ -220,3 +220,26 @@ func TestCheckSnapshotCatchupMissingStatusSource(t *testing.T) {
 	require.Contains(t, err.Error(), "src2")
 	require.Contains(t, err.Error(), "未返回该源")
 }
+
+func TestClassifyStages(t *testing.T) {
+	allStopped, allRunning := ClassifyStages([]TaskStatusItem{
+		{SourceName: "s0", Stage: TaskStagePaused},
+		{SourceName: "s1", Stage: TaskStageStopped},
+	})
+	require.True(t, allStopped)
+	require.False(t, allRunning)
+
+	allStopped, allRunning = ClassifyStages([]TaskStatusItem{
+		{SourceName: "s0", Stage: TaskStagePaused, ErrorMsg: "syncer boom"},
+		{SourceName: "s1", Stage: TaskStagePaused},
+	})
+	require.False(t, allStopped)
+	require.False(t, allRunning)
+
+	allStopped, allRunning = ClassifyStages([]TaskStatusItem{
+		{SourceName: "s0", Stage: TaskStageRunning},
+		{SourceName: "s1", Stage: TaskStageRunning},
+	})
+	require.False(t, allStopped)
+	require.True(t, allRunning)
+}
