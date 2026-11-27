@@ -19,14 +19,19 @@ from openpyxl.writer.excel import save_virtual_workbook
 
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache, Cluster
-from backend.db_services.mysql.permission.authorize.dataclass import MySQLAuthorizeMeta, MySQLExcelAuthorizeMeta
+from backend.db_services.mysql.permission.authorize.dataclass import (
+    HostInAuthorizeFilterMeta,
+    MySQLAuthorizeMeta,
+    MySQLExcelAuthorizeMeta,
+)
 from backend.db_services.mysql.permission.authorize.handlers import MySQLAuthorizeHandler
 from backend.db_services.mysql.permission.constants import AUTHORIZE_EXCEL_HEADER
+from backend.db_services.mysql.permission.exceptions import DBPermissionBaseException
 from backend.tests.mock_data import constant
 from backend.tests.mock_data.components.gcs import GCS_CLUSTER_INSTANCE, GcsApiMock, ScrApiMock
 from backend.tests.mock_data.components.mysql_priv_manager import DBPrivManagerApiMock
 from backend.tests.mock_data.db_services.mysql.permission.authorize import AUTHORIZE_DATA, EXCEL_DATA_DICT__LIST
-from backend.ticket.constants import TicketStatus
+from backend.ticket.constants import TicketStatus, TicketType
 from backend.ticket.models import Ticket
 from backend.utils.excel import ExcelHandler
 
@@ -76,6 +81,28 @@ class TestAuthorizeHandler:
 
         authorize_data_list = self.handler.pre_check_excel_rules(excel_authorize)
         assert authorize_data_list["pre_check"] is True
+
+    def _create_authorize_ticket(self, bk_biz_id):
+        details = {"authorize_data": {"source_ips": [{"ip": "1.1.1.1"}]}}
+        ticket_type = TicketType.MYSQL_AUTHORIZE_RULES
+        Ticket.objects.bulk_create(
+            [Ticket(bk_biz_id=bk_biz_id, ticket_type=ticket_type, creator="admin", details=details)]
+        )
+        return Ticket.objects.filter(bk_biz_id=bk_biz_id).last()
+
+    def test_get_host_in_authorize(self):
+        ticket = self._create_authorize_ticket(constant.BK_BIZ_ID)
+        with patch(
+            "backend.db_services.mysql.permission.authorize.handlers.ResourceQueryHelper.search_cc_hosts",
+            return_value=[],
+        ):
+            result = self.handler.get_host_in_authorize(HostInAuthorizeFilterMeta(ticket_id=ticket.id))
+        assert result["ip_whitelist"] == [{"ip": "1.1.1.1"}]
+
+    def test_get_host_in_authorize_other_biz(self):
+        ticket = self._create_authorize_ticket(constant.BK_BIZ_ID + 1)
+        with pytest.raises(DBPermissionBaseException):
+            self.handler.get_host_in_authorize(HostInAuthorizeFilterMeta(ticket_id=ticket.id))
 
     def test_authorize_apply(self, bk_user, init_mysql_cluster):
         request = RequestFactory().post("")

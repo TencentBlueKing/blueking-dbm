@@ -207,6 +207,8 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
         description=str(_("""redis集群后端存储容量变更""")),
         request_slz=SubmitBillRedisClusterScaleInputSerializer,
         response_slz=SubmitBillOutputSerializer,
+        permission_classes=[McpTicketToolPermission],
+        mcp_auth_parser=auth_parse_clusters,
         tags=[DBMMCPTags.READ, DBMMCPTags.WRITE],
         mcp=[DBMMcpTools.REDIS_BILL],
         name_prefix="redis_bill",

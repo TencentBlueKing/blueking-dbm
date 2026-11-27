@@ -52,6 +52,7 @@ class JobApiProxyPassViewSet(BaseProxyPassViewSet):
     )
     def fast_execute_script(self, request):
         validated_data = self.params_validate(self.get_serializer_class())
+        self.validate_target_cloud(item["bk_cloud_id"] for item in validated_data["ip_list"])
         job_payloads: Dict[str, Any] = {
             "bk_scope_type": "biz_set",
             "bk_scope_id": env.JOB_BLUEKING_BIZ_ID,
@@ -103,6 +104,7 @@ class JobApiProxyPassViewSet(BaseProxyPassViewSet):
     )
     def get_job_instance_ip_log(self, request):
         validated_data = self.params_validate(self.get_serializer_class())
+        self.validate_target_cloud(item["bk_cloud_id"] for item in validated_data["ip_list"])
         job_log_payloads: Dict[str, Any] = {
             "bk_scope_type": "biz_set",
             "bk_scope_id": env.JOB_BLUEKING_BIZ_ID,
@@ -124,6 +126,9 @@ class JobApiProxyPassViewSet(BaseProxyPassViewSet):
     )
     def transfer_file(self, request):
         validated_data = self.params_validate(self.get_serializer_class())
+        self.validate_target_cloud(
+            item["bk_cloud_id"] for item in validated_data["source_list"] + validated_data["target_ip_list"]
+        )
         source_list = []
         for source in validated_data["source_list"]:
             source_list.append(

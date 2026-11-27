@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 from functools import wraps
 
+from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -82,8 +83,9 @@ class IPWhitelistViewSet(viewsets.AuditedModelViewSet):
             if len(set(bk_biz_ids)) > 1:
                 raise ConfigurationBaseException(_("无法同时删除不同业务下的IP白名单"))
             return bk_biz_ids
-        elif view.action in ["destroy", "update"]:
-            return [IPWhitelist.objects.get(pk=request.data["id"]).bk_biz_id]
+        elif view.action in ["destroy", "update", "partial_update"]:
+            # 以路由中的 pk 为准，与实际操作的白名单保持一致
+            return [get_object_or_404(IPWhitelist, pk=view.kwargs["pk"]).bk_biz_id]
         else:
             return [get_request_key_id(request, key="bk_biz_id", default=0)]
 
@@ -147,6 +149,9 @@ class IPWhitelistViewSet(viewsets.AuditedModelViewSet):
         tags=[SWAGGER_TAG],
     )
     def update(self, request, *args, **kwargs):
+        bk_biz_id = request.data.get("bk_biz_id")
+        if bk_biz_id is not None and str(bk_biz_id) != str(self.get_object().bk_biz_id):
+            raise ConfigurationBaseException(_("不允许修改IP白名单所属业务"))
         return super().update(request, *args, **kwargs)
 
     @common_swagger_auto_schema(

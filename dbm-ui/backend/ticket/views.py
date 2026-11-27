@@ -47,7 +47,7 @@ from backend.iam_app.handlers.drf_perm.ticket import (
 )
 from backend.iam_app.handlers.permission import Permission
 from backend.ticket.builders import BuilderFactory
-from backend.ticket.builders.common.base import ParamValidateSerializerMixin, fetch_cluster_ids
+from backend.ticket.builders.common.base import fetch_cluster_ids
 from backend.ticket.constants import (
     FLOW_NOT_EXECUTE_STATUS,
     FLOW_TASK_TYPES,
@@ -151,7 +151,11 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
         if self.action == "create":
             return create_ticket_permission(self.request.data["ticket_type"])
         if self.action == "batch_create_ticket":
-            return create_ticket_permission(self.request.data["tickets"][0]["ticket_type"], batch=True)
+            # 批量鉴权按单一单据类型构造，混合类型会导致后续单据未按自身动作鉴权
+            ticket_types = {ticket.get("ticket_type") for ticket in self.request.data.get("tickets") or []}
+            if len(ticket_types) != 1:
+                raise serializers.ValidationError(_("批量创建单据仅支持同一种单据类型"))
+            return create_ticket_permission(ticket_types.pop(), batch=True)
         if self.action == "batch_approval":
             return [BatchApprovalPermission()]
         # 创建敏感单据，只允许通过jwt校验的用户访问(warning: 这个网关接口授权需谨慎)
@@ -340,22 +344,29 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     def batch_create_ticket(self, request, *args, **kwargs):
         tickets = request.data.get("tickets", [])
 
-        # 校验单据
+        # 与单个提单保持一致的序列化校验：敏感单据拦截、集群业务归属、details 字段校验(含单据 validator)
+        # validator 产生的结构化错误先收集，所有单据校验完后统一返回
         errors = []
+        validated_tickets = []
         for ticket in tickets:
+            context = self.get_serializer_context()
+            context.update(ticket_type=ticket["ticket_type"], bk_biz_id=ticket.get("bk_biz_id"))
+            serializer = self.get_serializer(data=ticket, context=context)
             try:
-                mixin_instance = ParamValidateSerializerMixin()
-                mixin_instance.context = {"ticket_type": ticket["ticket_type"]}
-                mixin_instance.validated_params(ticket["details"])
+                serializer.is_valid(raise_exception=True)
             except TicketParamsVerifyException as e:
+                if not e.errors:
+                    raise
                 errors.extend(e.errors)
+                continue
+            validated_tickets.append({**ticket, "details": serializer.validated_data["details"]})
 
         if errors:
             raise TicketParamsVerifyException(errors=errors, ticket_type=tickets[0]["ticket_type"])
 
         # 批量创建单据
         ticket_datas = []
-        for ticket in tickets:
+        for ticket in validated_tickets:
             try:
                 # 获取 create_ticket 方法需要的参数名
                 create_ticket_params = inspect.signature(Ticket.create_ticket).parameters

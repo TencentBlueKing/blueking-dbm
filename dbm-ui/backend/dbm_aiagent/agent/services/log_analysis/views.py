@@ -27,16 +27,42 @@ from backend.dbm_aiagent.agent.services.log_analysis.serializers import (
 from backend.dbm_aiagent.models.ai_log import TicketFlowAILog
 from backend.env import DEFAULT_USERNAME
 from backend.flow.models import FlowNode
+from backend.iam_app.dataclass import ResourceEnum
+from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.handlers.drf_perm.base import RejectPermission, ResourceActionPermission
 from backend.ticket.models import Ticket
 
 logger = logging.getLogger("root")
 SWAGGER_TAG = _("AI日志分析")
 
 
+def ticket_id_getter(request, view):
+    ticket_id = request.data.get("ticket_id")
+    # 非法的 ticket_id 交给序列化器校验报错
+    return [ticket_id] if str(ticket_id).isdigit() else []
+
+
+def node_root_id_getter(request, view):
+    node_id = request.data.get("node_id")
+    root_id = (
+        FlowNode.objects.filter(node_id=node_id).order_by("-updated_at").values_list("root_id", flat=True).first()
+    )
+    # 节点不存在时视图直接返回"节点不存在"，不会读取日志
+    return [root_id] if root_id else []
+
+
 class AILogAnalysisViewSet(viewsets.SystemViewSet):
     """AI日志分析视图集"""
 
-    default_permission_class = []
+    action_permission_map = {
+        ("get_flow_log_analysis", "get_resource_lack_log_analysis"): [
+            ResourceActionPermission([ActionEnum.TICKET_VIEW], ResourceEnum.TICKET, ticket_id_getter)
+        ],
+        ("get_node_log_analysis",): [
+            ResourceActionPermission([ActionEnum.FLOW_DETAIL], ResourceEnum.TASKFLOW, node_root_id_getter)
+        ],
+    }
+    default_permission_class = [RejectPermission()]
 
     @common_swagger_auto_schema(
         operation_summary=_("获取单据流程日志分析"),

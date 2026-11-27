@@ -22,6 +22,7 @@ from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.configuration.constants import PLAT_BIZ_ID
 from backend.core.notify import NotifyAdapter
 from backend.db_monitor import serializers
+from backend.db_monitor.exceptions import NoticeGroupNotAllowUpdateException
 from backend.db_monitor.filters import NoticeGroupFilter
 from backend.db_monitor.models import MonitorPolicy, NoticeGroup
 from backend.db_monitor.serializers import NoticeGroupSerializer
@@ -104,6 +105,15 @@ class MonitorNoticeGroupViewSet(viewsets.AuditedModelViewSet):
             bk_biz_id = self.request.query_params.get("bk_biz_id", PLAT_BIZ_ID)
             qs = qs.filter(bk_biz_id__in=(PLAT_BIZ_ID, bk_biz_id))
         return qs.order_by("is_built_in", "name")
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.is_built_in:
+            raise NoticeGroupNotAllowUpdateException(message=_("内置告警组不可编辑，可通过克隆创建自定义副本后再编辑"))
+        bk_biz_id = request.data.get("bk_biz_id")
+        if bk_biz_id is not None and str(bk_biz_id) != str(instance.bk_biz_id):
+            raise NoticeGroupNotAllowUpdateException(message=_("不允许修改告警组所属业务"))
+        return super().update(request, *args, **kwargs)
 
     @Permission.decorator_external_permission_field(
         param_field=lambda d: d["bk_biz_id"],

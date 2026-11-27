@@ -501,7 +501,7 @@ class TestTicketViewSet:
 
     @patch("backend.ticket.views.TicketViewSet.get_serializer")
     @patch("backend.ticket.views.Ticket.create_ticket")
-    @patch("backend.ticket.views.ParamValidateSerializerMixin.validated_params")
+    @patch("backend.ticket.builders.common.base.ParamValidateSerializerMixin.validated_params")
     def test_batch_create_ticket(
         self, mock_validated_params, mock_create_ticket, mock_get_serializer, test_ticket_bk_biz_id
     ):
@@ -534,6 +534,122 @@ class TestTicketViewSet:
         assert len(data) == 1
         assert data[0]["id"] == 9999
         mock_create_ticket.assert_called_once()
+
+    @patch("backend.ticket.views.Ticket.create_ticket")
+    @patch("backend.ticket.builders.common.base.ParamValidateSerializerMixin.validated_params")
+    def test_batch_create_ticket_rejects_sensitive_type(
+        self, mock_validated_params, mock_create_ticket, test_ticket_bk_biz_id
+    ):
+        """批量提单不允许提交敏感单据"""
+        url = "/apis/tickets/batch_create_ticket/"
+        ticket = {
+            "bk_biz_id": test_ticket_bk_biz_id,
+            "ticket_type": TicketType.MYSQL_FORCE_IMPORT_SQLFILE.value,
+            "remark": "",
+            "details": {},
+        }
+        response = client.post(url, {"tickets": [ticket]}, format="json")
+
+        assert not response.json()["result"]
+        assert "不允许提交敏感单据类型" in response.json()["message"]
+        mock_create_ticket.assert_not_called()
+
+    @patch("backend.ticket.views.Ticket.create_ticket")
+    @patch("backend.ticket.builders.common.base.ParamValidateSerializerMixin.validated_params")
+    def test_batch_create_ticket_validates_details(
+        self, mock_validated_params, mock_create_ticket, test_ticket_bk_biz_id
+    ):
+        """批量提单的 details 按单据序列化器校验"""
+        url = "/apis/tickets/batch_create_ticket/"
+        ticket = {
+            "bk_biz_id": test_ticket_bk_biz_id,
+            "ticket_type": TicketType.MYSQL_HA_DESTROY.value,
+            "remark": "",
+            "details": {"cluster_ids": "not-a-list"},
+        }
+        response = client.post(url, {"tickets": [ticket]}, format="json")
+
+        assert not response.json()["result"]
+        mock_create_ticket.assert_not_called()
+
+    @patch("backend.ticket.views.TicketViewSet.get_serializer")
+    @patch("backend.ticket.views.Ticket.create_ticket", autospec=True)
+    @patch("backend.ticket.builders.common.base.ParamValidateSerializerMixin.validated_params")
+    def test_batch_create_ticket_uses_validated_details(
+        self, mock_validated_params, mock_create_ticket, mock_get_serializer, test_ticket_bk_biz_id
+    ):
+        """批量提单使用序列化器校验后的 details 建单"""
+        from backend.ticket.serializers import TicketSerializer
+
+        mock_get_serializer.side_effect = lambda *args, **kwargs: (
+            TicketSerializer(*args, **kwargs) if "data" in kwargs else MagicMock(data={"id": 9999})
+        )
+        mock_create_ticket.return_value = MagicMock(id=9999)
+
+        url = "/apis/tickets/batch_create_ticket/"
+        ticket = {
+            "bk_biz_id": test_ticket_bk_biz_id,
+            "ticket_type": TicketType.MYSQL_HA_DESTROY.value,
+            "remark": "",
+            "details": {"cluster_ids": []},
+        }
+        response = client.post(url, {"tickets": [ticket]}, format="json")
+
+        assert response.json()["result"], response.json()
+        assert mock_create_ticket.call_args.kwargs["details"] == {"cluster_ids": [], "force": False}
+
+    @patch("backend.ticket.views.Ticket.create_ticket")
+    @patch("backend.ticket.serializers.TicketDetailsSerializer.validate")
+    def test_batch_create_ticket_collects_param_errors(
+        self, mock_details_validate, mock_create_ticket, test_ticket_bk_biz_id
+    ):
+        """批量提单收集所有单据的参数校验错误后统一返回"""
+        from backend.ticket.exceptions import TicketParamsVerifyException
+
+        error_a = {"field": "a", "errors": "error a", "index": 0, "row_key": ""}
+        error_b = {"field": "b", "errors": "error b", "index": 0, "row_key": ""}
+        mock_details_validate.side_effect = [
+            TicketParamsVerifyException(errors=[error_a]),
+            TicketParamsVerifyException(errors=[error_b]),
+        ]
+
+        url = "/apis/tickets/batch_create_ticket/"
+        ticket = {
+            "bk_biz_id": test_ticket_bk_biz_id,
+            "ticket_type": TicketType.MYSQL_HA_DESTROY.value,
+            "remark": "",
+            "details": {"cluster_ids": []},
+        }
+        response = client.post(url, {"tickets": [ticket, ticket]}, format="json")
+
+        assert not response.json()["result"]
+        assert response.json()["errors"] == [error_a, error_b]
+        assert mock_details_validate.call_count == 2
+        mock_create_ticket.assert_not_called()
+
+    @patch("backend.ticket.views.Ticket.create_ticket")
+    @patch("backend.ticket.serializers.TicketDetailsSerializer.validate")
+    def test_batch_create_ticket_raises_message_only_error(
+        self, mock_details_validate, mock_create_ticket, test_ticket_bk_biz_id
+    ):
+        """不带结构化 errors 的校验异常直接抛出，不再继续校验后续单据"""
+        from backend.ticket.exceptions import TicketParamsVerifyException
+
+        mock_details_validate.side_effect = TicketParamsVerifyException("提单涉及的集群业务不匹配当前业务")
+
+        url = "/apis/tickets/batch_create_ticket/"
+        ticket = {
+            "bk_biz_id": test_ticket_bk_biz_id,
+            "ticket_type": TicketType.MYSQL_HA_DESTROY.value,
+            "remark": "",
+            "details": {"cluster_ids": []},
+        }
+        response = client.post(url, {"tickets": [ticket, ticket]}, format="json")
+
+        assert not response.json()["result"]
+        assert "提单涉及的集群业务不匹配当前业务" in response.json()["message"]
+        assert mock_details_validate.call_count == 1
+        mock_create_ticket.assert_not_called()
 
     @patch("backend.ticket.views.TicketViewSet.perform_create")
     @patch("backend.ticket.views.TicketViewSet.get_serializer")

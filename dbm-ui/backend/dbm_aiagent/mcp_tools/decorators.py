@@ -241,6 +241,8 @@ def mcp_tools_api_decorator(  # noqa: C901
 
             decorated_func = schema_decorator(wrapper)
             setattr(decorated_func, "is_mcp_tool", True)
+            setattr(decorated_func, "mcp_permission_classes", permission_classes)
+            setattr(decorated_func, "mcp_reference_view_class", reference_view_class)
             return decorated_func
         else:
             # 普通视图函数
@@ -257,6 +259,8 @@ def mcp_tools_api_decorator(  # noqa: C901
 
             decorated_func = schema_decorator(wrapper)
             setattr(decorated_func, "is_mcp_tool", True)
+            setattr(decorated_func, "mcp_permission_classes", permission_classes)
+            setattr(decorated_func, "mcp_reference_view_class", None)
             return decorated_func
 
     return decorator

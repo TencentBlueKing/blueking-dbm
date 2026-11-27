@@ -11,10 +11,12 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
+from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from backend.bk_web.swagger import common_swagger_auto_schema
+from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.resources.views import BaseListResourceViewSet
 from backend.db_services.dbbase.resources.viewsets import ResourceViewSet
 from backend.db_services.kubernetes.resources import constants
@@ -76,8 +78,12 @@ class KubernetesResourceViewSet(ResourceViewSet):
         serializer = self.get_serializer(data=query_params)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        # 业务以鉴权使用的路由参数为准，且只允许查询当前业务下的集群
+        bk_biz_id = data["bk_biz_id"] = kwargs["bk_biz_id"]
+        if not Cluster.objects.filter(bk_biz_id=bk_biz_id, name=data["clusterName"]).exists():
+            raise serializers.ValidationError(_("集群{}不属于业务{}").format(data["clusterName"], bk_biz_id))
 
-        data = self.paginator.paginate_list(request, data["bk_biz_id"], self.query_class.get_operation_log, data)
+        data = self.paginator.paginate_list(request, bk_biz_id, self.query_class.get_operation_log, data)
         return self.get_paginated_response(data)
 
     @common_swagger_auto_schema(
@@ -134,7 +140,7 @@ class KubernetesResourceViewSet(ResourceViewSet):
         """更新集群别名和标签，并同步到 DBS 端"""
         data = self.params_validate(self.get_serializer_class())
         self.query_class.update_cluster_meta(
-            bk_biz_id=data["bk_biz_id"],
+            bk_biz_id=kwargs["bk_biz_id"],
             cluster_id=data["cluster_id"],
             bk_username=request.user.username,
             updated_by=request.user.username,

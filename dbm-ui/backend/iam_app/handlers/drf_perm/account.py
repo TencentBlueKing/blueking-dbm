@@ -38,7 +38,7 @@ class AccountPermission(ResourceActionPermission):
         try:
             self.actions = [getattr(ActionEnum, f"{self.account_type}_priv_manage".upper())]
         except AttributeError:
-            ActionNotExistError(_("账号动作:{} 不存在/未实现").format(self.view_action))
+            raise ActionNotExistError(_("账号动作:{} 不存在/未实现").format(self.view_action))
 
         self.resource_meta = ResourceEnum.BUSINESS
         return [get_request_key_id(request, "bk_biz_id")]

@@ -23,6 +23,7 @@ from backend.db_services.plugin.ticket.serializers import (
     OpenAPIBkChatProcessTodoSerializer,
 )
 from backend.db_services.plugin.view import BaseOpenAPIViewSet
+from backend.iam_app.handlers.drf_perm.base import RejectPermission
 from backend.ticket.constants import TODO_RUNNING_STATUS, TicketFlowStatus, TodoStatus, TodoType
 from backend.ticket.exceptions import TodoDuplicateProcessException
 from backend.ticket.models import TicketSnapshot, Todo
@@ -35,9 +36,9 @@ logger = logging.getLogger("root")
 
 class TicketApiGwViewSet(BaseOpenAPIViewSet, TicketViewSet):
     def get_permissions(self):
-        # bkchat_process_todo 是 bkchat 机器人回调接口，无需鉴权
+        # bkchat 机器人回调接口会信任请求体中的 username，只允许网关验签通过的请求或超级管理员调用
         if self.action == "bkchat_process_todo":
-            return []
+            return [] if self.request.is_bk_jwt() else [RejectPermission()]
         return super().get_permissions()
 
     @swagger_auto_schema(
