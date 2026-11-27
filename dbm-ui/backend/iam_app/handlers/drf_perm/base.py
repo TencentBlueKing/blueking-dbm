@@ -10,14 +10,16 @@ specific language governing permissions and limitations under the License.
 """
 import itertools
 import logging
-from typing import Callable, List
+from typing import Callable, List, Tuple
 
 from bk_audit.constants.log import DEFAULT_EMPTY_VALUE, DEFAULT_SENSITIVITY
 from bk_audit.contrib.bk_audit.client import bk_audit_client
 from bk_audit.log.exporters import BaseExporter
 from bk_audit.log.models import AuditContext, AuditInstance
+from django.utils.translation import gettext as _
 from iam import Resource
 from rest_framework import permissions
+from rest_framework.exceptions import PermissionDenied
 
 from backend import env
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
@@ -304,6 +306,27 @@ class BizOrGlobalResourceActionPermission(ResourceActionPermission):
         return []
 
 
+def build_biz_dbtype_pair(biz_ids: List, db_types: List) -> List[Tuple]:
+    """
+    构造(业务, DB类型)鉴权资源对
+
+    一条(业务, DB类型)在 IAM 中是一个整体资源（V4 会合成为单个 biz_dbtype 实例），因此一次只校验一组：
+    - 去重后只剩一个业务且一个DB类型：正常构造
+    - 出现多个业务或多个DB类型：说明请求跨业务/跨组件，直接拒绝。
+      前端固定在「单个业务 + 单个组件」下操作，跨业务只可能来自伪造参数；
+      若只取其中一组校验，就会出现「校验了A业务却删除了B业务策略」的越权
+    """
+    biz_ids = list(dict.fromkeys([biz_id for biz_id in (biz_ids or []) if biz_id not in (None, "")]))
+    db_types = list(dict.fromkeys([db_type for db_type in (db_types or []) if db_type not in (None, "")]))
+    if not biz_ids or not db_types:
+        return []
+
+    if len(biz_ids) > 1 or len(db_types) > 1:
+        raise PermissionDenied(_("不支持跨业务或跨DB类型的批量操作"))
+
+    return [(biz_ids[0], db_types[0])]
+
+
 class BizDBTypeResourceActionPermission(MoreResourceActionPermission):
     """
     关联业务-集群类型资源动作的鉴权
@@ -312,9 +335,9 @@ class BizDBTypeResourceActionPermission(MoreResourceActionPermission):
     def __init__(self, actions: List[ActionMeta], instance_biz_getter: Callable, instance_dbtype_getter: Callable):
 
         resource_metes = [ResourceEnum.BUSINESS, ResourceEnum.DBTYPE]
-        instance_ids_getters = lambda request, view: [  # noqa
-            (instance_biz_getter(request, view)[0], instance_dbtype_getter(request, view)[0])
-        ]
+        instance_ids_getters = lambda request, view: build_biz_dbtype_pair(  # noqa
+            instance_biz_getter(request, view), instance_dbtype_getter(request, view)
+        )
         super().__init__(actions, resource_metes, instance_ids_getters)
 
 

@@ -9,11 +9,12 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-from django.core.cache import cache
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend import env
+from backend.db_services.dbbase.instances.handlers import InstanceHandler
+from backend.db_services.mysql.permission.clone.utils import get_clone_addresses, get_clone_data_list
 from backend.db_services.mysql.permission.constants import CloneClusterType, CloneType
 from backend.db_services.mysql.permission.exceptions import CloneDataHasExpiredException, DBPermissionBaseException
 from backend.flow.engine.controller.mysql import MySQLController
@@ -46,7 +47,38 @@ class MySQLCloneRulesSerializer(MySQLBaseOperateDetailSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        self.validate_clone_data(attrs)
         return attrs
+
+    def validate_clone_data(self, attrs):
+        """
+        校验实际会执行的数据，避免「鉴权/校验用一份数据、执行用另一份」：
+        1. 必须能取到实际执行的克隆数据（clone_uid 缓存或 clone_plugin_infos，与 patch_ticket_detail 一致）
+        2. 实例克隆的源和目标实例都必须属于单据所属业务
+        """
+        clone_data_list = get_clone_data_list(attrs)
+        if not clone_data_list:
+            raise serializers.ValidationError(_("权限克隆数据不存在或已过期，请重新提交权限克隆表单或excel文件"))
+
+        # 客户端克隆的 source/target 是客户端IP，不是数据库实例，无需按业务校验归属
+        if attrs.get("clone_type") != CloneType.INSTANCE:
+            return
+
+        bk_biz_id = self.context.get("bk_biz_id")
+        if not bk_biz_id:
+            raise serializers.ValidationError(_("缺少单据业务信息，无法校验权限克隆数据"))
+
+        addresses = get_clone_addresses(clone_data_list)
+        invalid_format_addresses = [address for address in addresses if ":" not in address]
+        if invalid_format_addresses:
+            raise serializers.ValidationError(
+                _("权限克隆数据格式错误，实例地址需为 IP:PORT：{}").format(",".join(invalid_format_addresses))
+            )
+
+        address__machine_map = InstanceHandler(int(bk_biz_id)).get_machine_by_instances(addresses)
+        invalid_addresses = [address for address in addresses if address not in address__machine_map]
+        if invalid_addresses:
+            raise serializers.ValidationError(_("以下实例不属于单据所属业务，不允许跨业务克隆：{}").format(",".join(invalid_addresses)))
 
 
 class MySQLCloneRulesFlowParamBuilder(builders.FlowParamBuilder):
@@ -74,18 +106,17 @@ class MySQLClientCloneRulesFlowBuilder(BaseMySQLTicketFlowBuilder):
     default_need_manual_confirm = False
 
     def patch_ticket_detail(self):
-        if "clone_uid" in self.ticket.details:
-            clone_uid = self.ticket.details["clone_uid"]
-            data = cache.get(clone_uid)
-            if not data:
+        # 与鉴权、单据校验保持同一数据源：clone_uid 缓存优先，其次插件传入的 clone_plugin_infos
+        details = self.ticket.details
+        clone_data = get_clone_data_list(details)
+        if not clone_data:
+            if "clone_uid" in details:
                 raise CloneDataHasExpiredException(_("权限克隆数据已过期，请重新提交权限克隆表单或excel文件"))
-            self.ticket.update_details(clone_data=data)
-        elif "clone_plugin_infos" in self.ticket.details:
-            # 权限克隆克隆插件专用
-            clone_plugin_infos = self.ticket.details.pop("clone_plugin_infos")
-            self.ticket.update_details(clone_data=clone_plugin_infos)
-        else:
             raise DBPermissionBaseException(_("权限克隆数据不合法！请检查"))
+
+        # 权限克隆插件专用：数据已落到 clone_data，原始入参不再保留
+        details.pop("clone_plugin_infos", None)
+        self.ticket.update_details(clone_data=clone_data)
 
 
 @builders.BuilderFactory.register(TicketType.MYSQL_INSTANCE_CLONE_RULES, iam=ActionEnum.MYSQL_AUTHORIZE)
