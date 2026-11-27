@@ -15,11 +15,13 @@ from typing import List
 from bk_audit.log.models import AuditContext
 from celery import shared_task
 from django.utils.translation import gettext as _
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
 
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, ExtraProcessInstance, Machine, ProxyInstance, StorageInstance
+from backend.db_services.mysql.permission.clone.utils import get_clone_data_list
 from backend.exceptions import AppBaseException
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.dataclass.resources import ClusterResourceMeta, ResourceEnum
@@ -98,9 +100,22 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         super().__init__(actions, resource_meta, instance_ids_getter=instance_ids_getter)
 
     def clonepriv_instance_cluster_ids_getter(self, request, view):
-        details = request.data.get("details") or request.data
-        target_ips = [clone_data["target"] for clone_data in details.get("clone_data_list", [])]
-        ips = [ip_port.split(":")[0] for ip_port in target_ips if ":" in ip_port]
+        # 鉴权必须基于实际会执行的数据(clone_uid 缓存 / clone_plugin_infos), 不能用请求里的 clone_data_list:
+        # 该字段可不传(不传时取不到资源会直接放行), 也可与执行数据填成不同的实例
+        # 鉴权资源取「新实例(target)」所在集群: 权限最终是写到新实例上的, 源实例集群不作为鉴权依据
+        request_data = request.data if isinstance(request.data, dict) else {}
+        tickets = request_data.get("tickets", []) if self.batch else [request_data]
+        target_ips = []
+        for ticket in tickets:
+            details = (ticket.get("details") or {}) if isinstance(ticket, dict) else {}
+            clone_data_list = get_clone_data_list(details)
+            if not clone_data_list:
+                raise PermissionDenied(_("权限克隆数据不存在或已过期，请重新提交权限克隆表单或excel文件"))
+            for data in clone_data_list:
+                target = data.get("target")
+                target_ips.extend(target if isinstance(target, list) else [target])
+
+        ips = [ip_port.split(":")[0] for ip_port in target_ips if ip_port and ":" in ip_port]
         machines = Machine.objects.filter(ip__in=ips)
         ip_port_cluster_map = {}
         proxy_instances = (
