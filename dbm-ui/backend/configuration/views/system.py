@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -41,6 +42,7 @@ from backend.db_services.cmdb.biz import get_resource_biz
 from backend.db_services.ipchooser.constants import IDLE_HOST_MODULE
 from backend.flow.utils.cc_manage import CcManage
 from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.dataclass.resources import ResourceEnum
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission, RejectPermission, ResourceActionPermission
 from backend.iam_app.handlers.drf_perm.dbconfig import BizBatchSettingsPermission, BizSettingsPermission
 
@@ -203,6 +205,11 @@ class SystemSettingsViewSet(viewsets.SystemViewSet):
         )
 
 
+def biz_settings_biz_getter(request, view):
+    """以路由 pk 对应记录的业务鉴权"""
+    return [get_object_or_404(BizSettings, pk=view.kwargs["pk"]).bk_biz_id]
+
+
 class BizSettingsViewSet(viewsets.AuditedModelViewSet):
     """业务设置视图"""
 
@@ -212,11 +219,23 @@ class BizSettingsViewSet(viewsets.AuditedModelViewSet):
     action_permission_map = {
         ("batch_update_settings",): [BizBatchSettingsPermission()],
         ("update_settings",): [BizSettingsPermission()],
+        ("retrieve",): [
+            ResourceActionPermission([ActionEnum.DB_MANAGE], ResourceEnum.BUSINESS, biz_settings_biz_getter)
+        ],
+        # 业务侧写配置统一走 update_settings/batch_update_settings，按配置项鉴权
+        ("create", "update", "partial_update", "destroy"): [RejectPermission()],
     }
     default_permission_class = [DBManagePermission()]
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == "list":
+            queryset = queryset.filter(**self.params_validate(ListBizSettingsSerializer))
+        return queryset
+
     @common_swagger_auto_schema(
         operation_summary=_("业务设置列表"),
+        query_serializer=ListBizSettingsSerializer(),
         responses={status.HTTP_200_OK: BizSettingsSerializer(_("业务设置"), many=True)},
         tags=tags,
     )

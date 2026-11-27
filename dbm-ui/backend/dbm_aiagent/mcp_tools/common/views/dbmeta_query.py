@@ -19,7 +19,7 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.enums.spec import SpecMachineType
 from backend.db_meta.models.machine import Machine
 from backend.db_meta.models.spec import Spec
-from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_bizs
+from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_default, auth_parse_bizs
 from backend.dbm_aiagent.mcp_tools.common.impl.list_biz_clusters import list_biz_clusters
 from backend.dbm_aiagent.mcp_tools.common.impl.list_biz_dbmodules import list_biz_dbmodules
 from backend.dbm_aiagent.mcp_tools.common.impl.list_bizs_base_info import list_bizs_base_info
@@ -51,7 +51,7 @@ from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
 from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpUsernameNotFoundException
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
-from backend.iam_app.handlers.drf_perm.mcp import McpIsDbaPermission
+from backend.iam_app.handlers.drf_perm.mcp import McpIsDbaPermission, McpSkipPermission
 
 logger = logging.getLogger("root")
 
@@ -214,6 +214,8 @@ class DBMetaQueryMcpToolsViewSet(McpToolsViewSet):
         tags=[DBMMCPTags.READ],
         mcp=[DBMMcpTools.DBMETA_QUERY],
         name_prefix="dbmeta_query",
+        permission_classes=[McpSkipPermission],
+        mcp_auth_parser=auth_default,
     )
     def list_spec(self, request, *args, **kwargs):
         spec_cluster_type = self.get_param("spec_cluster_type")

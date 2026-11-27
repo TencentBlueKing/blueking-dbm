@@ -8,7 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
@@ -19,6 +19,7 @@ from rest_framework.test import APIClient
 from backend.db_meta.enums import ClusterType, DestroyedStatus
 from backend.db_services.redis.rollback.models import TbTendisRollbackTasks
 from backend.db_services.redis.rollback.views import BackupBatchViewSet, RollbackViewSet
+from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 
 BIZ_ID = 3
 ROLLBACK_ROOT = "/apis/redis/bizs/{}/rollback/".format(BIZ_ID)
@@ -42,12 +43,11 @@ def test_rollback_routes_resolve_to_expected_views(path, method, view_cls, actio
     assert func.actions.get(method) == action
 
 
-@pytest.mark.django_db
-def test_rollback_list_returns_results():
-    task = TbTendisRollbackTasks.objects.create(
+def _create_task(bk_biz_id=BIZ_ID):
+    return TbTendisRollbackTasks.objects.create(
         creator="admin",
         related_rollback_bill_id=1,
-        bk_biz_id=BIZ_ID,
+        bk_biz_id=bk_biz_id,
         bk_cloud_id=0,
         prod_cluster_type=ClusterType.TendisRedisInstance.value,
         prod_cluster="ins.test.db",
@@ -62,14 +62,43 @@ def test_rollback_list_returns_results():
         status=2,
         destroyed_status=DestroyedStatus.NOT_DESTROYED,
     )
+
+
+def _get(path, params=None):
     user, _ = get_user_model().objects.get_or_create(username="admin")
     client = APIClient()
     client.force_authenticate(user=user)
+    with patch.object(settings, "MIDDLEWARE", []), patch.object(RollbackViewSet, "get_permissions", return_value=[]):
+        return client.get(path, params)
 
-    with patch.object(settings, "MIDDLEWARE", []):
-        response = client.get(ROLLBACK_ROOT, {"limit": 20, "offset": 0})
+
+@pytest.mark.django_db
+def test_rollback_list_returns_results():
+    task = _create_task()
+    _create_task(bk_biz_id=BIZ_ID + 1)
+
+    response = _get(ROLLBACK_ROOT, {"limit": 20, "offset": 0})
 
     assert response.status_code == 200
     data = response.json()["data"]
     assert [item["id"] for item in data["results"]] == [task.id]
     assert data["count"] == 1
+
+
+@pytest.mark.django_db
+def test_rollback_retrieve_isolated_by_biz():
+    task = _create_task()
+    other_biz_task = _create_task(bk_biz_id=BIZ_ID + 1)
+
+    assert _get(f"{ROLLBACK_ROOT}{task.id}/").json()["data"]["id"] == task.id
+    response = _get(f"{ROLLBACK_ROOT}{other_biz_task.id}/").json()
+    assert response["result"] is False
+    assert str(response["code"]).endswith("404")
+
+
+@pytest.mark.parametrize("action", ["list", "retrieve", "check_time"])
+def test_rollback_require_biz_permission(action):
+    viewset = RollbackViewSet()
+    viewset.request = MagicMock()
+    viewset.action = action
+    assert any(isinstance(perm, DBManagePermission) for perm in viewset.get_permissions())

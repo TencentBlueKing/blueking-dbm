@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 
 from typing import List
 
+from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext as _
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
@@ -52,14 +53,14 @@ class NotifyGroupPermission(ResourceActionPermission):
             if view.action == "create":
                 bk_biz_id = get_request_key_id(request, key="bk_biz_id")
             else:
-                notify_group = NoticeGroup.objects.get(id=view.kwargs.get("pk"))
-                bk_biz_id = notify_group.bk_biz_id
+                bk_biz_id = get_object_or_404(NoticeGroup, id=view.kwargs.get("pk")).bk_biz_id
             if bk_biz_id:
                 self.actions = [ActionEnum.NOTIFY_GROUP_MANAGE]
                 self.resource_meta = ResourceEnum.BUSINESS
                 return [bk_biz_id]
             else:
-                self.actions = []
+                # 平台级(bk_biz_id=0)告警组作用于全业务，需要全局设置权限
+                self.actions = [ActionEnum.GLOBAL_MANAGE]
                 self.resource_meta = None
                 return []
         else:
