@@ -122,7 +122,10 @@ class MySQLAuthorizeHandler(AuthorizeHandler):
         else:
             keyword_list = None
 
-        details = Ticket.objects.get(id=ticket_id).details
+        ticket = Ticket.objects.filter(id=ticket_id, bk_biz_id=self.bk_biz_id).first()
+        if not ticket:
+            raise DBPermissionBaseException(_("单据(ID:{})不存在或不属于当前业务").format(ticket_id))
+        details = ticket.details
         bk_host_ids, ip_whitelist = [], []
         for item in details["authorize_data"]["source_ips"]:
             if "bk_host_id" in item:

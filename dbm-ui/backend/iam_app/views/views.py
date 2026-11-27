@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.iam_app.dataclass import assign_auth_to_dba, flush_groups_auth
+from backend.iam_app.handlers.drf_perm.base import RejectPermission
 from backend.iam_app.handlers.permission import Permission
 from backend.iam_app.serializers import (
     AssignAuthToDBASerializer,
@@ -32,6 +33,11 @@ class IAMViewSet(viewsets.SystemViewSet):
     permission_classes = ()
 
     default_permission_class = []
+
+    def _get_custom_permissions(self):
+        if self.action in ["flush_groups_auth", "assign_auth_to_dba"]:
+            return [RejectPermission()]
+        return super()._get_custom_permissions()
 
     @common_swagger_auto_schema(operation_summary=_("获取系统权限中心信息"), tags=[SWAGGER_TAG])
     @action(methods=["GET"], detail=False)

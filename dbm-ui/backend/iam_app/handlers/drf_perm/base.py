@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 import itertools
 import logging
+from collections.abc import Mapping
 from typing import Callable, List, Tuple
 
 from bk_audit.constants.log import DEFAULT_EMPTY_VALUE, DEFAULT_SENSITIVITY
@@ -30,13 +31,30 @@ from backend.utils.string import str2bool
 logger = logging.getLogger("root")
 
 
+def warn_key_id_mismatch(request, key, url_value, param_value):
+    """路由参数与 body/query 参数不一致时记录告警"""
+    if url_value is None or param_value is None or str(param_value) == str(url_value):
+        return
+    logger.warning(
+        "[key_id_mismatch] user=%s method=%s path=%s key=%s url_value=%s param_value=%s",
+        getattr(request.user, "username", ""),
+        request.method,
+        request.path,
+        key,
+        url_value,
+        param_value,
+    )
+
+
 def get_request_key_id(request, key, default=None):
-    # 优先以body为准，在以路由参数为准
-    context_key = request.parser_context["kwargs"].get(key, default)
-    if request.method == "GET":
-        return request.query_params.get(key, context_key)
-    else:
-        return request.data.get(key, context_key)
+    # 优先以body为准，再以路由参数为准
+    url_kwargs = request.parser_context["kwargs"]
+    params = request.query_params if request.method == "GET" else request.data
+    # 请求体可能是 JSON 数组，此时只能从路由参数取值
+    if not isinstance(params, Mapping):
+        params = {}
+    warn_key_id_mismatch(request, key, url_kwargs.get(key), params.get(key))
+    return params.get(key, url_kwargs.get(key, default))
 
 
 def get_alarm_shield_request_key_id(request, key, default=None):
@@ -181,7 +199,8 @@ class ResourceActionPermission(IAMPermission):
         if getattr(self, key, None):
             key_id = getattr(self, key)
         else:
-            key_id = view.kwargs.get(key) or get_request_key_id(request, key)
+            request_key_id = get_request_key_id(request, key)
+            key_id = view.kwargs.get(key) or request_key_id
 
         if many:
             key_id = [key_id] if key_id else []
@@ -209,8 +228,23 @@ class ResourceActionPermission(IAMPermission):
         # instance_ids_getter可能会决定action和resource meta
         if self.resource_meta or self.instance_ids_getter:
             instance_ids = self.get_instance_ids(request, view)
-            # 如果无动作或者无关联资源，则无需鉴权
-            if not self.actions or (self.resource_meta and not instance_ids):
+            # 如果无动作，则无需鉴权
+            if not self.actions:
+                return True
+            # 关联了资源却取不到资源实例，理论上不应该发生，但是先记录日志
+            if self.resource_meta and not instance_ids:
+                if not request.user.is_superuser:
+                    logger.warning(
+                        "[empty_resource_instance] user=%s method=%s path=%s view=%s action=%s "
+                        "iam_actions=%s resource=%s",
+                        getattr(request.user, "username", ""),
+                        request.method,
+                        request.path,
+                        view.__class__.__name__,
+                        getattr(view, "action", ""),
+                        [action.id for action in self.actions],
+                        self.resource_meta.id,
+                    )
                 return True
             # 如果有资源定义，才进行资源创建
             if self.resource_meta:
@@ -253,8 +287,23 @@ class MoreResourceActionPermission(IAMPermission):
         ]
         self.resources = more_resource_list
 
-        # 如果无关联资源/动作，则无需鉴权
-        if not self.resources or not self.actions:
+        # 如果无动作，则无需鉴权
+        if not self.actions:
+            return True
+        # 关联了资源却取不到资源实例，理论上不应该发生，但是先记录日志
+        if not self.resources:
+            if self.resource_metes and not request.user.is_superuser:
+                logger.warning(
+                    "[empty_resource_instance] user=%s method=%s path=%s view=%s action=%s "
+                    "iam_actions=%s resource=%s",
+                    getattr(request.user, "username", ""),
+                    request.method,
+                    request.path,
+                    view.__class__.__name__,
+                    getattr(view, "action", ""),
+                    [action.id for action in self.actions],
+                    [resource_meta.id for resource_meta in self.resource_metes],
+                )
             return True
 
         return super().has_permission(request, view)

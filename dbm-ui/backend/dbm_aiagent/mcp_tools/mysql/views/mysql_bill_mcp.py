@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from backend import env
 from backend.db_meta.enums import ClusterType, MachineType
 from backend.db_meta.models import Cluster, Machine, ProxyInstance, StorageInstance
-from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_clusters
+from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_clusters, auth_parse_instances
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
 from backend.dbm_aiagent.mcp_tools.exceptions import (
@@ -82,6 +82,9 @@ from backend.dbm_aiagent.mcp_tools.mysql.impl.bill_tendbcluster_fullbackup impor
 from backend.dbm_aiagent.mcp_tools.mysql.serializers.bill_output import SubmitBillOutputSerializer
 from backend.dbm_aiagent.mcp_tools.mysql.serializers.mysql_apply_priv_bill import (
     SubmitBillMySQLApplyPrivInputSerializer,
+)
+from backend.dbm_aiagent.mcp_tools.mysql.serializers.mysql_clone_grants_bill import (
+    SubmitBillMySQLCloneGrantsInputSerializer,
 )
 from backend.dbm_aiagent.mcp_tools.mysql.serializers.mysql_construct_rollback_bill import (
     SubmitBillMySQLConstructRollbackInputSerializer,
@@ -784,26 +787,28 @@ class MySQLBillMcpToolsViewSet(McpToolsViewSet):
             )
         )
 
-    #     @mcp_tools_api_decorator(
-    #         description=str(
-    #             _(
-    #                 """创建 DB 权限克隆流程
-    # 参数说明：
-    # - bk_cloud_id: 云区域 ID（可选，默认 0）
-    # - address: 源实例地址 ip:port（必填）
-    # - dest_addresses: 目标实例地址列表 ip:port（必填）
-    # """
-    #             )
-    #         ),
-    #         request_slz=SubmitBillMySQLCloneGrantsInputSerializer,
-    #         response_slz=SubmitBillOutputSerializer,
-    #         permission_classes=[McpTicketToolPermission],
-    #         mcp_auth_parser=auth_parse_instances,
-    #         tags=[DBMMCPTags.READ, DBMMCPTags.WRITE],
-    #         mcp=[DBMMcpTools.MYSQL_BILL],
-    #         enable_callee_plan=True,
-    #         name_prefix="mysql_bill",
-    #     )
+    @mcp_tools_api_decorator(
+        description=str(
+            _(
+                """创建 DB 权限克隆流程
+参数说明：
+- bk_cloud_id: 云区域 ID（可选，默认 0）
+- address: 源实例地址 ip:port（必填）
+- dest_addresses: 目标实例地址列表 ip:port（必填）
+"""
+            )
+        ),
+        request_slz=SubmitBillMySQLCloneGrantsInputSerializer,
+        response_slz=SubmitBillOutputSerializer,
+        permission_classes=[McpTicketToolPermission],
+        mcp_auth_parser=auth_parse_instances,
+        tags=[DBMMCPTags.READ, DBMMCPTags.WRITE],
+        mcp=[DBMMcpTools.MYSQL_BILL],
+        enable_callee_plan=True,
+        # TODO: 暂时屏蔽跨业务克隆权限的工具
+        enable=False,
+        name_prefix="mysql_bill",
+    )
     def submit_bill_mysql_clone_grants(self, request, *args, **kwargs):
         bk_cloud_id = self.get_param("bk_cloud_id")
         source_address = self.get_param("address")

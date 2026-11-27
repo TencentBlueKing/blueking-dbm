@@ -78,6 +78,30 @@ class TestMonitorNoticeGroupViewSet:
     @patch.object(MonitorNoticeGroupViewSet, "permission_classes", [AllowAny])
     @patch.object(MonitorNoticeGroupViewSet, "get_permissions", lambda x: [])
     @patch("backend.db_monitor.models.alarm.BKMonitorV3Api", BKMonitorV3MockApi)
+    @patch("backend.db_services.cmdb.biz.CCApi", CCApiMock())
+    def test_update_notice_group_reject_change_biz(self, add_notice_group):
+        url = f"/apis/monitor/notice_group/{add_notice_group.pk}/"
+        response = client.put(url, data={**CREATE_NOTICE_GROUP[1], "bk_biz_id": 3})
+        assert "不允许修改告警组所属业务" in response.json()["message"]
+        add_notice_group.refresh_from_db()
+        assert add_notice_group.bk_biz_id == CREATE_NOTICE_GROUP[0]["bk_biz_id"]
+        assert add_notice_group.name == CREATE_NOTICE_GROUP[0]["name"]
+
+    @patch.object(MonitorNoticeGroupViewSet, "permission_classes", [AllowAny])
+    @patch.object(MonitorNoticeGroupViewSet, "get_permissions", lambda x: [])
+    @patch("backend.db_monitor.models.alarm.BKMonitorV3Api", BKMonitorV3MockApi)
+    @patch("backend.db_services.cmdb.biz.CCApi", CCApiMock())
+    def test_update_built_in_notice_group_rejected(self, add_notice_group):
+        NoticeGroup.objects.filter(pk=add_notice_group.pk).update(is_built_in=True)
+        url = f"/apis/monitor/notice_group/{add_notice_group.pk}/"
+        response = client.put(url, data=CREATE_NOTICE_GROUP[1])
+        assert "内置告警组不可编辑" in response.json()["message"]
+        add_notice_group.refresh_from_db()
+        assert add_notice_group.name == CREATE_NOTICE_GROUP[0]["name"]
+
+    @patch.object(MonitorNoticeGroupViewSet, "permission_classes", [AllowAny])
+    @patch.object(MonitorNoticeGroupViewSet, "get_permissions", lambda x: [])
+    @patch("backend.db_monitor.models.alarm.BKMonitorV3Api", BKMonitorV3MockApi)
     def test_destroy_notice_group(self, add_notice_group):
         add_notice_group_id = add_notice_group.pk
         delete_response = client.delete(f"/apis/monitor/notice_group/{add_notice_group_id}/")

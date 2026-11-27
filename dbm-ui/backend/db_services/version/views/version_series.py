@@ -10,8 +10,9 @@ specific language governing permissions and limitations under the License.
 """
 import logging
 
+from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
@@ -26,10 +27,21 @@ SWAGGER_TAG = _("版本系列")
 
 
 def instance_getter(request, view):
-    distribution = Distribution.objects.filter(id=get_request_key_id(request, "distribution")).first()
-    if not distribution:
+    # 详情类操作以记录自身的发行版鉴权，避免通过请求参数指定其他发行版绕过
+    if view.action in ["retrieve", "update", "partial_update", "destroy"]:
+        distribution = get_object_or_404(VersionSeries, id=view.kwargs["pk"]).distribution
+    else:
+        distribution_id = get_request_key_id(request, "distribution")
+        distribution = (
+            Distribution.objects.filter(id=distribution_id).first() if str(distribution_id).isdigit() else None
+        )
+
+    if distribution:
+        return [distribution.db_type]
+    # 无法确定 DB 类型时不能放行，仅超级管理员可操作
+    if request.user.is_superuser:
         return []
-    return [distribution.db_type]
+    raise PermissionDenied(_("无法确定版本系列所属发行版"))
 
 
 class VersionSeriesViewSet(viewsets.AuditedModelViewSet):
@@ -87,4 +99,7 @@ class VersionSeriesViewSet(viewsets.AuditedModelViewSet):
         tags=[SWAGGER_TAG],
     )
     def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if "distribution" in request.data and str(request.data["distribution"]) != str(instance.distribution_id):
+            raise VersionBaseException(_("不允许修改版本系列所属发行版"))
         return super().update(request, *args, **kwargs)

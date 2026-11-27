@@ -65,15 +65,10 @@ class RollbackViewSet(ReadOnlyAuditedModelViewSet):
     )
     serializer_class = RollbackSerializer
     filter_class = RollbackListFilter
-    default_permission_class = []
+    default_permission_class = [DBManagePermission()]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
-        bk_biz_id = self.kwargs.get("bk_biz_id")
-        if self.action == "list" and bk_biz_id:
-            queryset = queryset.filter(bk_biz_id=bk_biz_id)
-
-        return queryset
+        return super().get_queryset().filter(bk_biz_id=self.kwargs["bk_biz_id"])
 
     @common_swagger_auto_schema(
         operation_summary=_("构造实例列表"),

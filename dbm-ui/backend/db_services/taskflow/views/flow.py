@@ -40,8 +40,7 @@ from backend.flow.models import FlowTree
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.dataclass.resources import ResourceEnum
-from backend.iam_app.handlers.drf_perm.base import DBManagePermission
-from backend.iam_app.handlers.drf_perm.taskflow import TaskFlowPermission
+from backend.iam_app.handlers.drf_perm.taskflow import TaskFlowListPermission, TaskFlowPermission
 from backend.iam_app.handlers.permission import Permission
 from backend.ticket.builders.common.base import fetch_host_ids
 from backend.ticket.constants import TODO_RUNNING_STATUS, TodoType
@@ -59,7 +58,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
     queryset = FlowTree.objects.all()
     filter_class = TaskFlowFilter
 
-    action_permission_map = {("list",): [DBManagePermission()]}
+    action_permission_map = {("list",): [TaskFlowListPermission()]}
     default_permission_class = [TaskFlowPermission([ActionEnum.FLOW_DETAIL], ResourceEnum.TASKFLOW)]
 
     def get_queryset(self):

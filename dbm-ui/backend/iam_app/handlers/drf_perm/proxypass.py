@@ -96,6 +96,10 @@ class ProxyPassPermission(permissions.BasePermission):
 
         request.data.pop("db_cloud_token")
 
+        # 云区域 token 只代表该云区域，记录下来供视图约束操作目标；app token 为服务内调用，不绑定云区域
+        if db_cloud_token != f"{settings.APP_CODE}:{settings.APP_TOKEN}":
+            request.proxypass_bk_cloud_id = int(bk_cloud_id)
+
         # 通过鉴权后，修改调用方式为内部调用
         try:
             local_request = local.request or request

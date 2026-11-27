@@ -24,6 +24,12 @@ class BuiltInNotAllowDeleteException(DBMonitorBaseException):
     MESSAGE = _("内置告警组不允许删除")
 
 
+class NoticeGroupNotAllowUpdateException(DBMonitorBaseException):
+    ERROR_CODE = "002"
+    MESSAGE = _("告警组不允许修改")
+    MESSAGE_TPL = _("告警组不允许修改: {message}")
+
+
 class BkMonitorSaveAlarmException(DBMonitorBaseException):
     ERROR_CODE = "201"
     MESSAGE = _("监控策略保存失败")

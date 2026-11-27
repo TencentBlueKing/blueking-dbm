@@ -302,14 +302,18 @@ class TestTicketApiGwViewSetPermissions:
             assert perm_types[0] is RejectPermission, "未通过 JWT 时 RejectPermission 应排在第一位"
             assert perm_types.count(RejectPermission) == 1, "RejectPermission 应去重，只保留一个"
 
-    def test_bkchat_process_todo_no_permission_required(self):
-        """bkchat_process_todo 是回调接口，无论是否通过 JWT 均不含 RejectPermission"""
-        from backend.iam_app.handlers.drf_perm.base import RejectPermission
+    def test_bkchat_process_todo_with_jwt(self):
+        """bkchat_process_todo：网关验签通过 → 无需其他鉴权"""
+        viewset = self._make_viewset(is_jwt=True, action="bkchat_process_todo")
+        assert viewset.get_permissions() == []
 
-        for is_jwt in [True, False]:
-            viewset = self._make_viewset(is_jwt=is_jwt, action="bkchat_process_todo")
-            perms = viewset.get_permissions()
-            perm_types = [type(p) for p in perms]
-            assert (
-                RejectPermission not in perm_types
-            ), f"bkchat_process_todo 无需鉴权，is_jwt={is_jwt} 时不应包含 RejectPermission"
+    def test_bkchat_process_todo_without_jwt(self):
+        """bkchat_process_todo：未通过 JWT → 仅超级管理员可调用"""
+        viewset = self._make_viewset(is_jwt=False, action="bkchat_process_todo")
+        perms = viewset.get_permissions()
+        assert [type(p) for p in perms] == [RejectPermission]
+
+        normal_request = MagicMock(user=MagicMock(is_superuser=False))
+        admin_request = MagicMock(user=MagicMock(is_superuser=True))
+        assert not perms[0].has_permission(normal_request, viewset)
+        assert perms[0].has_permission(admin_request, viewset)
