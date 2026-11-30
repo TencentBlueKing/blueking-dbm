@@ -16,6 +16,7 @@ from itertools import chain
 from django.utils.translation import gettext_lazy as _
 from rest_framework.response import Response
 
+from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import InstanceInnerRole
 from backend.db_meta.models import Cluster
 from backend.db_services.redis.util import is_have_proxy, is_redis_cluster_protocal
@@ -23,6 +24,7 @@ from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_clu
 from backend.dbm_aiagent.mcp_tools.common.impl.job import exec_cluster_query_net_tcp_cmd, get_job_exec_status
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
+from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpInstanceNotFoundException
 from backend.dbm_aiagent.mcp_tools.redis.impl.get_source_access_impl import generate_cluster_query_report
 from backend.dbm_aiagent.mcp_tools.redis.impl.job import exec_redis_capture_tool_cmd, generate_redis_capture_report
 from backend.dbm_aiagent.mcp_tools.redis.serializers.get_source_access import (
@@ -36,6 +38,27 @@ from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 from backend.iam_app.handlers.drf_perm.mcp import McpClusterDetailPermission
 
 
+def parse_cluster_instance(cluster_obj: Cluster, ins: str):
+    """校验 ins(ip:port) 是否属于指定集群，并返回 (ip, port)"""
+    if IP_PORT_DIVIDER not in ins:
+        raise DBMMcpInstanceNotFoundException(msg=_("实例地址格式必须为 ip:port，当前为: {}").format(ins))
+
+    ip, port_str = ins.rsplit(IP_PORT_DIVIDER, 1)
+    try:
+        port = int(port_str)
+    except ValueError:
+        raise DBMMcpInstanceNotFoundException(msg=_("实例地址端口非法: {}").format(ins))
+
+    belong_cluster = (
+        cluster_obj.storageinstance_set.filter(machine__ip=ip, port=port).exists()
+        or cluster_obj.proxyinstance_set.filter(machine__ip=ip, port=port).exists()
+    )
+    if not belong_cluster:
+        raise DBMMcpInstanceNotFoundException(msg=_("实例 {} 不属于集群 {}").format(ins, cluster_obj.immute_domain))
+
+    return ip, port
+
+
 class RedisJobMcpToolsViewSet(McpToolsViewSet):
     default_permission_class = [DBManagePermission()]
 
@@ -43,6 +66,7 @@ class RedisJobMcpToolsViewSet(McpToolsViewSet):
         description=str(_("""查询Redis集群访问来源，返回来源列表""")),
         request_slz=GetRedisSourceAccessInputSerializer,
         response_slz=GetRedisSourceAccessOutputSerializer,
+        permission_classes=[McpClusterDetailPermission],
         tags=[DBMMCPTags.READ],
         mcp=[DBMMcpTools.REDIS_JOB],
         name_prefix="redis_job",
@@ -109,7 +133,7 @@ class RedisJobMcpToolsViewSet(McpToolsViewSet):
 
         cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
         if ins != "":
-            ip, port = ins.split(":")
+            ip, port = parse_cluster_instance(cluster_obj, ins)
             target_ips = [{"ip": ip, "bk_cloud_id": cluster_obj.bk_cloud_id}]
         else:
             #  如果是集群，那从proxy上抓

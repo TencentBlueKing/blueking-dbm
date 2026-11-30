@@ -365,6 +365,13 @@ func (job *DtsJobBase) getFirstTaskType(taskRow *tendisdb.TbTendisDTSTask) (task
 // TryAcceptTask 上锁,尝试认领任务
 func (job *DtsJobBase) TryAcceptTask(taskRow *tendisdb.TbTendisDTSTask) (succ bool, err error) {
 	var lockOK bool
+	// 兜底校验: dts_server所在云区域必须等于task所在云区域
+	if taskRow.BkCloudID != job.BkCloudID {
+		job.logger.Warn(fmt.Sprintf(
+			"taskId:%d task.bk_cloud_id:%d != dts_server:%s bk_cloud_id:%d,放弃调度",
+			taskRow.ID, taskRow.BkCloudID, job.ServerIP, job.BkCloudID))
+		return false, nil
+	}
 	scrCli, err := scrdbclient.NewClient(viper.GetString("serviceName"), job.logger)
 	if err != nil {
 		return false, err

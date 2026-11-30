@@ -296,6 +296,13 @@ func (job *TendisplusLightningJob) GetTaskParallelLimit(taskType string) int {
 // TryAcceptTask 上锁,尝试认领任务
 func (job *TendisplusLightningJob) TryAcceptTask(taskRow *tendisdb.TbTendisplusLightningTask) (succ bool, err error) {
 	var lockOK bool
+	// 兜底校验: dts_server所在云区域必须等于task所在云区域
+	if taskRow.BkCloudID != job.BkCloudID {
+		job.logger.Warn(fmt.Sprintf(
+			"taskId:%s task.bk_cloud_id:%d != dts_server:%s bk_cloud_id:%d,放弃调度",
+			taskRow.TaskId, taskRow.BkCloudID, job.ServerIP, job.BkCloudID))
+		return false, nil
+	}
 	scrCli, err := scrdbclient.NewClient(viper.GetString("serviceName"), job.logger)
 	if err != nil {
 		return false, err

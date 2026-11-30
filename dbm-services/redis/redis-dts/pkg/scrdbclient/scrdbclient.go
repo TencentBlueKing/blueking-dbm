@@ -178,7 +178,7 @@ func (c *Client) getReqBody(method, url string, params interface{}) (body []byte
 	}
 
 	mapParams["db_cloud_token"] = viper.GetString("bkDbm.db_cloud_token")
-	mapParams["bk_cloud_id"] = viper.GetInt("bkDbm.db_cloud_id")
+	mapParams["bk_cloud_id"] = viper.GetInt("bkDbm.bk_cloud_id")
 	body, err = json.Marshal(mapParams)
 	if err != nil {
 		err = fmt.Errorf("getReqBody json.Marshal %+v get an error: %v", mapParams, err)
