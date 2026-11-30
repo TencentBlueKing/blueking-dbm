@@ -78,6 +78,10 @@ random_job_with_ticket_map = {
     TicketType.TENDBCLUSTER_SCHEMA_CHECK: RuleDict(is_only_tdbctl_primary_add=True),
     # 接入层灾难重建：只在现存 tdbctl primary 上创建临时账号，避免对已故障的 Spider 授权
     TicketType.TENDBCLUSTER_SPIDER_LAYER_DR: RuleDict(is_only_tdbctl_primary_add=True),
+    # 故障切换：actuator 只用临时账号登录 tdbctl primary, 后端和 spider 走 mysql.servers 账号,
+    # 只在 tdbctl primary 上创建临时账号, 避免对已故障的主库授权失败
+    TicketType.TENDBCLUSTER_MASTER_FAIL_OVER: RuleDict(is_only_tdbctl_primary_add=True),
+    TicketType.TENDBCLUSTER_INSTANCE_FAIL_OVER: RuleDict(is_only_tdbctl_primary_add=True),
     # ---- 自愈单据 ----
     # DBHA 自愈后端替换：跳过 unavailable 状态的实例，避免对故障实例做无效授权
     TicketType.MYSQL_DBHA_AF_BACKEND_REPLACE: RuleDict(skip_unavailable_instance=True),

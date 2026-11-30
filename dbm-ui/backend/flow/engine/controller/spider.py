@@ -19,6 +19,7 @@ from backend.flow.engine.bamboo.scene.spider.dts.spider_dts_data_migrate import 
 from backend.flow.engine.bamboo.scene.spider.full_backup import TenDBClusterFullBackupFlow
 from backend.flow.engine.bamboo.scene.spider.import_sqlfile_flow import ImportSQLFlow
 from backend.flow.engine.bamboo.scene.spider.remote_master_fail_over import RemoteMasterFailOverFlow
+from backend.flow.engine.bamboo.scene.spider.remote_master_instance_fail_over import RemoteMasterInstanceFailOverFlow
 from backend.flow.engine.bamboo.scene.spider.remote_master_slave_swtich import RemoteMasterSlaveSwitchFlow
 from backend.flow.engine.bamboo.scene.spider.revoke.spider_revoke_flows import (
     SpiderAddNodesRevokeFlow,
@@ -284,6 +285,13 @@ class SpiderController(BaseController):
         """
         flow = RemoteMasterFailOverFlow(root_id=self.root_id, data=self.ticket_data)
         flow.remote_fail_over()
+
+    def tendbcluster_inst_failover_scene(self):
+        """
+        remote端主库实例故障切换的场景
+        """
+        flow = RemoteMasterInstanceFailOverFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.remote_instance_fail_over()
 
     @validates_with(TendbClusterNodeRebalanceFlowValidator)
     @revoke_with(SpiderNodeRebalanceRevokeFlow)
