@@ -54,6 +54,19 @@ def auth_parse_bizs(request: HttpRequest, *args, **kwargs) -> BizIdList:
     raise ValueError("bk_biz_id or app_abbr is required")
 
 
+def auth_parse_taskflow(request: HttpRequest, *args, **kwargs) -> list:
+    """
+    解析任务流 root_id - 任务流查看鉴权
+    request 接收params:
+    - root_id: 任务流 root_id (required)
+    """
+    data = request.query_params if request.method == "GET" else request.data
+    root_id = data.get("root_id")
+    if not root_id or not isinstance(root_id, str):
+        raise ValueError("root_id is required")
+    return [root_id]
+
+
 def auth_parse_my_bizs(request: HttpRequest, *args, db_type: DBType, **kwargs) -> BizIdList:
     """
     Auth adapter – resolves managed biz IDs for the permission layer.

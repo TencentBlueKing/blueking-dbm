@@ -19,6 +19,7 @@ from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.enums.spec import machine_type_to_spec_machine_type
 from backend.db_meta.models import Machine, Spec
+from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_default
 from backend.dbm_aiagent.mcp_tools.common.impl.recommend_host_spec import recommend_specs_for_hosts
 from backend.dbm_aiagent.mcp_tools.common.serializers.recommend_spec import (
     RecommendSpecInputSerializer,
@@ -358,6 +359,9 @@ class DBMetaUpdateMcpToolsViewSet(McpToolsViewSet):
         request_slz=RecommendSpecInputSerializer,
         response_slz=RecommendSpecOutputSerializer,
         tags=[DBMMCPTags.READ],
+        # 入参只有 ip_list，无业务维度可鉴权，与 update_machine_spec 一致限定 DBA 调用
+        permission_classes=[McpIsDbaPermission],
+        mcp_auth_parser=auth_default,
         mcp=[DBMMcpTools.DBMETA_UPDATE],
         name_prefix="dba_tool",
     )
