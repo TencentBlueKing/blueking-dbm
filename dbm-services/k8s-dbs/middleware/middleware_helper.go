@@ -30,30 +30,28 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+	"go.uber.org/zap"
 )
 
-// RegisterMiddleWare 注册 MiddleWave
-func RegisterMiddleWare(engine *gin.Engine) {
-	// 注册 logger 中间件
-	engine.Use(LogMiddleware(dbslogger.InitLogger()))
-	slog.Info("Finish initial logger...")
-
-	// 注册 trace 中间件
-	// setup trace
+// RegisterMiddleWare 注册认证、观测与业务中间件，必须早于路由注册。
+func RegisterMiddleWare(engine *gin.Engine, verifier *GatewayJWTVerifier) {
 	trace.Setup()
-	// apm: add otlgin middleware
-	engine.Use(otelgin.Middleware("k8s_dbs"))
-	// apm: add prom metrics middleware
-	metric.NewPrometheus("").Use(engine)
-	slog.Info("Finish initial trace...")
+	registerMiddlewareWithDeps(engine, verifier, dbslogger.InitLogger(), metric.NewPrometheus(""), APIAuthMiddleware())
+	slog.Info("Finish initial middleware...")
+}
 
-	// 注册 metrics 中间件
-	engine.Use(APIMetricsMiddleware())
-	slog.Info("Finish initial metric...")
-
-	// 注册 auth 中间件
-	engine.Use(APIAuthMiddleware())
-	slog.Info("Finish initial auth...")
+func registerMiddlewareWithDeps(
+	engine *gin.Engine,
+	verifier *GatewayJWTVerifier,
+	logger *zap.Logger,
+	prometheus *metric.Prometheus,
+	iam gin.HandlerFunc,
+) {
+	engine.Use(AccessLogMiddleware(logger), SafeRecoveryMiddleware(logger))
+	engine.Use(otelgin.Middleware("k8s_dbs"), prometheus.HandlerFunc())
+	engine.Use(verifier.Middleware())
+	engine.Use(LogMiddleware(logger), APIMetricsMiddleware(), iam)
+	prometheus.SetMetricsPath(engine)
 }
 
 const maxReqBodySize = 8 * 1024 * 1024 // 8 MB，防止超大请求体导致 OOM

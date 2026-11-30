@@ -28,6 +28,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,10 +42,12 @@ type mockIAMChecker struct {
 	applyData *infresp.ApplyData
 	err       error
 	called    bool
+	username  string
 }
 
-func (m *mockIAMChecker) SimpleCheckAllowed(_, _ string, _ int, _ string) (bool, *infresp.ApplyData, error) {
+func (m *mockIAMChecker) SimpleCheckAllowed(username, _ string, _ int, _ string) (bool, *infresp.ApplyData, error) {
 	m.called = true
+	m.username = username
 	return m.allowed, m.applyData, m.err
 }
 
@@ -252,9 +255,17 @@ func TestCheckIAMPermission_StorageWhitelistOnlyEmptyItems_CallsIAM(t *testing.T
 
 // --- APIAuthMiddleware integration tests ---
 
-func setupRouter(checker iamChecker, resolver ClusterTypeResolver) *gin.Engine {
+func setupRouter(checker iamChecker, resolver ClusterTypeResolver, identities ...GatewayIdentity) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
+	identity := GatewayIdentity{AppCode: "app1"}
+	if len(identities) > 0 {
+		identity = identities[0]
+	}
+	r.Use(func(c *gin.Context) {
+		c.Set(gatewayIdentityKey, identity)
+		c.Next()
+	})
 	r.Use(apiAuthMiddlewareWithDeps(checker, resolver))
 	r.GET("/v4/dbs/cluster/desc", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"result": true})
@@ -276,6 +287,128 @@ func setupRouter(checker iamChecker, resolver ClusterTypeResolver) *gin.Engine {
 
 func defaultResolver() *mockClusterTypeResolver {
 	return &mockClusterTypeResolver{clusterType: "k8s_surrealdb_ha", addonType: "surrealdb", dbmClusterID: 42}
+}
+
+func TestAPIAuthMiddleware_AuthenticatedAppBodyUsername(t *testing.T) {
+	cases := []struct {
+		name     string
+		identity GatewayIdentity
+		body     string
+		status   int
+		username string
+	}{
+		{"body user", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"body-user","clusterName":"c"}`, 200, "body-user"},
+		{"another body user", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"user1"}`, 200, "user1"},
+		{"no identity", GatewayIdentity{}, `{"bk_username":"body-user"}`, 401, ""},
+		{"duplicate", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"body-user","bk_username":"other"}`, 200, ""},
+		{"case alias", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"body-user","BK_USERNAME":"other"}`, 200, ""},
+		{"numeric", GatewayIdentity{AppCode: "app1"}, `{"bk_username":123}`, 200, ""},
+		{"null", GatewayIdentity{AppCode: "app1"}, `{"bk_username":null}`, 200, ""},
+		{"array", GatewayIdentity{AppCode: "app1"}, `[{"bk_username":"body-user"}]`, 200, ""},
+		{"extra object", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"body-user"}{}`, 200, ""},
+		{"escaped duplicate", GatewayIdentity{AppCode: "app1"}, `{"bk_username":"body-user","bk_\u0075sername":"other"}`, 200, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checker := &mockIAMChecker{allowed: true}
+			r := setupRouter(checker, defaultResolver(), tc.identity)
+			req := httptest.NewRequest(http.MethodPost, "/v4/dbs/cluster/delete", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, tc.status, w.Code)
+			require.Equal(t, tc.username != "", checker.called)
+			require.Equal(t, tc.username, checker.username)
+			var resp map[string]interface{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			require.Equal(t, tc.username != "", resp["result"])
+		})
+	}
+}
+
+func TestAPIAuthMiddleware_AppJWTUsesBodyUsername(t *testing.T) {
+	t.Setenv(iamExemptStorageWhitelistEnv, "")
+	verifier, key := newTestGateway(t)
+	cases := []struct {
+		name        string
+		user        interface{}
+		appVerified bool
+		body        string
+		allowed     bool
+		status      int
+		iamUser     string
+		passed      bool
+	}{
+		{"unverified JWT user", map[string]interface{}{"username": "jwt-user", "verified": false}, true, `{"bk_username":"body-user"}`, true, 200, "body-user", true},
+		{"different verified JWT user", map[string]interface{}{"username": "jwt-user", "verified": true}, true, `{"bk_username":"body-user"}`, true, 200, "body-user", true},
+		{"missing JWT user", nil, true, `{"bk_username":"body-user"}`, true, 200, "body-user", true},
+		{"invalid JWT user ignored", "unused", true, `{"bk_username":"body-user"}`, true, 200, "body-user", true},
+		{"app not verified", map[string]interface{}{"username": "jwt-user", "verified": true}, false, `{"bk_username":"body-user"}`, true, 401, "", false},
+		{"missing body username cannot fall back", map[string]interface{}{"username": "jwt-user", "verified": true}, true, `{}`, true, 200, "", false},
+		{"IAM denial still enforced", nil, true, `{"bk_username":"body-user"}`, false, 200, "body-user", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := gatewayTestClaims()
+			claims["app"].(map[string]interface{})["verified"] = tc.appVerified
+			if tc.user == nil {
+				delete(claims, "user")
+			} else {
+				claims["user"] = tc.user
+			}
+			checker := &mockIAMChecker{allowed: tc.allowed}
+			r := gin.New()
+			r.Use(verifier.Middleware(), apiAuthMiddlewareWithDeps(checker, defaultResolver()))
+			called := false
+			r.POST("/v4/dbs/cluster/delete", func(c *gin.Context) {
+				called = true
+				require.JSONEq(t, tc.body, string(ParseReqBody(c)))
+				c.JSON(200, gin.H{"result": true})
+			})
+			req := httptest.NewRequest("POST", "/v4/dbs/cluster/delete?bk_username=query-user", strings.NewReader(tc.body))
+			req.Header.Set(gatewayJWTHeader, signGatewayToken(t, claims, key, jwt.SigningMethodRS512))
+			req.Header.Set("X-Bkapi-Authorization", `{"bk_username":"header-user"}`)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, tc.status, w.Code)
+			require.Equal(t, tc.iamUser != "", checker.called)
+			require.Equal(t, tc.iamUser, checker.username)
+			require.Equal(t, tc.passed, called)
+			var response map[string]interface{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			require.Equal(t, tc.passed, response["result"])
+		})
+	}
+}
+
+func TestAPIAuthMiddleware_GatewayBeforeIAMExemption(t *testing.T) {
+	t.Setenv(iamExemptStorageWhitelistEnv, "surrealdb")
+	verifier, key := newTestGateway(t)
+	checker := &mockIAMChecker{allowed: true}
+	r := gin.New()
+	r.Use(verifier.Middleware(), apiAuthMiddlewareWithDeps(checker, defaultResolver()))
+	called := false
+	r.POST("/v4/dbs/cluster/delete", func(c *gin.Context) {
+		called = true
+		require.JSONEq(t, `{"bk_username":"user1","clusterName":"c"}`, string(ParseReqBody(c)))
+		c.Status(204)
+	})
+	for _, valid := range []bool{false, true} {
+		called = false
+		req := httptest.NewRequest("POST", "/v4/dbs/cluster/delete", strings.NewReader(`{"bk_username":"user1","clusterName":"c"}`))
+		if valid {
+			req.Header.Set(gatewayJWTHeader, signGatewayToken(t, gatewayTestClaims(), key, jwt.SigningMethodRS512))
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if valid {
+			require.Equal(t, 204, w.Code)
+		} else {
+			require.Equal(t, 401, w.Code)
+		}
+		require.Equal(t, valid, called)
+		require.False(t, checker.called)
+	}
 }
 
 func TestAPIAuthMiddleware_GETRequest_Passthrough(t *testing.T) {
