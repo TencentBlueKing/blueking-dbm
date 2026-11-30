@@ -94,3 +94,10 @@ type UpdateInstanceStatusRequest struct {
 	DbCloudToken string                        `json:"db_cloud_token"`
 	Payloads     []UpdateInstanceStatusPayload `json:"payloads"`
 }
+
+// SetMachinesUnavailableRequest marks every instance on the given machines unavailable.
+type SetMachinesUnavailableRequest struct {
+	BkCloudID    int      `json:"bk_cloud_id"`
+	DbCloudToken string   `json:"db_cloud_token"`
+	IPList       []string `json:"iplist"`
+}

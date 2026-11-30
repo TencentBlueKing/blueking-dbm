@@ -408,6 +408,11 @@ workflow:
     timeout: 10s
     token: "${DBM_API_TOKEN}"
 
+  dbmApiSetMachinesUnavailable:
+    api: ${DBM_API_BASE}/apis/proxypass/dbmeta/dbha/set_machines_unavailable
+    timeout: 10s
+    token: "${DBM_API_TOKEN}"
+
   dbmApiSwapMysqlRole:
     api: ${DBM_API_BASE}/apis/proxypass/dbmeta/dbha/swap_role
     timeout: 10s
