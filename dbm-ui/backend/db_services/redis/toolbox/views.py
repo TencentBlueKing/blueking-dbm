@@ -21,6 +21,11 @@ from backend.db_services.mysql.cluster.serializers import (
 )
 from backend.db_services.redis.constants import RedisVersionQueryType
 from backend.db_services.redis.toolbox.handlers import ToolboxHandler
+from backend.db_services.redis.toolbox.key_shard_query import (
+    KeyShardQueryPermission,
+    KeyShardQuerySerializer,
+    query_key_shards,
+)
 from backend.db_services.redis.toolbox.serializers import (
     ExecuteClusterTcpCmdSerializer,
     GetClusterCapacityInfoSerializer,
@@ -44,11 +49,22 @@ SWAGGER_TAG = "db_services/redis/toolbox"
 
 class ToolboxViewSet(BaseClusterViewSet):
     action_permission_map = {
+        ("redis_key_shard_query",): [KeyShardQueryPermission()],
         ("execute_cluster_tcp_cmd",): [
             ClusterActionPermission([ActionEnum.REDIS_SOURCE_ACCESS_VIEW], ResourceEnum.REDIS)
-        ]
+        ],
     }
     default_permission_class = [DBManagePermission()]
+
+    @common_swagger_auto_schema(
+        operation_summary=_("查询 Key 所在分片"),
+        request_body=KeyShardQuerySerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    @action(methods=["POST"], detail=False, serializer_class=KeyShardQuerySerializer)
+    def redis_key_shard_query(self, request, bk_biz_id, **kwargs):
+        data = self.params_validate(self.get_serializer_class())
+        return Response(query_key_shards(bk_biz_id, data["rows"], data["cluster_validation"]))
 
     @common_swagger_auto_schema(
         operation_summary=_("根据IP/实例查询关联对"),
