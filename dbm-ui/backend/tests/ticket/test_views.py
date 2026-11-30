@@ -427,7 +427,7 @@ class TestTicketViewSet:
             url,
             {
                 "db_type": DBType.MySQL.value,
-                "ticket_type": TicketType.MYSQL_SINGLE_APPLY.value,
+                "ticket_types": TicketType.MYSQL_SINGLE_APPLY.value,
                 "bk_biz_id": test_ticket_bk_biz_id,
             },
         )
@@ -436,12 +436,14 @@ class TestTicketViewSet:
         data = response.json().get("data")
         assert isinstance(data, list)
         assert len(data) >= 1
+        assert {row["ticket_type"] for row in data} == {TicketType.MYSQL_SINGLE_APPLY.value}
         assert "flow_desc" in data[0]
         assert isinstance(data[0]["flow_desc"], list)
         assert isinstance(data[0]["supported_expire_types"], list)
         expire_types = {item["value"]: item["label"] for item in data[0]["supported_expire_types"]}
         assert {"confirm_modify", "inner_flow_expire", "flow_todo_expire"} <= expire_types.keys()
-        assert {"itsm_expire", "pause"} <= expire_types.keys()
+        assert "itsm_expire" in expire_types
+        assert "pause" not in expire_types
         assert "timer" not in expire_types
 
     @patch("backend.ticket.handler.Ticket.create_ticket")
