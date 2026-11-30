@@ -151,12 +151,24 @@
 
   const flowValueText = (key: FlowKey) =>
     key === 'need_itsm' ? (formData[key] ? t('需审批') : t('免审批')) : formData[key] ? t('需确认') : t('免确认');
-  const visibleStates = computed(() =>
-    props.data.orderedExpireTypes.filter(
+  const visibleStates = computed(() => {
+    const states = props.data.orderedExpireTypes.filter(
       (state) =>
         state.value !== 'pause' || props.data.editable_need_manual_confirm !== true || formData.need_manual_confirm,
-    ),
-  );
+    );
+    // 开启确认执行后立即补出待确认，不依赖保存前的接口状态集合。
+    if (
+      props.data.editable_need_manual_confirm === true &&
+      formData.need_manual_confirm &&
+      !states.some((state) => state.value === 'pause')
+    ) {
+      states.splice(states.findIndex((state) => state.value === 'itsm_expire') + 1, 0, {
+        label: t('待确认'),
+        value: 'pause',
+      });
+    }
+    return states;
+  });
   const isValid = computed(() =>
     visibleStates.value.every((state) => {
       const value = formData.expire_config[state.value];
@@ -177,6 +189,9 @@
           props.data.configs.expire_config?.[state.value] ?? -1,
         ]),
       );
+      if (props.data.editable_need_manual_confirm === true) {
+        formData.expire_config.pause ??= props.data.configs.expire_config?.pause ?? -1;
+      }
     } else {
       releaseSourceChanged(changeSource);
     }

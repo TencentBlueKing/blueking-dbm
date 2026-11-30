@@ -155,7 +155,7 @@
         v-bk-tooltips="{ content: t('无可设置项或输入校验不通过'), disabled: isChecked && submitRows.length > 0 }"
         class="w-88 mr-8"
         :disabled="!isChecked || !submitRows.length || isSubmitting"
-        :loading="isSubmitting || (isValid && !checkResult && !checkFailed)"
+        :loading="isSubmitting || (Boolean(request) && !checkResult && !checkFailed)"
         theme="primary"
         @click="handleConfirm">
         {{ t('设置') }}
@@ -256,10 +256,12 @@
     const configs: Parameters<typeof updateTicketFlowConfig>[0]['configs'] = {};
     if (props.mode === 'timeout' && formData.state) configs.expire_config = { [formData.state]: formData.timeout };
     else configs[flowKey.value] = formData.flowValue;
-    // 非平台设置项保留在影响范围展示，不进入该步骤的预检查和保存。
+    // 非平台设置项和无变更项保留在影响范围展示，不进入预检查和保存。
     const rows = props.mode === 'timeout'
       ? props.rows
-      : props.rows.filter((row) => row[`editable_${flowKey.value}`] === true);
+      : props.rows.filter(
+          (row) => row[`editable_${flowKey.value}`] === true && row.configs[flowKey.value] !== formData.flowValue,
+        );
     if (!rows.length) return undefined;
     return {
       bk_biz_id: 0 as const,
@@ -280,11 +282,16 @@
       ? t('无可设置项或输入校验不通过')
       : '';
   });
-  const isChecked = computed(() => isValid.value && Boolean(checkResult.value) && !checkMessage.value);
+  const isChecked = computed(
+    () => isValid.value && (Boolean(checkResult.value) || !request.value) && !checkMessage.value,
+  );
   const impact = computed(() =>
     props.rows.map((row) => {
       if (props.mode !== 'timeout' && row[`editable_${flowKey.value}`] !== true) {
         return { reason: row[`editable_${flowKey.value}`] === null ? t('逐单判定') : t('单据预设'), row };
+      }
+      if (props.mode !== 'timeout' && row.configs[flowKey.value] === formData.flowValue) {
+        return { reason: t('无变更'), row };
       }
       const errors = checkResult.value?.config_errors.find((item) => item.config_id === row.id)?.errors;
       // 每项仅计一个原因，控制边界与适用性优先于无变更。
