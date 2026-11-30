@@ -179,6 +179,17 @@ class SpiderDBMeta(object):
         )
         return True
 
+    def remote_instance_switch(self):
+        """
+        对已执行remote主库实例故障切换后的集群做元数据的调整
+        switch_pairs 在流程构建时已按复制关系解析, 只包含单据指定的实例
+        """
+        TenDBClusterClusterHandler.remote_instance_switch(
+            cluster_id=self.cluster["cluster_id"],
+            switch_pairs=self.cluster["switch_pairs"],
+        )
+        return True
+
     def remotedb_migrate_add_install_nodes(self):
         """
         remotedb 成对迁移添加初始化节点元数据
