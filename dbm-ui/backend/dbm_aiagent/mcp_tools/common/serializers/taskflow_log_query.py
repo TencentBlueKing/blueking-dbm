@@ -31,6 +31,14 @@ class TaskflowErrorLogOutputSerializer(serializers.Serializer):
 
 
 class FailedTaskflowListInputSerializer(serializers.Serializer):
+    bk_biz_id = serializers.IntegerField(
+        help_text=_(
+            "Business ID. When provided, business permission is checked and only this business's tasks are returned; "
+            "when omitted, only DBA can call and tasks of the whole platform are returned. "
+            "业务ID，传入则校验业务权限并只返回该业务的任务；不传则仅 DBA 可调用，返回全平台任务"
+        ),
+        required=False,
+    )
     start_time = serializers.DateTimeField(help_text=_("开始时间"))
     end_time = serializers.DateTimeField(help_text=_("结束时间"))
     ticket_types = serializers.ListField(

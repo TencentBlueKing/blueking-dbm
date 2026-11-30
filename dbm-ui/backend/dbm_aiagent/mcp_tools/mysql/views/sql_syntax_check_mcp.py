@@ -13,6 +13,7 @@ import logging
 from django.utils.translation import gettext_lazy as _
 from rest_framework.response import Response
 
+from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_bizs
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
 from backend.dbm_aiagent.mcp_tools.mysql.impl.sql_syntax_check import (
@@ -29,7 +30,7 @@ from backend.dbm_aiagent.mcp_tools.mysql.serializers.sql_syntax_check import (
 )
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
 from backend.iam_app.handlers.drf_perm.base import RejectPermission
-from backend.iam_app.handlers.drf_perm.mcp import McpSkipPermission
+from backend.iam_app.handlers.drf_perm.mcp import McpDBManagePermission, McpSkipPermission
 
 logger = logging.getLogger("root")
 
@@ -91,12 +92,15 @@ class SqlSyntaxCheckMcpViewSet(McpToolsViewSet):
                 "PREREQUISITE: SQL files must be uploaded to BKRepo before calling this tool. "
                 "This tool reads files from BKRepo only; it does NOT upload files. "
                 "Validates syntax errors and DBM constraints (banned commands, high-risk ops). "
-                "path=BKRepo dir (format: /{project}/{repo}/{dir}/), file_list=filenames only."
+                "bk_biz_id is required and business permission is checked; "
+                "path must be the business SQL file directory 'mysql/sqlfile/{bk_biz_id}' (or its sub directory), "
+                "file_list=filenames only."
             )
         ),
         request_slz=SqlFileSyntaxCheckInputSerializer,
         response_slz=SqlSyntaxCheckOutputSerializer,
-        permission_classes=[McpSkipPermission],
+        permission_classes=[McpDBManagePermission],
+        mcp_auth_parser=auth_parse_bizs,
         tags=[DBMMCPTags.READ],
         mcp=[DBMMcpTools.SQL_SYNTAX_CHECK, DBMMcpTools.DBM_PUBLIC_MARKET],
     )
@@ -107,7 +111,8 @@ class SqlSyntaxCheckMcpViewSet(McpToolsViewSet):
         **Prerequisite**: SQL files MUST be uploaded to BKRepo (蓝鲸制品库) before calling this endpoint.
         This endpoint only reads files that already exist in BKRepo; it does NOT upload files.
 
-        - path: BKRepo directory path where SQL files are stored, e.g. '/bkdbm/sqlfiles/20240101/'
+        - bk_biz_id: business that owns the SQL files, business permission is checked against it
+        - path: BKRepo directory path where SQL files are stored, must be under 'mysql/sqlfile/{bk_biz_id}'
         - file_list: list of SQL filenames (not full paths) that exist in BKRepo under the given path
         - versions: optional MySQL versions to check against; defaults to 5.5, 5.6, 5.7, 8.0
         The execute_objects parameter is automatically constructed by the backend.
@@ -144,14 +149,18 @@ class SqlSyntaxCheckMcpViewSet(McpToolsViewSet):
                 "PREREQUISITE: SQL files must be uploaded to BKRepo before calling this tool. "
                 "This tool reads files from BKRepo only; it does NOT upload files. "
                 "Returns command_counts (all files) and file_command_counts (per file). "
-                "Optional cluster_ids: identify large tables. For DDL without db_name, pass execute_objects "
+                "Optional cluster_ids (must belong to bk_biz_id): identify large tables. "
+                "For DDL without db_name, pass execute_objects "
                 "(dbnames/ignore_dbnames/sql_files, same as SQL change ticket) to expand real databases. "
-                "include_sql_text defaults to false. path=BKRepo dir, file_list=filenames only."
+                "include_sql_text defaults to false. bk_biz_id is required and business permission is checked; "
+                "path must be the business SQL file directory 'mysql/sqlfile/{bk_biz_id}' (or its sub directory), "
+                "file_list=filenames only."
             )
         ),
         request_slz=ParseSqlFileStatementInputSerializer,
         response_slz=ParseSqlFileStatementOutputSerializer,
-        permission_classes=[McpSkipPermission],
+        permission_classes=[McpDBManagePermission],
+        mcp_auth_parser=auth_parse_bizs,
         tags=[DBMMCPTags.READ],
         mcp=[DBMMcpTools.SQL_SYNTAX_CHECK, DBMMcpTools.DBM_PUBLIC_MARKET],
     )
@@ -161,10 +170,11 @@ class SqlSyntaxCheckMcpViewSet(McpToolsViewSet):
 
         **Prerequisite**: SQL files MUST be uploaded to BKRepo before calling this endpoint.
 
-        - path: BKRepo directory path
+        - bk_biz_id: business that owns the SQL files, business permission is checked against it
+        - path: BKRepo directory path, must be under 'mysql/sqlfile/{bk_biz_id}'
         - file_list: SQL filenames (not full paths)
         - include_sql_text: optional, default false
-        - cluster_ids: optional; when set, return large_tables (>=500MB)
+        - cluster_ids: optional, must belong to bk_biz_id; when set, return large_tables (>=500MB)
         - execute_objects: optional; expand empty db_name via dbnames - ignore_dbnames
         """
         path = self.get_param("path")
