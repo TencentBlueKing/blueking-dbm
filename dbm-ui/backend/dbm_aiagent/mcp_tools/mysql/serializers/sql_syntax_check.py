@@ -9,12 +9,35 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import posixpath
+import re
+
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend.db_meta.models import Cluster
 from backend.db_services.mysql.remote_service.serializers import DBTablePatternField
+from backend.db_services.mysql.sql_import.constants import BKREPO_SQLFILE_PATH
 from backend.dbm_aiagent.mcp_tools.mysql.serializers.usefully_choices import mysql_cluster_type_choices
 from backend.ticket.builders.mysql.base import DBTableField
+
+# BKRepo 目录只允许常规字符，拒绝 URL 编码、反斜杠等可能绕过路径校验的写法
+SAFE_BKREPO_PATH_RE = re.compile(r"^[A-Za-z0-9_\-./]+$")
+
+
+def normalize_biz_sqlfile_path(bk_biz_id: int, path: str) -> str:
+    """
+    校验并规范化 BKRepo SQL 目录：必须是 mysql/sqlfile/{bk_biz_id} 或其子目录。
+    返回不带首尾斜杠的规范路径，与 Web 端 SQL 变更传给语法检查服务的格式一致。
+    """
+    if not SAFE_BKREPO_PATH_RE.match(path) or ".." in path:
+        raise serializers.ValidationError(_("非法的 SQL 文件目录: {}").format(path))
+
+    normalized = posixpath.normpath("/" + path).strip("/")
+    biz_root = BKREPO_SQLFILE_PATH.format(biz=bk_biz_id)
+    if normalized != biz_root and not normalized.startswith(biz_root + "/"):
+        raise serializers.ValidationError(_("SQL 文件目录必须位于业务目录 {} 下").format(biz_root))
+    return normalized
 
 
 class SqlSyntaxCheckInputSerializer(serializers.Serializer):
@@ -146,7 +169,48 @@ class SqlSyntaxCheckOutputSerializer(serializers.Serializer):
     )
 
 
-class SqlFileSyntaxCheckInputSerializer(serializers.Serializer):
+class BizSqlFileInputSerializer(serializers.Serializer):
+    """
+    读取 BKRepo SQL 文件的 MCP 工具公共入参。
+    path 必须落在 bk_biz_id 的 SQL 文件目录下，避免读取其他业务/用户上传的 SQL 文件。
+    """
+
+    bk_biz_id = serializers.IntegerField(
+        help_text=_(
+            "Business ID that owns the SQL files. Business permission is checked against it. "
+            "SQL 文件所属业务 ID，按该业务校验权限。"
+        )
+    )
+    path = serializers.CharField(
+        help_text=_(
+            "BKRepo (蓝鲸制品库) directory path where SQL files are stored. "
+            "This is the BKRepo repository path, NOT a local filesystem path. "
+            "Must be the business SQL file directory 'mysql/sqlfile/{bk_biz_id}' or its sub directory, "
+            "e.g. 'mysql/sqlfile/3'. "
+            "SQL文件所在的蓝鲸制品库（BKRepo）目录，必须是业务 SQL 文件目录 'mysql/sqlfile/{bk_biz_id}' 或其子目录，"
+            "例如 'mysql/sqlfile/3'。注意：这是BKRepo仓库路径，而非本地文件系统路径。"
+        )
+    )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs["path"] = normalize_biz_sqlfile_path(attrs["bk_biz_id"], attrs["path"])
+
+        # 文件名只能是文件名，不允许借助路径分隔符或 .. 跳出业务目录
+        for file_name in attrs.get("file_list", []):
+            if any(token in file_name for token in ("/", "\\", "..", "%")):
+                raise serializers.ValidationError(_("非法的 SQL 文件名: {}").format(file_name))
+
+        # 大表识别会读取集群容量信息，集群必须属于当前业务
+        cluster_ids = set(attrs.get("cluster_ids") or [])
+        if cluster_ids:
+            biz_cluster_count = Cluster.objects.filter(id__in=cluster_ids, bk_biz_id=attrs["bk_biz_id"]).count()
+            if biz_cluster_count != len(cluster_ids):
+                raise serializers.ValidationError(_("cluster_ids 必须属于业务 {}").format(attrs["bk_biz_id"]))
+        return attrs
+
+
+class SqlFileSyntaxCheckInputSerializer(BizSqlFileInputSerializer):
     """Input serializer for SQL file syntax check.
 
     This serializer is used for checking SQL syntax from files on the server.
@@ -162,15 +226,6 @@ class SqlFileSyntaxCheckInputSerializer(serializers.Serializer):
             "集群类型，支持 'tendbha'（TenDBHA主从集群）、'tendbcluster' 或 'spider'（TenDBCluster分布式集群）。"
             "注意：'spider' 是 'tendbcluster' 的别名，两者等价。"
         ),
-    )
-    path = serializers.CharField(
-        help_text=_(
-            "BKRepo (蓝鲸制品库) directory path where SQL files are stored. "
-            "This is the BKRepo repository path, NOT a local filesystem path. "
-            "Format: '/{project}/{repo}/{dir}/', e.g. '/bkdbm/sqlfiles/20240101/'. "
-            "SQL文件所在的蓝鲸制品库（BKRepo）目录地址，格式为 '/{project}/{repo}/{dir}/'，"
-            "例如 '/bkdbm/sqlfiles/20240101/'。注意：这是BKRepo仓库路径，而非本地文件系统路径。"
-        )
     )
     file_list = serializers.ListField(
         child=serializers.CharField(trim_whitespace=False),
@@ -220,18 +275,9 @@ class ParseSqlExecuteObjectSerializer(serializers.Serializer):
     )
 
 
-class ParseSqlFileStatementInputSerializer(serializers.Serializer):
+class ParseSqlFileStatementInputSerializer(BizSqlFileInputSerializer):
     """Input serializer for parsing SQL file statements from BKRepo."""
 
-    path = serializers.CharField(
-        help_text=_(
-            "BKRepo (蓝鲸制品库) directory path where SQL files are stored. "
-            "This is the BKRepo repository path, NOT a local filesystem path. "
-            "Format: '/{project}/{repo}/{dir}/', e.g. '/bkdbm/sqlfiles/20240101/'. "
-            "SQL文件所在的蓝鲸制品库（BKRepo）目录地址，格式为 '/{project}/{repo}/{dir}/'，"
-            "例如 '/bkdbm/sqlfiles/20240101/'。注意：这是BKRepo仓库路径，而非本地文件系统路径。"
-        )
-    )
     file_list = serializers.ListField(
         child=serializers.CharField(),
         help_text=_(
@@ -253,8 +299,9 @@ class ParseSqlFileStatementInputSerializer(serializers.Serializer):
         required=False,
         default=list,
         help_text=_(
-            "Optional cluster IDs. When provided, ALTER/DROP/TRUNCATE tables >= 500MB are returned in large_tables. "
-            "可选集群 ID。传入后识别 SQL 中 >=500MB 的 ALTER/DROP/TRUNCATE 大表。"
+            "Optional cluster IDs, must belong to bk_biz_id. "
+            "When provided, ALTER/DROP/TRUNCATE tables >= 500MB are returned in large_tables. "
+            "可选集群 ID，必须属于 bk_biz_id 对应业务。传入后识别 SQL 中 >=500MB 的 ALTER/DROP/TRUNCATE 大表。"
         ),
     )
     execute_objects = serializers.ListField(

@@ -18,6 +18,7 @@ from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.dbm_aiagent.mcp_tools import typing
+from backend.flow.models import FlowTree
 from backend.iam_app.dataclass import ResourceEnum, ResourceMeta
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
 from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
@@ -159,6 +160,39 @@ class McpBizManageOrDbaPermission(permissions.BasePermission):
         perm = McpDBManagePermission()
         # 装饰器会把 mcp_auth_parser 挂到本 permission 上；业务路径显式使用 auth_parse_bizs
         setattr(perm, "mcp_auth_parser", getattr(self, "mcp_auth_parser", None) or auth_parse_bizs)
+        return perm.has_permission(request, view)
+
+    def has_object_permission(self, request, view, obj):
+        return self.has_permission(request, view)
+
+
+class McpTaskflowDetailPermission(permissions.BasePermission):
+    """
+    MCP工具任务流查看鉴权
+    鉴权字段：任务流 root_id 列表 List[str]
+    1. root_id 均存在 FlowTree：校验 FLOW_DETAIL，与 Web 端任务详情一致；
+    2. 存在无 FlowTree 的 root_id（如独立的回档演练任务）：无法做任务级鉴权，仅允许 DBA。
+    """
+
+    mcp_auth_parser: Callable = None
+
+    def has_permission(self, request, view):
+        if self.mcp_auth_parser is None:
+            raise ValueError("MCP Permission must set mcp_auth_parser attr, but not found...")
+        root_ids = list(set(self.mcp_auth_parser(request, view) or []))
+        # 解析不到资源时直接拒绝，避免 ResourceActionPermission 在空资源时放行
+        if not root_ids:
+            return False
+
+        exist_count = FlowTree.objects.filter(root_id__in=root_ids).count()
+        if exist_count != len(root_ids):
+            return McpIsDbaPermission().has_permission(request, view)
+
+        perm = ResourceActionPermission(
+            actions=[ActionEnum.FLOW_DETAIL],
+            resource_meta=ResourceEnum.TASKFLOW,
+            instance_ids_getter=lambda *args, **kwargs: root_ids,
+        )
         return perm.has_permission(request, view)
 
     def has_object_permission(self, request, view, obj):

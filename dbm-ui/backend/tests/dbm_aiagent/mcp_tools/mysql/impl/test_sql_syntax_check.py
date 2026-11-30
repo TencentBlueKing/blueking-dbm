@@ -87,7 +87,9 @@ def _cluster(cluster_id=21009276, domain="spider.bj1-event.dnf.db", bk_biz_id=10
 
 class TestParseSqlFileStatementInputSerializer(SimpleTestCase):
     def test_include_sql_text_defaults_false_when_omitted(self):
-        slz = ParseSqlFileStatementInputSerializer(data={"path": "mysql/sqlfile/123", "file_list": ["a.sql"]})
+        slz = ParseSqlFileStatementInputSerializer(
+            data={"bk_biz_id": 123, "path": "mysql/sqlfile/123", "file_list": ["a.sql"]}
+        )
         self.assertTrue(slz.is_valid(), slz.errors)
         self.assertIs(slz.validated_data["include_sql_text"], False)
         self.assertEqual(slz.validated_data["cluster_ids"], [])
@@ -95,14 +97,17 @@ class TestParseSqlFileStatementInputSerializer(SimpleTestCase):
 
     def test_include_sql_text_true_when_passed(self):
         slz = ParseSqlFileStatementInputSerializer(
-            data={"path": "mysql/sqlfile/123", "file_list": ["a.sql"], "include_sql_text": True}
+            data={"bk_biz_id": 123, "path": "mysql/sqlfile/123", "file_list": ["a.sql"], "include_sql_text": True}
         )
         self.assertTrue(slz.is_valid(), slz.errors)
         self.assertIs(slz.validated_data["include_sql_text"], True)
 
-    def test_cluster_ids_and_execute_objects(self):
+    @patch("backend.dbm_aiagent.mcp_tools.mysql.serializers.sql_syntax_check.Cluster")
+    def test_cluster_ids_and_execute_objects(self, mock_cluster):
+        mock_cluster.objects.filter.return_value.count.return_value = 1
         slz = ParseSqlFileStatementInputSerializer(
             data={
+                "bk_biz_id": 123,
                 "path": "mysql/sqlfile/123",
                 "file_list": ["a.sql"],
                 "cluster_ids": [21009276],
