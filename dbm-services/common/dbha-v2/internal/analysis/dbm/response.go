@@ -138,6 +138,13 @@ type UpdateInstanceStatusResponse struct {
 	Data string `json:"data"`
 }
 
+// SetMachinesUnavailableResponse is the proxypass response for marking machines unavailable.
+// The API function returns None, so BKAPIRenderer emits data as null on success. The error
+// handler may put a dict in data. Callers only use result and message, so data is not decoded.
+type SetMachinesUnavailableResponse struct {
+	ResponseCommonInfo
+}
+
 // InstanceInfoInDomain contains detailed information about a instance in a domain
 type InstanceInfoInDomain struct {
 	App            string    `json:"app"`

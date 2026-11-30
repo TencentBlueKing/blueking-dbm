@@ -89,6 +89,11 @@ workflow:
     timeout: {{COMMON_DBM_API_TIMEOUT}}
     token: "{{COMMON_DBM_API_UPDATE_STATUS_TOKEN}}"
 
+  dbmApiSetMachinesUnavailable:
+    api: "{{COMMON_DBM_API_SET_MACHINES_UNAVAILABLE_API}}"
+    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    token: "{{COMMON_DBM_API_SET_MACHINES_UNAVAILABLE_TOKEN}}"
+
   dbmApiSwapMysqlRole:
     api: "{{COMMON_DBM_API_SWAP_MYSQL_ROLE_API}}"
     timeout: {{COMMON_DBM_API_TIMEOUT}}
