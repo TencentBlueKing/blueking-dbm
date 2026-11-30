@@ -66,7 +66,7 @@ func (b *BackupInfo) GetBackupMetaFile(fileType string, doValidate bool) error {
 	}
 	metaFilename := strings.TrimSpace(fileList[0])
 	metaFilePath := filepath.Join(b.BackupDir, metaFilename)
-	logger.Info("GetBackupMetaFile metaFilePath:%+v", metaFilePath)
+	logger.Warn("GetBackupMetaFile metaFilePath:%+v", metaFilePath)
 	if err := cmutil.FileExistsErr(metaFilePath); err != nil {
 		return err
 	}
