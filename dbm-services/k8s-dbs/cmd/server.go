@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	_ "k8s-dbs/common/validator"
+	"k8s-dbs/config"
 	"k8s-dbs/core"
 	_ "k8s-dbs/core/checker/addonoperation"
 	"k8s-dbs/core/util"
@@ -53,15 +54,23 @@ import (
 // 4. 在接收到终止信号时优雅关闭服务器
 func main() {
 	slog.Info("Dbs server starting...")
+	jwtConfig, err := config.LoadGatewayJWTConfig()
+	if err != nil {
+		log.Fatalf("Failed to load gateway JWT configuration: %v", err)
+	}
+	verifier, err := middleHelper.NewGatewayJWTVerifier(jwtConfig)
+	if err != nil {
+		log.Fatalf("Failed to initialize gateway JWT verifier: %v", err)
+	}
 	// 初始化核心配置
 	if err := core.Init(); err != nil {
 		log.Fatalf("Failed to initialize core: %v", err)
 	}
 	slog.Info("Finish initial configuration...")
 
-	engine := gin.Default()
+	engine := gin.New()
 	// 注册中间件
-	middleHelper.RegisterMiddleWare(engine)
+	middleHelper.RegisterMiddleWare(engine, verifier)
 
 	// 构建路由
 	router.BuildRouter(engine, util.Db.DbsGormDb)

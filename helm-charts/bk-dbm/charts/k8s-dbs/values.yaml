@@ -41,6 +41,10 @@ containerPorts:
 
 # @section dbs 服务配置
 server:
+  apigw:
+    # @param 网关 JWT 验签公钥；RSA 公钥 PEM 的标准 Base64 编码
+    # CI 渲染可留空；实际部署必须配置，缺失或无效时服务启动失败
+    jwtPubKeyB64: ""
   clbApiConfig:
     clbApiURL: ""          # clb 服务调用地址
     username: ""           # 管理人员

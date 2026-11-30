@@ -22,7 +22,11 @@ package middleware
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	commutil "k8s-dbs/common/util"
@@ -35,8 +39,10 @@ import (
 
 // IgnorePaths 忽略日志上报的 API 路径
 var IgnorePaths = map[string]bool{
-	"/metrics":       true,
-	"/common/health": true,
+	"/metrics":              true,
+	"/common/health":        true,
+	"/v4/dbs/metrics":       true,
+	"/v4/dbs/common/health": true,
 }
 
 // LogMiddleware 日志中间件
@@ -65,7 +71,7 @@ func LogMiddleware(logger *zap.Logger) gin.HandlerFunc {
 			zap.String("method", c.Request.Method),
 			zap.String("path", c.Request.URL.Path),
 			zap.String("query", commutil.Truncate(c.Request.URL.RawQuery, 1024)),
-			zap.Any("headers", c.Request.Header),
+			zap.Any("headers", redactedHeaders(c.Request.Header)),
 			zap.String("request_body", commutil.Truncate(string(reqBody), 1024)),
 			zap.Int("status", c.Writer.Status()),
 			zap.String("response_body", commutil.Truncate(string(resBody), 1024)),
@@ -75,6 +81,51 @@ func LogMiddleware(logger *zap.Logger) gin.HandlerFunc {
 			zap.String("user_agent", c.Request.UserAgent()),
 			zap.Int64("latency_ms", commutil.GetLatencyMs(start)),
 		)
+	}
+}
+
+func redactedHeaders(headers http.Header) http.Header {
+	redacted := headers.Clone()
+	for name := range redacted {
+		switch strings.ToLower(name) {
+		case "x-bkapi-jwt", "authorization", "x-bkapi-authorization", "cookie", "proxy-authorization":
+			redacted[name] = []string{"[REDACTED]"}
+		}
+	}
+	return redacted
+}
+
+// AccessLogMiddleware 记录通用请求结果，不输出原始请求、查询参数或认证凭证。
+func AccessLogMiddleware(logger *zap.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		logger.Info("HTTP request",
+			zap.String("method", c.Request.Method),
+			zap.String("route", c.FullPath()),
+			zap.Int("status", c.Writer.Status()),
+			zap.Duration("latency", time.Since(start)))
+	}
+}
+
+// SafeRecoveryMiddleware 恢复异常但不转储请求头或可能携带凭证的 panic 值。
+func SafeRecoveryMiddleware(logger *zap.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				logger.Error("HTTP handler panic",
+					zap.String("route", c.FullPath()),
+					zap.String("panic_type", fmt.Sprintf("%T", recovered)),
+					zap.ByteString("stack", debug.Stack()))
+				c.Abort()
+				if !c.Writer.Written() {
+					c.JSON(http.StatusInternalServerError, &commapi.Response{
+						Code: http.StatusInternalServerError, Message: "internal server error",
+					})
+				}
+			}
+		}()
+		c.Next()
 	}
 }
 

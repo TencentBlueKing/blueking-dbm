@@ -2,7 +2,10 @@
 package middleware
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 
 	"k8s-dbs/common/api"
 	"k8s-dbs/common/constant"
@@ -47,6 +49,11 @@ func apiAuthMiddlewareWithDeps(checker iamChecker, resolver ClusterTypeResolver)
 			return
 		}
 
+		if _, authenticated := GetGatewayIdentity(c); !authenticated {
+			api.AuthenticationRequiredResponse(c)
+			return
+		}
+
 		reqBody := ParseReqBody(c)
 		if len(reqBody) == 0 {
 			api.ErrorResponse(c, apierrors.NewK8sDbsError(
@@ -55,20 +62,10 @@ func apiAuthMiddlewareWithDeps(checker iamChecker, resolver ClusterTypeResolver)
 			return
 		}
 
-		// 使用 gjson 验证 JSON 格式并按需提取字段，不再全量反序列化
-		if !gjson.ValidBytes(reqBody) {
-			slog.Warn("failed to parse request body: invalid JSON")
-			api.ErrorResponse(c, apierrors.NewK8sDbsError(
-				apierrors.ParameterInvalidError, fmt.Errorf("request body格式错误")))
-			c.Abort()
-			return
-		}
-
-		userName := gjson.GetBytes(reqBody, "bk_username").String()
-		if userName == "" {
-			slog.Warn("bk_username 缺失，拒绝请求", "api", apiName)
-			api.ErrorResponse(c, apierrors.NewK8sDbsError(
-				apierrors.ParameterInvalidError, fmt.Errorf("bk_username 不能为空")))
+		// 网关限制可调用应用；操作用户由已认证应用通过正文传入，仍须接受 IAM 授权。
+		userName, err := parseBodyUsername(reqBody)
+		if err != nil {
+			api.ErrorResponse(c, apierrors.NewK8sDbsError(apierrors.ParameterInvalidError, err))
 			c.Abort()
 			return
 		}
@@ -95,6 +92,48 @@ func apiAuthMiddlewareWithDeps(checker iamChecker, resolver ClusterTypeResolver)
 		}
 		c.Next()
 	}
+}
+
+// parseBodyUsername 拒绝歧义字段，避免身份检查与后续 JSON 绑定使用不同值。
+func parseBodyUsername(body []byte) (string, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') {
+		return "", fmt.Errorf("request body格式错误")
+	}
+	seen := make(map[string]bool)
+	var username string
+	for decoder.More() {
+		token, err = decoder.Token()
+		if err != nil {
+			return "", fmt.Errorf("request body格式错误")
+		}
+		key, ok := token.(string)
+		if !ok || seen[key] {
+			return "", fmt.Errorf("request body含重复或非法字段")
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return "", fmt.Errorf("request body格式错误")
+		}
+		if strings.EqualFold(key, "bk_username") {
+			if key != "bk_username" || bytes.Equal(value, []byte("null")) || json.Unmarshal(value, &username) != nil {
+				return "", fmt.Errorf("bk_username 必须是无歧义的字符串字段")
+			}
+		}
+	}
+	if token, err = decoder.Token(); err != nil || token != json.Delim('}') {
+		return "", fmt.Errorf("request body格式错误")
+	}
+	var extra json.RawMessage
+	if decoder.Decode(&extra) != io.EOF {
+		return "", fmt.Errorf("request body格式错误")
+	}
+	if strings.TrimSpace(username) == "" {
+		return "", fmt.Errorf("bk_username 不能为空")
+	}
+	return username, nil
 }
 
 // checkIAMPermission 调用 DBM SaaS 的 simple_check_allowed 做鉴权。
