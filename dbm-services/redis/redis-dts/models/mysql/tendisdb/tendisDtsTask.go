@@ -252,6 +252,7 @@ func GetLast30DaysToExecuteTasks(
 		subURL = constvar.DbmDtsLast30DaysToExecuteTasksURL
 	}
 	param := dtsLast30DaysToExecuteTasksReq{
+		BkCloudID: bkCloudID,
 		DtsServer: dtsServer,
 		DbType:    dbType,
 		TaskType:  taskType,

@@ -151,6 +151,7 @@ func LightningLast30DaysToExecuteTasks(
 		subURL = constvar.DbmLightningLast30DaysToExecuteTasksURL
 	}
 	param := lightningLast30DaysToExecTasksReq{
+		BkCloudID: bkCloudID,
 		DtsServer: dtsServer,
 		TaskType:  taskType,
 		Status:    status,
