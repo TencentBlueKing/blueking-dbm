@@ -270,6 +270,45 @@ func (c *Client) UpdateInstanceStatus(bkCloudId int, ip string, port int, status
 	return c.UpdateBatchInstancesStatus(bkCloudId, []InstWithinCloud{{IP: ip, Port: port}}, status)
 }
 
+// SetMachinesUnavailable marks every storage and proxy instance on the given machines unavailable.
+// ips matches the API iplist and may contain more than one machine.
+func (c *Client) SetMachinesUnavailable(bkCloudId int, ips []string) error {
+	if len(ips) == 0 {
+		return nil
+	}
+
+	req := SetMachinesUnavailableRequest{
+		BkCloudID:    bkCloudId,
+		DbCloudToken: config.Cfg.Workflow.DbmApiSetMachinesUnavailable.Token,
+		IPList:       ips,
+	}
+
+	logger.Debug("set machines unavailable request, bk_cloud_id: %d, ip_count: %d", bkCloudId, len(ips))
+
+	response, err := c.SendRequest(config.Cfg.Workflow.DbmApiSetMachinesUnavailable.Api, hanet.HttpMethodPost,
+		req, config.Cfg.Workflow.DbmApiSetMachinesUnavailable.Timeout)
+	if err != nil {
+		logger.Error("failed to set machines unavailable, errmsg: %s", err.Error())
+		return err
+	}
+
+	logger.Debug("set machines unavailable response, bk_cloud_id: %d, ip_count: %d, resp_len: %d",
+		bkCloudId, len(ips), len(response))
+
+	resp := &SetMachinesUnavailableResponse{}
+	if err := json.Unmarshal(response, resp); err != nil {
+		return gerrors.Newf(gerrors.InvalidJson,
+			"failed to unmarshal set machines unavailable response, errmsg: %s", err.Error())
+	}
+
+	if !resp.Result {
+		return gerrors.Newf(gerrors.Failure, "failed to set machines unavailable, ip_count: %d, errmsg: %s",
+			len(ips), resp.Message)
+	}
+
+	return nil
+}
+
 // DeleteFromDomain removes an instance from the specified domain
 func (c *Client) DeleteFromDomain(bkCloudId int, domainName string, instance string, app string) error {
 	req := DomainDeleteRequest{

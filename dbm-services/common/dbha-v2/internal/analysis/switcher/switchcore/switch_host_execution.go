@@ -81,8 +81,9 @@ func checkStatusForHostSwitch(ctx context.Context, swInstMap map[MetadataKey]Swi
 	return failedInsts
 }
 
-// setStatusForHostSwitch marks all instances on the same host as unavailable with a single
-// batch DBM API call, instead of one API call per instance.
+// setStatusForHostSwitch marks all instances on the same host as unavailable by sending
+// every ip:port through update_status. Retired because that per-instance update is
+// inefficient for a whole-machine switch. Kept for reference.
 func setStatusForHostSwitch(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance) error {
 	if len(swInstMap) == 0 {
 		return nil
@@ -105,6 +106,45 @@ func setStatusForHostSwitch(ctx context.Context, swInstMap map[MetadataKey]Switc
 	dbmClient := &dbm.Client{}
 	if err := dbmClient.UpdateBatchInstancesStatus(bkCloudID, insts, dbm.Unavailable); err != nil {
 		retErr := gerrors.Newf(gerrors.Failure, "failed to set instances unavailable in batch: %s", err.Error())
+		for _, ins := range swInstMap {
+			ins.ReportLogf(switchlogger.SwitchError, "%s", retErr.Error())
+		}
+		return retErr
+	}
+
+	for _, ins := range swInstMap {
+		ins.ReportLogf(switchlogger.SwitchInfo, "successfully set instance unavailable")
+	}
+
+	return nil
+}
+
+// setMachineUnavailableForHostSwitch marks every instance on ip unavailable.
+// A host switch names one machine. The DBM client takes an IP slice, matching set_machines_unavailable.
+func setMachineUnavailableForHostSwitch(ctx context.Context, ip string,
+	swInstMap map[MetadataKey]SwitchableInstance) error {
+	if len(swInstMap) == 0 {
+		return nil
+	}
+	if ip == "" {
+		return gerrors.Newf(gerrors.Failure, "host ip is empty")
+	}
+
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+
+	var bkCloudID int
+	for _, ins := range swInstMap {
+		bkCloudID = ins.GetBkCloudID()
+		break
+	}
+
+	dbmClient := &dbm.Client{}
+	if err := dbmClient.SetMachinesUnavailable(bkCloudID, []string{ip}); err != nil {
+		retErr := gerrors.Newf(gerrors.Failure, "failed to set machine unavailable, ip: %s, error: %s", ip, err.Error())
 		for _, ins := range swInstMap {
 			ins.ReportLogf(switchlogger.SwitchError, "%s", retErr.Error())
 		}
@@ -399,8 +439,13 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 		return false, errMap
 	}
 
-	// Step 2: set all instances unavailable with a single batch DBM API call.
-	if err := setStatusForHostSwitch(ctx, swInstMap); err != nil {
+	// Step 2: mark every instance on this machine unavailable.
+	var hostIP string
+	for _, ins := range swInstMap {
+		hostIP = ins.GetIP()
+		break
+	}
+	if err := setMachineUnavailableForHostSwitch(ctx, hostIP, swInstMap); err != nil {
 		for instKey := range swInstMap {
 			errMap[instKey] = err
 		}
