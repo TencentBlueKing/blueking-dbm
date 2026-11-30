@@ -77,8 +77,14 @@ type GoMySQLBinlogUtil struct {
 
 // HasObjectFilter 是否指定了库表级别的过滤条件
 func (b *GoMySQLBinlogUtil) HasObjectFilter() bool {
-	return len(b.Databases) > 0 || len(b.Tables) > 0 ||
-		len(b.ExcludeDatabases) > 0 || len(b.ExcludeTables) > 0 || b.RowsFilter != ""
+	if len(b.ExcludeDatabases) > 0 || len(b.ExcludeTables) > 0 || b.RowsFilter != "" {
+		return true
+	}
+	if (len(b.Databases) == 1 && b.Databases[0] == "*") && (len(b.Tables) == 1 && b.Tables[0] == "*") {
+		// recover all objects for binlog
+		return false
+	}
+	return true
 }
 
 // BuildArgs 每次 Parse 之前都要调用BuildArgs，因为 StartPos,StopPos 是跟 binlog 文件关联的

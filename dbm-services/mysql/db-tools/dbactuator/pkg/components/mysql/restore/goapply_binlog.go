@@ -118,8 +118,10 @@ type GoApplyBinlog struct {
 	tools.ToolSet
 
 	// /WorkDir/WorkID/
-	taskDir         string
-	dbWorker        *native.DbWorker // TgtInstance
+	taskDir  string
+	dbWorker *native.DbWorker // TgtInstance
+	// mysqlClientBin 根据 mysql server 版本选出的 mysql 客户端路径，见 pickMysqlToolsByServerVersion
+	mysqlClientBin  string
 	mysqlCli        string
 	importScript    string
 	parseScript     string
@@ -282,7 +284,7 @@ exit $retcode
 			"dbUser":          r.TgtInstance.User,
 			"dbPass":          r.TgtInstance.Pwd,
 			"mysqlOpt":        "--max-allowed-packet=1073741824",
-			"mysqlCmd":        r.ToolSet.MustGet(tools.ToolMysqlclient),
+			"mysqlCmd":        r.mysqlClientBin,
 			"dirBinlogParsed": dirBinlogParsed,
 			"sqlFiles":        strings.Join(r.BinlogFiles, " "),
 			"taskDir":         r.taskDir,
@@ -305,6 +307,9 @@ func (r *GoApplyBinlog) Init() error {
 	if err = r.ToolSet.Merge(toolset); err != nil {
 		return err
 	}
+	// 根据 mysql server 版本，选择 mysql 客户端(binlog 解析用 gomysqlbinlog，不受版本影响)
+	r.mysqlClientBin, _ = pickMysqlToolsByServerVersion(
+		getMysqlServerVersion(r.dbWorker, &r.TgtInstance))
 
 	if r.BinlogOpt.Flashback {
 		if r.SourceBinlogFormat != "ROW" {
@@ -367,7 +372,7 @@ func (r *GoApplyBinlog) Init() error {
 		if err != nil {
 			return errors.Wrap(err, "目标实例连接失败")
 		}
-		if ret, err := r.TgtInstance.MySQLClientExec(r.ToolSet.MustGet(tools.ToolMysqlclient), "select 1"); err != nil {
+		if ret, err := r.TgtInstance.MySQLClientExec(r.mysqlClientBin, "select 1"); err != nil {
 			return err
 		} else if strings.Contains(ret, "ERROR ") {
 			logger.Error("MySQLClientExec failed: %w %s", ret, err)
@@ -413,21 +418,10 @@ func (r *GoApplyBinlog) buildMysqlCliOptions() error {
 		r.TgtInstance.Options += fmt.Sprintf(" --max-allowed-packet=%d", mysqlOpt.MaxAllowedPacket)
 	}
 
-	var mysqlClient string
-	if mysqlClient80, err := r.ToolSet.Get(tools.ToolMysqlclient80); err == nil {
-		// 需要确认 dba-toolkit 下的 mysql 8.0 客户端可以用
-		if err = mysqlcomm.MysqlCliHasOption(mysqlClient80, "--help"); err == nil {
-			mysqlClient = mysqlClient80
-		} else {
-			logger.Info("try use mysql client 8.0 got error:", err.Error())
-		}
-	}
-	if mysqlClient == "" {
-		mysqlClient = r.ToolSet.MustGet(tools.ToolMysqlclient)
-		logger.Info("fallback to system mysql client: %s", mysqlClient)
-	}
-	// mysqlOpt.BinaryMode &&
+	// mysql client 已在 Init 里根据 mysql server 版本选择好
+	mysqlClient := r.mysqlClientBin
 	// mysql 8.0 客户端 在 --binary-mode 下执行 DELIMITER 会报错，所以 8.0 客户端不加 --binary-mode
+	// 注意这里看的是 mysql client 版本
 	cliVersion, err := mysqlcomm.MysqlCliVersion(mysqlClient)
 	if err != nil {
 		logger.Warn("get mysql client version failed: %s", err.Error())
@@ -473,6 +467,98 @@ func isMatchAllObjects(objects []string) bool {
 	return len(objects) == 0 || (len(objects) == 1 && objects[0] == "*")
 }
 
+// mergeObjectFilter 把调用方 binlog_opt 指定的库表过滤条件与全备 index 里的过滤条件合并：
+//   - databases/tables 表示"要应用哪些对象"，取交集。binlog 只会应用全备已经包含的对象，
+//     应用超出全备范围的对象没有基础数据，因此两边的范围取交集才安全；
+//   - exclude_databases/exclude_tables 表示"要排除哪些对象"，取并集。任意一方排除的对象都不应被应用。
+//
+// 合并后如果交集为空，说明调用方指定的对象与全备范围完全不重合，直接报错而不是悄悄应用 0 条数据
+func (r *GoApplyBinlog) mergeObjectFilter(objectFilter *backupObjectFilter) error {
+	databases, err := mergeIncludeFilter("databases", r.BinlogOpt.Databases, objectFilter.Databases)
+	if err != nil {
+		return err
+	}
+	tables, err := mergeIncludeFilter("tables", r.BinlogOpt.Tables, objectFilter.Tables)
+	if err != nil {
+		return err
+	}
+	r.BinlogOpt.Databases = databases
+	r.BinlogOpt.Tables = tables
+	r.BinlogOpt.ExcludeDatabases = lo.Uniq(append(r.BinlogOpt.ExcludeDatabases, objectFilter.ExcludeDatabases...))
+	r.BinlogOpt.ExcludeTables = lo.Uniq(append(r.BinlogOpt.ExcludeTables, objectFilter.ExcludeTables...))
+	return nil
+}
+
+// mergeIncludeFilter 合并两边的正向过滤条件(databases 或者 tables)，取交集。
+// 任意一边为空或者 ["*"] 表示全部，此时取另一边的条件。
+// gomysqlbinlog 的模式匹配只支持 % 和单独的 *，没法表达两个模式的 AND，
+// 所以交集按覆盖关系计算：保留被对方模式覆盖的那个更具体的条件
+func mergeIncludeFilter(name string, callerObjects, backupObjects []string) ([]string, error) {
+	if isMatchAllObjects(backupObjects) {
+		return callerObjects, nil
+	}
+	if isMatchAllObjects(callerObjects) {
+		return backupObjects, nil
+	}
+	var merged []string
+	// 调用方的条件被备份条件覆盖(调用方更具体，或者完全相同)
+	for _, item := range callerObjects {
+		if objectCoveredBy(backupObjects, item) {
+			merged = append(merged, item)
+		}
+	}
+	// 备份的条件被调用方条件覆盖(备份更具体)
+	for _, item := range backupObjects {
+		if objectCoveredBy(callerObjects, item) && !objectCoveredBy(merged, item) {
+			merged = append(merged, item)
+		}
+	}
+	merged = lo.Uniq(merged)
+	if len(merged) == 0 {
+		return nil, errors.Errorf(
+			"%s filter conflict: binlog_opt=%v has no overlap with backup index %s=%v, "+
+				"please specify exact %s names contained in the backup",
+			name, callerObjects, name, backupObjects, name)
+	}
+	return merged, nil
+}
+
+// objectCoveredBy item 是否被 patterns 里的某个模式覆盖。覆盖是指两者指向同一批对象，
+// 或者 patterns 里的模式范围更大(比如 db% 覆盖 db1)。* 单独使用表示覆盖全部。
+// patterns 为空时不覆盖任何对象
+func objectCoveredBy(patterns []string, item string) bool {
+	if len(patterns) == 1 && patterns[0] == "*" {
+		return true
+	}
+	for _, pattern := range patterns {
+		if pattern == item || patternMatchObject(pattern, item) {
+			return true
+		}
+	}
+	return false
+}
+
+// patternMatchObject gomysqlbinlog 的库表模式匹配：% 和 * 匹配任意字符，其它字符按字面量匹配
+func patternMatchObject(pattern, object string) bool {
+	var sb strings.Builder
+	sb.WriteString("^")
+	for _, c := range pattern {
+		switch c {
+		case '%', '*':
+			sb.WriteString(".*")
+		default:
+			sb.WriteString(regexp.QuoteMeta(string(c)))
+		}
+	}
+	sb.WriteString("$")
+	matched, err := regexp.MatchString(sb.String(), object)
+	if err != nil {
+		logger.Warn("invalid object pattern %s: %s", pattern, err.Error())
+		return false
+	}
+	return matched
+}
+
 // loadBackupObjectFilter 从全备 .index 文件解析出库表级过滤条件
 // 返回 nil 表示全库全表备份(或者 backup_filter 是旧的 regex 格式)，binlog 应用不需要过滤。
 // 传了 backup_index_file 却读取/解析失败时必须报错：此时无法判断全备是否只备份了部分库表，
@@ -516,6 +602,7 @@ func (r *GoApplyBinlog) loadBackupObjectFilter() (*backupObjectFilter, error) {
 
 // buildFilterFromBackupIndex 从全备 index 文件里读取备份的库表过滤条件
 // 如果全备只备份了部分库表，则 binlog 应用也需要按相同条件过滤。
+// 如果调用方(binlog_opt)也指定了过滤条件，两者取交集/并集合并，见 mergeObjectFilter。
 // 最后根据最终的过滤条件推导 enableObjectFilter，调用方无需传入
 func (r *GoApplyBinlog) buildFilterFromBackupIndex() error {
 	objectFilter, err := r.loadBackupObjectFilter()
@@ -524,17 +611,9 @@ func (r *GoApplyBinlog) buildFilterFromBackupIndex() error {
 	}
 	if objectFilter == nil {
 		// 全库全表备份，或者调用方没有提供 index
-	} else if r.BinlogOpt.HasObjectFilter() {
-		logger.Warn("binlog_opt object filter is given, ignore filter from backup index %s", r.BackupIndexFile)
+	} else if err = r.mergeObjectFilter(objectFilter); err != nil {
+		return err
 	} else {
-		if !isMatchAllObjects(objectFilter.Databases) {
-			r.BinlogOpt.Databases = objectFilter.Databases
-		}
-		if !isMatchAllObjects(objectFilter.Tables) {
-			r.BinlogOpt.Tables = objectFilter.Tables
-		}
-		r.BinlogOpt.ExcludeDatabases = objectFilter.ExcludeDatabases
-		r.BinlogOpt.ExcludeTables = objectFilter.ExcludeTables
 		logger.Info("binlog apply with --databases=%v --exclude-databases=%v --tables=%v --exclude-tables=%v"+
 			" from backup index %s", r.BinlogOpt.Databases, r.BinlogOpt.ExcludeDatabases,
 			r.BinlogOpt.Tables, r.BinlogOpt.ExcludeTables, r.BackupIndexFile)
@@ -856,6 +935,14 @@ func (r *GoApplyBinlog) Start() error {
 		}
 		return r.ParseBinlogFiles()
 	} else if !r.BinlogOpt.Flashback { // 正向解析
+		// server 端的 max_allowed_packet 也要够大，调用 defer 来设置回去
+		recoverPacket, err := setGlobalMaxAllowedPacket(r.dbWorker, r.MySQLClientOpt.maxAllowedPacket())
+		if err != nil {
+			return err
+		}
+		if recoverPacket != nil {
+			defer recoverPacket()
+		}
 		if r.BinlogOpt.Idempotent {
 			// 这个要在主函数运行，调用 defer 来设置回去
 			newValue := "IDEMPOTENT"
@@ -925,6 +1012,14 @@ func (r *GoApplyBinlog) Import() error {
 
 // BinlogImport run import_binlog.sh
 func BinlogImport(taskDir, scriptName string, dbWorker *native.DbWorker) error {
+	// server 端的 max_allowed_packet 也要够大，调用 defer 来设置回去
+	recoverPacket, err := setGlobalMaxAllowedPacket(dbWorker, maxAllowedPacketBinlogApply)
+	if err != nil {
+		return err
+	}
+	if recoverPacket != nil {
+		defer recoverPacket()
+	}
 	newValue := "IDEMPOTENT"
 	originValue, err := dbWorker.SetSingleGlobalVarAndReturnOrigin("slave_exec_mode", newValue)
 	if err != nil {

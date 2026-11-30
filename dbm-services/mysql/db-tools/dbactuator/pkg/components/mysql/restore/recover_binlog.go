@@ -110,8 +110,11 @@ type RecoverBinlog struct {
 	tools.ToolSet
 
 	// /WorkDir/WorkID/
-	taskDir         string
-	dbWorker        *native.DbWorker // TgtInstance
+	taskDir  string
+	dbWorker *native.DbWorker // TgtInstance
+	// mysqlClientBin, mysqlbinlogBin 根据 mysql server 版本选出的工具路径，见 pickMysqlToolsByServerVersion
+	mysqlClientBin  string
+	mysqlbinlogBin  string
 	binlogCli       string
 	mysqlCli        string
 	filterOpts      string
@@ -120,13 +123,43 @@ type RecoverBinlog struct {
 	binlogParsedDir string
 	logDir          string
 	// tools           tools.ToolSet
+	useBinlogSplitter bool
 }
 
 const (
 	dirBinlogParsed = "binlog_parsed"
 	importScript    = "import_binlog.sh"
 	parseScript     = "parse_binlog.sh"
+	// binlogSplitterSize binlogsplitter 拆分大事务的阈值
+	binlogSplitterSize = "16m"
 )
+
+// initBinlogSplitter 检查 binlogsplitter 是否可用，可用则在导入 binlog 时启用它。
+// mysqlbinlog 输出直接管道给 mysql 客户端时，源端的大事务(或大行)会被当成一个超大语句块发送，
+// 可能报 `Out of memory (Needed xxx bytes)` 或 `Got a packet bigger than 'max_allowed_packet' bytes`。
+// 在中间加一层 binlogsplitter，把大事务按大小拆分成多个小事务提交，可以规避这类报错
+func (r *RecoverBinlog) initBinlogSplitter() {
+	// 只解析不导入时没有管道给 mysql，不需要 splitter
+	if r.ParseOnly || r.RecoverOpt.Flashback {
+		return
+	}
+	toolset, err := tools.NewToolSetWithPick(tools.ToolBinlogSplitter)
+	if err != nil {
+		logger.Warn("binlogsplitter is not available, import binlog without it: %s", err.Error())
+		return
+	}
+	_ = r.ToolSet.Set(tools.ToolBinlogSplitter, toolset.MustGet(tools.ToolBinlogSplitter))
+	r.useBinlogSplitter = true
+	logger.Info("use binlogsplitter to split big transaction when import binlog")
+}
+
+// splitterCli mysqlbinlog 与 mysql 客户端之间的管道命令，没有启用 binlogsplitter 时返回空串
+func (r *RecoverBinlog) splitterCli() string {
+	if !r.useBinlogSplitter {
+		return ""
+	}
+	return fmt.Sprintf("| %s -s %s -c ", r.ToolSet.MustGet(tools.ToolBinlogSplitter), binlogSplitterSize)
+}
 
 // MySQLClientOpt TODO
 type MySQLClientOpt struct {
@@ -261,7 +294,7 @@ exit $retcode
 			"dbUser":          r.TgtInstance.User,
 			"dbPass":          r.TgtInstance.Pwd,
 			"mysqlOpt":        "--max-allowed-packet=1073741824",
-			"mysqlCmd":        r.ToolSet.MustGet(tools.ToolMysqlclient),
+			"mysqlCmd":        r.mysqlClientBin,
 			"dirBinlogParsed": dirBinlogParsed,
 			"sqlFiles":        strings.Join(r.BinlogFiles, " "),
 		}
@@ -283,6 +316,10 @@ func (r *RecoverBinlog) Init() error {
 	if err = r.ToolSet.Merge(toolset); err != nil {
 		return err
 	}
+	r.initBinlogSplitter()
+	// 根据 mysql server 版本，选择 mysql、mysqlbinlog 工具
+	r.mysqlClientBin, r.mysqlbinlogBin = pickMysqlToolsByServerVersion(
+		getMysqlServerVersion(r.dbWorker, &r.TgtInstance))
 
 	// 校验全备的库过滤条件，有库过滤时不允许用 mysqlbinlog 前滚
 	if err = r.buildFilterFromBackupIndex(); err != nil {
@@ -296,7 +333,7 @@ func (r *RecoverBinlog) Init() error {
 	}
 	// quick_mode=true 需要 mysqlbinlog 支持 --databases --tables 等选项
 	if r.QuickMode && !r.RecoverOpt.Flashback {
-		mysqlbinlogCli := r.ToolSet.MustGet(tools.ToolMysqlbinlog)
+		mysqlbinlogCli := r.mysqlbinlogBin
 		checkMysqlbinlog := fmt.Sprintf(`%s --help |grep "\-\-tables="`, mysqlbinlogCli)
 		if _, err := mysqlutil.ExecCommandMySQLShell(checkMysqlbinlog); err != nil {
 			r.QuickMode = false
@@ -345,7 +382,7 @@ func (r *RecoverBinlog) Init() error {
 		if err != nil {
 			return errors.Wrap(err, "目标实例连接失败")
 		}
-		if ret, err := r.TgtInstance.MySQLClientExec(r.ToolSet.MustGet(tools.ToolMysqlclient), "select 1"); err != nil {
+		if ret, err := r.TgtInstance.MySQLClientExec(r.mysqlClientBin, "select 1"); err != nil {
 			return err
 		} else if strings.Contains(ret, "ERROR ") {
 			logger.Error("MySQLClientExec failed: %w %s", ret, err)
@@ -377,6 +414,73 @@ func (r *RecoverBinlog) Init() error {
 	return nil
 }
 
+// pickMysqlToolsByServerVersion 根据 mysql server 版本，返回要使用的 mysql、mysqlbinlog 路径。
+// 系统自带的 /usr/local/mysql/bin/{mysql,mysqlbinlog} 与 mysqld 同版本，低版本有 bug(比如 5.5 的 mysqlbinlog)；
+// dba-toolkit 下的 mysql、mysqlbinlog 是基于 5.7 的增强修复版本，不能用于 8.0。所以：
+//   - server >= 8.0：返回系统自带的 /usr/local/mysql/bin/ 下的工具
+//   - server <= 5.7(或版本获取失败)：返回 dba-toolkit 下的工具，不可用时回退到系统自带
+func pickMysqlToolsByServerVersion(serverVersion string) (mysqlClient, mysqlbinlog string) {
+	sysMysqlClient := tools.GetDefaultPath(tools.ToolMysqlclient)
+	sysMysqlbinlog := tools.GetDefaultPath(tools.ToolMysqlbinlog)
+	if serverVersion == "" {
+		logger.Warn("unknown mysql server version, use system tools %s, %s", sysMysqlClient, sysMysqlbinlog)
+		return sysMysqlClient, sysMysqlbinlog
+	} else if cmutil.MySQLVersionParse(serverVersion) >= cmutil.MySQLVersionParse("8.0.0") {
+		logger.Info("mysql server version %s >= 8.0, use system tools %s, %s",
+			serverVersion, sysMysqlClient, sysMysqlbinlog)
+		return sysMysqlClient, sysMysqlbinlog
+	}
+	mysqlClient = pickToolkitToolOrFallback(tools.ToolMysqlclient57, sysMysqlClient)
+	mysqlbinlog = pickToolkitToolOrFallback(tools.ToolMysqlbinlog57, sysMysqlbinlog)
+	logger.Info("mysql server version [%s] <= 5.7, use tools %s, %s", serverVersion, mysqlClient, mysqlbinlog)
+	return mysqlClient, mysqlbinlog
+}
+
+// pickToolkitToolOrFallback dba-toolkit 下的工具存在且可执行时返回它，否则返回 fallbackPath
+func pickToolkitToolOrFallback(toolkitTool tools.ExternalTool, fallbackPath string) string {
+	toolkitPath := tools.GetDefaultPath(toolkitTool)
+	if toolkitPath == "" {
+		logger.Warn("tool %s has no registered path, fallback to %s", toolkitTool, fallbackPath)
+		return fallbackPath
+	} else if !osutil.FileExist(toolkitPath) {
+		logger.Warn("%s not found, fallback to %s", toolkitPath, fallbackPath)
+		return fallbackPath
+	}
+	// mysql、mysqlbinlog 都支持 --help，用它确认工具可以正常执行(担心与 os 版本 so 不兼容等问题)
+	if err := mysqlcomm.MysqlCliHasOption(toolkitPath, "--help"); err != nil {
+		logger.Warn("cannot run %s, fallback to %s: %s", toolkitPath, fallbackPath, err.Error())
+		return fallbackPath
+	}
+	return toolkitPath
+}
+
+// getMysqlServerVersion 获取目标实例的 mysql server 版本，获取失败返回空
+// 实例连不上时，用系统自带 mysql client 的版本代替(/usr/local/mysql 下的客户端与 mysqld 是同一个安装包)
+func getMysqlServerVersion(dbWorker *native.DbWorker, tgtInstance *native.InsObject) string {
+	if dbWorker == nil {
+		if conn, err := tgtInstance.Conn(); err != nil {
+			logger.Warn("connect target instance to get mysql version failed: %s", err.Error())
+		} else {
+			defer conn.Stop()
+			dbWorker = conn
+		}
+	}
+	if dbWorker != nil {
+		if serverVersion, err := dbWorker.SelectVersion(); err != nil {
+			logger.Warn("get mysql server version failed: %s", err.Error())
+		} else {
+			return serverVersion
+		}
+	}
+	sysMysqlCli := tools.GetDefaultPath(tools.ToolMysqlclient)
+	if cliVersion, err := mysqlcomm.MysqlCliVersion(sysMysqlCli); err != nil {
+		logger.Warn("get mysql version from %s failed: %s", sysMysqlCli, err.Error())
+	} else {
+		return cliVersion
+	}
+	return ""
+}
+
 func (r *RecoverBinlog) buildMysqlOptions() error {
 	b := r.RecoverOpt
 	mysqlOpt := r.RecoverOpt.MySQLClientOpt
@@ -394,21 +498,10 @@ func (r *RecoverBinlog) buildMysqlOptions() error {
 		r.TgtInstance.Options += fmt.Sprintf(" --max-allowed-packet=%d", mysqlOpt.MaxAllowedPacket)
 	}
 
-	var mysqlClient string
-	if mysqlClient80, err := r.ToolSet.Get(tools.ToolMysqlclient80); err == nil {
-		// 需要确认 dba-toolkit 下的 mysql 8.0 客户端可以用
-		if err = mysqlcomm.MysqlCliHasOption(mysqlClient80, "--help"); err == nil {
-			mysqlClient = mysqlClient80
-		} else {
-			logger.Info("try use mysql client 8.0 got error:", err.Error())
-		}
-	}
-	if mysqlClient == "" {
-		mysqlClient = r.ToolSet.MustGet(tools.ToolMysqlclient)
-		logger.Info("fallback to system mysql client: %s", mysqlClient)
-	}
-	// mysqlOpt.BinaryMode &&
+	// mysql client 已在 Init 里根据 mysql server 版本选择好
+	mysqlClient := r.mysqlClientBin
 	// mysql 8.0 客户端 在 --binary-mode 下执行 DELIMITER 会报错，所以 8.0 客户端不加 --binary-mode
+	// 注意这里看的是 mysql client 版本
 	cliVersion, err := mysqlcomm.MysqlCliVersion(mysqlClient)
 	if err != nil {
 		logger.Warn("get mysql client version failed: %s", err.Error())
@@ -472,7 +565,8 @@ func (r *RecoverBinlog) buildBinlogOptions() error {
 	if r.RecoverOpt.Flashback {
 		binlogTool = r.ToolSet.MustGet(tools.ToolMysqlbinlogRollback)
 	} else {
-		binlogTool = r.ToolSet.MustGet(tools.ToolMysqlbinlog)
+		// mysqlbinlog 已在 Init 里根据 mysql server 版本选择好
+		binlogTool = r.mysqlbinlogBin
 	}
 	if *b.SkipGtids && mysqlcomm.MysqlbinlogHasOpt(binlogTool, "--skip-gtids") == nil {
 		b.options += fmt.Sprintf(" --skip-gtids")
@@ -551,31 +645,18 @@ func (r *RecoverBinlog) buildFilterOpts(simpleFilter bool) error {
 	r.filterOpts = ""
 	if b.Flashback {
 		r.filterOpts += " --flashback"
-		if len(b.Databases) > 0 {
-			r.filterOpts += fmt.Sprintf(" --flashback-databases='%s'", strings.Join(b.Databases, ","))
-		}
-		if len(b.Tables) > 0 {
-			r.filterOpts += fmt.Sprintf(" --flashback-tables='%s'", strings.Join(b.Tables, ","))
-		}
-		if len(b.DatabasesIgnore) > 0 {
-			r.filterOpts += fmt.Sprintf(" --flashback-databases-ignore='%s'", strings.Join(b.DatabasesIgnore, ","))
-		}
-		if len(b.TablesIgnore) > 0 {
-			r.filterOpts += fmt.Sprintf(" --flashback-tables-ignore='%s'", strings.Join(b.TablesIgnore, ","))
-		}
-	} else {
-		if len(b.Databases) > 0 {
-			r.filterOpts += fmt.Sprintf(" --databases='%s'", strings.Join(b.Databases, ","))
-		}
-		if len(b.Tables) > 0 {
-			r.filterOpts += fmt.Sprintf(" --tables='%s'", strings.Join(b.Tables, ","))
-		}
-		if len(b.DatabasesIgnore) > 0 {
-			r.filterOpts += fmt.Sprintf(" --databases-ignore='%s'", strings.Join(b.DatabasesIgnore, ","))
-		}
-		if len(b.TablesIgnore) > 0 {
-			r.filterOpts += fmt.Sprintf(" --tables-ignore='%s'", strings.Join(b.TablesIgnore, ","))
-		}
+	}
+	if len(b.Databases) > 0 {
+		r.filterOpts += fmt.Sprintf(" --databases='%s'", strings.Join(b.Databases, ","))
+	}
+	if len(b.Tables) > 0 {
+		r.filterOpts += fmt.Sprintf(" --tables='%s'", strings.Join(b.Tables, ","))
+	}
+	if len(b.DatabasesIgnore) > 0 {
+		r.filterOpts += fmt.Sprintf(" --databases-ignore='%s'", strings.Join(b.DatabasesIgnore, ","))
+	}
+	if len(b.TablesIgnore) > 0 {
+		r.filterOpts += fmt.Sprintf(" --tables-ignore='%s'", strings.Join(b.TablesIgnore, ","))
 	}
 
 	if r.filterOpts == "" {
@@ -902,6 +983,46 @@ func (r *RecoverBinlog) checkTimeRange() error {
 	return nil
 }
 
+// maxAllowedPacketBinlogApply 回放 binlog 时 server 端 max_allowed_packet 的目标值 1G
+const maxAllowedPacketBinlogApply = 1073741824
+
+// maxAllowedPacket 返回期望的 max_allowed_packet，没有配置时返回默认值 1G
+func (o *MySQLClientOpt) maxAllowedPacket() int {
+	if o == nil || o.MaxAllowedPacket <= 0 {
+		return maxAllowedPacketBinlogApply
+	}
+	return o.MaxAllowedPacket
+}
+
+// setGlobalMaxAllowedPacket 回放 binlog 前，把 server 端 max_allowed_packet 调大。
+// mysql 客户端侧的 --max-allowed-packet 只约束客户端，server 端太小时，
+// 大事务/大行的 binlog event 会报 ERROR 1153 Got a packet bigger than 'max_allowed_packet' bytes。
+// global 变量只影响新建连接，正好 mysql 客户端是独立进程新连接，所以有效。
+// 当前值已经不小于目标值时不修改。返回恢复原值的函数，不需要恢复时返回 nil
+func setGlobalMaxAllowedPacket(dbWorker *native.DbWorker, newValue int) (func(), error) {
+	const varName = "max_allowed_packet"
+	if newValue <= 0 {
+		newValue = maxAllowedPacketBinlogApply
+	}
+	originValue, err := dbWorker.GetSingleGlobalVar(varName)
+	if err != nil {
+		return nil, errors.Wrapf(err, "get global %s", varName)
+	}
+	if cast.ToInt(originValue) >= newValue {
+		logger.Info("global %s=%s is not less than %d, keep it", varName, originValue, newValue)
+		return nil, nil
+	}
+	if err = dbWorker.SetSingleGlobalVar(varName, cast.ToString(newValue)); err != nil {
+		return nil, errors.Wrapf(err, "set global %s=%d", varName, newValue)
+	}
+	logger.Info("set global %s from %s to %d for binlog apply", varName, originValue, newValue)
+	return func() {
+		if err := dbWorker.SetSingleGlobalVar(varName, originValue); err != nil {
+			logger.Error("fail to set back %s=%s: %s", varName, originValue, err.Error())
+		}
+	}, nil
+}
+
 // Start godoc
 // 一定会解析 binlog
 func (r *RecoverBinlog) Start() error {
@@ -912,6 +1033,14 @@ func (r *RecoverBinlog) Start() error {
 		}
 		return r.ParseBinlogFiles()
 	} else if !r.RecoverOpt.Flashback {
+		// server 端的 max_allowed_packet 也要够大，调用 defer 来设置回去
+		recoverPacket, err := setGlobalMaxAllowedPacket(r.dbWorker, r.RecoverOpt.MySQLClientOpt.maxAllowedPacket())
+		if err != nil {
+			return err
+		}
+		if recoverPacket != nil {
+			defer recoverPacket()
+		}
 		if r.RecoverOpt.IdempotentMode {
 			// 这个要在主函数运行，调用 defer 来设置回去
 			newValue := "IDEMPOTENT"
@@ -933,13 +1062,14 @@ func (r *RecoverBinlog) Start() error {
 			outFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.log", r.WorkID))
 			errFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.err", r.WorkID))
 			cmd := fmt.Sprintf(
-				`cd %s; %s %s | %s >>%s 2>%s`,
-				r.BinlogDir, r.binlogCli, oneFile, r.mysqlCli, outFile, errFile,
+				`cd %s; %s %s %s| %s >>%s 2>%s`,
+				r.BinlogDir, r.binlogCli, oneFile, r.splitterCli(), r.mysqlCli, outFile, errFile,
 			)
 			if i == 0 {
 				cmd = fmt.Sprintf(
-					`cd %s; %s %s %s | %s >>%s 2>%s`,
-					r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, r.mysqlCli, outFile, errFile,
+					`cd %s; %s %s %s %s| %s >>%s 2>%s`,
+					r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, r.splitterCli(),
+					r.mysqlCli, outFile, errFile,
 				)
 			}
 			logger.Info("[%d/%d] command: %s", i+1, fileCount,
@@ -959,6 +1089,14 @@ func (r *RecoverBinlog) Start() error {
 
 // Import import_binlog.sh
 func (r *RecoverBinlog) Import() error {
+	// server 端的 max_allowed_packet 也要够大，调用 defer 来设置回去
+	recoverPacket, err := setGlobalMaxAllowedPacket(r.dbWorker, r.RecoverOpt.MySQLClientOpt.maxAllowedPacket())
+	if err != nil {
+		return err
+	}
+	if recoverPacket != nil {
+		defer recoverPacket()
+	}
 	if r.RecoverOpt.IdempotentMode {
 		// 这个要在主函数运行，调用 defer 来设置回去
 		newValue := "IDEMPOTENT"
@@ -976,7 +1114,7 @@ func (r *RecoverBinlog) Import() error {
 	}
 	script := fmt.Sprintf(`cd %s && %s > import.log 2>import.err`, r.taskDir, r.importScript)
 	logger.Info("run script: %s", script)
-	_, err := osutil.ExecShellCommand(false, script)
+	_, err = osutil.ExecShellCommand(false, script)
 	if err != nil {
 		return errors.Wrap(err, "run import_binlog.sh")
 	}
