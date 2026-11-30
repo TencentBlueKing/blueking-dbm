@@ -26,7 +26,6 @@ import (
 	commconst "k8s-dbs/common/constant"
 	dbsmetrics "k8s-dbs/metric"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -41,15 +40,15 @@ var IgnoreAPINames = map[string]bool{
 // APIMetricsMiddleware 收集 API 请求的指标数据并上报
 func APIMetricsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if isGatewayPublicRequest(c) {
+			c.Next()
+			return
+		}
 		// 记录请求开始时间
 		start := time.Now()
 		basicMetricTags := dbsmetrics.BaseMetricTags{}
 
-		// 设置用户标签
-		if err := setAPISourceTags(c, &basicMetricTags); err != nil {
-			slog.Warn("用户标签设置失败", "error", err.Error())
-			return
-		}
+		setAPISourceTags(c, &basicMetricTags)
 
 		// 劫持 ResponseWriter 以捕获响应内容
 		writer := &DbsResponseWriter{
@@ -147,40 +146,14 @@ func shouldSkipAPI(c *gin.Context) bool {
 	return false
 }
 
-// setAPISourceTags 设置 API Source 标签
-func setAPISourceTags(c *gin.Context, metricTags *dbsmetrics.BaseMetricTags) error {
-	reqBody := ParseReqBody(c)
-	if c.Request.Method == http.MethodGet {
-		metricTags.BkUserName = c.Query("bk_username")
-		metricTags.BkAppCode = c.Query("bk_app_code")
-	} else {
-		var reqMap = make(map[string]any)
-		if err := json.Unmarshal(reqBody, &reqMap); err != nil {
-			slog.Error("请求消息体参数反序列化失败", "reqBody", string(reqBody), "err", err)
-			return err
-		}
-		metricTags.BkUserName = getBkUserName(reqMap)
-		metricTags.BkAppCode = getBkAppCode(reqMap)
+// setAPISourceTags 应用标识来自网关认证，用户名仅表示应用在正文中传入的操作用户。
+func setAPISourceTags(c *gin.Context, metricTags *dbsmetrics.BaseMetricTags) {
+	identity, authenticated := GetGatewayIdentity(c)
+	if !authenticated {
+		return
 	}
-	return nil
-}
-
-// getBkAppCode 获取 appCode
-func getBkAppCode(reqMap map[string]any) (s string) {
-	if bkAppCodeVal, ok := reqMap["bk_app_code"]; ok {
-		if bkAppCodeStr, ok := bkAppCodeVal.(string); ok {
-			return bkAppCodeStr
-		}
+	metricTags.BkAppCode = identity.AppCode
+	if username, err := parseBodyUsername(ParseReqBody(c)); err == nil {
+		metricTags.BkUserName = username
 	}
-	return
-}
-
-// getBkUserName 获取用户名
-func getBkUserName(reqMap map[string]any) (s string) {
-	if bkUserNameVal, ok := reqMap["bk_username"]; ok {
-		if bkUserNameStr, ok := bkUserNameVal.(string); ok {
-			return bkUserNameStr
-		}
-	}
-	return
 }

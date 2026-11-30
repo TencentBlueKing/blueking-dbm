@@ -25,6 +25,8 @@ spec:
             - containerPort: {{ .Values.containerPorts.http }}
               protocol: TCP
           env:
+          - name: K8S_DBS_APIGW_JWT_PUB_KEY_B64
+            value: {{ (.Values.server.apigw | default dict).jwtPubKeyB64 | default "" | trim | quote }}
           - name: LOG_LEVEL
             value: "{{ .Values.server.log.log_level }}"
           - name: LOG_MAX_SIZE_MB
