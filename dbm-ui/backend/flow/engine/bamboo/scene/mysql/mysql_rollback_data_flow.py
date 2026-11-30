@@ -112,7 +112,7 @@ class MySQLRollbackDataFlow(object):
             sub_pipeline = SubBuilder(root_id=self.root_id, data=copy.deepcopy(self.data))
             install_ticket = copy.deepcopy(self.data)
             datetime_str = datetime.strftime(datetime.now(), "%Y%m%d%H%M%S%f")
-            cluster_name = "{}-{}".format(cluster_class.name, datetime_str)
+            cluster_name = "{}-{}".format(cluster_class.name.replace("_", "-"), datetime_str)
             if len(cluster_name) > 48:
                 cluster_name = get_random_string(24)
             master_domain = "tmpdb.{}.dba.db".format(cluster_name)
