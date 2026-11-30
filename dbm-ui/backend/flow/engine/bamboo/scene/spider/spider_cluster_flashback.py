@@ -25,6 +25,8 @@ from backend.db_meta.models import Cluster, StorageInstanceTuple
 from backend.flow.consts import LONG_JOB_TIMEOUT, TruncateDataTypeEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
+from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import DeployPeripheralToolsDepart
+from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.prepare_departs_binary import deploy_binary
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.mysql.filter_database_table_by_flashback_input import (
     FilterDatabaseTableFromFlashbackInputComponent,
@@ -154,6 +156,21 @@ class TenDBClusterFlashbackFlow(object):
                             file_list=GetFileList(db_type=DBType.MySQL).get_db_actuator_package(),
                         )
                     ),
+                )
+
+                on_remote_pipe.add_sub_pipeline(
+                    sub_flow=deploy_binary(
+                        root_id=self.root_id,
+                        data={
+                            **deepcopy(job),
+                            "uid": self.data["uid"],
+                            "created_by": self.data["created_by"],
+                            "bk_biz_id": self.data["bk_biz_id"],
+                        },
+                        bk_cloud_id=cluster_obj.bk_cloud_id,
+                        ips=[ip],
+                        departs=[DeployPeripheralToolsDepart.DBAToolKit],
+                    )
                 )
 
                 port_acts = []

@@ -67,7 +67,10 @@ func MysqlCliHasOption(mysqlCmd string, option string) error {
 }
 
 // MysqlCliVersion 获取 mysql 客户端版本号
-// example: /usr/local/mysql/bin/mysql  Ver 8.0.30-txsql for Linux on x86_64 (20241001) ==> 8.0.30
+// 兼容以下两种输出格式：
+//  1. /usr/local/mysql/bin/mysql  Ver 8.0.30-txsql for Linux on x86_64 (20241001) ==> 8.0.30
+//  2. /home/mysql/dba-toolkit/mysql  Ver 14.14 Distrib 5.7.20, for Linux (x86_64) using 6.2 ==> 5.7.20
+//
 // 解析失败返回空字符串
 func MysqlCliVersion(mysqlCmd string) (string, error) {
 	outStr, errStr, err := cmutil.ExecCommand(false, "", mysqlCmd, "--version")
@@ -75,9 +78,15 @@ func MysqlCliVersion(mysqlCmd string) (string, error) {
 		return "", errors.WithMessagef(err, errStr)
 	}
 	// 注意不能直接解析整行，因为命令路径里可能带数字
-	verReg := regexp.MustCompile(`Ver\s+(\d+\.\d+\.\d+)`)
-	if res := verReg.FindStringSubmatch(outStr); len(res) == 2 {
-		return res[1], nil
+	// 优先取 Distrib 后面的发行版本号（5.7/5.6 等），否则回退到 Ver 后面的版本号
+	versionRegs := []*regexp.Regexp{
+		regexp.MustCompile(`Distrib\s+(\d+\.\d+\.\d+)`),
+		regexp.MustCompile(`Ver\s+(\d+\.\d+\.\d+)`),
+	}
+	for _, verReg := range versionRegs {
+		if res := verReg.FindStringSubmatch(outStr); len(res) == 2 {
+			return res[1], nil
+		}
 	}
 	return "", errors.Errorf("failed to parse mysql client version from: %s", outStr)
 }
