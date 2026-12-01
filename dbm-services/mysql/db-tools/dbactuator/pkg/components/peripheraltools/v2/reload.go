@@ -8,6 +8,7 @@ import (
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/monitor"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/rotatebinlog"
 	"fmt"
+	"time"
 )
 
 type Reload struct {
@@ -23,6 +24,15 @@ type ReloadParam struct {
 }
 
 func (c *Reload) Run() (err error) {
+	lock, err := acquireLock("reload", 10*time.Minute, 10*time.Second)
+	if err != nil {
+		logger.Error(err.Error())
+		return err
+	}
+	defer func() {
+		_ = lock.Unlock()
+	}()
+
 	for _, depart := range c.Param.Departs {
 		err = c.reloadDepart(depart)
 		if err != nil {
