@@ -14,7 +14,9 @@
   <div style="display: none">
     <div
       ref="popRef"
-      class="batch-edit-column-select-new">
+      class="batch-edit-column-select-new"
+      @click.stop=""
+      @paste.stop="">
       <div class="main-title">{{ t('统一设置') }}{{ label }}</div>
       <div
         v-if="mode === 'default'"
