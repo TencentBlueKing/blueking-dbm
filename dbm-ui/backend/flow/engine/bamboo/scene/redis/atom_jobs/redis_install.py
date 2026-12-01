@@ -241,8 +241,12 @@ def RedisBatchInstallAtomJob(
         )
 
     # 部署 dbha-v2 探针（下发介质包 + 解压 + 生成配置并启动），此时实例元数据已写入
-    # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时禁用
-    if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(ticket_data.get("bk_biz_id")):
+    # 当 env.ENABLE_DBHA_V2 = False、处于回档演练场景，或业务不在 probe_deploy_bizs 白名单内时跳过
+    if (
+        env.ENABLE_DBHA_V2
+        and not ticket_data.get("is_rollback_drill", False)
+        and is_probe_deploy_biz_enabled(ticket_data.get("bk_biz_id"))
+    ):
         sub_pipeline.add_sub_pipeline(
             sub_flow=deploy_probe_sub_flow(
                 root_id=root_id,

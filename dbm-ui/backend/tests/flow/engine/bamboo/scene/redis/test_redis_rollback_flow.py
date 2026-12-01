@@ -255,8 +255,8 @@ def test_rollback_payload_installs_empty_instances_too():
 
     payload_builder = RedisActPayload.__new__(RedisActPayload)
     payload_builder.bk_biz_id = "3"
-    payload_builder.get_redis_install_4_scene = MagicMock(
-        return_value={"payload": {"ports": [30000, 30001], "password": "src", "redis_conf_configs": {}}}
+    payload_builder._build_rollback_install_payload = MagicMock(
+        return_value={"ports": [30000, 30001], "password": "src", "redis_conf_configs": {}}
     )
 
     payload = _rollback_payload(
@@ -267,9 +267,9 @@ def test_rollback_payload_installs_empty_instances_too():
         ],
     )
 
-    install_params = payload_builder.get_redis_install_4_scene.call_args.kwargs["params"]
-    assert install_params["ports"] == [30000, 30001]
-    assert install_params["exec_ip"] == "2.2.2.2"
+    _, dest_ip, ports = payload_builder._build_rollback_install_payload.call_args.args
+    assert ports == [30000, 30001]
+    assert dest_ip == "2.2.2.2"
     assert payload["payload"]["install"]["ports"] == [30000, 30001]
     assert [inst["dest_port"] for inst in payload["payload"]["instances"]] == [30000, 30001]
 
@@ -279,12 +279,14 @@ def test_rollback_dbmon_keeps_only_heartbeat_and_maxmemory():
 
     jobs = ("redis_fullbackup", "redis_binlogbackup", "redis_keylife", "redis_monitor", "redis_heartbeat")
     payload_builder = RedisActPayload.__new__(RedisActPayload)
-    payload_builder.bkdbmon_install = MagicMock(
+    payload_builder.bk_biz_id = "3"
+    payload_builder.namespace = ClusterType.TendisTwemproxyRedisInstance.value
+    payload_builder.tools_pkg = MagicMock()
+    payload_builder.cluster = {}
+    payload_builder.get_bkdbmon_payload_header = MagicMock(
         return_value={
-            "payload": {
-                **{job: {"cron": "@every 1m"} for job in jobs},
-                "redis_maxmemory_set": {"enable": True, "cron": "@every 10s"},
-            }
+            **{job: {"cron": "@every 1m"} for job in jobs},
+            "redis_maxmemory_set": {"enable": True, "cron": "@every 10s"},
         }
     )
 

@@ -36,9 +36,9 @@ def rollback_temp_password(source: str, plan_id) -> str:
 
 
 def with_temp_passwords(config: dict, plan_id, keys=PROXY_PASSWORD_KEYS) -> dict:
-    """A copy of config with every present password key derived."""
+    """A copy of config with every present password key derived (including empty source passwords)."""
     config = dict(config)
     for key in keys:
-        if config.get(key):
+        if key in config:
             config[key] = rollback_temp_password(config[key], plan_id)
     return config

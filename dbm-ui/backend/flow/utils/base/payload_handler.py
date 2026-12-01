@@ -25,6 +25,7 @@ from backend.db_meta.models import Cluster
 from backend.db_proxy.constants import ExtensionType
 from backend.db_proxy.models import DBExtension
 from backend.db_services.redis.util import is_have_proxy
+from backend.db_services.version.constants import LATEST, PredixyVersion, TwemproxyVersion
 from backend.flow.consts import DEFAULT_INSTANCE, ConfigTypeEnum, LevelInfoEnum, MySQLPrivComponent, UserName
 from backend.flow.utils.mysql.get_mysql_sys_user import generate_mysql_tmp_user
 from backend.ticket.constants import TicketType
@@ -293,41 +294,75 @@ class PayloadHandler(object):
         }
 
     @staticmethod
-    def redis_get_cluster_pass_from_dbconfig(cluster: Cluster):
+    def _redis_proxy_version(cluster_type: str) -> str:
+        if cluster_type in (
+            ClusterType.TendisPredixyRedisCluster.value,
+            ClusterType.TendisPredixyTendisplusCluster.value,
+            ClusterType.TendisPredixyTendisplusInstance.value,
+        ):
+            return PredixyVersion.PredixyLatest
+        if cluster_type in (
+            ClusterType.TendisTwemproxyTendisplusIns.value,
+            ClusterType.TendisTwemproxyRedisInstance.value,
+            ClusterType.TwemproxyTendisSSDInstance.value,
+        ):
+            return TwemproxyVersion.TwemproxyLatest
+        return LATEST
+
+    @staticmethod
+    def redis_get_cluster_pass_from_dbconfig_by_meta(
+        bk_biz_id: int,
+        immute_domain: str,
+        cluster_type: str,
+        major_version: str,
+        db_module_id: int = LevelInfoEnum.TendataModuleDefault.value,
+        proxy_version: Optional[str] = None,
+    ) -> Dict[str, str]:
         proxy_content = {}
-        if is_have_proxy(cluster.cluster_type):
+        if is_have_proxy(cluster_type):
             proxy_conf = DBConfigApi.query_conf_item(
                 params={
-                    "bk_biz_id": str(cluster.bk_biz_id),
+                    "bk_biz_id": str(bk_biz_id),
                     "level_name": LevelName.CLUSTER.value,
-                    "level_value": cluster.immute_domain,
-                    "level_info": {"module": str(cluster.db_module_id)},
-                    "conf_file": cluster.proxy_version,
+                    "level_value": immute_domain,
+                    "level_info": {"module": str(db_module_id)},
+                    "conf_file": proxy_version or PayloadHandler._redis_proxy_version(cluster_type),
                     "conf_type": ConfigTypeEnum.ProxyConf,
-                    "namespace": cluster.cluster_type,
+                    "namespace": cluster_type,
                     "format": FormatType.MAP,
                 }
             )
-            proxy_content = proxy_conf.get("content", {})
+            proxy_content = (proxy_conf or {}).get("content") or {}
 
         redis_conf = DBConfigApi.query_conf_item(
             params={
-                "bk_biz_id": str(cluster.bk_biz_id),
+                "bk_biz_id": str(bk_biz_id),
                 "level_name": LevelName.CLUSTER.value,
-                "level_value": cluster.immute_domain,
-                "level_info": {"module": str(cluster.db_module_id)},
-                "conf_file": cluster.major_version,
+                "level_value": immute_domain,
+                "level_info": {"module": str(db_module_id)},
+                "conf_file": major_version,
                 "conf_type": ConfigTypeEnum.DBConf,
-                "namespace": cluster.cluster_type,
+                "namespace": cluster_type,
                 "format": FormatType.MAP,
             }
         )
-        redis_content = redis_conf.get("content", {})
+        redis_content = (redis_conf or {}).get("content") or {}
         return {
-            "redis_password": redis_content.get("requirepass", ""),
-            "redis_proxy_password": proxy_content.get("password", ""),
-            "redis_proxy_admin_password": proxy_content.get("predixy_admin_passwd", ""),
+            "redis_password": redis_content.get("requirepass") or "",
+            "redis_proxy_password": proxy_content.get("password") or "",
+            "redis_proxy_admin_password": proxy_content.get("predixy_admin_passwd") or "",
         }
+
+    @staticmethod
+    def redis_get_cluster_pass_from_dbconfig(cluster: Cluster):
+        return PayloadHandler.redis_get_cluster_pass_from_dbconfig_by_meta(
+            bk_biz_id=cluster.bk_biz_id,
+            immute_domain=cluster.immute_domain,
+            cluster_type=cluster.cluster_type,
+            major_version=cluster.major_version,
+            db_module_id=cluster.db_module_id,
+            proxy_version=getattr(cluster, "proxy_version", None),
+        )
 
     @staticmethod
     def _parse_redis_password_items(items: List[Dict]) -> Dict[str, str]:
@@ -337,17 +372,17 @@ class PayloadHandler(object):
                 item["username"] == UserName.REDIS_DEFAULT.value
                 and item["component"] == MySQLPrivComponent.REDIS_PROXY_ADMIN.value
             ):
-                ret["redis_proxy_admin_password"] = base64.b64decode(item["password"]).decode("utf-8")
+                ret["redis_proxy_admin_password"] = base64.b64decode(item.get("password") or "").decode("utf-8")
             elif (
                 item["username"] == UserName.REDIS_DEFAULT.value
                 and item["component"] == MySQLPrivComponent.REDIS_PROXY.value
             ):
-                ret["redis_proxy_password"] = base64.b64decode(item["password"]).decode("utf-8")
+                ret["redis_proxy_password"] = base64.b64decode(item.get("password") or "").decode("utf-8")
             elif (
                 item["username"] == UserName.REDIS_DEFAULT.value
                 and item["component"] == MySQLPrivComponent.REDIS.value
             ):
-                ret["redis_password"] = base64.b64decode(item["password"]).decode("utf-8")
+                ret["redis_password"] = base64.b64decode(item.get("password") or "").decode("utf-8")
         return ret
 
     @staticmethod
@@ -408,24 +443,52 @@ class PayloadHandler(object):
         return password_cache
 
     @staticmethod
+    def redis_get_password_by_cluster_meta(
+        cluster_id: int,
+        bk_cloud_id: int,
+        bk_biz_id: int,
+        immute_domain: str,
+        cluster_type: str,
+        major_version: str,
+        db_module_id: int = LevelInfoEnum.TendataModuleDefault.value,
+        proxy_version: Optional[str] = None,
+    ) -> Dict[str, str]:
+        """Fetch source Redis passwords from cluster metadata without querying db_meta.Cluster."""
+        cluster_port = 0
+        query_params = {
+            "instances": [{"ip": str(cluster_id), "port": cluster_port, "bk_cloud_id": bk_cloud_id}],
+            "users": REDIS_PASSWORD_QUERY_USERS,
+        }
+        data = DBPrivManagerApi.get_password(query_params)
+        ret = PayloadHandler._parse_redis_password_items(data["items"])
+        if PayloadHandler._redis_passwords_empty(ret):
+            ret = PayloadHandler.redis_get_cluster_pass_from_dbconfig_by_meta(
+                bk_biz_id=bk_biz_id,
+                immute_domain=immute_domain,
+                cluster_type=cluster_type,
+                major_version=major_version,
+                db_module_id=db_module_id,
+                proxy_version=proxy_version,
+            )
+        return ret
+
+    @staticmethod
     def redis_get_cluster_password(cluster: Cluster):
         """
         获取redis集群的密码
         - 优先从密码服务中获取
         - 如果密码服务为空,则从dbconfig中获取
         """
-        # cluster_port 先全部统一设置为 0,便于DBHA获取密码
-        cluster_port = 0
-        query_params = {
-            "instances": [{"ip": str(cluster.id), "port": cluster_port, "bk_cloud_id": cluster.bk_cloud_id}],
-            "users": REDIS_PASSWORD_QUERY_USERS,
-        }
-        data = DBPrivManagerApi.get_password(query_params)
-        ret = PayloadHandler._parse_redis_password_items(data["items"])
-        if PayloadHandler._redis_passwords_empty(ret):
-            # 密码服务为空,从dbconfig中获取
-            ret = PayloadHandler.redis_get_cluster_pass_from_dbconfig(cluster)
-        return ret
+        return PayloadHandler.redis_get_password_by_cluster_meta(
+            cluster_id=cluster.id,
+            bk_cloud_id=cluster.bk_cloud_id,
+            bk_biz_id=cluster.bk_biz_id,
+            immute_domain=cluster.immute_domain,
+            cluster_type=cluster.cluster_type,
+            major_version=cluster.major_version,
+            db_module_id=cluster.db_module_id,
+            proxy_version=getattr(cluster, "proxy_version", None),
+        )
 
     @staticmethod
     def redis_get_password_by_cluster_id(cluster_id: int):

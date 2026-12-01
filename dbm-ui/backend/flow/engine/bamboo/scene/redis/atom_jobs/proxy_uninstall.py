@@ -141,9 +141,9 @@ def ProxyUnInstallAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, param: Di
     )
 
     # proxy 卸载后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
-    # 当 env.ENABLE_DBHA_V2 = False 时禁用
+    # 当 env.ENABLE_DBHA_V2 = False 或处于回档演练场景时跳过
     # 注意：此时 act_kwargs.cluster 已被"删除元数据"步骤重置，不含 bk_cloud_id，从 sub_kwargs 取
-    if env.ENABLE_DBHA_V2:
+    if env.ENABLE_DBHA_V2 and not ticket_data.get("is_rollback_drill", False):
         sub_pipeline.add_sub_pipeline(
             sub_flow=probe_stop_sub_flow(
                 root_id=root_id,

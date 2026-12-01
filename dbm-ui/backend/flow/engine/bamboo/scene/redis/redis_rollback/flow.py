@@ -100,7 +100,7 @@ class RedisRollbackFlow:
 
     @staticmethod
     def _load_plan(
-        cluster: Cluster, info: dict, dest_ips: List[str], ticket_id: Optional[int] = None
+        cluster: Optional[Cluster], info: dict, dest_ips: List[str], ticket_id: Optional[int] = None
     ) -> Tuple[int, RollbackPlan]:
         """Runs the plan approved at submission, packed onto the hosts actually applied for.
 
@@ -110,6 +110,8 @@ class RedisRollbackFlow:
         """
         plan_id = info.get("plan_id")
         if not plan_id:
+            if cluster is None:
+                cluster = Cluster.objects.get(id=info["cluster_id"])
             plan = RollbackPlanner(cluster, info).build(dest_ips=dest_ips, pack=True)
             return plan.save(ticket_id=ticket_id), plan
 
@@ -130,9 +132,8 @@ class RedisRollbackFlow:
         return plan.save(plan_id, ticket_id=ticket_id), plan
 
     def build_cluster_rollback(self, info: dict):
-        cluster = Cluster.objects.get(id=info["cluster_id"])
         dest_ips = [host["ip"] for host in info.get("redis") or []]
-        plan_id, plan = self._load_plan(cluster, info, dest_ips, ticket_id=self.data.get("uid"))
+        plan_id, plan = self._load_plan(None, info, dest_ips, ticket_id=self.data.get("uid"))
         is_drill = self.data.get("is_rollback_drill", False)
         cluster_ticket_data = deepcopy(self.data)
         cluster_ticket_data.update(
@@ -153,6 +154,7 @@ class RedisRollbackFlow:
         act_kwargs.is_update_trans_data = True
         act_kwargs.bk_cloud_id = plan.bk_cloud_id
         act_kwargs.cluster = {
+            "cluster_id": plan.cluster_id,
             "immute_domain": plan.immute_domain,
             "domain_name": plan.immute_domain,
             "bk_biz_id": plan.bk_biz_id,

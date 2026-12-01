@@ -68,6 +68,7 @@ from backend.flow.consts import (
     InstanceStatus,
     OperateCollectorActionEnum,
 )
+from backend.flow.engine.bamboo.scene.redis.redis_rollback.plan import RollbackPlan
 from backend.flow.utils.base.payload_handler import PayloadHandler
 from backend.flow.utils.cc_manage import CcManage, trigger_operate_collector
 from backend.flow.utils.dns_manage import DnsManage
@@ -842,13 +843,22 @@ class RedisDBMeta(object):
         """
         写入构造记录元数据
         """
-
-        passwd_ret = PayloadHandler.redis_get_password_by_domain(self.cluster["domain_name"])
-        redis_password, proxy_password = passwd_ret.get("redis_password"), passwd_ret.get("redis_proxy_password")
         if self.cluster.get("rollback_version") == ROLLBACK_VERSION:
+            plan = RollbackPlan.load(self.cluster["plan_id"])
+            passwd_ret = PayloadHandler.redis_get_password_by_cluster_meta(
+                cluster_id=plan.cluster_id,
+                bk_cloud_id=plan.bk_cloud_id,
+                bk_biz_id=plan.bk_biz_id,
+                immute_domain=plan.immute_domain,
+                cluster_type=plan.cluster_type,
+                major_version=plan.db_version,
+            )
             # v2 temp clusters run on passwords derived from the source; the same helper set them up.
-            redis_password = rollback_temp_password(redis_password, self.cluster["plan_id"])
-            proxy_password = rollback_temp_password(proxy_password, self.cluster["plan_id"])
+            redis_password = rollback_temp_password(passwd_ret.get("redis_password"), self.cluster["plan_id"])
+            proxy_password = rollback_temp_password(passwd_ret.get("redis_proxy_password"), self.cluster["plan_id"])
+        else:
+            passwd_ret = PayloadHandler.redis_get_password_by_domain(self.cluster["domain_name"])
+            redis_password, proxy_password = passwd_ret.get("redis_password"), passwd_ret.get("redis_proxy_password")
         task = TbTendisRollbackTasks(
             creator=self.ticket_data["created_by"],
             related_rollback_bill_id=self.ticket_data["uid"],

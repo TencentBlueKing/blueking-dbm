@@ -84,6 +84,7 @@ def _plan(binlog_count=2, packed=True):
         proxy_port=50000,
         recover_at=datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
         backup_identify="SCHEDULED-1",
+        region="ap-guangzhou",
         items=[item],
         dest_hosts=hosts if packed else [],
     )
@@ -166,8 +167,8 @@ def test_actuator_instance_sends_a_digest_instead_of_file_names():
 def _rollback_payload(plan):
     builder = RedisActPayload.__new__(RedisActPayload)
     builder.bk_biz_id = "3"
-    builder.get_redis_install_4_scene = MagicMock(
-        return_value={"payload": {"db_type": plan.cluster_type, "password": "src", "redis_conf_configs": {}}}
+    builder._build_rollback_install_payload = MagicMock(
+        return_value={"db_type": plan.cluster_type, "password": "src", "redis_conf_configs": {}}
     )
     with patch.object(RollbackPlan, "load", return_value=plan):
         return builder.redis_rollback_payload(

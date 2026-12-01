@@ -127,6 +127,11 @@ def get_dbmon_maxmemory_config_by_bkbizid(bk_biz_id: int, namespace: str = NameS
     return _query_maxmemory_config(bk_biz_id, namespace, LevelName.APP, str(bk_biz_id))
 
 
+def get_dbmon_maxmemory_config_by_cluster_meta(bk_biz_id: int, cluster_type: str, immute_domain: str) -> dict:
+    """Query cluster-level maxmemory_set from DBConfig without requiring a live db_meta.Cluster."""
+    return _query_maxmemory_config(bk_biz_id, cluster_type, LevelName.CLUSTER, immute_domain)
+
+
 def get_dbmon_maxmemory_config_by_cluster_ids(cluster_ids: list) -> dict:
     """
     按集群级别查询 maxmemory_set，同一 dbmon 的多个集群须配置一致。
