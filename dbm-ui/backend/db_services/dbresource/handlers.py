@@ -30,6 +30,7 @@ from backend.db_dirty.constants import MachineEventType, PoolType
 from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import AppCache, Machine, Spec, Tag
+from backend.db_meta.models.city_map import BKSubzone
 from backend.db_services.dbresource.exceptions import ResourceReturnException, SpecOperateException
 from backend.db_services.dbresource.models import ResourceReplenishRecord
 from backend.db_services.ipchooser.constants import ModeType
@@ -421,9 +422,22 @@ class ResourceHandler(object):
 
     @classmethod
     def spec_resource_count(
-        cls, bk_biz_id: int, bk_cloud_id: int, sub_zone_ids: List[int], spec_ids: List[int], city: str
+        cls,
+        bk_biz_id: int,
+        bk_cloud_id: int,
+        sub_zone_ids: List[str],
+        spec_ids: List[int],
+        group_by_cloud_zone: bool = False,
+        bk_cloud_region: str = "",
+        bk_cloud_zone_list: List[str] = None,
     ):
-        """规格预估资源数量"""
+        """规格预估资源数量
+
+        @param bk_cloud_region: 云地域，等值过滤（资源池 /resource/spec/sum 的新增顶层字段）
+        @param bk_cloud_zone_list: 云可用区列表，IN 过滤。单选用一个元素的数组，多选用多个
+        @param sub_zone_ids: 园区 ID 列表（v1 语义），走 location_spec；与云字段叠加生效
+        @param group_by_cloud_zone: 为 True 时额外按可用区分组返回数量
+        """
         specs = Spec.objects.filter(spec_id__in=spec_ids)
         if not specs.exists():
             return {}
@@ -432,23 +446,47 @@ class ResourceHandler(object):
         if len(spec_cluster_type) > 1:
             raise SpecOperateException(_("请保证请求的规格类型一致"))
         resource_type = spec_cluster_type[0]
-        # 构造申请参数
-        spec_count_details = [
-            spec.get_group_apply_params(group_mark=str(spec.spec_id), count=1, group_count=1, bk_cloud_id=bk_cloud_id)
-            for spec in specs
-        ]
-        spec_count_details = list(itertools.chain(*spec_count_details))
-        spec_count_params = {
-            "location_spec": {"city": "" if city == "default" else city, "sub_zone_ids": sub_zone_ids},
-            "for_biz_id": bk_biz_id,
-            "resource_type": resource_type,
-            "bk_cloud_id": bk_cloud_id,
-            "details": spec_count_details,
-        }
-        # 获取规格的预估数量，注意剔除分组后缀
-        spec_apply_count = DBResourceApi.apply_count(params=spec_count_params)
-        spec_apply_count = {k.split("_")[0]: v for k, v in spec_apply_count.items()}
-        return spec_apply_count
+        bk_cloud_region = (bk_cloud_region or "").strip()
+        zone_list = [str(zone).strip() for zone in (bk_cloud_zone_list or []) if str(zone).strip()]
+        # 园区 ID 原样透传，不做推断
+        sub_zone_values = [str(value).strip() for value in (sub_zone_ids or []) if str(value).strip()]
+
+        def count_by_location(cloud_zones: List[str]) -> Dict[str, int]:
+            # 构造申请参数
+            spec_count_details = [
+                spec.get_group_apply_params(
+                    group_mark=str(spec.spec_id), count=1, group_count=1, bk_cloud_id=bk_cloud_id
+                )
+                for spec in specs
+            ]
+            spec_count_details = list(itertools.chain(*spec_count_details))
+            params = {
+                # 云字段是顶层参数，与 location_spec 叠加生效
+                "bk_cloud_region": bk_cloud_region,
+                "bk_cloud_zone_list": cloud_zones or [],
+                "for_biz_id": bk_biz_id,
+                "resource_type": resource_type,
+                "bk_cloud_id": bk_cloud_id,
+                "details": spec_count_details,
+            }
+            # 只有传了园区 ID 才带 location_spec，位置过滤一律走上面的云字段
+            if sub_zone_values:
+                params["location_spec"] = {"sub_zone_ids": sub_zone_values}
+            # 获取规格的预估数量，注意剔除分组后缀
+            counts = DBResourceApi.apply_count(params=params)
+            return {k.split("_")[0]: v for k, v in counts.items()}
+
+        # 逐可用区各查一次，total 相加即可（可用区互斥）
+        if group_by_cloud_zone and zone_list:
+            by_cloud_zone = {zone: count_by_location([zone]) for zone in zone_list}
+            spec_ids_in_result = {spec_id for one_zone in by_cloud_zone.values() for spec_id in one_zone}
+            total = {
+                spec_id: sum(by_cloud_zone[zone].get(spec_id, 0) for zone in zone_list)
+                for spec_id in spec_ids_in_result
+            }
+            return {"total": total, "by_cloud_zone": by_cloud_zone}
+
+        return count_by_location(zone_list)
 
     @staticmethod
     def resource_list(params):
@@ -590,7 +628,11 @@ class ResourceHandler(object):
     @classmethod
     @func_cache_decorator(cache_time=60 * 10)
     def calc_resource_water_level(cls, need_replenish: bool = True):
-        """计算资源池水位(计算较慢，默认缓存10min)"""
+        """计算资源池水位(计算较慢，默认缓存10min)
+
+        水位和补货统一按云可用区统计：主机直接取 `bk_cloud_zone`，资源池水位接口只按园区返回，
+        这里通过 BKSubzone 把园区归到云可用区，两边才能按同一维度比较。
+        """
 
         # 获取补货比例、操作系统映射、园区映射、规格信息映射
         spec_map = {spec.spec_id: spec for spec in Spec.objects.filter(tags__key=SystemTagEnum.REPLENISH)}
@@ -599,52 +641,69 @@ class ResourceHandler(object):
         os_map = {os_name: os_key for os_key, os_names in os_map.items() for os_name in os_names}
         subzone_map = SystemSettings.get_setting_value(SystemSettingsEnum.REPLENISH_SUBZONE_MAP, {})
         subzone_map = {name: zone_key for zone_key, zone_names in subzone_map.items() for name in zone_names}
-        excluded_city = SystemSettings.get_setting_value(SystemSettingsEnum.REPLENISH_EXCLUDED_CITY, ["default"])
+
+        # 补货排除地域：配置里是云地域（["ap-shanghai", "ap-nanjing"]），命中的可用区整行不参与水位统计
+        excluded_region = (
+            SystemSettings.get_setting_value(SystemSettingsEnum.REPLENISH_EXCLUDED_CITY, ["default"]) or []
+        )
+        if isinstance(excluded_region, str):
+            excluded_region = [excluded_region]
+        excluded_region = {str(item).strip() for item in excluded_region if str(item).strip()}
+
+        # 园区 → 云可用区、云可用区 → 云地域：资源池水位接口只按园区返回，需要归到可用区才能比较
+        subzone_cloud_zone_map: Dict[str, str] = {}
+        cloud_zone_region_map: Dict[str, str] = {}
+        subzones = BKSubzone.objects.values("bk_sub_zone", "bk_cloud_zone", "bk_cloud_region")
+        for subzone in subzones:
+            cloud_zone = (subzone["bk_cloud_zone"] or "").strip()
+            if not cloud_zone:
+                continue
+            subzone_cloud_zone_map[subzone["bk_sub_zone"]] = cloud_zone
+            if subzone["bk_cloud_region"]:
+                cloud_zone_region_map[cloud_zone] = subzone["bk_cloud_region"]
+
+        def is_excluded_zone(cloud_zone: str) -> bool:
+            """排除地域：只看可用区所属的云地域"""
+            return cloud_zone_region_map.get(cloud_zone, "") in excluded_region
 
         # 不符合水位数据的统计函数定义
         exclusive_spec = []
-        exclusive_machine = {"empty_os": [], "empty_city": [], "empty_subzone": []}
+        # empty_cloud_zone 对应「可用区信息缺失」：候选主机没有可用区，无法参与跨可用区/指定可用区申领
+        exclusive_machine = {"empty_os": [], "empty_cloud_zone": []}
 
         def add_exclusive_machine_infos(hosts):
             for host in hosts:
                 if not host["bk_os_name"]:
                     exclusive_machine["empty_os"].append(host["ip"])
-                if not host["bk_city__bk_idc_city_name"] or host["bk_city__bk_idc_city_name"] == "default":
-                    exclusive_machine["empty_city"].append(host["ip"])
-                if not host["bk_sub_zone"]:
-                    exclusive_machine["empty_subzone"].append(host["ip"])
+                if not host["bk_cloud_zone"]:
+                    exclusive_machine["empty_cloud_zone"].append(host["ip"])
 
         def add_exclusive_spec_infos(spec_ids):
             for spec_id in spec_ids:
                 if spec_id in spec_map and not spec_map[spec_id].device_class:
                     exclusive_spec.append({"spec_id": spec_id, "spec_name": spec_map[spec_id].spec_name})
 
-        # 按照规格 + 地域 + 园区 + 操作系统聚合主机
+        # 按照规格 + 云可用区 + 操作系统聚合主机
         machine_water_level_map = defaultdict(
-            lambda: defaultdict(
-                lambda: defaultdict(lambda: defaultdict(lambda: {"machine_count": 0, "resource_count": 0}))
-            )
+            lambda: defaultdict(lambda: defaultdict(lambda: {"machine_count": 0, "resource_count": 0}))
         )
 
-        machines = Machine.objects.filter(bk_cloud_id=0).values(
-            "spec_id", "bk_os_name", "bk_city__bk_idc_city_name", "bk_sub_zone", "ip"
-        )
+        machines = Machine.objects.filter(bk_cloud_id=0).values("spec_id", "bk_os_name", "bk_cloud_zone", "ip")
         for m in machines:
-            spec_id, city_name, subzone = m["spec_id"], m["bk_city__bk_idc_city_name"], m["bk_sub_zone"]
+            spec_id, cloud_zone = m["spec_id"], (m["bk_cloud_zone"] or "").strip()
             bk_os_name = (m["bk_os_name"] or "").strip().lower().replace(" ", "")
             # 取映射
             bk_os_name = os_map.get(bk_os_name, bk_os_name)
-            subzone = subzone_map.get(subzone, subzone)
-            machine_water_level_map[spec_id][bk_os_name][city_name][subzone]["machine_count"] += 1
+            machine_water_level_map[spec_id][bk_os_name][cloud_zone]["machine_count"] += 1
 
         resource_water_level = DBResourceApi.water_level()["data"] or []
         for info in resource_water_level:
-            spec_id, city_name, subzone = info["spec_id"], info["city"], info["sub_zone"]
+            spec_id, subzone = info["spec_id"], info["sub_zone"]
             bk_os_name = info["os_name_origin"].strip().lower().replace(" ", "")
-            # 取映射
+            # 取映射：资源池只给园区，先按园区别名归一，再归到云可用区
             bk_os_name = os_map.get(bk_os_name, bk_os_name)
-            subzone = subzone_map.get(subzone, subzone)
-            machine_water_level_map[spec_id][bk_os_name][city_name][subzone]["resource_count"] += info["count"]
+            cloud_zone = subzone_cloud_zone_map.get(subzone_map.get(subzone, subzone), "")
+            machine_water_level_map[spec_id][bk_os_name][cloud_zone]["resource_count"] += info["count"]
 
         # 打平聚合信息，生成资源水位
         default_ratio = ratio_map.get(str(0), 0.01)
@@ -655,21 +714,20 @@ class ResourceHandler(object):
                 "spec_name": spec_map[spec_id].spec_name,
                 "db_type": spec_map[spec_id].spec_cluster_type,
                 "os_name": bk_os_name,
-                "city": city_name,
-                "subzone": subzone,
-                "machine_count": subzone_info["machine_count"],
-                "resource_count": subzone_info["resource_count"],
+                # 补货目标位置就是云地域 + 云可用区
+                "bk_cloud_region": cloud_zone_region_map.get(cloud_zone, ""),
+                "bk_cloud_zone": cloud_zone,
+                "machine_count": zone_info["machine_count"],
+                "resource_count": zone_info["resource_count"],
                 "machine_refer_count": math.ceil(
-                    subzone_info["machine_count"] * ratio_map.get(str(spec_id), default_ratio)
+                    zone_info["machine_count"] * ratio_map.get(str(spec_id), default_ratio)
                 ),
             }
             for spec_id, spec_info in machine_water_level_map.items()
-            for bk_os_name, bk_os_info in spec_info.items()
-            for city_name, city_info in bk_os_info.items()
-            for subzone, subzone_info in city_info.items()
-            # 过滤掉：操作系统为空，机型为空，城市为空(default)
-            if spec_id in spec_map and spec_map[spec_id].device_class
-            if bk_os_name and subzone and city_name and city_name not in excluded_city
+            for bk_os_name, os_info in spec_info.items()
+            for cloud_zone, zone_info in os_info.items()
+            # 过滤掉：机型空的规格、可用区为空的行（无法按可用区补货）、被排除地域的行
+            if spec_id in spec_map and cloud_zone and not is_excluded_zone(cloud_zone)
         ]
         # 仅展示需要补货资源信息（重新计算 machine_refer_count）
         if need_replenish:
@@ -754,7 +812,8 @@ class ResourceHandler(object):
             {"id": "bk_biz_name", "name": _("所属业务")},
             {"id": "resource_type", "name": _("所属DB")},
             {"id": "labels", "name": _("资源标签")},
-            {"id": "city", "name": _("地域")},
+            {"id": "bk_cloud_region", "name": _("地域")},
+            {"id": "bk_cloud_zone", "name": _("可用区")},
             {"id": "sub_zone", "name": _("园区")},
             {"id": "rack_id", "name": _("机架")},
             {"id": "same_svr_owner_count", "name": _("同母机台数")},
@@ -802,7 +861,8 @@ class ResourceHandler(object):
                         else res["for_biz"]["bk_biz_name"],
                         "resource_type": _("通用") if res["resource_type"] == "PUBLIC" else res["resource_type"],
                         "labels": " ".join(label["name"] for label in res["labels"]),
-                        "city": res["city"],
+                        "bk_cloud_region": res.get("bk_cloud_region"),
+                        "bk_cloud_zone": res.get("bk_cloud_zone") or _("未知"),
                         "sub_zone": res["sub_zone"],
                         "rack_id": res["rack_id"],
                         "same_svr_owner_count": res.get("same_svr_owner_count", _("未知")),

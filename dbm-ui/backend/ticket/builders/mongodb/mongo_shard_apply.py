@@ -21,7 +21,7 @@ from backend.ticket import builders
 from backend.ticket.builders.common.base import (
     TicketBaseValidateSerializerMixin,
     get_mongodb_cluster_tolerance,
-    get_ticket_zone_list,
+    set_cloud_zone_list,
 )
 from backend.ticket.builders.mongodb.base import (
     BaseMongoDBOperateResourceParamBuilder,
@@ -128,8 +128,8 @@ class MongoShardedClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
         self.ticket_data["bk_app_abbr"] = self.ticket_data["db_app_abbr"]
         self.ticket_data["proxy_port"] = self.ticket_data["start_port"]
 
-        # 补充zone_list数据 取分片集任意组件下园区即可
-        self.ticket_data["zone_list"] = get_ticket_zone_list(self.ticket_data, "mongo_config")
+        # 补充云可用区数据，取分片集任意组件下的可用区即可
+        set_cloud_zone_list(self.ticket_data, "mongo_config", self.ticket.ticket_type)
 
 
 class MongoShardedClusterResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder):

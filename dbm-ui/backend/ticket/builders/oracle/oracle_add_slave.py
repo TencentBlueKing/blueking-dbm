@@ -72,7 +72,11 @@ class OracleAddSlaveParamBuilder(builders.FlowParamBuilder):
 
 class OracleAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
     @classmethod
-    def patch_slave_subzone(cls, ticket_data):
+    def patch_slave_subzone(cls, ticket_data, apply_v2: bool = False):
+        """补充新增从库的位置/亲和参数
+
+        @param apply_v2: 本单据是否按资源池 V2 协议申请（类方法拿不到单据，由调用方传入）
+        """
         cluster_ids = fetch_cluster_ids(ticket_data)
         masters = (
             StorageInstance.objects.select_related("machine")
@@ -83,14 +87,24 @@ class OracleAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
         for info in ticket_data["infos"]:
             master = cluster_id__master_map[info["cluster_id"]]
             if info["old_node"]["ip"] == master.machine.ip:
-                cls.patch_common_affinity(info, role="oracle", cluster=master.cluster.first(), no_need_affinity=True)
+                cls.build_common_affinity(
+                    info,
+                    role="oracle",
+                    cluster=master.cluster.first(),
+                    no_need_affinity=True,
+                    apply_v2=apply_v2,
+                )
             else:
-                cls.patch_common_affinity(
-                    info, role="oracle", cluster=master.cluster.first(), exclusive_hosts=[master.machine]
+                cls.build_common_affinity(
+                    info,
+                    role="oracle",
+                    cluster=master.cluster.first(),
+                    exclusive_hosts=[master.machine],
+                    apply_v2=apply_v2,
                 )
 
     def format(self):
-        self.patch_slave_subzone(self.ticket_data)
+        self.patch_slave_subzone(self.ticket_data, apply_v2=self.apply_v2)
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()

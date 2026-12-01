@@ -14,7 +14,7 @@ import json
 import logging
 import os
 from collections import defaultdict
-from typing import Callable, Dict, List, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 from django.db.models import Q
 from django.utils.translation import gettext as _
@@ -199,6 +199,31 @@ class PauseParamBuilder(CallBackBuilderMixin):
         return self.params
 
 
+def build_location_spec(
+    cluster: Cluster, apply_v2: bool = False, with_zone_list: bool = True
+) -> Optional[Dict[str, Any]]:
+    """按申请协议把集群的位置信息转成 location_spec
+
+    - V1（园区口径）：`city` + `sub_zone_ids`，与改造前完全一致
+    - V2（云口径）：`bk_cloud_region` + `bk_cloud_zone_list`，取集群的云元数据
+
+    V2 下元数据没刷全时只下发拿得到的部分（资源池会再校验），两者都为空则返回 None
+    （等价不限位置）。扩容/替换依赖它把新机器和存量集群放在同一地域，上线前要保证
+    `Cluster.bk_cloud_region` / `Cluster.cloud_zone_list` 已刷新，否则会退化成随机选机。
+    """
+    if apply_v2:
+        # 局部导入：builders 包与 common.base 互相引用，模块级导入会循环；
+        # 云口径的转换与部署单共用 cluster_location_spec 一份实现
+        from backend.ticket.builders.common.base import cluster_location_spec
+
+        return cluster_location_spec(cluster, cloud_zone_list=None if with_zone_list else [])
+
+    return {
+        "city": cluster.region,
+        "sub_zone_ids": list(cluster.zone_list or []) if with_zone_list else [],
+    }
+
+
 class ResourceApplyParamBuilder(CallBackBuilderMixin):
     """
     ResourceApply资源申请 参数构造器
@@ -259,8 +284,17 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         """
         pass
 
-    @staticmethod
+    @property
+    def apply_v2(self) -> bool:
+        """本单据是否走资源池 V2 协议
+
+        灰度维度是**单据类型**（`BuilderFactory.ticket_type__resource_apply_v2`），不是组件：
+        MySQL 扩容先切 V2、Redis 扩容还在 V1 时，两者互不影响。
+        """
+        return BuilderFactory.need_resource_apply_v2(self.ticket.ticket_type)
+
     def patch_common_affinity(
+        self,
         info: dict,
         role: str,
         cluster: Cluster,
@@ -269,8 +303,33 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         no_need_affinity: bool = False,
         no_need_tolerance: bool = False,
     ):
-        """
-        针对扩容、替换、部署场景，补充亲和性参数
+        """针对扩容、替换、部署场景，补充亲和性参数（位置口径跟随本单据的申请协议）"""
+        self.build_common_affinity(
+            info,
+            role,
+            cluster,
+            exclusive_hosts=exclusive_hosts,
+            tolerance=tolerance,
+            no_need_affinity=no_need_affinity,
+            no_need_tolerance=no_need_tolerance,
+            apply_v2=self.apply_v2,
+        )
+
+    @staticmethod
+    def build_common_affinity(
+        info: dict,
+        role: str,
+        cluster: Cluster,
+        exclusive_hosts: List[Machine] = None,
+        tolerance: float = 0,
+        no_need_affinity: bool = False,
+        no_need_tolerance: bool = False,
+        apply_v2: bool = False,
+    ):
+        """补充亲和性参数的具体实现，位置参数按 apply_v2 出云口径或园区口径
+
+        类方法/静态方法里拿不到 self 时用它，并显式传 apply_v2；
+        实例里请直接调用 patch_common_affinity，协议由单据类型决定。
         @param info: 申请信息
         @param role: 分组名称
         @param cluster: 集群
@@ -278,6 +337,7 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         @param tolerance: 亲和性容忍度
         @param no_need_affinity: 是否需要亲和性
         @param no_need_tolerance: 是否需要亲和性容忍度
+        @param apply_v2: 是否按云地域 + 云可用区申请
         """
 
         # 补充云区域和业务信息
@@ -293,27 +353,29 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         exclusive_hosts = exclusive_hosts or []
         exclusive_hosts = list({host.bk_host_id: host for host in exclusive_hosts}.values())
 
-        # 如果不需要亲和性，则更新城市，亲和性固定为None
+        # 如果不需要亲和性，则只限定地域/城市，亲和性固定为None
         if no_need_affinity:
-            resource_spec[role]["location_spec"] = {"city": cluster.region, "sub_zone_ids": []}
+            resource_spec[role]["location_spec"] = build_location_spec(cluster, apply_v2, with_zone_list=False)
             resource_spec[role]["affinity"] = AffinityEnum.NONE
             return
 
-        # 获取互斥机器园区、园区信息
-        current_hosts = [
-            {
+        # 获取互斥机器的位置信息：V1 用园区，V2 额外带上云可用区（V2 的亲和张量按云可用区算）
+        current_hosts = []
+        for host in exclusive_hosts:
+            current_host = {
                 "ip": host.ip,
                 "bk_host_id": host.bk_host_id,
                 "sub_zone": host.bk_sub_zone,
                 "sub_zone_id": str(host.bk_sub_zone_id),
                 "rack_id": str(host.bk_rack_id),
             }
-            for host in exclusive_hosts
-        ]
+            if apply_v2:
+                current_host["bk_cloud_zone"] = host.bk_cloud_zone or ""
+            current_hosts.append(current_host)
 
         resource_spec[role].update(
             affinity=affinity,
-            location_spec={"city": cluster.region, "sub_zone_ids": cluster.zone_list or []},
+            location_spec=build_location_spec(cluster, apply_v2),
             current_hosts=current_hosts,
         )
         if not no_need_tolerance:
@@ -705,6 +767,13 @@ class BuilderFactory:
     ticket_type__cluster_phase = {}
     # 单据和权限动作/资源类型的映射
     ticket_type__iam_action = {}
+    # 需要走资源申请V2协议的单据集合
+    ticket_type__resource_apply_v2: Set[str] = set()
+
+    @classmethod
+    def need_resource_apply_v2(cls, ticket_type: str) -> bool:
+        """该单据是否走资源池 V2 申请协议"""
+        return ticket_type in cls.ticket_type__resource_apply_v2
 
     @classmethod
     def ai_details_summary_enabled(cls, ticket_type: str) -> bool:
@@ -749,6 +818,8 @@ class BuilderFactory:
             if hasattr(ActionEnum, ticket_type) or kwargs.get("iam"):
                 # 单据类型和权限动作默认一一对应，如果是特殊指定的则通过iam参数传递
                 cls.ticket_type__iam_action[ticket_type] = kwargs.get("iam") or getattr(ActionEnum, ticket_type, None)
+            if kwargs.get("resource_apply_v2"):
+                cls.ticket_type__resource_apply_v2.add(ticket_type)
 
             return wrapped_class
 

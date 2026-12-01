@@ -133,7 +133,11 @@ class MysqlHaApplyResourceParamBuilder(MysqlSingleApplyResourceParamBuilder):
 
 
 @BuilderFactory.register(
-    TicketType.MYSQL_HA_APPLY, is_apply=True, cluster_type=ClusterType.TenDBHA, iam=ActionEnum.MYSQL_APPLY
+    TicketType.MYSQL_HA_APPLY,
+    is_apply=True,
+    cluster_type=ClusterType.TenDBHA,
+    iam=ActionEnum.MYSQL_APPLY,
+    resource_apply_v2=True,
 )
 class MysqlHAApplyFlowBuilder(BaseMySQLHATicketFlowBuilder):
     serializer = MysqlHAApplyDetailSerializer

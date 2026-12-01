@@ -49,11 +49,21 @@ class _DBResourceApi(BaseApi):
             url="resource/same_svr_owner/ips",
             description=_("查询同母机 IP"),
         )
+        # v1 申请接口：仍供「不经过 apply_protocol 适配层」的老链路使用（定时任务、演练资源申请等），
+        # 入参是园区口径（city / sub_zone_ids），新单据一律走下面的 v2
         self.resource_apply = self.generate_data_api(
             method="POST",
             url="resource/apply",
             description=_("资源池资源申请"),
             # 调整超时时长，关闭重试
+            default_timeout=60,
+            max_retry_times=1,
+        )
+        # 资源申请 v2：入参按云地域 + 云可用区（bk_cloud_region / bk_cloud_zone_list）
+        self.resource_apply_v2 = self.generate_data_api(
+            method="POST",
+            url="v2/resource/apply",
+            description=_("资源池资源申请(v2)"),
             default_timeout=60,
             max_retry_times=1,
         )
