@@ -485,3 +485,72 @@ func assertNoTempFileLeft(t *testing.T, dir, base string) {
 		}
 	}
 }
+
+// writeSecretMode writes target with WriteSecretFileLocked, optionally seeding it first with
+// seed and seedMode, and returns the resulting mode and the changed flag.
+func writeSecretMode(t *testing.T, seed []byte, seedMode os.FileMode, data []byte) (os.FileMode, bool) {
+	t.Helper()
+	target := filepath.Join(t.TempDir(), "probe.yaml")
+	if seed != nil {
+		if err := os.WriteFile(target, seed, seedMode); err != nil {
+			t.Fatalf("prepare target: %v", err)
+		}
+		if err := os.Chmod(target, seedMode); err != nil {
+			t.Fatalf("chmod target: %v", err)
+		}
+	}
+	changed, err := WriteSecretFileLocked(target, data)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatalf("stat target: %v", err)
+	}
+	return info.Mode().Perm(), changed
+}
+
+// Credential files must not stay readable by group or other users.
+func TestWriteSecretFileLocked_TightensMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows only models the read-only bit through chmod")
+	}
+
+	cases := []struct {
+		name        string
+		seed        []byte
+		seedMode    os.FileMode
+		wantMode    os.FileMode
+		wantChanged bool
+	}{
+		{name: "new file", wantMode: 0o600, wantChanged: true},
+		{name: "existing 0644 rewritten", seed: []byte("old"), seedMode: 0o644, wantMode: 0o600, wantChanged: true},
+		{name: "existing 0644 unchanged", seed: []byte("new"), seedMode: 0o644, wantMode: 0o600},
+		{name: "existing 0400 kept", seed: []byte("old"), seedMode: 0o400, wantMode: 0o400, wantChanged: true},
+	}
+	for _, tc := range cases {
+		mode, changed := writeSecretMode(t, tc.seed, tc.seedMode, []byte("new"))
+		if mode != tc.wantMode || changed != tc.wantChanged {
+			t.Errorf("%s: mode: %o, changed: %v, want mode: %o, changed: %v",
+				tc.name, mode, changed, tc.wantMode, tc.wantChanged)
+		}
+	}
+}
+
+func TestWriteFileLocked_NewFileKeepsDefaultMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows only models the read-only bit through chmod")
+	}
+
+	target := filepath.Join(t.TempDir(), "plain.yaml")
+	if _, err := WriteFileLocked(target, []byte("data")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatalf("stat target: %v", err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Fatalf("expected mode 0644, got: %o", info.Mode().Perm())
+	}
+}

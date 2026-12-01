@@ -79,6 +79,26 @@ func Render(payload probeconfig.ProbeConfigPayload, opts ...config.GenOption) (s
 	return rendered, nil
 }
 
+// RenderLocal applies local metadata overrides and renders the probe YAML.
+// When spec.IsZero() is true, it delegates directly to Render for byte-identical output.
+// Groups replace Metadata. Health and GSE overlay before GenProbeYAML.
+// Credential blocks and intervals are applied inside GenProbeYAML, after routing
+// and before the ProxyAdmin nil fallback.
+func RenderLocal(
+	payload probeconfig.ProbeConfigPayload, spec config.LocalMetadataSpec,
+	opts ...config.GenOption,
+) (string, error) {
+	if spec.IsZero() {
+		return Render(payload, opts...)
+	}
+	config.OverridePayloadWithLocal(&payload, spec)
+	rendered, err := config.GenProbeYAMLWithLocal(payload, spec, opts...)
+	if err != nil {
+		return "", fmt.Errorf("generate probe config: %w", err)
+	}
+	return rendered, nil
+}
+
 func fetchPayload(ctx context.Context, endpoints []string, req *proto.ProbeConfigRequest) (string, error) {
 	var lastErr error
 	for _, endpoint := range endpoints {
