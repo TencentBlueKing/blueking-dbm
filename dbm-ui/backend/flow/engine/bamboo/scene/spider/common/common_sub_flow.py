@@ -597,7 +597,12 @@ def add_spider_masters_sub_flow(
 
     # 阶段4 安装spider-master实例，目前spider-master机器属于单机单实例部署方式，专属一套集群
     acts_list = []
-    for spider in get_spider_master_incr(cluster, add_spider_masters, cold_disaster_recover=cold_disaster_recover):
+    for spider in get_spider_master_incr(
+        cluster=cluster,
+        add_spiders=add_spider_masters,
+        cold_disaster_recover=cold_disaster_recover,
+        new_db_module_id=new_db_module_id,
+    ):
         exec_act_kwargs.exec_ip = spider["ip"]
         exec_act_kwargs.cluster = {
             "cluster_id": cluster.id,

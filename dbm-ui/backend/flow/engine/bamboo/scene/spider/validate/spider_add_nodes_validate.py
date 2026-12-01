@@ -28,6 +28,9 @@ class TenDBClusterAddNodesFlowValidator(MysqlBaseValidator):
     每行入参校验：
         检验1：传入集群合法性
         校验2：传入的spider角色的合法性
+        校验3：集群ctl primary路由表访问与路由节点连通性探活(异常则拦截提单;
+              无论扩容master类节点还是slave节点, 统一探活全部路由条目,
+              含SPIDER/SPIDER_SLAVE/TDBCTL接入层与SPT/SPT_SLAVE等remote存储层条目)
     聚合校验：
         检验1：同一个flow，不能出現相同集群信息
         检查2：在同一集群内，不能会超过集群spider节点部署上限设定
@@ -92,6 +95,13 @@ class TenDBClusterAddNodesFlowValidator(MysqlBaseValidator):
         error_msg = TenDBClusterSwitchNodesFlowValidator.pre_check_spider_role(
             info["add_spider_role"], **log_format_tag
         )
+        if error_msg:
+            error_msg_list.append(error_msg)
+
+        # 检查集群 ctl primary 路由表访问与路由节点连通性(扩容依赖路由登记/广播下发)
+        # 无论扩容 master 类节点还是 slave 节点, 统一探活全部路由条目,
+        # 含 SPIDER/SPIDER_SLAVE/TDBCTL 接入层与 SPT/SPT_SLAVE 等 remote 存储层条目
+        error_msg = self.pre_check_ctl_primary_routing_accessible(info["cluster_id"])
         if error_msg:
             error_msg_list.append(error_msg)
 

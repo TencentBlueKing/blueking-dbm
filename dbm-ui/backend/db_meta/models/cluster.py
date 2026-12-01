@@ -416,6 +416,7 @@ class Cluster(AuditedModel):
                             "cmds": ["tdbctl get primary"],
                             "force": False,
                             "bk_cloud_id": self.bk_cloud_id,
+                            "skip_set_names": True,
                         }
                     )
                 else:
@@ -534,6 +535,7 @@ class Cluster(AuditedModel):
                             "cmds": ["tdbctl get primary"],
                             "force": False,
                             "bk_cloud_id": bk_cloud_id,
+                            "skip_set_names": True,
                         }
                     )
                 else:

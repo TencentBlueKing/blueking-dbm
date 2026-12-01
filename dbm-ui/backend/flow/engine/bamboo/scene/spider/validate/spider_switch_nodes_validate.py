@@ -32,6 +32,7 @@ class TenDBClusterSwitchNodesFlowValidator(MysqlBaseValidator):
         检验1：传入集群合法性
         校验2：传入ip的合法性
         校验3：传入的spider角色的合法性
+        校验4：集群ctl primary路由表访问与路由节点连通性探活(异常则拦截提单)
     聚合校验：
         检验1：同一个flow，同一个集群，传入机器不能有相同
         检验2：同一个flow，同一个集群，不能出现不同待替换的spider角色
@@ -135,6 +136,11 @@ class TenDBClusterSwitchNodesFlowValidator(MysqlBaseValidator):
         # 检查待替换的spider角色是否合法
         log_format_tag = self.create_log_tag(field="switch_spider_role", index=index, row_key=row_key)
         error_msg = self.pre_check_spider_role(info["switch_spider_role"], **log_format_tag)
+        if error_msg:
+            error_msg_list.append(error_msg)
+
+        # 检查集群 ctl primary 路由表访问与路由节点连通性(替换依赖路由登记/广播下发)
+        error_msg = self.pre_check_ctl_primary_routing_accessible(info["cluster_id"])
         if error_msg:
             error_msg_list.append(error_msg)
 
