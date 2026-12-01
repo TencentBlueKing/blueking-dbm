@@ -15,11 +15,11 @@ from django.utils.translation import gettext as _
 from backend.db_meta.enums import ClusterType, InstanceStatus
 from backend.db_report.enums import ReportStateType
 from backend.flow.utils.redis.redis_proxy_util import PredixyInfoServer, decode_predixy_info_servers
-from backend.flow.utils.redis.redis_script_template import build_predixy_conf_check_snippet
 
 from .base import BaseConfChecker, CheckTarget, ConfCheckResult
 from .errors import is_host_collection_error
 from .registry import redis_conf_checker
+from .script_templates import build_predixy_conf_check_snippet
 
 QUESTION_MARK_MEMORY_IP = "?"
 IGNORE_QUESTION_IP_IN_MEMORY_KEY = "ignore_question_ip_in_memory"
