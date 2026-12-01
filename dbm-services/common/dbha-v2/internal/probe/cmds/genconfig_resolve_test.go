@@ -435,7 +435,7 @@ func TestRenderLockedProbeYAML_NewFileWritesAdmin(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, genConfigFile{})
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, genConfigFile{}, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -477,7 +477,7 @@ func TestRenderLockedProbeYAML_UnparsableFileFallsBackToNew(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	yamlStr, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src)
+	yamlStr, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -510,7 +510,7 @@ func TestRenderLockedProbeYAML_KeepsLocalPidFile(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src)
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -540,7 +540,7 @@ func TestRenderLockedProbeYAML_HealsMissingAdmin(t *testing.T) {
 		endpoints: []string{"127.0.0.1:19001"},
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, src)
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -789,5 +789,116 @@ func TestCommitGenConfigFile_AbortsWhenFileChangedDuringFetch(t *testing.T) {
 	}
 	if string(after) != concurrent {
 		t.Errorf("aborted run still touched the file, got:\n%s", after)
+	}
+}
+
+// runGenConfigCommitLocal is runGenConfigCommit for local mode: it also builds the local state,
+// inherits endpoints, applies the local cloud id, and finishes the groups the way gen-config
+// does before the fetch. Only the fetch is substituted.
+func runGenConfigCommitLocal(
+	t *testing.T, path string, flags genConfigFlags, payload probeconfig.ProbeConfigPayload,
+) error {
+	t.Helper()
+
+	stage1, err := readGenConfigFile(path)
+	if err != nil {
+		t.Fatalf("stage 1 read failed, errmsg: %s", err)
+	}
+	localSt, err := buildLocalModeState(flags.local, stage1.local, stage1.baseline.exists, path)
+	if err != nil {
+		t.Fatalf("local state failed, errmsg: %s", err)
+	}
+	resolved, err := resolveGenConfigParams(flags, stage1.local, stage1.baseline.usable)
+	if err != nil {
+		t.Fatalf("resolve failed, errmsg: %s", err)
+	}
+	inheritLocalEndpoints(&resolved, flags, stage1.local, stage1.baseline.usable, localSt.isLocal)
+	if localSt.cloudID != nil {
+		resolved.bkCloudID = *localSt.cloudID
+	}
+	if err := finishLocalGroups(&localSt, resolved.localIP); err != nil {
+		t.Fatalf("finish local groups failed, errmsg: %s", err)
+	}
+	cmd := &cobra.Command{}
+	cmd.SetOut(&bytes.Buffer{})
+	_, err = commitGenConfigFile(cmd, genConfigCommit{
+		outputPath:  path,
+		lockTimeout: 5 * time.Second,
+		stage1:      stage1,
+		resolved:    resolved,
+		payload:     payload,
+		cloudIDSet:  flags.cloudIDSet || localSt.cloudID != nil,
+		localSt:     localSt,
+	})
+	return err
+}
+
+func localShortcutInput() localModeInput {
+	return markChanged(localModeInput{
+		clusterType: "tendbha", machineType: "backend", ip: "127.0.0.1", port: "3306", user: "dba",
+	}, FlagClusterType, FlagMachineType, FlagIP, FlagPort, FlagUser)
+}
+
+// Adding a local instance to an admin-managed file without --admin-endpoints used to clear
+// admin.endpoints and silently stop periodic sync.
+func TestCommitGenConfigFileLocal_KeepsAdminEndpoints(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "probe.yaml")
+	doc := "name: probe\nadmin:\n  endpoints: [\"127.0.0.1:19001\", \"127.0.0.1:19002\"]\n" +
+		"  localIP: 127.0.0.1\n  syncInterval: 5m\n"
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatalf("seed failed, errmsg: %s", err)
+	}
+	flags := genConfigFlags{localIP: "127.0.0.1", local: localShortcutInput()}
+
+	if err := runGenConfigCommitLocal(t, path, flags, resolveTestPayload()); err != nil {
+		t.Fatalf("local run failed, errmsg: %s", err)
+	}
+	parsed, err := config.Parse(path)
+	if err != nil {
+		t.Fatalf("parse failed, errmsg: %s", err)
+	}
+	want := []string{"127.0.0.1:19001", "127.0.0.1:19002"}
+	if !reflect.DeepEqual(parsed.Admin.Endpoints, want) {
+		t.Errorf("admin endpoints: %v, want: %v", parsed.Admin.Endpoints, want)
+	}
+	if !parsed.Admin.SyncEnabled() {
+		t.Error("periodic sync must stay enabled")
+	}
+	if parsed.LocalMetadataFile == "" {
+		t.Error("local run must reference the sidecar")
+	}
+}
+
+func TestInheritLocalEndpoints(t *testing.T) {
+	local := config.Configuration{Admin: config.AdminConfig{Endpoints: []string{"127.0.0.1:19001"}}}
+	cases := []struct {
+		name    string
+		flags   genConfigFlags
+		usable  bool
+		isLocal bool
+		want    []string
+	}{
+		{name: "local without flag inherits", usable: true, isLocal: true, want: []string{"127.0.0.1:19001"}},
+		{name: "explicit empty clears", flags: genConfigFlags{endpointsSet: true}, usable: true, isLocal: true},
+		{name: "admin or clear mode keeps flag value", usable: true},
+		{name: "unusable file has nothing to inherit", isLocal: true},
+	}
+	for _, tc := range cases {
+		resolved := genConfigResolved{endpoints: copyStrings(tc.flags.endpoints)}
+		inheritLocalEndpoints(&resolved, tc.flags, local, tc.usable, tc.isLocal)
+		if !reflect.DeepEqual(resolved.endpoints, tc.want) {
+			t.Errorf("%s: endpoints: %v, want: %v", tc.name, resolved.endpoints, tc.want)
+		}
+	}
+}
+
+// Admin and clear runs never inherit endpoints, so a missing flag still fails before any fetch.
+func TestLoadGenConfigPayload_NonLocalStillRequiresEndpoints(t *testing.T) {
+	clearSt := localModeState{isClear: true}
+	for _, st := range []*localModeState{nil, &clearSt} {
+		_, err := loadGenConfigPayload(time.Second, genConfigResolved{}, st, config.Configuration{})
+		if err == nil || !strings.Contains(err.Error(), "admin-endpoints is required") {
+			t.Fatalf("non-local without endpoints: %v", err)
+		}
 	}
 }

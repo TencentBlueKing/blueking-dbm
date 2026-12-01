@@ -36,19 +36,20 @@ import (
 // does not inject them stays free of empty blocks, while LocalFields fills them in when
 // rewriting an existing file.
 type probeYAML struct {
-	Name       string             `yaml:"name"`
-	Version    string             `yaml:"version"`
-	ServiceID  string             `yaml:"serviceID,omitempty"`
-	PidFile    string             `yaml:"pidFile"`
-	Reporter   probeReporterYAML  `yaml:"reporter"`
-	Client     *probeClientYAML   `yaml:"client,omitempty"`
-	Admin      *probeAdminYAML    `yaml:"admin,omitempty"`
-	Harvester  probeHarvesterYAML `yaml:"harvester"`
-	Health     *probeHealthYAML   `yaml:"health,omitempty"`
-	Log        LogConfig          `yaml:"log"`
-	Collect    *probeCollectYAML  `yaml:"collect,omitempty"`
-	ClearPorts []int              `yaml:"clearPorts,omitempty"`
-	PausePorts []PausePort        `yaml:"pausePorts,omitempty"`
+	Name              string             `yaml:"name"`
+	Version           string             `yaml:"version"`
+	ServiceID         string             `yaml:"serviceID,omitempty"`
+	PidFile           string             `yaml:"pidFile"`
+	Reporter          probeReporterYAML  `yaml:"reporter"`
+	Client            *probeClientYAML   `yaml:"client,omitempty"`
+	Admin             *probeAdminYAML    `yaml:"admin,omitempty"`
+	Harvester         probeHarvesterYAML `yaml:"harvester"`
+	Health            *probeHealthYAML   `yaml:"health,omitempty"`
+	Log               LogConfig          `yaml:"log"`
+	Collect           *probeCollectYAML  `yaml:"collect,omitempty"`
+	ClearPorts        []int              `yaml:"clearPorts,omitempty"`
+	PausePorts        []PausePort        `yaml:"pausePorts,omitempty"`
+	LocalMetadataFile string             `yaml:"localMetadataFile,omitempty"`
 }
 
 // probeCollectYAML is the on-wire shape of the machine-wide collection settings.

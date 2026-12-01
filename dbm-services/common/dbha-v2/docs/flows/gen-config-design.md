@@ -1,6 +1,6 @@
 # 设计：gen-config 配置落盘、端口裁剪与 reload
 
-`dbha-probe gen-config` 是 probe 侧配置落盘的唯一入口：从 Admin 拉取元数据、在本机渲染 `probe.yaml`、写入目标文件。本文说明该命令在**并发写入安全**、**采集端口裁剪**、**写后通知运行中进程**三个方面的设计取舍，以及失败退出码的语义。
+`dbha-probe gen-config` 是 probe 侧配置落盘的唯一入口：从 Admin 拉取元数据，或按本地实例参数渲染，再写入 `probe.yaml`。本文说明该命令在**并发写入安全**、**采集端口裁剪**、**写后通知运行中进程**三个方面的设计取舍，以及失败退出码的语义。命令样例与本地模式见 [gen-config 用法](gen-config-usage.md)。
 
 拉取与渲染的整体链路见 [配置下发](config-sync.md)，本文只覆盖 probe 本地这一段。
 
@@ -10,9 +10,9 @@
 
 | Flag | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `--admin-endpoints` | string | 空（必填） | Admin 服务地址，按 `;` 或空白分隔 |
+| `--admin-endpoints` | string | 空 | Admin 服务地址，按 `;` 或空白分隔。非本地模式必填；本地模式未传时沿用文件中的地址，传空串则清空 |
 | `--cloud-id` | uint64 | `0` | 云区域 ID（`bk_cloud_id`） |
-| `--local-ip` | string | 空 | 本机 IP；为空时按网卡与路由自动探测 |
+| `--local-ip` | string | 空 | 本机 IP。非空值优先；否则沿用已有文件的 `admin.localIP`；都没有时按网卡与路由自动探测。空串等同未传 |
 | `--local-ip-interface` | string | 空 | 自动探测时优先使用的网卡名 |
 | `-o` / `--output` | string | 空 | 输出文件路径；为空则打印到 stdout |
 | `--timeout` | duration | `30s` | 拉取 Admin 配置的总超时，非正值回落默认值 |
@@ -20,7 +20,7 @@
 | `--clear-port` | string | 空 | 持久化到 `clearPorts` 的采集排除端口，逗号或分号分隔；显式传空串表示清空 |
 | `--reload` | bool | `false` | 写完配置后向运行中的 probe 发送 reload 信号 |
 
-未传 `--clear-port` 时沿用文件里已有的 `clearPorts`；目标文件不存在时与引入该 flag 之前一样不裁剪。`--admin-endpoints` 是必填的，必须一次写全所有冗余地址，未列出的地址会从文件中消失。
+未传 `--clear-port` 时沿用文件里已有的 `clearPorts`；目标文件不存在时与引入该 flag 之前一样不裁剪。非本地模式下 `--admin-endpoints` 必填，必须一次写全所有冗余地址，未列出的地址会从文件中消失。本地实例参数、旁路文件和离线回退见 [gen-config 用法](gen-config-usage.md)。
 
 典型用法：
 
@@ -33,13 +33,17 @@ dbha-probe gen-config --admin-endpoints 127.0.0.1:19001 -o etc/probe.yaml --relo
 
 ## 2. 执行顺序
 
-参数校验刻意排在网络调用之前：`--admin-endpoints` 为空或无有效地址、非法端口、`--reload` 缺少 `-o` 的调用不应该先去连 Admin。校验通过后按是否传 `-o` 分流：未传 `-o` 时走 stdout 路径（不读文件、不加锁，同样决议 cloud-id / local-ip 后经 gRPC 拉配置并打印），传了 `-o` 时走写文件路径。
+参数校验排在网络调用之前。`parseGenConfigFlags` 先校验本地实例参数，再校验 `--clear-port` 和 `--reload`，最后检查 `--admin-endpoints` 能否解析出有效地址。未传 `--admin-endpoints` 时解析阶段不报错；非本地模式下，`loadGenConfigPayload` 在读文件并确定参数后返回 `admin-endpoints is required`，此时尚未发起网络连接。
 
-写已有文件时分三阶段：锁外 best-effort 读文件并决议参数 → 用决议参数 fetch → 持锁再读、校验基线、带 `LocalFields` 渲染并 `WriteFileLocked`。stdout 与新建文件只注入 `clearPorts` 与 admin 块两项，其余本机字段不注入。
+校验通过后按是否传 `-o` 分流。未传 `-o` 时读取工作目录下的 `probe.yaml`（二进制位于 `<root>/bin/` 时已切到安装根目录），据此确定 `cloud-id`、`local-ip` 和 `localMetadataFile` 后将渲染结果打印到 stdout，不加锁也不写文件。传了 `-o` 时进入写文件流程；本地模式在 Admin 不可达或返回无数据时回退到已有文件与旁路文件，且不会用 Admin 下发的值回填本地实例凭据。离线回退时旁路文件中没有实例组会直接报错，避免写出空的 `harvester`。
+
+本地模式未传 `--admin-endpoints` 时，`inheritLocalEndpoints` 沿用文件中的地址，请求与写回仍然同源；显式传空串才会清空，清空时输出 Warn。`--clear-local-metadata` 不能与 GSE、采集间隔、磁盘目录等覆盖参数同用，否则两者同时生效会让 `probe.yaml` 保留 `localMetadataFile` 而旁路文件已被删除。
+
+写已有文件时分三阶段：锁外 best-effort 读文件并决议参数 → 用决议参数 fetch → 持锁再读、校验基线、带 `LocalFields` 渲染并 `WriteFileLocked`。stdout 与新建文件只注入 `clearPorts` 与 admin 块两项，本地模式另加 `localMetadataFile`，其余本机字段不注入。
 
 决议规则是**显式命令行 > 文件已有值 > 探测或默认值**。`--cloud-id` / `--clear-port` 未 `Changed` 时沿用文件；`--local-ip` 传空串等同未传（部署脚本常从可能未设置的变量里取值，拿空 IP 去问 Admin 只会得到 `ErrNoData`）；`syncInterval` 没有对应 flag，始终继承文件。拉取用的 `endpoints` / `bkCloudID` / `localIP` 与写回文件的 admin 块必须同源，否则周期同步会按另一组参数再拉一次并来回改写 harvester。
 
-fetch 期间若文件的 admin 三字段或 `clearPorts` 被另一个写入者改过，gen-config 放弃本次写入并以非 0 退出，提示重试。不在锁内重新决议，以免打破与已完成 fetch 的同源关系。
+fetch 期间若文件的 admin 三字段、`clearPorts` 或 `localMetadataFile` 被另一个写入者改过，gen-config 放弃本次写入并以非 0 退出，提示重试。本地模式还会在持锁后重读旁路文件，内容与锁外读到的不同也放弃写入。不在锁内重新决议，以免打破与已完成 fetch 的同源关系。
 
 ![gen-config 执行流程](../assets/diagrams/flow-gen-config.svg)
 
@@ -100,6 +104,13 @@ fetch 期间若文件的 admin 三字段或 `clearPorts` 被另一个写入者�
 
 拆分是为了周期同步（见 [config-sync.md](config-sync.md) §5）以及 `gen-config` 写已有文件：两者都需要把「读文件 → 渲染 → 比较 → 写文件」整段放在同一次持锁里。锁路径由 `LockPathFor` 统一解析（含符号链接），保证两个入口用的是同一把锁。同一 goroutine 里嵌套调用外层会自锁超时，这是有意的失败而非死锁，所以持锁路径必须走 `WriteFileLocked`。
 
+### 3.8 旁路文件的锁与写顺序
+
+本地模式还会锁旁路文件。锁顺序固定为先 `probe.yaml`，再旁路文件。
+普通写入先写旁路文件，再写 `probe.yaml`。
+`--clear-local-metadata` 先写去掉 `localMetadataFile` 的 `probe.yaml`，再删除旁路文件。
+删除失败只记 Warn，命令仍返回成功。细节与样例见 [gen-config 用法](gen-config-usage.md)。
+
 ## 4. --clear-port：从采集范围剔除端口
 
 ### 4.1 语法
@@ -156,7 +167,7 @@ mysql-proxy 有一条既有规则：**没有管理端口的 endpoint 整条跳�
 需要区分两类字段：
 
 - **Admin 拥有**：`reporter`（GSE 默认块）、`harvester`。由 payload 决定。
-- **本机拥有**：`version`、`serviceID`、`pidFile`、`log`、`client`、`admin`、`collect`、`reporter.bkCloudID`、`clearPorts`、`pausePorts`。payload 里没有，必须由调用方通过 option 注入，否则渲染时会静默消失。
+- **本机拥有**：`version`、`serviceID`、`pidFile`、`log`、`client`、`admin`、`collect`、`reporter.bkCloudID`、`clearPorts`、`pausePorts`、`localMetadataFile`。payload 里没有，必须由调用方通过 option 注入，否则渲染时会静默消失。本地模式还会用旁路文件替换实例清单，并在 mysql-proxy 上改写管理端口凭据。
 
 `config.LocalFields(cfg)` 把一份 `Configuration` 里所有本机字段打包成 option 列表。周期同步和写已有文件的 `gen-config` 都走这一入口。
 
@@ -232,6 +243,9 @@ flag 帮助文案仍写作 "signal the running probe to reload it"：CLI 侧只�
 | --- | --- |
 | Flag 定义 | [internal/probe/command.go](../../internal/probe/command.go) |
 | 命令主流程 | [internal/probe/cmds/genconfig.go](../../internal/probe/cmds/genconfig.go)（`GenConfigCmdRunE`） |
+| 本地模式参数 | [internal/probe/cmds/genconfig_local.go](../../internal/probe/cmds/genconfig_local.go) |
+| 旁路文件与凭据 | [internal/probe/config/localmetadata.go](../../internal/probe/config/localmetadata.go) |
+| 离线回退 payload | [internal/probe/config/payload_from_config.go](../../internal/probe/config/payload_from_config.go)（`PayloadFromConfiguration`） |
 | 端口解析与过滤 | [internal/probe/cmds/cmds.go](../../internal/probe/cmds/cmds.go)（`parseClearPorts` / `validateGenConfigFlags`）、[internal/probe/config/genconfig.go](../../internal/probe/config/genconfig.go)（`WithClearPorts`） |
 | 加锁原子写 | [pkg/process/filelock.go](../../pkg/process/filelock.go)（`AcquireFileLock` / `LockPathFor` / `WriteFileWithLock` / `WriteFileLocked`） |
 | 平台相关：属主 | [pkg/process/fileowner_unix.go](../../pkg/process/fileowner_unix.go)、[fileowner_windows.go](../../pkg/process/fileowner_windows.go) |
@@ -245,11 +259,14 @@ flag 帮助文案仍写作 "signal the running probe to reload it"：CLI 侧只�
 
 ## 9. 运维注意
 
-- **配置文件旁边会多出一个 `.lock` 文件**，属于正常产物，不要清理脚本误删（删掉不会损坏数据，但会短暂失去互斥）。
+- **配置文件旁边会多出一个 `.lock` 文件**，属于正常产物，不要清理脚本误删（删掉不会损坏数据，但会短暂失去互斥）。本地模式还会多出旁路文件和它的 `.lock`。
+- **本地模式的实例清单写在旁路文件**，默认名 `probe_meta_local.yaml`。`probe.yaml` 用 `localMetadataFile` 指向它。密码明文。`probe.yaml` 与旁路文件都经 `WriteSecretFileLocked` 写入：新建文件权限 `0600`，已有文件去掉组和其他用户的权限位，内容不变时也会收紧。用法见 [gen-config 用法](gen-config-usage.md)。
+- **`scripts/render_configs.py` 的探针模板没有 `localMetadataFile`**。按模板重渲染会丢掉这个键，旁路文件不再被引用，周期同步改回跟随 Admin。需要再执行一次本地模式的 `gen-config`。
+- **`scripts/compare_probe_config.py` 不读旁路文件**。本地模式与 Admin 清单不一致时，报告会显示差异。
 - **内容无变化时不刷新 `mtime`**。用 mtime 判断「配置是否更新过」的监控需要改用内容哈希。
 - **并发执行是安全的**，但会互相等待，最长等 `--lock-timeout`（默认 10s）。超时会报错退出 1，可按现场情况调大。
 - **`--clear-port` 会写入文件的 `clearPorts` 并长期生效**。周期同步应用同一份列表。恢复端口需显式 `--clear-port ""`（或 `--clear-port=`）。
-- **`--admin-endpoints` 必须一次传全所有地址**。命令行值覆盖文件里的列表。
+- **`--admin-endpoints` 必须一次传全所有地址**。命令行值覆盖文件里的列表。本地模式未传时沿用文件中的列表。
 - **`--reload` / `dbha-probe reload` 会让运行中的 probe 热加载新配置**（见 §6.5）。配置确有变化时新世代会立刻采集一轮。不要高频触发「有变化」的 reload。
 - **打包安装下 `gen-config` 与 `reload` 会切到安装根目录**定位 pid 与相对 `-o`；`-o` 应与进程 `-c` 为同一文件。首次部署不要在进程启动前带 `--reload`。
 - **`Python` 侧的 `scripts/render_configs.py` 也会写 `probe.yaml`，但不参与这把锁**。两者并发不是常见运维场景，属于已知缺口。

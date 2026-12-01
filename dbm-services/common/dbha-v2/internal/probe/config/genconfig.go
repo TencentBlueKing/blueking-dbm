@@ -55,6 +55,23 @@ const defaultProbeConfigVersion = "v2.0.0"
 // When admin omits payload.ProxyAdmin (e.g. older admin), mysql-proxy admin-port endpoints fall
 // back to harvester.mysql with payload.MySQL credentials so the probe degrades to legacy behavior.
 func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (string, error) {
+	return genProbeYAMLCore(payload, LocalMetadataSpec{}, opts...)
+}
+
+// GenProbeYAMLWithLocal is like GenProbeYAML but applies local metadata spec overrides:
+// credential block backfill and interval override happen after routing and before the
+// ProxyAdmin nil fallback. Only when spec.Groups is non-empty. Empty new blocks with no
+// interval render DefaultLocalHarvestInterval / DefaultLocalHarvestTimeout into probe.yaml
+// only; the sidecar keeps empty strings so a future admin interval still wins.
+func GenProbeYAMLWithLocal(
+	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
+) (string, error) {
+	return genProbeYAMLCore(payload, spec, opts...)
+}
+
+func genProbeYAMLCore(
+	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
+) (string, error) {
 	byBlock := buildEndpointsFromMetadata(payload.Metadata)
 
 	mysqlEndpoints := byBlock[HarvesterBlockMySQL]
@@ -64,6 +81,15 @@ func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (st
 	delete(byBlock, HarvesterBlockMySQLProxyAdmin)
 	delete(byBlock, HarvesterBlockRedis)
 	extraEndpoints := byBlock
+
+	// Local metadata: backfill empty credential blocks and apply interval overrides before
+	// the ProxyAdmin nil fallback so locally-routed endpoints always get a block. Only when
+	// local groups exist; without them admin always provides credentials.
+	if len(spec.Groups) > 0 {
+		backfillLocalCredentials(&payload, spec,
+			mysqlEndpoints, mysqlProxyAdminEndpoints, redisEndpoints, extraEndpoints)
+		applyLocalProxyAdminCredentials(mysqlProxyAdminEndpoints, spec, payload.ProxyAdmin)
+	}
 
 	if payload.ProxyAdmin == nil && len(mysqlProxyAdminEndpoints) > 0 {
 		logger.Info(
@@ -531,6 +557,7 @@ func LocalFields(cfg Configuration) []GenOption {
 		WithCollect(cfg.Collect),
 		WithClearPorts(cfg.ClearPorts),
 		WithPausePorts(cfg.PausePorts),
+		WithLocalMetadataFile(cfg.LocalMetadataFile),
 	}
 	if cfg.Reporter != nil {
 		opts = append(opts, WithBkCloudID(cfg.Reporter.BkCloudID))
@@ -587,6 +614,19 @@ func WithLog(log LogConfig) GenOption {
 func WithBkCloudID(bkCloudID int) GenOption {
 	return func(cfg *probeYAML) {
 		cfg.Reporter.BkCloudID = bkCloudID
+	}
+}
+
+// WithLocalMetadataFile records the sidecar path into probe.yaml so later gen-config runs and
+// periodic sync can find the local metadata file. An empty path is ignored: clearing local
+// metadata omits this option rather than writing an empty key, and probeYAML's omitempty drops
+// the field entirely.
+func WithLocalMetadataFile(path string) GenOption {
+	return func(cfg *probeYAML) {
+		if path == "" {
+			return
+		}
+		cfg.LocalMetadataFile = path
 	}
 }
 

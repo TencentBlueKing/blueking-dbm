@@ -43,11 +43,12 @@ import (
 // parsedYAML mirrors the on-the-wire layout emitted by GenProbeYAML so tests can
 // round-trip the rendered yaml without depending on viper.
 type parsedYAML struct {
-	Name      string             `yaml:"name"`
-	Version   string             `yaml:"version"`
-	PidFile   string             `yaml:"pidFile"`
-	Reporter  parsedReporterYAML `yaml:"reporter"`
-	Harvester parsedHarvester    `yaml:"harvester"`
+	Name              string             `yaml:"name"`
+	Version           string             `yaml:"version"`
+	PidFile           string             `yaml:"pidFile"`
+	LocalMetadataFile string             `yaml:"localMetadataFile"`
+	Reporter          parsedReporterYAML `yaml:"reporter"`
+	Harvester         parsedHarvester    `yaml:"harvester"`
 }
 
 type parsedReporterYAML struct {
@@ -871,5 +872,119 @@ func TestGenProbeYAML_OptionsDoNotChangeDefaultRendering(t *testing.T) {
 	}
 	if parsed.Version != "v9" {
 		t.Fatalf("version option not applied, got: %s", parsed.Version)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_BackfillsEmptyBlock(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{{
+		ClusterType: "tendbha",
+		MachineType: "backend",
+		AccessLayer: "storage",
+		IP:          "127.0.0.1",
+		Ports:       []int{3306},
+		User:        "u",
+		Password:    "p",
+	}}}
+	var payload probeconfig.ProbeConfigPayload
+	config.OverridePayloadWithLocal(&payload, spec)
+	out, err := config.GenProbeYAMLWithLocal(payload, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed parsedYAML
+	if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	mysql := parsed.Harvester.MySQL
+	if mysql == nil || mysql.Interval != "10s" || mysql.Timeout != "5s" {
+		t.Fatalf("new block should render default interval, yaml: %s", out)
+	}
+	if spec.HarvestInterval != "" || spec.HarvestTimeout != "" {
+		t.Fatal("default interval must not be written back into the spec")
+	}
+}
+
+func TestGenProbeYAMLWithLocal_ProxyAdminStaysSeparate(t *testing.T) {
+	spec := config.LocalMetadataSpec{
+		HarvestInterval: "30s",
+		Groups: []config.LocalInstanceGroup{{
+			ClusterType: "tendbha",
+			MachineType: "proxy",
+			AccessLayer: "proxy",
+			IP:          "127.0.0.1",
+			Ports:       []int{4000},
+			AdminPorts:  []int{5000},
+			User:        "proxy-user",
+			Password:    "proxy-pass",
+		}},
+	}
+	var payload probeconfig.ProbeConfigPayload
+	config.OverridePayloadWithLocal(&payload, spec)
+	out, err := config.GenProbeYAMLWithLocal(payload, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed parsedYAML
+	if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Harvester.MySQLProxyAdmin == nil || parsed.Harvester.MySQL == nil {
+		t.Fatalf("proxy admin port should stay in its own block, yaml: %s", out)
+	}
+	if parsed.Harvester.MySQLProxyAdmin.Interval != "30s" || parsed.Harvester.MySQL.Interval != "30s" {
+		t.Fatalf("sidecar interval should override both blocks, yaml: %s", out)
+	}
+	if len(parsed.Harvester.MySQLProxyAdmin.Endpoints) != 1 ||
+		len(parsed.Harvester.MySQLProxyAdmin.Endpoints[0].AdminPorts) != 1 {
+		t.Fatalf("admin port routing: %+v", parsed.Harvester.MySQLProxyAdmin.Endpoints)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_NoGroupsSkipsBackfill(t *testing.T) {
+	payload := probeconfig.ProbeConfigPayload{
+		Metadata: []probeconfig.ProbeMetadataItem{{
+			IP: "127.0.0.1", Port: 4000, AdminPort: 5000,
+			ClusterType: "tendbha", MachineType: "proxy", AccessLayer: "proxy",
+		}},
+		MySQL: &probeconfig.ProbeMySQLConfig{User: "u", Password: "p", Interval: "20s", Timeout: "5s"},
+	}
+	out, err := config.GenProbeYAMLWithLocal(payload, config.LocalMetadataSpec{GseEndpoint: "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed parsedYAML
+	if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Harvester.MySQLProxyAdmin != nil {
+		t.Fatal("without local groups, missing proxy-admin creds should fall back into mysql")
+	}
+	if parsed.Harvester.MySQL == nil || parsed.Harvester.MySQL.Interval != "20s" {
+		t.Fatalf("existing mysql interval should stay, yaml: %s", out)
+	}
+}
+
+func TestWithLocalMetadataFile_OmitsEmpty(t *testing.T) {
+	payload := newPayload(nil)
+	empty, err := config.GenProbeYAML(payload, config.WithLocalMetadataFile(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed parsedYAML
+	if err := yaml.Unmarshal([]byte(empty), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.LocalMetadataFile != "" {
+		t.Fatalf("empty path should be omitted, yaml: %s", empty)
+	}
+	withPath, err := config.GenProbeYAML(payload, config.WithLocalMetadataFile("side.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte(withPath), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.LocalMetadataFile != "side.yaml" {
+		t.Fatalf("stored path: %q", parsed.LocalMetadataFile)
 	}
 }

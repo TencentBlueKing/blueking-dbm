@@ -128,9 +128,34 @@ var CollectResumeCmd = &cobra.Command{
 }
 
 func init() {
+	registerGenConfigFlags()
+	registerLocalGroupFlags()
+	registerLocalOverlayFlags()
+
+	CollectPauseCmd.Flags().Duration(
+		"duration",
+		cmds.DefaultPauseDuration,
+		"How long the ports stay paused; a positive value with a unit, e.g. 100s, 10m, 1h "+
+			"(default 10m; a bare number is rejected)",
+	)
+	CollectPauseCmd.Flags().Bool(
+		"show",
+		false,
+		"Print the ports that are still paused and exit without changing anything",
+	)
+
+	EnsureCmd.Flags().BoolVar(&cmds.FromCron, "from-cron", false,
+		"Kept for schtasks/crontab compatibility; currently does not change ensure behavior")
+	EnsureKeepaliveCmd.Flags().BoolVar(&cmds.FromCron, "from-cron", false,
+		"Invoked by schtasks/crontab; skip restart when keepalive is already running")
+	// --ping-http-addr is the root persistent flag; ensure-keepalive reads it from the command line.
+}
+
+// registerGenConfigFlags registers the gen-config flags for fetching from admin and writing the file.
+func registerGenConfigFlags() {
 	GenConfigCmd.Flags().String("admin-endpoints", "",
 		"Admin service endpoints, separated by ; (e.g. host1:port1;host2:port2)")
-	GenConfigCmd.Flags().Uint64("cloud-id", 0, "Cloud ID (bk_cloud_id)")
+	GenConfigCmd.Flags().Uint64(cmds.FlagCloudID, 0, "Cloud ID (bk_cloud_id)")
 	GenConfigCmd.Flags().String("local-ip", "", "Probe local IP address")
 	GenConfigCmd.Flags().String(
 		"local-ip-interface",
@@ -158,22 +183,76 @@ func init() {
 		false,
 		"After writing the config file, signal the running probe to reload it",
 	)
+}
 
-	CollectPauseCmd.Flags().Duration(
-		"duration",
-		cmds.DefaultPauseDuration,
-		"How long the ports stay paused; a positive value with a unit, e.g. 100s, 10m, 1h "+
-			"(default 10m; a bare number is rejected)",
+// registerLocalGroupFlags registers the flags that define local metadata instance groups.
+func registerLocalGroupFlags() {
+	// Local metadata sidecar: multi-group instance definitions.
+	GenConfigCmd.Flags().StringArray(
+		cmds.FlagInstance,
+		nil,
+		"Local instance group as key=value pairs (repeatable); keys: "+
+			"cloud_id,biz_id,cluster_type,machine_type,access_layer,instance_role,"+
+			"spider_role,cluster_id,ip,port,admin_port,user,passwd,passwd_env,"+
+			"admin_user,admin_passwd,admin_passwd_env,status; "+
+			"port lists use semicolons, e.g. port=3306;3307",
 	)
-	CollectPauseCmd.Flags().Bool(
-		"show",
+
+	// Single-group shortcuts (only when --instance is not used).
+	GenConfigCmd.Flags().Int64(cmds.FlagBizID, 0, "Business ID (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagClusterType, "", "Cluster type (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagMachineType, "", "Machine type (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagAccessLayer, "", "Access layer: proxy or storage (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagInstanceRole, "", "Instance role (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagSpiderRole, "", "Spider role (single-group shortcut)")
+	GenConfigCmd.Flags().Int(cmds.FlagClusterID, 0, "Cluster ID (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagIP, "", "Instance IP (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagPort, "", "Data ports, comma/semicolon separated (single-group shortcut)")
+	GenConfigCmd.Flags().String(
+		cmds.FlagAdminPort, "", "Admin ports, comma/semicolon separated (single-group shortcut)")
+	GenConfigCmd.Flags().String(cmds.FlagUser, "",
+		"DB user (single-group shortcut / group default); local mode never inherits endpoint "+
+			"credentials from admin")
+	GenConfigCmd.Flags().String(cmds.FlagPasswd, "",
+		"DB password (single-group shortcut / group default; falls back to DBHA_PROBE_PASSWD); "+
+			"local mode never inherits endpoint credentials from admin, so pass it for Redis that needs one")
+	GenConfigCmd.Flags().String(cmds.FlagAdminUser, "",
+		"mysql-proxy admin-port user (group default); without it admin ports use admin's proxy-admin account")
+	GenConfigCmd.Flags().String(cmds.FlagAdminPasswd, "",
+		"mysql-proxy admin-port password (group default; falls back to DBHA_PROBE_ADMIN_PASSWD); "+
+			"requires an admin user")
+	GenConfigCmd.Flags().String(cmds.FlagStatus, "", "Instance status (single-group shortcut / group default)")
+}
+
+// registerLocalOverlayFlags registers the sidecar control flags and the non-instance overrides
+// (GSE, harvest timing, health dirs) stored in the local metadata sidecar.
+func registerLocalOverlayFlags() {
+	// Sidecar file control.
+	GenConfigCmd.Flags().String(
+		cmds.FlagLocalMetadataFile,
+		"",
+		"Path to the local metadata sidecar file (stored in probe.yaml's localMetadataFile)",
+	)
+	GenConfigCmd.Flags().Bool(
+		cmds.FlagClearLocalMetadata,
 		false,
-		"Print the ports that are still paused and exit without changing anything",
+		"Delete the sidecar file and clear localMetadataFile from probe.yaml",
 	)
 
-	EnsureCmd.Flags().BoolVar(&cmds.FromCron, "from-cron", false,
-		"Kept for schtasks/crontab compatibility; currently does not change ensure behavior")
-	EnsureKeepaliveCmd.Flags().BoolVar(&cmds.FromCron, "from-cron", false,
-		"Invoked by schtasks/crontab; skip restart when keepalive is already running")
-	// --ping-http-addr is the root persistent flag; ensure-keepalive reads it from the command line.
+	// GSE reporter overrides (only written to sidecar when Changed).
+	GenConfigCmd.Flags().String(cmds.FlagGseEndpoint, "", "GSE reporter endpoint override")
+	GenConfigCmd.Flags().Uint64(cmds.FlagGseDataID, 0, "GSE reporter data ID override")
+	GenConfigCmd.Flags().String(cmds.FlagGseConnTimeout, "", "GSE reporter connect timeout override (e.g. 5s)")
+	GenConfigCmd.Flags().Uint(cmds.FlagGseLocalSocketPort, 0, "GSE local socket port override (Windows)")
+
+	// Harvest interval/timeout overrides (only written to sidecar when Changed).
+	GenConfigCmd.Flags().String(cmds.FlagHarvestInterval, "", "Harvest interval override (e.g. 10s)")
+	GenConfigCmd.Flags().String(cmds.FlagHarvestTimeout, "", "Harvest timeout override (e.g. 5s)")
+
+	// Health check disk write dirs override.
+	GenConfigCmd.Flags().String(
+		cmds.FlagHealthDiskWriteDirs,
+		"",
+		"Disk write verification dirs, comma separated (override health diskWriteDirs)",
+	)
 }
