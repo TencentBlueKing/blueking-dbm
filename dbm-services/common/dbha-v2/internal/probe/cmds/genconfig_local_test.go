@@ -311,8 +311,9 @@ func TestValidateInstanceGroups_CredentialKey(t *testing.T) {
 			IP: "127.0.0.1", Ports: []int{3307}, User: "a", Password: "p2", ClusterID: 2,
 		},
 	}
-	if err := validateInstanceGroups(mysql); err != nil {
-		t.Fatalf("mysql groups are never merged by cluster id: %v", err)
+	err := validateInstanceGroups(mysql)
+	if err == nil || !strings.Contains(err.Error(), "endpoint key credentials differ") {
+		t.Fatalf("mysql cluster_id must not split the key: %v", err)
 	}
 
 	redis := []config.LocalInstanceGroup{
@@ -328,35 +329,6 @@ func TestValidateInstanceGroups_CredentialKey(t *testing.T) {
 	if err := validateInstanceGroups(redis); err != nil {
 		t.Fatalf("redis cluster_id should split the key: %v", err)
 	}
-
-	noID := []config.LocalInstanceGroup{
-		{
-			ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
-			IP: "127.0.0.1", Ports: []int{16380}, Password: "p1",
-		},
-		{
-			ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
-			IP: "127.0.0.1", Ports: []int{16381}, Password: "p2",
-		},
-	}
-	if err := validateInstanceGroups(noID); err != nil {
-		t.Fatalf("groups without a cluster id keep one endpoint each: %v", err)
-	}
-
-	sameID := []config.LocalInstanceGroup{
-		{
-			ClusterType: "TwemproxyRedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
-			IP: "127.0.0.1", Ports: []int{16380}, Password: "p1", ClusterID: 1,
-		},
-		{
-			ClusterType: "TwemproxyRedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
-			IP: "127.0.0.1", Ports: []int{16381}, Password: "p2", ClusterID: 1,
-		},
-	}
-	err := validateInstanceGroups(sameID)
-	if err == nil || !strings.Contains(err.Error(), "endpoint key credentials differ") {
-		t.Fatalf("groups merged by cluster id must keep identical credentials: %v", err)
-	}
 }
 
 func TestRenderNewProbeYAMLLocal_WritesCloudID(t *testing.T) {
@@ -366,7 +338,7 @@ func TestRenderNewProbeYAMLLocal_WritesCloudID(t *testing.T) {
 	st := localModeState{isLocal: true, sidecarName: "probe_meta_local.yaml"}
 	out, err := renderNewProbeYAMLLocal(probeconfig.ProbeConfigPayload{
 		Gse: probeconfig.GseConfig{Endpoint: "127.0.0.1:58625", DataID: 9, ConnTimeout: "5s"},
-	}, resolved, st, true, false)
+	}, resolved, st, true)
 	if err != nil {
 		t.Fatal(err)
 	}

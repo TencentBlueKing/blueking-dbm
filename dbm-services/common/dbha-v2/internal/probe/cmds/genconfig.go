@@ -173,12 +173,12 @@ func runGenConfigStdout(cmd *cobra.Command, flags genConfigFlags, timeout time.D
 	if localSt.cloudID != nil {
 		resolved.bkCloudID = *localSt.cloudID
 	}
-	payload, noData, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
+	payload, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
 	if err != nil {
 		return err
 	}
 	yamlStr, err := renderGenConfigPreview(
-		payload, resolved, stage1, localSt, flags.cloudIDSet || localSt.cloudID != nil, noData)
+		payload, resolved, stage1, localSt, flags.cloudIDSet || localSt.cloudID != nil)
 	if err != nil {
 		return err
 	}
@@ -191,12 +191,12 @@ func runGenConfigStdout(cmd *cobra.Command, flags genConfigFlags, timeout time.D
 // result is a new file.
 func renderGenConfigPreview(
 	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved,
-	stage1 genConfigFile, localSt localModeState, cloudIDSet, noData bool,
+	stage1 genConfigFile, localSt localModeState, cloudIDSet bool,
 ) (string, error) {
 	if !stage1.baseline.usable {
-		return renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet, noData)
+		return renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet)
 	}
-	yamlStr, _, err := renderLockedProbeYAML(payload, resolved, cloudIDSet, stage1, localSt, noData)
+	yamlStr, _, err := renderLockedProbeYAML(payload, resolved, cloudIDSet, stage1, localSt)
 	return yamlStr, err
 }
 
@@ -221,7 +221,7 @@ func runGenConfigToFile(
 	if localSt.cloudID != nil {
 		resolved.bkCloudID = *localSt.cloudID
 	}
-	payload, noData, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
+	payload, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,6 @@ func runGenConfigToFile(
 		payload:     payload,
 		cloudIDSet:  flags.cloudIDSet || localSt.cloudID != nil,
 		localSt:     localSt,
-		noData:      noData,
 	})
 	if err != nil {
 		return err
@@ -254,8 +253,6 @@ type genConfigCommit struct {
 	payload     probeconfig.ProbeConfigPayload
 	cloudIDSet  bool
 	localSt     localModeState
-	// noData marks a defaults-only payload: admin has no metadata for this machine.
-	noData bool
 }
 
 // commitGenConfigFile is stage 3: take the file lock, re-read the file, verify nobody changed the
@@ -303,7 +300,7 @@ func commitGenConfigFile(cmd *cobra.Command, c genConfigCommit) (config.Configur
 		return config.Configuration{}, err
 	}
 
-	yamlStr, parsed, err := renderLockedProbeYAML(c.payload, c.resolved, c.cloudIDSet, stage3, c.localSt, c.noData)
+	yamlStr, parsed, err := renderLockedProbeYAML(c.payload, c.resolved, c.cloudIDSet, stage3, c.localSt)
 	if err != nil {
 		return config.Configuration{}, err
 	}
@@ -345,13 +342,13 @@ func writeConfigAndSidecar(outputPath, yamlStr string, st localModeState) error 
 
 func renderLockedProbeYAML(
 	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, cloudIDSet bool,
-	src genConfigFile, localSt localModeState, noData bool,
+	src genConfigFile, localSt localModeState,
 ) (string, config.Configuration, error) {
 	if !src.baseline.usable {
 		if src.parseErr != nil {
 			logger.Warn("config file cannot be parsed, writing a new one, errmsg: %s", src.parseErr)
 		}
-		yamlStr, err := renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet, noData)
+		yamlStr, err := renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet)
 		if err != nil {
 			return "", config.Configuration{}, err
 		}
@@ -375,15 +372,9 @@ func renderLockedProbeYAML(
 		local.LocalMetadataFile = localSt.sidecarName
 	}
 	var yamlStr string
-	switch {
-	case keepFileEndpoints(noData, localSt, src.local.Harvester):
-		yamlStr, err = configsync.RenderKeepEndpoints(
-			payload, localSt.spec, src.local.Harvester, config.LocalFields(local)...)
-	case localSt.isLocal || localSt.isClear:
-		warnIfNoInstances(noData, localSt, resolved)
+	if localSt.isLocal || localSt.isClear {
 		yamlStr, err = configsync.RenderLocal(payload, localSt.spec, config.LocalFields(local)...)
-	default:
-		warnIfNoInstances(noData, localSt, resolved)
+	} else {
 		yamlStr, err = configsync.Render(payload, config.LocalFields(local)...)
 	}
 	if err != nil {
@@ -416,10 +407,8 @@ func renderNewProbeYAML(payload probeconfig.ProbeConfigPayload, resolved genConf
 // renderNewProbeYAMLLocal renders a new file, applying local mode overrides when active.
 // When local mode is not active, it delegates to renderNewProbeYAML for byte-identical output.
 func renderNewProbeYAMLLocal(
-	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, localSt localModeState,
-	cloudIDSet, noData bool,
+	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, localSt localModeState, cloudIDSet bool,
 ) (string, error) {
-	warnIfNoInstances(noData, localSt, resolved)
 	if !localSt.isLocal && !localSt.isClear {
 		return renderNewProbeYAML(payload, resolved)
 	}
@@ -614,88 +603,29 @@ func printAdminEndpointChange(cmd *cobra.Command, src genConfigFile, resolved ge
 	}
 }
 
-const (
-	errMsgGSERequired = "gse endpoint and data id are required for offline gen-config, " +
-		"use --gse-endpoint and --gse-data-id"
-	errMsgNoLocalGroups = "offline gen-config has no local instance groups, define them with --instance or " +
-		"--cluster-type/--machine-type/--port, or make admin reachable"
-)
-
-// loadGenConfigPayload returns the payload to render and whether it is a defaults-only answer
-// (admin has no metadata for this machine but sent its gse and harvester defaults). Which
-// instances such an answer keeps is decided at render time against the file actually written.
 func loadGenConfigPayload(
 	timeout time.Duration, resolved genConfigResolved, localSt *localModeState, disk config.Configuration,
-) (probeconfig.ProbeConfigPayload, bool, error) {
+) (probeconfig.ProbeConfigPayload, error) {
 	if err := finishLocalGroups(localSt, resolved.localIP); err != nil {
-		return probeconfig.ProbeConfigPayload{}, false, err
+		return probeconfig.ProbeConfigPayload{}, err
 	}
 	if len(resolved.endpoints) == 0 {
 		if localSt == nil || !localSt.isLocal {
-			return probeconfig.ProbeConfigPayload{}, false, fmt.Errorf("admin-endpoints is required")
+			return probeconfig.ProbeConfigPayload{}, fmt.Errorf("admin-endpoints is required")
 		}
-		payload, err := offlinePayload(disk, localSt.spec)
-		return payload, false, err
+		return offlinePayload(disk, localSt.spec)
 	}
 	payload, err := fetchProbePayload(timeout, resolved)
 	if err == nil {
-		return payload, false, nil
-	}
-	if errors.Is(err, configsync.ErrNoData) && configsync.HasDefaults(payload) {
-		if localSt != nil && localSt.isLocal && len(localSt.spec.Groups) > 0 {
-			if gseErr := fillNoDataGSE(&payload, localSt.spec, disk); gseErr != nil {
-				return probeconfig.ProbeConfigPayload{}, false, gseErr
-			}
-		}
-		return payload, true, nil
+		return payload, nil
 	}
 	if localSt == nil || !localSt.isLocal {
-		return probeconfig.ProbeConfigPayload{}, false, err
+		return probeconfig.ProbeConfigPayload{}, err
 	}
 	if !errors.Is(err, configsync.ErrNoData) {
 		logger.Warn("admin fetch failed, falling back to local config, errmsg: %s", err)
 	}
-	payload, err = offlinePayload(disk, localSt.spec)
-	return payload, false, err
-}
-
-// fillNoDataGSE completes the gse reporter of a defaults-only payload rendered with local groups.
-// The sidecar overlay wins at render time; admin comes next, then the existing probe.yaml, so a
-// defaults-only answer never fails where the offline path would have succeeded.
-func fillNoDataGSE(
-	payload *probeconfig.ProbeConfigPayload, spec config.LocalMetadataSpec, disk config.Configuration,
-) error {
-	diskPayload, _ := config.PayloadFromConfiguration(disk)
-	if payload.Gse.Endpoint == "" {
-		payload.Gse.Endpoint = diskPayload.Gse.Endpoint
-	}
-	if payload.Gse.DataID == 0 {
-		payload.Gse.DataID = diskPayload.Gse.DataID
-	}
-	if payload.Gse.ConnTimeout == "" {
-		payload.Gse.ConnTimeout = diskPayload.Gse.ConnTimeout
-	}
-	endpoint, dataID := mergedOfflineGSE(*payload, spec)
-	if endpoint == "" || dataID == 0 {
-		return errors.New(errMsgGSERequired)
-	}
-	return nil
-}
-
-// keepFileEndpoints reports whether a defaults-only payload keeps the instances already in the
-// file: only without local groups, and never on a clear, whose file endpoints came from the
-// groups being removed.
-func keepFileEndpoints(noData bool, localSt localModeState, h config.HarvesterConfig) bool {
-	return noData && len(localSt.spec.Groups) == 0 && !localSt.isClear && h.AnyEndpoints()
-}
-
-// warnIfNoInstances reports a defaults-only render that ends up without any instance.
-func warnIfNoInstances(noData bool, localSt localModeState, resolved genConfigResolved) {
-	if !noData || len(localSt.spec.Groups) > 0 {
-		return
-	}
-	logger.Warn("admin has no metadata for this machine, writing config without instances, ip: %s",
-		resolved.localIP)
+	return offlinePayload(disk, localSt.spec)
 }
 
 func offlinePayload(
@@ -704,12 +634,15 @@ func offlinePayload(
 	payload, _ := config.PayloadFromConfiguration(disk)
 	endpoint, dataID := mergedOfflineGSE(payload, spec)
 	if endpoint == "" || dataID == 0 {
-		return probeconfig.ProbeConfigPayload{}, errors.New(errMsgGSERequired)
+		return probeconfig.ProbeConfigPayload{}, fmt.Errorf(
+			"gse endpoint and data id are required for offline gen-config, use --gse-endpoint and --gse-data-id")
 	}
 	// The instance list only comes from the sidecar offline; rendering without groups would write
 	// an empty harvester and silently stop all collection.
 	if len(spec.Groups) == 0 {
-		return probeconfig.ProbeConfigPayload{}, errors.New(errMsgNoLocalGroups)
+		return probeconfig.ProbeConfigPayload{}, fmt.Errorf(
+			"offline gen-config has no local instance groups, define them with --instance or " +
+				"--cluster-type/--machine-type/--port, or make admin reachable")
 	}
 	if payload.Gse.ConnTimeout == "" && spec.GseConnTimeout == "" {
 		payload.Gse.ConnTimeout = config.DefaultLocalGseConnTimeout.String()
