@@ -72,6 +72,7 @@ type CreatePartitionsInput struct {
 	TbLikes               []string `json:"tblikes"`
 	PartitionColumn       string   `json:"partition_column"`
 	PartitionColumnType   string   `json:"partition_column_type"`
+	PartitionType         *int     `json:"partition_type"`          // 分区类型；0 为合法类型，未传为 nil
 	ExpireTime            int      `json:"expire_time"`             // 分区过期时间
 	PartitionTimeInterval int      `json:"partition_time_interval"` // 分区间隔
 	TimeZone              string   `json:"time_zone"`
