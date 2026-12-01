@@ -12,6 +12,7 @@ from rest_framework.routers import DefaultRouter
 
 from backend.dbm_aiagent.mcp_tools.doris.views.doris_metrics_mcp import DorisMetricsMcpToolsViewSet
 from backend.dbm_aiagent.mcp_tools.doris.views.doris_query_meta_mcp import DorisQueryMetaMcpToolsViewSet
+from backend.dbm_aiagent.mcp_tools.doris.views.doris_slow_query_mcp import DorisSlowQueryMcpToolsViewSet
 
 routers = DefaultRouter(trailing_slash=True)
 
@@ -19,5 +20,7 @@ routers = DefaultRouter(trailing_slash=True)
 routers.register(r"", DorisMetricsMcpToolsViewSet, basename="mcp-doris-metrics")
 # 与元数据相关的 query
 routers.register(r"", DorisQueryMetaMcpToolsViewSet, basename="mcp-doris-query-meta")
+# Doris慢查询分析工具
+routers.register(r"", DorisSlowQueryMcpToolsViewSet, basename="mcp-doris-slow-query")
 
 urlpatterns = routers.urls

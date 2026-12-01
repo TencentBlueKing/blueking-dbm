@@ -119,9 +119,7 @@ def validate_doris_cluster(cluster_domain: str) -> Cluster:
         exist_cluster = Cluster.objects.filter(immute_domain=cluster_domain).first()
         if exist_cluster:
             raise DBMMcpClusterNotFoundException(
-                msg=_("集群 {} 的类型是 {}，不是 Doris 集群，无法使用 Doris 元数据工具查询").format(
-                    cluster_domain, exist_cluster.cluster_type
-                )
+                msg=_("集群 {} 的类型是 {}，不是 Doris 集群，无法使用 Doris 工具查询").format(cluster_domain, exist_cluster.cluster_type)
             )
         raise DBMMcpClusterNotFoundException(msg=_("Doris 集群 {} 未找到").format(cluster_domain))
     return cluster

@@ -10,5 +10,6 @@ specific language governing permissions and limitations under the License.
 """
 from backend.dbm_aiagent.mcp_tools.doris.views.doris_metrics_mcp import DorisMetricsMcpToolsViewSet
 from backend.dbm_aiagent.mcp_tools.doris.views.doris_query_meta_mcp import DorisQueryMetaMcpToolsViewSet
+from backend.dbm_aiagent.mcp_tools.doris.views.doris_slow_query_mcp import DorisSlowQueryMcpToolsViewSet
 
-__all__ = ["DorisMetricsMcpToolsViewSet", "DorisQueryMetaMcpToolsViewSet"]
+__all__ = ["DorisMetricsMcpToolsViewSet", "DorisQueryMetaMcpToolsViewSet", "DorisSlowQueryMcpToolsViewSet"]
