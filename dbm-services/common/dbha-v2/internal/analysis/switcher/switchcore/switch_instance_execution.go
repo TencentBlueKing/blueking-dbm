@@ -204,7 +204,7 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 
 	// lock the cluster that the instance belongs to
 	clusterKey := GenerateClusterKey(ins.GetBkCloudID(), ins.GetClusterID())
-	unlock, lockErr := LockClusterWithTimeout(ins.ReportLogf, clusterKey, ClusterLockTimeout())
+	unlock, lockErr := LockClusterWithTimeout(ctx, ins.ReportLogf, clusterKey, ClusterLockTimeout())
 	if lockErr != nil {
 		retErr = lockErr
 		return false, retErr

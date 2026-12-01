@@ -198,7 +198,7 @@ func SwitchSameClusterInstances(ctx context.Context, swCluster SwitchableCluster
 
 	// lock current cluster
 	clusterKey := GenerateClusterKey(swCluster.GetBkCloudID(), swCluster.GetClusterID())
-	unlock, lockErr := LockClusterWithTimeout(clusterLogFunc, clusterKey, ClusterLockTimeout())
+	unlock, lockErr := LockClusterWithTimeout(ctx, clusterLogFunc, clusterKey, ClusterLockTimeout())
 	if lockErr != nil {
 		return false, lockErr
 	}
