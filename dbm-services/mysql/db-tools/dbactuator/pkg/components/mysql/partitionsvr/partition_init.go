@@ -86,14 +86,18 @@ func (pc *PartitionConfig) ExecuteInitStatement(pd *PartitionDetail, conn *nativ
 }
 
 func (pc *PartitionConfig) ExecuteInitStatementByPTTool(initStatement string, forceInitInfo *ForceInitInfo, partitionStepInfo *PartitionStepInfo) {
-	// 有唯一键，使用pt工具
-	pt_tool := "percona-toolkit-3.5.7/bin/pt-online-schema-change"
+	// 有唯一键，使用pt工具。优先 percona-toolkit，没有再选版本最高的 percona-toolkit-*。
+	ptBin, err := findPTOnlineSchemaChange(cst.DBAToolkitPath)
+	if err != nil {
+		partitionStepInfo.Message = err.Error()
+		return
+	}
 	user := forceInitInfo.User
 	pwd := forceInitInfo.Pwd
 	host := forceInitInfo.Host
 	port := forceInitInfo.Port
-	command := fmt.Sprintf("%s/%s h=%s,P=%d,u=%s,p=%s,%s",
-		cst.DBAToolkitPath, pt_tool, host, port, user, pwd, initStatement)
+	command := fmt.Sprintf("%s h=%s,P=%d,u=%s,p=%s,%s",
+		ptBin, host, port, user, pwd, initStatement)
 	partitionStepInfo.Statement = command
 
 	output, err := exec.Command("/bin/bash", "-c", command).CombinedOutput()

@@ -40,6 +40,8 @@ func RegisterRouter(engine *gin.Engine) {
 	p2 := engine.Group("/partition/v2")
 	p2.POST("/query_conf", v2.QueryConf)
 	p2.POST("/create_conf", v2.CreateConf)
+	// MCP 写配置：partition_type 由调用方传入，并校验与字段类型一致
+	p2.POST("/mcp_create_conf", v2.McpCreateConf)
 	p2.POST("/clone_conf", v2.CloneConf)
 	p2.POST("/update_conf", v2.UpdateConf)
 	p2.POST("/del_conf", v2.DelConf)
