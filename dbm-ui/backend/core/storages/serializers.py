@@ -41,6 +41,10 @@ class TemporaryDownloadSerializer(serializers.Serializer):
     download = serializers.BooleanField(help_text=_("是否强制下载"), required=False, default=True)
 
 
+class TemporaryUploadSerializer(serializers.Serializer):
+    token = serializers.CharField(help_text=_("临时上传的token"))
+
+
 class CreateTokenSerializer(serializers.Serializer):
     file_path = serializers.CharField(help_text=_("文件路径"))
 

@@ -61,6 +61,23 @@ class InternalError(BaseHTTPError):
         return f"comp internal error: {s}"
 
 
+class SizedStream:
+    """
+    带长度的只读流，用于转发请求体
+    requests 遇到无长度的流会改用 chunked 编码，有长度时才带 Content-Length 并分块读取，不会整体读入内存
+    """
+
+    def __init__(self, stream, size: int):
+        self.stream = stream
+        self.size = size
+
+    def __len__(self):
+        return self.size
+
+    def read(self, size: int = -1) -> bytes:
+        return self.stream.read(size)
+
+
 # 使用全局的 requests 请求池
 POOL_MAXSIZE = 10
 

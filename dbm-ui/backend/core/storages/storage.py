@@ -108,6 +108,22 @@ class MyBKGenericRepoClient(BKGenericRepoClient):
             logger.error("Temporary download rejected by bkrepo, status: %s, path: %s", resp.status_code, path)
         return resp
 
+    def temporary_upload(self, path: str, token: str, content) -> requests.Response:
+        """
+        凭临时 token 上传单个文件，已存在则覆盖
+        与 temporary_download 相同，不能携带平台账号凭据
+        :param path: 文件完整路径
+        :param token: create_bkrepo_access_token 签发的临时 token
+        :param content: 文件内容，bytes 或带 read 方法的流
+        """
+        key = path.lstrip("/")
+        url = urljoin(self.endpoint_url, f"/generic/temporary/upload/{self.project}/{self.bucket}/{key}")
+        headers = {"X-BKREPO-OVERWRITE": "true"}
+        resp = requests.put(url, params={"token": token}, data=content, headers=headers, timeout=TIMEOUT_THRESHOLD)
+        if not resp.ok:
+            logger.error("Temporary upload rejected by bkrepo, status: %s, path: %s", resp.status_code, path)
+        return resp
+
     def move_file(self, src_full_path: str, dest_full_path: str, overwrite: bool = False) -> dict:
         """
         在同一制品库仓库内移动文件/目录（制品库原生接口，不产生数据传输）
