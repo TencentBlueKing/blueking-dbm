@@ -92,6 +92,16 @@ const redisQueryAccessSourceRoute = {
   component: () => import('@views/db-manage/redis/query-access-source/Index.vue'),
 };
 
+const redisKeyShardQueryRoute = {
+  path: 'key-shard-query',
+  name: 'RedisKeyShardQuery',
+  meta: {
+    hideTitle: true,
+    navName: t('查询 Key 所在分片'),
+  },
+  component: () => import('@views/db-manage/redis/key-shard-query/Index.vue'),
+};
+
 const redisKeyExtractRoute = createRouteItem(TicketTypes.REDIS_KEYS_EXTRACT, t('Key 操作'));
 const redisKeyDeleteRoute = createRouteItem(TicketTypes.REDIS_KEYS_DELETE, t('Key 操作'));
 const redisBackupRoute = createRouteItem(TicketTypes.REDIS_BACKUP, t('备份'));
@@ -135,6 +145,7 @@ const toolboxDbConsoleRouteMap = {
   'redis.toolbox.installModule': redisInstallModuleRoute,
   'redis.toolbox.keyDelete': redisKeyDeleteRoute,
   'redis.toolbox.keyExtract': redisKeyExtractRoute,
+  'redis.toolbox.keyShardQuery': redisKeyShardQueryRoute,
   'redis.toolbox.masterSlaveSwap': redisMasterFailoverRoute,
   'redis.toolbox.memoryAnalysis': redisMemoryAnalysisRoute,
   'redis.toolbox.memoryAnalysisList': redisMemoryAnalysisListRoute,

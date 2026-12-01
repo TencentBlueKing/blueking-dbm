@@ -36,11 +36,19 @@ Webconsole / 记录页 / 分析页见 [dba-and-non-ticket.md](references/dba-and
 | **写完自检 / 核对完整性** | [checklist.md](references/checklist.md) |
 | review 工具箱改动 | [workflow-review.md](references/workflow-review.md) |
 | 选页面模式 / 抄模板 | [page-patterns.md](references/page-patterns.md) |
+| 原型与同族页面取舍 | [checklist.md](references/checklist.md) |
 | 写表格数据层、批量操作、校验 | [editable-table.md](references/editable-table.md) |
 | 选列组件或新建列 | [column-components.md](references/column-components.md) |
 | 查某个 DB 的路径与差异 | [db-profiles.md](references/db-profiles.md) |
 | 找 MySQL 同类单据 | [inventory-mysql.md](references/inventory-mysql.md) |
 | DBA 工具箱 / Webconsole / 记录页 | [dba-and-non-ticket.md](references/dba-and-non-ticket.md) |
+
+## 原型与同族页面
+
+原型用于确认业务字段、交互口径和必须展示的原文文案，不是页面结构的施工图。新建或修改工具箱页面时，先找同 DB
+既有工具箱页，按它们的骨架、标题和操作区落地；工具箱壳已有标题与工具切换，页面内不要再自写
+`工具箱 Redis / 数据查询 / xxx` 这类面包屑。原型中的演示性导航、接口数量上限和不支持字符清单也不要照搬成 UI
+说明：后端约束保留在校验与提交契约里，只有同族页面有同样展示惯例时才新增提示文案。
 
 ## 五件套
 

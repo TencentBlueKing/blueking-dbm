@@ -189,6 +189,7 @@ export default class FunctionController {
   'redis.toolbox.dataCopyRecord': ControllerItem<string>;
   'redis.toolbox.dbReplace': ControllerItem<string>;
   'redis.toolbox.installModule': ControllerItem<string>;
+  'redis.toolbox.keyShardQuery': ControllerItem<string>;
   'redis.toolbox.masterSlaveSwap': ControllerItem<string>;
   'redis.toolbox.proxyScaleDown': ControllerItem<string>;
   'redis.toolbox.proxyScaleUp': ControllerItem<string>;

@@ -193,6 +193,12 @@ export default [
             parentId: 'redis_data_query',
           },
           {
+            dbConsoleValue: 'redis.toolbox.keyShardQuery',
+            id: 'RedisKeyShardQuery',
+            name: t('查询 Key 所在分片'),
+            parentId: 'redis_data_query',
+          },
+          {
             dbConsoleValue: 'redis.toolbox.webconsole',
             id: 'RedisWebconsole',
             name: 'Webconsole',

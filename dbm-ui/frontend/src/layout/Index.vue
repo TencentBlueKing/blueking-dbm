@@ -170,6 +170,7 @@
       'KafkaManage',
       'PulsarManage',
       'RedisManage',
+      'RedisKeyShardQuery',
       'SpiderManage',
       'RiakManage',
       'MongoDBManage',

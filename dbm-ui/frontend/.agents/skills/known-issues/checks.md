@@ -31,6 +31,10 @@
   `components/{cluster-selector,host-selector,instance-selector-new,cluster-resource-selector,machine-resource-selector}/**`
   的弹窗外壳 / PanelTab / 表格容器 / 取值语义，或新写「左表格 + 右结果预览」选择器
 - [组件目录必须 kebab-case](doc/component-dir-kebab-case.md) —— 本次新建或重命名带 `Index.vue` 的组件目录
+- [批量设置气泡在粘贴时立刻消失](doc/batch-edit-column-paste-dismiss.md) —— 修改
+  `views/db-manage/common/batch-edit-column-new/**`，或在 `BatchEditColumn` 默认插槽放标签 / 文本域输入控件
+- [DbDialog 默认确定按钮找不到弹窗内容的 submit](doc/db-dialog-submit-provider.md) —— 新增或修改 `DbDialog` 弹窗，使用
+  `show-footer` 默认确定且把 `defineExpose({ submit })` 写在与 `DbDialog` 同一组件里
 - [表格列宽优先 min-width，取值落在约定档位](doc/table-column-width.md) —— 本次新增或改了 `TableColumn` 的 `width` /
   `min-width`（不含 `EditableColumn`）
 - [有样式的容器不能由 `$slots.x` 决定渲染](doc/slot-wrapper-container.md) —— 改 `components/bkui-vue/**` 里带 class 的
