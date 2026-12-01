@@ -94,7 +94,9 @@ class RedisRollbackResourceParamBuilder(BaseOperateResourceParamBuilder):
         for info in self.ticket_data["infos"]:
             cluster = id__cluster[info["cluster_id"]]
             info["resource_spec"]["redis"].update(
-                affinity=AffinityEnum.NONE.value, location_spec={"city": cluster.region, "sub_zone_ids": []}
+                affinity=AffinityEnum.NONE.value,
+                # 回档机器只要求与源集群同地域，不限定可用区
+                location_spec={"bk_cloud_region": cluster.bk_cloud_region or ""},
             )
             info.update(bk_cloud_id=cluster.bk_cloud_id, bk_biz_id=self.ticket.bk_biz_id)
 
