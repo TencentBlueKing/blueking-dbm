@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 import json
 import logging
+import re
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from backend import env
+from backend.bk_web.constants import ROUTING_WHITELIST_PATTERNS
 from backend.bk_web.models import ExternalUserMapping
 from backend.tests.mock_data.components.dnconsole import DBConsoleApiMock
 
@@ -84,3 +86,15 @@ class TestMiddleware:
         response = client.get("/ping", data={})
         assert response.content.decode("utf-8") == "pong"
         client.logout()
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/apis/dbbase/filter_clusters/",
+            "/apis/core/storage/fetch_file_content/",
+            "/apis/core/storage/generic/temporary/upload/system.bkdbm/bkdbm/mysql/sqlfile/3/uid/query.sql",
+        ],
+    )
+    def test_data_export_routes_allowed(self, path):
+        """外部环境开放了数据导出单据，页面依赖的接口需在转发白名单内"""
+        assert any(re.match(pattern, path) for pattern in ROUTING_WHITELIST_PATTERNS)

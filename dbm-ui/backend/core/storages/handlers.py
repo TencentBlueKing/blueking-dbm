@@ -17,13 +17,13 @@ from typing import Any, Dict, List
 
 import requests
 from bkstorages.exceptions import RequestError as BKStorageError
-from django.http import StreamingHttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.utils.translation import gettext as _
 from rest_framework.status import HTTP_200_OK
 
 from backend import env
 from backend.core.storages.constants import STAGING_PREFIX
-from backend.core.storages.exceptions import StagingFileError, TemporaryDownloadError
+from backend.core.storages.exceptions import StagingFileError, TemporaryDownloadError, TemporaryUploadError
 from backend.core.storages.storage import CustomBKRepoStorage, get_storage
 from backend.exceptions import ApiRequestError, ApiResultError
 
@@ -108,10 +108,7 @@ class StorageHandler(object):
         :param force_download: 是否强制下载
         """
         client = self.storage.client
-        if project != client.project or repo != client.bucket:
-            raise TemporaryDownloadError(_("不支持的制品库仓库: {}/{}").format(project, repo))
-        if ".." in path.split("/"):
-            raise TemporaryDownloadError(_("非法的文件路径: {}").format(path))
+        self._check_temporary_target(project, repo, path, TemporaryDownloadError)
 
         try:
             resp = client.temporary_download(path=path, token=token, force_download=force_download)
@@ -134,6 +131,35 @@ class StorageHandler(object):
         # 客户端中途断开时 iter_content 生成器被关闭，但不会释放上游连接
         response._resource_closers.append(resp.close)
         return response
+
+    def temporary_upload(self, project: str, repo: str, path: str, token: str, content) -> HttpResponse:
+        """
+        凭制品库临时 token 上传文件，由制品库校验 token 与路径的绑定关系，原样返回制品库的响应
+        :param project: 制品库项目
+        :param repo: 制品库仓库
+        :param path: 文件路径
+        :param token: 临时 token
+        :param content: 文件内容，bytes 或带 read 方法的流
+        """
+        client = self.storage.client
+        self._check_temporary_target(project, repo, path, TemporaryUploadError)
+
+        try:
+            resp = client.temporary_upload(path=path, token=token, content=content)
+        except requests.RequestException as err:
+            # 异常信息中的 URL 带有 token，不能进入日志或异常链
+            logger.error("Temporary upload request to bkrepo failed: %s, path: %s", type(err).__name__, path)
+            raise TemporaryUploadError(_("请求制品库失败")) from None
+
+        return HttpResponse(resp.content, status=resp.status_code, content_type=resp.headers.get("Content-Type"))
+
+    def _check_temporary_target(self, project: str, repo: str, path: str, error_cls):
+        """临时凭证只允许访问本平台的制品库仓库，且路径不能越出授权目录"""
+        client = self.storage.client
+        if project != client.project or repo != client.bucket:
+            raise error_cls(_("不支持的制品库仓库: {}/{}").format(project, repo))
+        if ".." in path.split("/"):
+            raise error_cls(_("非法的文件路径: {}").format(path))
 
     def delete_file(self, file_path) -> bool:
         """

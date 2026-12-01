@@ -47,3 +47,8 @@ class StagingFileError(CoreBaseException):
 class TemporaryDownloadError(CoreBaseException):
     MESSAGE = _("临时下载文件失败")
     ERROR_CODE = 6
+
+
+class TemporaryUploadError(CoreBaseException):
+    MESSAGE = _("临时上传文件失败")
+    ERROR_CODE = 7

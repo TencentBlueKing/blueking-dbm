@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
+from backend.core.storages.exceptions import TemporaryUploadError
 from backend.core.storages.handlers import StorageHandler
 from backend.core.storages.serializers import (
     BatchDownloadFileSerializer,
@@ -25,15 +26,17 @@ from backend.core.storages.serializers import (
     DirDownloadSerializer,
     FileSerializer,
     TemporaryDownloadSerializer,
+    TemporaryUploadSerializer,
 )
 from backend.iam_app.handlers.drf_perm.storage import StoragePermission
+from backend.utils.http import SizedStream
 
 SWAGGER_TAG = "storage"
 
 
 class StorageViewSet(viewsets.SystemViewSet):
     default_permission_class = [StoragePermission()]
-    action_permission_map = {("temporary_download",): []}
+    action_permission_map = {("temporary_download", "temporary_upload"): []}
 
     @common_swagger_auto_schema(
         operation_summary=_("批量获取文件内容"), request_body=BatchFetchFileContentSerializer(), tags=[SWAGGER_TAG]
@@ -63,7 +66,8 @@ class StorageViewSet(viewsets.SystemViewSet):
         url_path=r"generic/temporary/download/(?P<project>[\.\w-]+)/(?P<repo>[\.\w-]+)/(?P<path>[\./\w-]+)",
     )
     def temporary_download(self, request, *args, **kwargs):
-        data = self.params_validate(self.get_serializer_class())
+        # core/urls.py 单独注册的路由不带 action 的 serializer_class，需显式指定
+        data = self.params_validate(TemporaryDownloadSerializer)
         return StorageHandler().temporary_download(
             project=kwargs["project"],
             repo=kwargs["repo"],
@@ -71,6 +75,30 @@ class StorageViewSet(viewsets.SystemViewSet):
             token=data["token"],
             force_download=data["download"],
         )
+
+    @common_swagger_auto_schema(
+        operation_summary=_("临时上传文件"),
+        query_serializer=TemporaryUploadSerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    def temporary_upload(self, request, *args, **kwargs):
+        """路由在 core/urls.py 中单独注册"""
+        data = self.params_validate(TemporaryUploadSerializer, init_params=request.query_params)
+        content = SizedStream(request.stream, int(request.META.get("CONTENT_LENGTH") or 0))
+        try:
+            return StorageHandler().temporary_upload(
+                project=kwargs["project"],
+                repo=kwargs["repo"],
+                path=kwargs["path"],
+                token=data["token"],
+                content=content,
+            )
+        except TemporaryUploadError as err:
+            # 前端按 HTTP 状态码判断上传结果，不能按平台惯例返回 200
+            return Response(
+                {"result": False, "code": err.code, "data": None, "message": err.message},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     @common_swagger_auto_schema(operation_summary=_("获取文件内容"), query_serializer=FileSerializer(), tags=[SWAGGER_TAG])
     @action(methods=["GET"], detail=False, serializer_class=FileSerializer)

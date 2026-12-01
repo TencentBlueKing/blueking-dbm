@@ -56,6 +56,7 @@ ROUTING_WHITELIST_PATTERNS = [
     r"/apis/cmdb/[0-9]+/list_modules/",
     r"/apis/mysql/bizs/[0-9]+/remote_service/show_cluster_databases/",
     r"/apis/dbbase/simple_query_cluster/",
+    r"/apis/dbbase/filter_clusters/",
     r"/apis/dbbase/query_cluster_stat/",
     r"/apis/dbbase/query_cluster_instance_count/",
     r"/apis/mysql/bizs/[0-9]+/remote_service/show_cluster_tables/",
@@ -68,7 +69,9 @@ ROUTING_WHITELIST_PATTERNS = [
     r"/apis/monitor/grafana/get_dashboard/",
     # 制品库
     r"/apis/core/storage/create_bkrepo_access_token/",
+    r"/apis/core/storage/fetch_file_content/",
     r"/apis/core/storage/generic/temporary/download/*",
+    r"/apis/core/storage/generic/temporary/upload/*",
     r"/apis/generic/temporary/download/*",
 ]
 
