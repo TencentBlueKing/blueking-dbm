@@ -25,6 +25,7 @@
 package switchcore
 
 import (
+	"context"
 	"time"
 
 	"dbm-services/common/dbha-v2/internal/analysis/config"
@@ -125,23 +126,42 @@ func ClusterLockTimeout() time.Duration {
 	return d
 }
 
-// LockClusterWithTimeout locks a cluster with a timeout.
-// It returns the unlock function and error.
-func LockClusterWithTimeout(logFunc switchlogger.SwitchLogFunc, clusterKey ClusterKey, timeout time.Duration) (func(), error) {
+// LockClusterWithTimeout locks a cluster, waiting at most timeout for its turn.
+// It stops waiting as soon as ctx is done, so a cancelled switch flow does not
+// keep sitting in the lock queue.
+//
+// It returns the unlock function and error. The returned unlock function is
+// always safe to call, including on the error path, and releasing twice is a
+// no-op: the lock can only ever be released by the caller that acquired it.
+func LockClusterWithTimeout(ctx context.Context, logFunc switchlogger.SwitchLogFunc,
+	clusterKey ClusterKey, timeout time.Duration) (func(), error) {
+	noopUnlock := func() {}
+
 	if clusterKey == "" {
-		return nil, gerrors.New(gerrors.Failure, "cluster key is empty")
+		return noopUnlock, gerrors.New(gerrors.Failure, "cluster key is empty")
 	}
 
 	logFunc(switchlogger.SwitchInfo, "try to acquire cluster lock: %s, timeout: %s", clusterKey, timeout)
-	mutex := switchmutex.Get(string(clusterKey))
-	if !mutex.TryLock(timeout) {
+
+	lockCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	releaser, acquired := switchmutex.AcquireLock(lockCtx, string(clusterKey))
+	if !acquired {
+		// Distinguish "the flow was cancelled" from "the lock stayed busy", so
+		// that a shutdown is not reported as lock contention.
+		if ctx.Err() != nil {
+			logFunc(switchlogger.SwitchError, "canceled while acquiring cluster lock: %s", clusterKey)
+			return noopUnlock, gerrors.Newf(gerrors.Failure,
+				"canceled while acquiring cluster lock: %s", clusterKey)
+		}
 		logFunc(switchlogger.SwitchError, "timeout to acquire cluster lock: %s", clusterKey)
-		return nil, gerrors.Newf(gerrors.Failure, "timeout to acquire cluster lock: %s", clusterKey)
+		return noopUnlock, gerrors.Newf(gerrors.Failure, "timeout to acquire cluster lock: %s", clusterKey)
 	}
 
 	logFunc(switchlogger.SwitchInfo, "successfully acquired cluster lock: %s", clusterKey)
 	return func() {
-		mutex.Unlock()
+		releaser.Unlock()
 		logFunc(switchlogger.SwitchInfo, "released cluster lock: %s", clusterKey)
 	}, nil
 }
