@@ -19,6 +19,7 @@ from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import Cluster, Machine, MysqlDtsCluster, Spec
 from backend.db_meta.models.mysql_dts import MysqlDtsInfo
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
+from backend.db_services.dbresource.apply_protocol import LEGACY_LOCATION_FIELDS
 from backend.db_services.dbresource.handlers import ResourceHandler
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
 from backend.db_services.mysql.remote_service.serializers import DBTablePatternField
@@ -50,7 +51,7 @@ from backend.flow.utils.mysql.dts.sync_scope_overlap import landing_object_set, 
 from backend.flow.utils.mysql.dts.task_name import patch_migrate_task_names_into_details
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
-from backend.ticket.builders.common.base import ParamValidateSerializerMixin
+from backend.ticket.builders.common.base import ParamValidateSerializerMixin, cluster_location_spec
 from backend.ticket.builders.mysql.base import BaseMySQLTicketFlowBuilder, DBTableField
 from backend.ticket.constants import FlowType, TicketType
 from backend.ticket.exceptions import TicketResourceApplyException
@@ -58,6 +59,9 @@ from backend.ticket.flow_config import FlowNodeDescription
 from backend.ticket.models import Flow, Ticket
 
 logger = logging.getLogger("root")
+
+# 资源池 v2 只认云地域 + 云可用区，这些园区口径字段一出现就会被直接拒单
+_LEGACY_LOCATION_KEYS = set(LEGACY_LOCATION_FIELDS) | {"city", "include_or_exclue"}
 
 
 class DtsHostSpecSerializer(serializers.Serializer):
@@ -335,13 +339,7 @@ class TaskSpecSerializer(serializers.Serializer):
 
 
 class DtsResourceSpecRoleSerializer(serializers.Serializer):
-    """资源池申请规格（按角色 worker）：spec_id + 数量 + 标签，不依赖城市匹配。
-
-    申请参数透传给资源池（flow_manager.resource.ResourceApplyFlow.fetch_apply_params），
-    标签用于从资源池精确匹配目标机器；位置匹配 location_spec 可选，联调按标签匹配时无需填城市。
-
-    master 为管控节点，规格固定 2c4G(后端按 cpu/mem 范围申请)
-    """
+    """资源池申请规格（按角色）：spec_id + 数量 + 标签，位置可选，留空则由源集群云口径补齐"""
 
     spec_id = serializers.IntegerField(help_text=_("规格ID（资源池机型规格，必填）"))
     count = serializers.IntegerField(min_value=1, help_text=_("申请数量（必填）"))
@@ -349,7 +347,7 @@ class DtsResourceSpecRoleSerializer(serializers.Serializer):
         child=serializers.CharField(),
         required=False,
         default=list,
-        help_text=_("资源标签：从资源池精确匹配目标机器，如 ['dts-pool']（联调按标签匹配时无需传城市）"),
+        help_text=_("资源标签：从资源池精确匹配目标机器，如 ['dts-pool']（联调按标签匹配时无需传位置）"),
     )
     label_names = serializers.ListField(
         child=serializers.CharField(),
@@ -360,7 +358,7 @@ class DtsResourceSpecRoleSerializer(serializers.Serializer):
     location_spec = serializers.DictField(
         required=False,
         default=dict,
-        help_text=_("位置匹配参数（可选；联调按标签匹配机器时无需传城市，留空即可）"),
+        help_text=_("位置匹配参数（可选）：bk_cloud_region + bk_cloud_zone_list，留空则继承源集群位置"),
     )
 
 
@@ -546,14 +544,24 @@ def _ensure_master_resource_spec(details: dict) -> None:
                 master_spec[field] = worker_spec[field]
 
 
-def _patch_resource_location_spec(details: dict) -> None:
-    """资源申请地域默认取源集群地域：前端未显式传 city 时，按行以各自源集群地域填充。
+def _strip_legacy_location(location_spec: dict, group_mark: str) -> dict:
+    """剔除已下线的园区口径字段（city / sub_zone_ids 等），v2 适配器遇到会整单 4xx"""
+    dropped = sorted(key for key in _LEGACY_LOCATION_KEYS if key in location_spec)
+    if not dropped:
+        return dict(location_spec)
+    logger.warning(
+        "dts resource apply: drop legacy location fields %s of %s, fallback to source cluster cloud zone",
+        dropped,
+        group_mark,
+    )
+    return {key: value for key, value in location_spec.items() if key not in _LEGACY_LOCATION_KEYS}
 
-    infos 行仅支持 one_to_one 拓扑（_validate_infos_one_to_one 强制），
-    资源池部署模式的 resource_spec 也仅存在于 infos 行内，故只解析该结构。
-    region 为空或 default（随机）的行不填充，保持按标签匹配的既有行为；
-    填充后的 location_spec 随行内 resource_spec 按行透传给资源池
-    （flow_manager.resource.fetch_apply_params → Spec.get_group_apply_params）。
+
+def _patch_resource_location_spec(details: dict) -> None:
+    """按行用源集群的云地域 + 云可用区补齐 location_spec
+
+    只有 one_to_one 拓扑的行内有 resource_spec；前端已给的位置优先，只补空缺键；
+    源集群没回填时不下发位置，保持按标签匹配。
     """
     infos = details.get("infos") or []
     if not infos:
@@ -564,21 +572,38 @@ def _patch_resource_location_spec(details: dict) -> None:
         cluster_id = source.get("cluster_id")
         row_cluster_ids.append(int(cluster_id) if cluster_id else 0)
     valid_ids = [cluster_id for cluster_id in row_cluster_ids if cluster_id and cluster_id != "0"]
-    region_map: dict = {}
+    location_map: dict = {}
     if valid_ids:
-        region_map = dict(Cluster.objects.filter(id__in=valid_ids).values_list("id", "region"))
+        for cluster in Cluster.objects.filter(id__in=valid_ids):
+            cluster_location = cluster_location_spec(cluster)
+            if cluster_location:
+                location_map[cluster.id] = cluster_location
+
     for row, cluster_id in zip(infos, row_cluster_ids):
-        region = region_map.get(cluster_id) or ""
-        if not region or region == "default":
-            continue
-        for role_spec in ((row or {}).get("resource_spec") or {}).values():
+        default_location_spec = location_map.get(cluster_id) or {}
+        if cluster_id and not default_location_spec:
+            logger.warning(
+                "dts resource apply: source cluster %s has no cloud region/zone, "
+                "resource of this row will be applied without location filter",
+                cluster_id,
+            )
+        for role, role_spec in ((row or {}).get("resource_spec") or {}).items():
             if not isinstance(role_spec, dict):
                 continue
             location_spec = role_spec.get("location_spec")
-            if location_spec is None:
-                role_spec["location_spec"] = {"city": region}
-            elif isinstance(location_spec, dict) and not location_spec.get("city"):
-                location_spec["city"] = region
+            # 结构不合法时不改写，交给资源池报错
+            if location_spec is not None and not isinstance(location_spec, dict):
+                continue
+            merged = _strip_legacy_location(location_spec or {}, f"{cluster_id}.{role}")
+            # 前端已显式给的位置优先，只补空缺的键
+            for key, value in default_location_spec.items():
+                if not merged.get(key):
+                    merged[key] = value
+            if merged:
+                role_spec["location_spec"] = merged
+            else:
+                # 都没有：不传位置（等价不限位置）
+                role_spec.pop("location_spec", None)
 
 
 def _validate_resource_pool_deploy(attrs: dict) -> None:
@@ -1386,7 +1411,7 @@ class DtsMigrateFlowBuilder(BaseMySQLTicketFlowBuilder):
         _patch_migrate_deploy_cluster_names(self.ticket)
         # master 规格缺省时按默认 2c4G 补齐（申请走 cpu/mem 范围，回填沿用 worker 规格）
         _ensure_master_resource_spec(self.ticket.details)
-        # 资源申请地域默认取源集群地域：前端未显式传 city 时按行以各自源集群填充，随 resource_spec 透传给资源池
+        # 资源申请位置默认继承源集群的云地域 + 云可用区：前端未按 v2 口径填时按行补齐，随 resource_spec 透传
         _patch_resource_location_spec(self.ticket.details)
         super().patch_ticket_detail()
 
