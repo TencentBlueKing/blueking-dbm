@@ -27,7 +27,13 @@ import { useUserProfile } from '@stores';
 import { TicketTypes } from '@common/const';
 
 import { getTicketModifyDiffOptions, isTicketModifiable } from '@views/ticket-center/common/ticket-modify/registry';
-import { diffDetails, type DiffItem, formatValue } from '@views/ticket-center/common/ticket-modify/utils';
+import {
+  diffDetails,
+  type DiffItem,
+  formatClusterTags,
+  formatValue,
+  normalizeClusterTagsForDiff,
+} from '@views/ticket-center/common/ticket-modify/utils';
 
 import { messageError } from '@utils';
 
@@ -287,7 +293,7 @@ export const useTicketModify = () => {
       return [];
     }
     const options = getTicketModifyDiffOptions(data.ticket_type);
-    return diffDetails(data.details, details, {
+    return diffDetails(normalizeClusterTagsForDiff(data.details), normalizeClusterTagsForDiff(details), {
       ...options,
       formatters: {
         ...options.formatters,
@@ -308,6 +314,8 @@ export const useTicketModify = () => {
         },
         'resource_spec.*.location_spec.sub_zone_ids': (value) =>
           formatValue((value as number[] | undefined)?.map((id) => subzoneNameMap.value[id] || id)),
+        // 集群标签（单键对象数组）转 "key: value" 列表展示
+        tags: (value) => formatClusterTags(value) || '--',
       },
     });
   };

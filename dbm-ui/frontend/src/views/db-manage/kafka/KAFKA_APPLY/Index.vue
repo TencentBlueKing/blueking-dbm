@@ -37,6 +37,17 @@
           v-model="formData.details.cluster_alias"
           :biz-id="formData.bk_biz_id"
           cluster-type="kafka" />
+        <BkFormItem :label="t('集群标签')">
+          <div class="tag-setting-panel">
+            <TagOperation
+              :key="tagEditorKey"
+              ref="tagOperationRef"
+              :allow-key-value-empty="false"
+              :biz-id="formData.bk_biz_id"
+              :data="tagEditorData" />
+          </div>
+          <p class="tag-helper">{{ t('部署完成后，标签将自动绑定到该集群。') }}</p>
+        </BkFormItem>
       </DbCard>
       <RegionRequirements
         ref="regionRequirements"
@@ -397,6 +408,8 @@
   import TicketModifyAlert from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyAlert.vue';
   import TicketModifyRemark from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyRemark.vue';
   import RenderHostTable from '@views/db-manage/common/big-data-host-table/RenderHostTable.vue';
+  import TagOperation from '@views/db-manage/common/cluster-batch-add-tag/components/tag-operation/Index.vue';
+  import { useDeployClusterTags } from '@views/db-manage/common/deploy-cluster-tag/hooks/useDeployClusterTags';
   import { serviceApplyKey } from '@views/service-apply/const.ts';
 
   const route = useRoute();
@@ -407,6 +420,9 @@
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
       const { send_msg_config: sendMsgConfig } = ticketDetail.config;
+
+      // 集群标签按单键对象数组存储，转 key/value 行回显
+      initEditorTags(details.tags);
 
       Object.assign(formData, {
         bk_biz_id: ticketDetail.bk_biz_id,
@@ -585,6 +601,9 @@
 
   const formData = reactive(genDefaultFormData());
 
+  const { getSubmitTags, initEditorTags, resetEditorTags, tagEditorData, tagEditorKey, tagOperationRef } =
+    useDeployClusterTags();
+
   // const isDefaultCity = computed(() => formData.details.city_code === 'default');
 
   watch(
@@ -723,7 +742,12 @@
 
   // 提交
   const handleSubmit = () => {
-    formRef.value.validate().then(() => {
+    // 表单校验与标签校验并行，错误同时展示；标签半填返回 null 阻断提交
+    Promise.all([formRef.value.validate(), getSubmitTags()]).then(([, tags]) => {
+      if (tags === null) {
+        return;
+      }
+
       baseState.isSubmitting = true;
 
       const params = {
@@ -731,7 +755,10 @@
         config: {
           send_msg_config: notifyRelatedPersonsRef.value!.getValue(),
         },
-        details: getDetails(),
+        details: {
+          ...getDetails(),
+          tags,
+        },
       };
       // 若业务没有英文名称则先创建业务英文名称再创建单据，否则直接创建单据
       if (bizState.hasEnglishName) {
@@ -750,6 +777,8 @@
       return;
     }
     Object.assign(formData, genDefaultFormData());
+    // 标签编辑器随重建回到默认空白行
+    resetEditorTags();
     formRef.value.clearValidate();
     nextTick(() => {
       window.changeConfirm = false;
@@ -795,6 +824,19 @@
       font-size: 12px;
       line-height: 20px;
       color: #63656e;
+    }
+
+    .tag-setting-panel {
+      padding: 16px;
+      background-color: #f5f7fa;
+      border-radius: 2px;
+    }
+
+    .tag-helper {
+      margin-top: 8px;
+      font-size: 12px;
+      line-height: 20px;
+      color: #979ba5;
     }
 
     .resource-pool-item {
