@@ -72,6 +72,15 @@ from backend.flow.engine.bamboo.scene.spider.validate.spider_add_nodes_validate 
 from backend.flow.engine.bamboo.scene.spider.validate.spider_layer_disaster_recover_validate import (
     TenDBClusterSpiderLayerDisasterRecoverFlowValidator,
 )
+from backend.flow.engine.bamboo.scene.spider.validate.spider_migrate_cluster_validate import (
+    TendbClusterMigrateClusterFlowValidator,
+)
+from backend.flow.engine.bamboo.scene.spider.validate.spider_mnt_apply_validate import (
+    TendbClusterAddSpiderMntFlowValidator,
+)
+from backend.flow.engine.bamboo.scene.spider.validate.spider_node_rebalance_validate import (
+    TendbClusterNodeRebalanceFlowValidator,
+)
 from backend.flow.engine.bamboo.scene.spider.validate.spider_nodes_change_spec_validate import (
     TenDBClusterNodesChangeSpecValidator,
 )
@@ -81,6 +90,13 @@ from backend.flow.engine.bamboo.scene.spider.validate.spider_rebuild_nodes_valid
 )
 from backend.flow.engine.bamboo.scene.spider.validate.spider_reduce_nodes_validate import (
     TenDBClusterReduceNodesFlowValidator,
+)
+from backend.flow.engine.bamboo.scene.spider.validate.spider_slave_apply_validate import (
+    TendbClusterSpiderSlaveApplyFlowValidator,
+)
+from backend.flow.engine.bamboo.scene.spider.validate.spider_slave_recover_validate import (
+    TendbClusterSlaveLocalRecoverFlowValidator,
+    TendbClusterSlaveRecoverFlowValidator,
 )
 from backend.flow.engine.bamboo.scene.spider.validate.spider_switch_nodes_validate import (
     TenDBClusterSwitchNodesFlowValidator,
@@ -124,6 +140,7 @@ class SpiderController(BaseController):
         flow = TenDBClusterDestroyFlow(root_id=self.root_id, data=self.ticket_data)
         flow.destroy_cluster()
 
+    @validates_with(TendbClusterAddSpiderMntFlowValidator)
     @revoke_with(SpiderMntApplyRevokeFlow)
     def add_spider_mnt_scene(self):
         flow = TenDBClusterAddSpiderMNTFlow(root_id=self.root_id, data=self.ticket_data)
@@ -178,6 +195,7 @@ class SpiderController(BaseController):
         flow = SpiderClusterEnableFlow(root_id=self.root_id, data=self.ticket_data)
         flow.enable_spider_cluster_flow()
 
+    @validates_with(TendbClusterSpiderSlaveApplyFlowValidator)
     @revoke_with(SpiderSlaveApplyRevokeFlow)
     def spider_slave_cluster_apply_scene(self):
         """
@@ -264,6 +282,7 @@ class SpiderController(BaseController):
         flow = RemoteMasterFailOverFlow(root_id=self.root_id, data=self.ticket_data)
         flow.remote_fail_over()
 
+    @validates_with(TendbClusterNodeRebalanceFlowValidator)
     @revoke_with(SpiderNodeRebalanceRevokeFlow)
     def tendb_cluster_remote_rebalance(self):
         """
@@ -272,6 +291,7 @@ class SpiderController(BaseController):
         flow = TenDBRemoteRebalanceFlow(root_id=self.root_id, ticket_data=self.ticket_data)
         flow.tendb_migrate()
 
+    @validates_with(TendbClusterMigrateClusterFlowValidator)
     @revoke_with(SpiderMigrateClusterRevokeFlow)
     def tendb_cluster_remote_migrate(self):
         """
@@ -280,6 +300,7 @@ class SpiderController(BaseController):
         flow = TendbClusterMigrateRemoteFlow(root_id=self.root_id, ticket_data=self.ticket_data)
         flow.migrate_master_slave_flow()
 
+    @validates_with(TendbClusterSlaveRecoverFlowValidator)
     @revoke_with(SpiderRestoreSlaveRevokeFlow)
     def tendb_cluster_remote_slave_recover(self):
         """
@@ -288,6 +309,7 @@ class SpiderController(BaseController):
         flow = TenDBRemoteSlaveRecoverFlow(root_id=self.root_id, ticket_data=self.ticket_data)
         flow.tendb_remote_slave_recover()
 
+    @validates_with(TendbClusterSlaveLocalRecoverFlowValidator)
     def tendb_cluster_remote_local_recover(self):
         """
         remote 本地恢复

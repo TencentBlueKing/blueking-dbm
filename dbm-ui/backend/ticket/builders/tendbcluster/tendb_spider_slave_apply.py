@@ -89,3 +89,6 @@ class SpiderSlaveApplyFlowBuilder(BaseTendbTicketFlowBuilder):
     inner_flow_builder = SpiderSlaveApplyFlowParamBuilder
     inner_flow_name = _("TenDB Cluster 部署只读接入层")
     resource_batch_apply_builder = SpiderSlaveApplyResourceParamBuilder
+    # 接入 ParamValidateSerializerMixin 的反射校验链路:
+    # @validates_with(TendbClusterSpiderSlaveApplyFlowValidator) 已把校验器挂在 controller 方法上, 这里转引
+    validator = SpiderController.spider_slave_cluster_apply_scene.validator
