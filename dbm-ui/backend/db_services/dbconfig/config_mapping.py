@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 
 from backend.components.dbconfig.constants import ConfFile, ConfType
 from backend.db_meta.enums import ClusterType
+from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import DeployPeripheralToolsDepart
 
 # conf_file 中依赖版本号的动态占位符
 SPIDER_VERSION = "spider_version"
@@ -160,3 +161,30 @@ COMPONENT_CONFIG_NAMESPACE = {
         ConfType.ALARM: "sqlservercomm",
     },
 }
+# ======================应用设定值开关配置mapping=====================================================
+
+CAN_APPLY_CLUSTER_TYPES = {ClusterType.TenDBSingle, ClusterType.TenDBHA, ClusterType.TenDBCluster}
+CAN_APPLY_CONF_FILES = {
+    (ConfType.BACKUP.value, ConfFile.DBBACKUP_INI.value),
+    (ConfType.BACKUP.value, ConfFile.DBBACKUP_OPTIONS.value),
+    (ConfType.BACKUP.value, ConfFile.BINLOG_ROTATE.value),
+    (ConfType.CHECKSUM.value, ConfFile.CHECKSUM.value),
+    (ConfType.MYSQL_MONITOR.value, ConfFile.ITEMS_CONFIG.value),
+    # TODO: 数据库配置暂时不支持
+    # (ConfType.DBCONF.value, DB_VERSION),
+}
+
+DEPARTS_MAPPING = {
+    (ConfType.MYSQL_MONITOR.value, ConfFile.ITEMS_CONFIG.value): [DeployPeripheralToolsDepart.MySQLMonitor],
+    (ConfType.BACKUP.value, ConfFile.DBBACKUP_INI.value): [DeployPeripheralToolsDepart.MySQLDBBackup],
+    (ConfType.BACKUP.value, ConfFile.BINLOG_ROTATE.value): [DeployPeripheralToolsDepart.MySQLRotateBinlog],
+    (ConfType.CHECKSUM.value, ConfFile.CHECKSUM.value): [DeployPeripheralToolsDepart.MySQLTableChecksum],
+    (ConfType.BACKUP.value, ConfFile.DBBACKUP_OPTIONS.value): [
+        DeployPeripheralToolsDepart.MySQLDBBackup,
+        DeployPeripheralToolsDepart.MySQLRotateBinlog,
+    ],
+}
+
+
+def support_apply_config(meta_cluster_type, conf_type, conf_file) -> bool:
+    return meta_cluster_type in CAN_APPLY_CLUSTER_TYPES and (str(conf_type), str(conf_file)) in CAN_APPLY_CONF_FILES

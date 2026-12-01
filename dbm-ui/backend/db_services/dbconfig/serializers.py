@@ -246,3 +246,11 @@ class CloneModuleQuerySerializer(DBConfigBaseSerializer):
     target_bk_biz_id = serializers.CharField(help_text=_("目标业务ID"))
     target_conf_file = serializers.CharField(help_text=_("目标配置文件"))
     target_module_id = serializers.CharField(help_text=_("目标模块ID"), required=False, default="0")
+
+
+class PushLevelConfigSerializer(serializers.Serializer):
+    conf_type = serializers.CharField(help_text=_("配置类型"))
+    conf_file = serializers.CharField(help_text=_("配置文件"))
+    bk_biz_id = serializers.CharField(help_text=_("业务ID"))
+    created_by = serializers.CharField(help_text=_("创建人"))
+    cluster_id = serializers.CharField(help_text=_("集群ID"))

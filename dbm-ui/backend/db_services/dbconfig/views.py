@@ -37,6 +37,7 @@ from backend.db_services.dbconfig.serializers import (
     ListConfTypesSerializer,
     ListCosConfigsSerializer,
     ListLevelValuesSerializer,
+    PushLevelConfigSerializer,
     RecoverDefaultConfItemSerializer,
     ValidateConfItemSerializer,
 )
@@ -543,3 +544,15 @@ class ConfigViewSet(viewsets.SystemViewSet):
         data = self.params_validate(self.get_serializer_class())
         base_conf = DBBaseConfig(meta_cluster_type=data["meta_cluster_type"], conf_type=data["conf_type"])
         return Response(DBConfigHandler(base_conf).module_clone_query(data))
+
+    @action(methods=["POST"], detail=False, serializer_class=PushLevelConfigSerializer)
+    def push_level_config(self, request):
+        data = self.params_validate(self.get_serializer_class())
+        result = DBConfigHandler._push_level_config(
+            conf_type=data["conf_type"],
+            conf_file=data["conf_file"],
+            bk_biz_id=data["bk_biz_id"],
+            created_by=data["created_by"],
+            cluster_id=data["cluster_id"],
+        )
+        return Response(result)
