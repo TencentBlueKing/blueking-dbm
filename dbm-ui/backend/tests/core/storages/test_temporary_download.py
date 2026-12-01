@@ -18,13 +18,15 @@ import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import StreamingHttpResponse
-from rest_framework.test import APIClient
+from django.urls import resolve
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from backend import env
 from backend.bk_web.viewsets import ExternalProxyViewSet
 from backend.core.storages.exceptions import TemporaryDownloadError
 from backend.core.storages.handlers import StorageHandler
 from backend.core.storages.storage import MyBKGenericRepoClient
+from backend.core.storages.views import StorageViewSet
 
 PROJECT = "system.bkdbm"
 REPO = "bkdbm"
@@ -133,19 +135,50 @@ class TestHandlerTemporaryDownload:
         assert resp["Content-Disposition"] == 'attachment; filename="dbactuator"'
 
 
+class TestTemporaryDownloadRouting:
+    @pytest.mark.parametrize(
+        "path",
+        [
+            FILE_PATH,
+            "mysql/sqlfile/100711/96964_1796097746487_645282/30.47.87.223_SELECT_2026-09-18_11-39-42.sql",
+        ],
+    )
+    def test_resolve_without_trailing_slash_and_keep_extension(self, path):
+        match = resolve(f"/apis/core/storage/generic/temporary/download/{PROJECT}/{REPO}/{path}")
+
+        assert match.func.cls is StorageViewSet
+        assert match.func.actions["get"] == "temporary_download"
+        assert match.kwargs == {"project": PROJECT, "repo": REPO, "path": path}
+
+    def test_resolve_with_trailing_slash_unchanged(self):
+        match = resolve(DOWNLOAD_URL)
+
+        assert match.func.cls is StorageViewSet
+        assert match.kwargs == {"project": PROJECT, "repo": REPO, "path": FILE_PATH}
+
+
+@pytest.mark.django_db
 class TestExternalProxyTemporaryDownload:
     PROXY_PATH = f"/external{DOWNLOAD_URL}"
 
-    @pytest.fixture(autouse=True)
-    def disable_open_external_proxy(self):
-        with patch.object(env, "ENABLE_OPEN_EXTERNAL_PROXY", False):
-            yield
+    def proxy_download(self, mock_api, upstream):
+        mock_api.get.return_value = upstream
+        request = APIRequestFactory().get(self.PROXY_PATH, {"token": TOKEN, "download": "true"})
+        user, _ = get_user_model().objects.get_or_create(username="admin")
+        force_authenticate(request, user=user)
+        resp = ExternalProxyViewSet.as_view({"get": "external_proxy"})(request, path=DOWNLOAD_URL.lstrip("/"))
+        return resp, mock_api.get.call_args.kwargs
 
-    def test_file_streamed(self):
+    @pytest.mark.parametrize("open_proxy", [False, True])
+    @patch("backend.bk_web.viewsets.DBConsoleApi")
+    def test_file_streamed(self, mock_api, open_proxy):
         upstream = build_bkrepo_response()
 
-        resp = ExternalProxyViewSet().after_response(Mock(path=self.PROXY_PATH), upstream)
+        with patch.object(env, "ENABLE_OPEN_EXTERNAL_PROXY", open_proxy):
+            resp, call_kwargs = self.proxy_download(mock_api, upstream)
 
+        assert call_kwargs["url_path"] == DOWNLOAD_URL.lstrip("/")
+        assert call_kwargs["params"].dict() == {"token": TOKEN, "download": "true"}
         assert isinstance(resp, StreamingHttpResponse)
         assert resp["Content-Type"] == "application/octet-stream"
         assert resp["Content-Disposition"] == 'attachment; filename="dbactuator"'
@@ -153,13 +186,15 @@ class TestExternalProxyTemporaryDownload:
         resp.close()
         upstream.close.assert_called_once()
 
-    def test_error_json_not_streamed(self):
+    @patch("backend.bk_web.viewsets.DBConsoleApi")
+    def test_error_json_not_streamed(self, mock_api):
         error = {"result": False, "code": 1000006, "data": None, "message": "制品库拒绝下载请求", "errors": None}
         upstream = Mock(
             status_code=200, headers={"Content-Type": "application/json"}, content=json.dumps(error).encode()
         )
 
-        resp = ExternalProxyViewSet().after_response(Mock(path=self.PROXY_PATH), upstream)
+        with patch.object(env, "ENABLE_OPEN_EXTERNAL_PROXY", False):
+            resp, _ = self.proxy_download(mock_api, upstream)
 
         assert not isinstance(resp, StreamingHttpResponse)
         assert resp.data["result"] is False
@@ -188,6 +223,13 @@ class TestTemporaryDownloadView:
 
     def test_download_with_token(self, api_client, storage):
         resp = api_client.get(DOWNLOAD_URL, {"token": TOKEN, "download": "true"})
+
+        assert resp.status_code == 200
+        assert b"".join(resp.streaming_content) == b"\x7fELFpayload"
+        storage.client.temporary_download.assert_called_once_with(path=FILE_PATH, token=TOKEN, force_download=True)
+
+    def test_download_without_trailing_slash(self, api_client, storage):
+        resp = api_client.get(DOWNLOAD_URL.rstrip("/"), {"token": TOKEN, "download": "true"})
 
         assert resp.status_code == 200
         assert b"".join(resp.streaming_content) == b"\x7fELFpayload"

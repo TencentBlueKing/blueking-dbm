@@ -12,6 +12,7 @@ import copy
 import json
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import urlencode
 
 from blueapps.account.decorators import login_exempt
 from django.conf import settings
@@ -27,6 +28,7 @@ from backend.components.dbconsole.client import DBConsoleApi
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.handlers.drf_perm.base import RejectPermission
 from backend.utils.basic import get_target_items_from_details
+from backend.utils.http import SizedStream
 
 
 class GenericMixin:
@@ -228,19 +230,6 @@ class ExternalProxyViewSet(viewsets.ViewSet):
             data["url"] = settings.BKREPO_ENDPOINT_URL
             return Response(data)
 
-        # 制品库临时下载接口以文件流返回，下载被拒绝时内部返回的是 JSON 错误信息，不能包装成文件
-        is_json_response = response.headers.get("Content-Type", "").startswith("application/json")
-        if "/storage/generic/temporary/download/" in request.path and not is_json_response:
-            chunk_size = 1024 * 1024
-            content_disposition = response.headers.get("Content-Disposition", 'attachment; filename="download.tar.gz"')
-            stream_response = StreamingHttpResponse(
-                response.iter_content(chunk_size=chunk_size),
-                content_type="application/octet-stream",
-                headers={"Content-Disposition": content_disposition},
-            )
-            stream_response._resource_closers.append(response.close)
-            return stream_response
-
         # 外部 API 转发请求，把 IP 替换为 *.*.*.*。适用于json响应
         if request.path.startswith("/external/apis/") and response.headers.get("Content-Type").startswith(
             "application/json"
@@ -253,7 +242,42 @@ class ExternalProxyViewSet(viewsets.ViewSet):
         http_response = HttpResponse(response.content, status=response.status_code, content_type=content_type)
         return http_response
 
+    def temporary_upload_proxy(self, request, *args, **kwargs):
+        """
+        制品库临时上传：请求体是二进制流，不能经 request.data 解析；PUT 转发不携带查询参数，token 需拼进路径。
+        内部上传失败时返回非 2xx，前端据此判断上传结果，所以不走 after_response 以免状态码被改写为 200
+        """
+        url_path = f"{kwargs['path']}?{urlencode({'token': request.query_params.get('token', '')})}"
+        params = {"content": SizedStream(request.stream, int(request.META.get("CONTENT_LENGTH") or 0))}
+        resp = DBConsoleApi.put(url_path=url_path, params=params, headers=self.fill_request_headers(request))
+        return HttpResponse(resp.content, status=resp.status_code, content_type=resp.headers.get("Content-Type"))
+
+    def temporary_download_proxy(self, request, *args, **kwargs):
+        """
+        制品库临时下载：内部以文件流返回，按文件流转发。
+        下载被拒绝时内部返回的是 JSON 错误信息，不能包装成文件，交给 after_response 按普通接口处理
+        """
+        resp = DBConsoleApi.get(
+            url_path=kwargs["path"], params=request.query_params.copy(), headers=self.fill_request_headers(request)
+        )
+        if resp.headers.get("Content-Type", "").startswith("application/json"):
+            return self.after_response(request, resp, *args, **kwargs)
+
+        content_disposition = resp.headers.get("Content-Disposition", 'attachment; filename="download.tar.gz"')
+        stream_response = StreamingHttpResponse(
+            resp.iter_content(chunk_size=1024 * 1024),
+            content_type="application/octet-stream",
+            headers={"Content-Disposition": content_disposition},
+        )
+        stream_response._resource_closers.append(resp.close)
+        return stream_response
+
     def external_proxy(self, request, *args, **kwargs):
+        if request.method == "PUT" and "/storage/generic/temporary/upload/" in request.path:
+            return self.temporary_upload_proxy(request, *args, **kwargs)
+        if request.method == "GET" and "/storage/generic/temporary/download/" in request.path:
+            return self.temporary_download_proxy(request, *args, **kwargs)
+
         params = request.data or request.query_params
         if isinstance(params, QueryDict):
             params._mutable = True
