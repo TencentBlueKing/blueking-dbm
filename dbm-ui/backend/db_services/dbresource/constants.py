@@ -50,6 +50,8 @@ RESOURCE_UPDATE_REMARK = {
     "device_class": _("机型"),
     "storage_device": _("数据盘"),
     "os_name": _("操作系统"),
+    "bk_cloud_region": _("云地域"),
+    "bk_cloud_zone": _("可用区"),
 }
 
 

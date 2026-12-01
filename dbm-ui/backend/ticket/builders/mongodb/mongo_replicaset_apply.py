@@ -22,8 +22,9 @@ from backend.ticket import builders
 from backend.ticket.builders.common.base import (
     DeployClusterTagsField,
     TicketBaseValidateSerializerMixin,
+    get_location_zones,
     get_mongodb_cluster_tolerance,
-    get_ticket_zone_list,
+    set_cloud_zone_list,
 )
 from backend.ticket.builders.mongodb.base import (
     BaseMongoDBOperateResourceParamBuilder,
@@ -119,8 +120,8 @@ class MongoReplicaSetApplyFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_ticket_data(self):
         self.ticket_data["bk_app_abbr"] = self.ticket_data["db_app_abbr"]
-        # 补充zone_list数据
-        self.ticket_data["zone_list"] = get_ticket_zone_list(self.ticket_data, "mongo_machine_set")
+        # 补充云可用区数据
+        set_cloud_zone_list(self.ticket_data, "mongo_machine_set", self.ticket.ticket_type)
 
 
 class MongoReplicaSetResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder):
@@ -165,7 +166,8 @@ class MongoReplicaSetApplyFlowBuilder(BaseMongoReplicaSetTicketFlowBuilder):
                 ).format(replica_count, node_replica_count)
             )
         groups = int(replica_count / node_replica_count)
-        if (
+        # 只有「指定可用区」才限定位置；跨可用区/跨机架/无 交给资源池自己打散
+        same_zone_only = (
             cls.ticket_type == TicketType.MONGODB_REPLICASET_APPLY
             and ticket_data["ip_source"] == IpSource.RESOURCE_POOL
             and ticket_data["disaster_tolerance_level"]
@@ -173,10 +175,22 @@ class MongoReplicaSetApplyFlowBuilder(BaseMongoReplicaSetTicketFlowBuilder):
                 AffinityEnum.SAME_SUBZONE,
                 AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
             ]
-        ):
-            sub_zone_ids = ticket_data["resource_spec"]["mongo_machine_set"]["location_spec"]["sub_zone_ids"]
+        )
+        machine_set_location = (ticket_data.get("resource_spec") or {}).get("mongo_machine_set", {}).get(
+            "location_spec"
+        ) or {}
+        if builders.BuilderFactory.need_resource_apply_v2(cls.ticket_type):
+            location_spec = {
+                # 地域取 details 顶层（随机为 default），可用区可能为空
+                "bk_cloud_region": ticket_data.get("bk_cloud_region") or "",
+                "bk_cloud_zone_list": get_location_zones(machine_set_location) if same_zone_only else [],
+            }
         else:
-            sub_zone_ids = []
+            # 未切 V2 的单据沿用前端的园区口径
+            location_spec = {
+                "city": ticket_data["city_code"],
+                "sub_zone_ids": (machine_set_location.get("sub_zone_ids") or []) if same_zone_only else [],
+            }
 
         infos = [
             {
@@ -186,10 +200,7 @@ class MongoReplicaSetApplyFlowBuilder(BaseMongoReplicaSetTicketFlowBuilder):
                         **spec.get_spec_info(),
                         "spec_name": spec.spec_name,
                         "affinity": ticket_data["disaster_tolerance_level"],
-                        "location_spec": {
-                            "city": ticket_data["city_code"],
-                            "sub_zone_ids": sub_zone_ids,
-                        },
+                        "location_spec": dict(location_spec),
                         # # 副本集的亲和性要求至少跨两个机房
                         "count": ticket_data["node_count"],
                         "spec_id": ticket_data["spec_id"],

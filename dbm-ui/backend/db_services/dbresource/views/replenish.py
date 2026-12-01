@@ -170,6 +170,9 @@ class DBReplenishViewSet(viewsets.AuditedModelViewSet):
             db_type = details["db_type"]
             spec_type = spec["spec_machine_type"]
             error_log = error_log_map.get(ticket_id, "")
+            # 存量单据没有地域/可用区，导出为空
+            cloud_region = details.get("bk_cloud_region", "")
+            cloud_zone = details.get("bk_cloud_zone", "")
 
             rows.append(
                 {
@@ -178,7 +181,8 @@ class DBReplenishViewSet(viewsets.AuditedModelViewSet):
                     "db_type": str(DBType.get_choice_label(db_type)) if db_type else "",
                     "spec_type": str(SpecMachineType.get_choice_label(spec_type)) if spec_type else "",
                     "spec": spec.get("spec_name", details.get("spec_id", "")),
-                    "city": details.get("city", ""),
+                    "bk_cloud_region": cloud_region,
+                    "bk_cloud_zone": cloud_zone,
                     "subzone": details.get("subzone", ""),
                     "os_name": details.get("os_name", ""),
                     "apply_count": info.get("apply_count", 0),
@@ -193,7 +197,8 @@ class DBReplenishViewSet(viewsets.AuditedModelViewSet):
             {"id": "db_type", "name": _("DB 类型")},
             {"id": "spec_type", "name": _("规格类型")},
             {"id": "spec", "name": _("规格")},
-            {"id": "city", "name": _("地域")},
+            {"id": "bk_cloud_region", "name": _("地域")},
+            {"id": "bk_cloud_zone", "name": _("可用区")},
             {"id": "subzone", "name": _("园区")},
             {"id": "os_name", "name": _("操作系统")},
             {"id": "apply_count", "name": _("申请数量")},

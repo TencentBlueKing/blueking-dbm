@@ -163,7 +163,7 @@ class TestDBResourceViewSet:
         assert len(result["task_ids"]) == 1
         assert "root_id_2" in result["task_ids"]
 
-    @patch("backend.components.dbresource.client.DBResourceApi.resource_apply")
+    @patch("backend.components.dbresource.client.DBResourceApi.resource_apply_v2")
     def test_resource_apply(self, mock_apply):
         """测试资源申请"""
         mock_apply.return_value = {"request_id": "req_123", "details": []}
