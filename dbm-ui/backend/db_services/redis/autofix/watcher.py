@@ -12,7 +12,7 @@ import datetime
 import json
 import logging
 import traceback
-from typing import Dict
+from typing import Dict, Tuple
 
 from django.utils import timezone
 from django.utils.crypto import get_random_string
@@ -32,7 +32,7 @@ from backend.ticket.models import Ticket
 from backend.utils.time import datetime2timestamp
 
 from .const import SWITCH_MAX_WAIT_SECONDS, SWITCH_SMALL, RedisSwitchHost
-from .enums import AutofixItem, AutofixStatus, DBHASwitchResult
+from .enums import AutofixItem, AutofixStatus, DBHASwitchResult, SwitchSource
 from .global_msg import GetOrSaveSwitchWait, NeedStartAutofix
 from .message import get_ticket_heplers, send_msg_2_qywx
 from .models import RedisAutofixCore, RedisAutofixCtl, RedisIgnoreAutofix
@@ -41,7 +41,7 @@ logger = logging.getLogger("root")
 
 
 # 从切换队列拿到切换实例列表， 然后聚会成故障机器维度
-def watcher_get_by_hosts() -> (int, dict):
+def watcher_get_by_hosts() -> Tuple[int, Dict]:
     switch_id = 0
     try:
         switch_next = RedisAutofixCtl.objects.filter(ctl_name=AutofixItem.DBHA_ID.value).get()
@@ -53,6 +53,9 @@ def watcher_get_by_hosts() -> (int, dict):
         ).save()
 
     logger.info("watch_dbha_switch_log from id {}".format(switch_id))
+
+    switch_queues = []
+    # dbha-v1 切换队列
     try:
         switch_queues = HADBApi.switch_queue(
             params={"name": "query_switch_queue_by_uid", "query_args": {"uid": switch_id}}
@@ -124,7 +127,7 @@ def watcher_get_by_hosts() -> (int, dict):
 
 
 # 一但有IP 的所有实例完成切换, 那么就先对他发起自愈,没有的继续等
-def check_and_process(batch_small: int, switch_hosts: Dict):
+def check_and_process(batch_small: int, switch_hosts: Dict) -> Tuple[int, Dict]:
     """
     1. 检查IP 是否所有实例完成切换
     2. 检查30分钟内,是否已经发起过自愈
@@ -298,7 +301,8 @@ def get_4_next_watch_ID(batch_small: int, switch_hosts: Dict) -> int:
 
 
 # 把故障切换成功后的机器/集群信息保存起来
-def save_swithed_host_by_cluster(switch_hosts: Dict):
+# source: 切换事件来源(dbha-v1/dbha-v2)，落到 RedisAutofixCore 里用于区分自愈链路的来源
+def save_swithed_host_by_cluster(switch_hosts: Dict, source: str = SwitchSource.DBHA_V1.value):
     from backend.db_services.redis.autofix.bill import mongodb_autofix_enabled
 
     switched_cluster = {}
@@ -320,6 +324,7 @@ def save_swithed_host_by_cluster(switch_hosts: Dict):
                 "fault_machines": [],
                 "deal_status": AutofixStatus.AF_TICKET.value,
                 "status_version": get_random_string(length=12),
+                "switch_source": source,
             }
         switched_cluster[cluster]["fault_machines"].append(
             {"instance_type": swiched_host.instance_type, "ip": swiched_host.ip}
@@ -340,11 +345,16 @@ def save_swithed_host_by_cluster(switch_hosts: Dict):
             fault_machines=json.dumps(cluster["fault_machines"]),
             deal_status=cluster["deal_status"],
             status_version=cluster["status_version"],
+            switch_source=cluster["switch_source"],
         ).save()
 
 
 # 把需要忽略自愈的保存起来
-def save_ignore_host(switched_host: RedisSwitchHost, msg):
+# notify=False 时只落 RedisIgnoreAutofix 表，不发消息、不辅助提单（watch 阶段使用）
+# source: 切换事件来源，会打到忽略自愈的消息里
+def save_ignore_host(
+    switched_host: RedisSwitchHost, msg, notify: bool = True, source: str = SwitchSource.DBHA_V1.value
+):
     logger.info(
         "save_ignore_host start: biz=%s cluster_id=%s cluster_type=%s ip=%s "
         "instance_type=%s msg=%s sw_min_id=%s sw_max_id=%s sw_result=%s",
@@ -374,6 +384,7 @@ def save_ignore_host(switched_host: RedisSwitchHost, msg):
         sw_max_id=switched_host.sw_max_id,
         sw_result=json.dumps(switched_host.sw_result),
         ignore_msg=msg,
+        switch_source=source,
     )
     logger.info(
         "save_ignore_host db persisted: id=%s created=%s ip=%s cluster_id=%s",
@@ -383,7 +394,7 @@ def save_ignore_host(switched_host: RedisSwitchHost, msg):
         switched_host.cluster_id,
     )
 
-    if switched_host.cluster_type in [
+    if notify and switched_host.cluster_type in [
         ClusterType.TwemproxyTendisSSDInstance.value,
         ClusterType.TendisTwemproxyRedisInstance.value,
         ClusterType.TendisPredixyRedisCluster.value,
@@ -392,6 +403,7 @@ def save_ignore_host(switched_host: RedisSwitchHost, msg):
     ]:
         msgs, title = {}, _("{}-😢忽略自愈😓".format(switched_host.immute_domain))
         msgs[_("BKID")] = switched_host.bk_biz_id
+        msgs[_("切换来源")] = source
         msgs[_("故障机器")] = switched_host.ip
         msgs[_("实例类型")] = switched_host.instance_type
         msgs[_("切换成功")] = _("{}".format((switched_host.sw_result.get("success", []))))

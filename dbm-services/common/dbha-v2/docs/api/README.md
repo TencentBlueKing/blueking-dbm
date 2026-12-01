@@ -71,6 +71,8 @@ dbm 平台通过 `HADBApiV2`（`dbm-ui/backend/components/hadbv2/client.py`）�
 基地址为 `HADBV2_APIGW_DOMAIN`（默认 `http://bk-dbm-hadb-api`）。
 `HADBApiV2` 注册了 `switchqueue/`、`switchlogs/` 和 `ha_servers`（`GET meta/ha-servers`）。dbm 平台在故障演练流程中调用 `ha_servers`
 （`dbm-ui/backend/flow/utils/failover_drill_dbha.py`）查询 dbha-v2 服务节点列表。
+Redis 自愈通过 `switchqueue/autofix/`（`dbm-ui/backend/db_services/redis/autofix/watcher_v2.py`）按 uid 窗口拉取待自愈切换队列，
+游标保存在 `RedisAutofixCtl` 的 `last_id_v2`，开关为 `enable_v2`，与 v1 事件源完全独立。
 网关的路由配置不在本仓库中，无法从仓库确认网关是否已转发该路径；需要调用时可以直连 Admin 的 Web 端口。
 
 ## 4. HTTP 公共约定（V1 兼容接口）

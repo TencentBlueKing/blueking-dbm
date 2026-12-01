@@ -20,16 +20,28 @@ from .const import SWITCH_MAX_WAIT_SECONDS
 
 
 # 全局的
-def GetOrSaveSwitchWait(ip, srst):
-    k = "redis|autofix|wait|{}".format(ip)
+# source 用于隔离不同切换事件源(v1/v2)的等待状态；v1 沿用原 key，保证行为不变
+# progress 非空时用于判定"是否还在持续有实例切完"：有进展就刷新等待起点，
+# 避免一台主机分多批切换时，中间间隔被误判成等待超时（v1 不传该参数，行为不变）
+def GetOrSaveSwitchWait(ip, srst, source="v1", progress=None):
+    if source == "v1":
+        k = "redis|autofix|wait|{}".format(ip)
+    else:
+        k = "redis|autofix|wait|{}|{}".format(source, ip)
+    now_timestamp = datetime2timestamp(datetime.datetime.now(timezone.utc))
     if not RedisConn.exists(k):
         RedisConn.hset(k, "ip", ip)
-        RedisConn.hset(k, "start", datetime2timestamp(datetime.datetime.now(timezone.utc)))
+        RedisConn.hset(k, "start", now_timestamp)
         RedisConn.hset(k, "err", str(srst))  # log: redis.exceptions.DataError: Invalid input of type: 'dict'.
         RedisConn.hset(k, "counter", 1)
+        if progress is not None:
+            RedisConn.hset(k, "progress", str(progress))
         RedisConn.expire(k, SWITCH_MAX_WAIT_SECONDS * 30)  # 30 分钟
     else:
         RedisConn.hincrby(k, "counter", 1)
+        if progress is not None and RedisConn.hget(k, "progress") != str(progress):
+            RedisConn.hset(k, "progress", str(progress))
+            RedisConn.hset(k, "start", now_timestamp)
     vals = RedisConn.hgetall(k)
     return vals
 
