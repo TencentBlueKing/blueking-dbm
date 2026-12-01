@@ -20,11 +20,16 @@ from backend.flow.utils.spider.spider_bk_config import calc_spider_max_count, ge
 logger = logging.getLogger("root")
 
 
-def get_spider_master_incr(cluster: Cluster, add_spiders: list, cold_disaster_recover: bool = False) -> list:
+def get_spider_master_incr(
+    cluster: Cluster, add_spiders: list, cold_disaster_recover: bool = False, new_db_module_id: int = 0
+) -> list:
     """
     根据待加入的spider-master/spider_mnt节点信息，计算出每个待加入节点的分片初始值
     每个spider节点每个分配到的值目前阶段必须小于等于37
+    @param cluster: 集群元数据对象
+    @param add_spiders: 待加入的spider-master/spider_mnt节点信息
     @param cold_disaster_recover: 接入层全毁冷启动，无法连中控读取自增元数据时，按序号本地预分配
+    @param new_db_module_id: 新的db模块id， 默认是0，表示这次不切换db模块，用cluster记录的模块信息
     """
     new_add_spiders = copy.deepcopy(add_spiders)
     if cold_disaster_recover:
@@ -32,14 +37,16 @@ def get_spider_master_incr(cluster: Cluster, add_spiders: list, cold_disaster_re
             spider["incr_number"] = idx
         return new_add_spiders
 
-    ctl_address = cluster.tendbcluster_ctl_primary_address()  # 随便拿一个spider-master接入层
+    ctl_address = cluster.tendbcluster_ctl_primary_address(v2=True)  # 随便拿一个spider-master接入层
 
-    res = DRSApi.rpc(
+    # 切换用v2版本接口请求，V1版本接口，如果路由表有节点异常，该SQL返回结果会受到影响
+    res = DRSApi.v2_short_rpc(
         {
             "addresses": [ctl_address],
             "cmds": ["set tc_admin=0", "select * from information_schema.TDBCTL_SPIDER_AUTO_INCREMENT"],
             "force": False,
             "bk_cloud_id": cluster.bk_cloud_id,
+            "skip_set_names": True,
         }
     )
 
@@ -78,11 +85,13 @@ def get_spider_master_incr(cluster: Cluster, add_spiders: list, cold_disaster_re
     # 判断集群当前的spider_auto_increment_step值，与准备安装的spider节点的spider_auto_increment_step值，是否一致
     # 判断集群当前的spider_auto_increment_mode_switch值，与准备安装的spider节点的spider_auto_increment_mode_switch值，是否一致
     # 获取Spider版本号
-    __, spider_version = get_spider_version_and_charset(cluster.bk_biz_id, cluster.db_module_id)
+    # 获取真实的目标db_module_id
+    target_db_module_id = new_db_module_id if new_db_module_id else cluster.db_module_id
+    __, spider_version = get_spider_version_and_charset(cluster.bk_biz_id, target_db_module_id)
     switch_on_in_bk_config, max_spider_master_count_in_bk_config = calc_spider_max_count(
         bk_biz_id=cluster.bk_biz_id,
         db_version=spider_version,
-        db_module_id=cluster.db_module_id,
+        db_module_id=target_db_module_id,
         immute_domain=cluster.immute_domain,
     )
     # 对比bk_config配置模板，和集群实际使用的SPIDER_AUTO_INCREMENT_STEP值，是否一致

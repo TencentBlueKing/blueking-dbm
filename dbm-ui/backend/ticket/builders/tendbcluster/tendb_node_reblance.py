@@ -99,6 +99,9 @@ class TendbMNTApplyFlowBuilder(BaseTendbTicketFlowBuilder):
     resource_batch_apply_builder = TendbNodeRebalanceResourceParamBuilder
     inner_flow_name = _("TendbCluster 集群容量变更")
     need_patch_recycle_cluster_details = True
+    # 接入 ParamValidateSerializerMixin 的反射校验链路:
+    # @validates_with(TendbClusterNodeRebalanceFlowValidator) 已把校验器挂在 controller 方法上, 这里转引
+    validator = SpiderController.tendb_cluster_remote_rebalance.validator
 
     def patch_recycle_cluster_details(self):
         super().patch_recycle_cluster_details(role="backend")

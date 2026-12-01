@@ -68,3 +68,6 @@ class TendbMNTApplyFlowBuilder(BaseTendbTicketFlowBuilder):
     inner_flow_builder = TendbMNTApplyParamBuilder
     resource_batch_apply_builder = TendbMNTApplyResourceParamBuilder
     inner_flow_name = _("TendbCluster 添加运维节点")
+    # 接入 ParamValidateSerializerMixin 的反射校验链路:
+    # @validates_with(TendbClusterAddSpiderMntFlowValidator) 已把校验器挂在 controller 方法上, 这里转引
+    validator = SpiderController.add_spider_mnt_scene.validator

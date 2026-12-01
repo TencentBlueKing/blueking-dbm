@@ -83,3 +83,6 @@ class TendbClusterMigrateClusterFlowBuilder(BaseTendbTicketFlowBuilder):
     retry_type = FlowRetryType.MANUAL_RETRY
     need_patch_recycle_host_details = True
     need_patch_machine_details = True
+    # 接入 ParamValidateSerializerMixin 的反射校验链路:
+    # @validates_with(TendbClusterMigrateClusterFlowValidator) 已把校验器挂在 controller 方法上, 这里转引
+    validator = SpiderController.tendb_cluster_remote_migrate.validator

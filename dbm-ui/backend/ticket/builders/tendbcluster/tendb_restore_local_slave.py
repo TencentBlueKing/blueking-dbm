@@ -85,3 +85,6 @@ class TendbClusterRestoreLocalSlaveFlowBuilder(BaseTendbTicketFlowBuilder):
     serializer = TendbClusterRestoreLocalSlaveDetailSerializer
     inner_flow_builder = TendbClusterRestoreLocalSlaveParamBuilder
     inner_flow_name = _("TenDB Cluster Slave原地重建")
+    # 接入 ParamValidateSerializerMixin 的反射校验链路:
+    # @validates_with(TendbClusterSlaveLocalRecoverFlowValidator) 已把校验器挂在 controller 方法上, 这里转引
+    validator = SpiderController.tendb_cluster_remote_local_recover.validator

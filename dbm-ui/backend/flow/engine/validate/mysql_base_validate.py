@@ -8,16 +8,22 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import logging
 from collections import defaultdict
 from typing import List, Set
 
 from django.utils.translation import gettext as _
 
 from backend.db_meta.enums import AccessLayer
+from backend.db_meta.exceptions import DBMetaException
 from backend.db_meta.models import Cluster, ProxyInstance, StorageInstance
+from backend.flow.engine.bamboo.scene.spider.common.exceptions import NormalSpiderFlowException
 from backend.flow.engine.validate.base_validate import BaseValidator, validator_log_format
 from backend.flow.engine.validate.exceptions import TicketDataException
+from backend.flow.engine.validate.tendbcluster_routing_validate import TenDBClusterRoutingValidator
 from backend.flow.utils.spider.spider_bk_config import calc_spider_max_count, get_spider_version_and_charset
+
+logger = logging.getLogger("flow")
 
 
 class MysqlBaseValidator(BaseValidator):
@@ -315,4 +321,42 @@ class MysqlBaseValidator(BaseValidator):
             return _("集群[{}]所有{}类型的机器和存入的机器不对等, 差异的机器信息{}".format(cluster.immute_domain, access_layer, ips ^ machines))
 
         # 表示两个集合相等，则代表集群所有的access_layer类型的机器，都在machines里面，校验通过
+        return ""
+
+    def pre_check_ctl_primary_routing_accessible(self, cluster_id: int, wrappers: List[str] = None) -> str:
+        """
+        接入层单据提单前, 校验集群 ctl primary 的路由表访问与路由节点连通性(单集群)
+        路由表访问异常或存在异常节点时, 涉及路由登记/广播下发的流程(扩容/替换等)大概率失败,
+        在提单阶段直接拦截, 避免流程执行到中后期才失败
+        供 TenDBCluster 接入层相关 validator 的行级校验(run_check_for_info)直接调用
+        @param cluster_id: 待探活的集群 id
+        @param wrappers: 待探活的路由条目 Wrapper 列表, 默认不限——探活全部路由节点,
+        包括 SPIDER/SPIDER_SLAVE/TDBCTL 接入层条目与存储层 SPT/SPT_SLAVE(remote)等全部条目;
+        单据只关心部分条目时可显式传入子集
+        @return: 错误文本, 空串表示通过; 集群不存在时返回空(行级存在性校验已报错)
+        """
+        try:
+            cluster = Cluster.objects.get(id=int(cluster_id))
+        except Cluster.DoesNotExist:
+            # 集群不存在已由行级存在性校验报错, 此处跳过探活
+            return ""
+
+        try:
+            # 探活: 通过 ctl primary 转发对各路由节点执行 select 1
+            issues = TenDBClusterRoutingValidator(cluster).check_routing_nodes_connectivity(wrappers=wrappers)
+        except (DBMetaException, NormalSpiderFlowException) as e:
+            # ctl primary 访问异常(获取 primary 失败/路由表查询失败/路由表为空)
+            message = _("集群【{}】接入层变更有可能失败\n 因为 ctl primary 路由表访问异常: {}, \n请先处理路由表异常后再提交单据\n").format(
+                cluster.immute_domain, str(e)
+            )
+            logger.error(message)
+            return message
+
+        if issues:
+            message = _("集群【{}】接入层变更有可能失败\n 因为ctl primary 路由表存在访问失败节点:\n {}, \n请先处理路由表异常后再提交单据\n").format(
+                cluster.immute_domain, ";\n ".join(str(issue) for issue in issues)
+            )
+            logger.error(message)
+            return message
+
         return ""

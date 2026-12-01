@@ -10,10 +10,65 @@ specific language governing permissions and limitations under the License.
 """
 
 
+# tendbcluster ctl primary 路由表 mock(mysql.servers):
+# 与 tests/mock_data/ticket/tendbcluster_flow.py 的集群元数据保持一致——
+# - SPIDER: 3 个 spider master(5.5.5.5/5.5.5.3/5.5.5.7:20001)
+# - TDBCTL: 中控节点(地址 = spider master ip:spider 端口 + 1000)
+# - mysql(SPT0): remote 存储节点(5.5.5.4:20001, 元数据 instance_role=remote_master)
+TENDBCLUSTER_SERVERS_TABLE_DATA: list = [
+    {"Server_name": "SPIDER", "Host": "5.5.5.5", "Port": 20001, "Wrapper": "SPIDER"},
+    {"Server_name": "SPIDER", "Host": "5.5.5.3", "Port": 20001, "Wrapper": "SPIDER"},
+    {"Server_name": "SPIDER", "Host": "5.5.5.7", "Port": 20001, "Wrapper": "SPIDER"},
+    {"Server_name": "TDBCTL", "Host": "5.5.5.5", "Port": 21001, "Wrapper": "TDBCTL"},
+    {"Server_name": "TDBCTL", "Host": "5.5.5.3", "Port": 21001, "Wrapper": "TDBCTL"},
+    {"Server_name": "TDBCTL", "Host": "5.5.5.7", "Port": 21001, "Wrapper": "TDBCTL"},
+    {"Server_name": "SPT0", "Host": "5.5.5.4", "Port": 20001, "Wrapper": "mysql"},
+]
+
+
 class DRSApiMock(object):
     """
     Drs 相关接口的mock
     """
+
+    @classmethod
+    def _v2_short_rpc_table_data(cls, cmd: str) -> list:
+        """按命令内容返回 v2_short_rpc 的模拟 table_data。"""
+        if "from mysql.servers" in cmd:
+            return TENDBCLUSTER_SERVERS_TABLE_DATA
+        if "select 1" in cmd:
+            return [{"1": 1}]
+        return []
+
+    @classmethod
+    def v2_short_rpc(cls, *args, **kwargs):
+        """
+        DRS v2 短连接 RPC 的 mock, 供提单参数校验链路使用:
+        - cluster.tendbcluster_ctl_primary_address(v2) 的 tdbctl get primary: 返回空表,
+          促使调用方回退使用 ctl address(spider master ip:port + 1000)
+        - TenDBClusterRoutingValidator 的 mysql.servers 查询: 返回 mock 路由表
+        - 路由节点连通性探活(TDBCTL CONNECT NODE ... EXECUTE 'select 1'): 探活成功
+        - 其余命令(如 set tc_admin=1): 返回空表
+        """
+        params = args[0]
+        response_data = []
+        for address in params.get("addresses", []):
+            cmd_results = [
+                {
+                    "cmd": cmd,
+                    "table_data": cls._v2_short_rpc_table_data(cmd),
+                    "rows_affected": 0,
+                    "error_msg": "",
+                }
+                for cmd in params.get("cmds", [])
+            ]
+            response_data.append({"address": address, "cmd_results": cmd_results, "error_msg": ""})
+        return response_data
+
+    @classmethod
+    def short_rpc(cls, *args, **kwargs):
+        """DRS v1 短连接 RPC 的 mock, 返回结构与 v2_short_rpc 一致(tdbctl get primary 回退 ctl address)。"""
+        return cls.v2_short_rpc(*args, **kwargs)
 
     @classmethod
     def rpc(cls, *args, **kwargs):

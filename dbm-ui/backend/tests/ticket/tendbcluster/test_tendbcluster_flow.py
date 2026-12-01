@@ -83,6 +83,13 @@ class TestTenDBClusterFlow(BaseTicketTest):
         cls.patches.extend(
             [
                 patch("backend.db_services.mysql.remote_service.handlers.DRSApi", DRSApiMock),
+                # 提单参数校验链路(pre_check_ctl_primary_routing_accessible)会真实调用 DRS:
+                # - cluster.tendbcluster_ctl_primary_address 探测 ctl primary(tdbctl get primary)
+                # - TenDBClusterRoutingValidator 查询/探活全部路由节点(含 remote)
+                # pipeline 内的 DRS 调用因 run_pipeline 已 mock 不会执行,
+                # 这两处按各自模块命名空间分别拦截(patch 只替换对应模块内的 DRSApi 名字)
+                patch("backend.db_meta.models.cluster.DRSApi", DRSApiMock),
+                patch("backend.flow.engine.validate.tendbcluster_routing_validate.DRSApi", DRSApiMock),
                 patch("backend.flow.utils.spider.spider_bk_config.DBConfigApi", DBConfigApiMock),
                 # spider 侧 calc_spider_max_count 现在经由 mysql_bk_config.get_mysql_config 间接调用
                 # DBConfigApi.get_or_generate_instance_config，需要在 mysql_bk_config 模块内也拦截，

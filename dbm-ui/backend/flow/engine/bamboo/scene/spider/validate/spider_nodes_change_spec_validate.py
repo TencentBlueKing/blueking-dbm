@@ -28,6 +28,7 @@ class TenDBClusterNodesChangeSpecValidator(TenDBClusterSwitchNodesFlowValidator)
         校验2：传入ip的合法性
         校验3：传入的spider角色的合法性
         校验4：传入的spider_ip必须全部传入
+        校验5：集群ctl primary路由表访问与路由节点连通性探活(继承自父类行级校验, 异常则拦截提单)
     聚合校验：
         检验1：同一个flow，不能传入重复集群
         检查4：传入替换节点过程中，在同一集群内，不能会超过集群spider节点部署上限
