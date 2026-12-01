@@ -435,8 +435,7 @@ func TestRenderLockedProbeYAML_NewFileWritesAdmin(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(
-		resolveTestPayload(), resolved, false, genConfigFile{}, localModeState{}, false)
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, genConfigFile{}, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -478,7 +477,7 @@ func TestRenderLockedProbeYAML_UnparsableFileFallsBackToNew(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	yamlStr, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{}, false)
+	yamlStr, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -511,7 +510,7 @@ func TestRenderLockedProbeYAML_KeepsLocalPidFile(t *testing.T) {
 		bkCloudID: 5,
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{}, false)
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, true, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -541,7 +540,7 @@ func TestRenderLockedProbeYAML_HealsMissingAdmin(t *testing.T) {
 		endpoints: []string{"127.0.0.1:19001"},
 		localIP:   "127.0.0.1",
 	}
-	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, src, localModeState{}, false)
+	_, parsed, err := renderLockedProbeYAML(resolveTestPayload(), resolved, false, src, localModeState{})
 	if err != nil {
 		t.Fatalf("render failed, errmsg: %s", err)
 	}
@@ -897,7 +896,7 @@ func TestInheritLocalEndpoints(t *testing.T) {
 func TestLoadGenConfigPayload_NonLocalStillRequiresEndpoints(t *testing.T) {
 	clearSt := localModeState{isClear: true}
 	for _, st := range []*localModeState{nil, &clearSt} {
-		_, _, err := loadGenConfigPayload(time.Second, genConfigResolved{}, st, config.Configuration{})
+		_, err := loadGenConfigPayload(time.Second, genConfigResolved{}, st, config.Configuration{})
 		if err == nil || !strings.Contains(err.Error(), "admin-endpoints is required") {
 			t.Fatalf("non-local without endpoints: %v", err)
 		}

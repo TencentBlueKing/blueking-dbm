@@ -58,8 +58,24 @@ const DefaultEndpointProto = "tcp"
 // When admin omits payload.ProxyAdmin (e.g. older admin), mysql-proxy admin-port endpoints fall
 // back to harvester.mysql with payload.MySQL credentials so the probe degrades to legacy behavior.
 func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (string, error) {
-	return genProbeYAMLCore(payload, LocalMetadataSpec{}, buildEndpointsFromMetadata(payload.Metadata), opts...)
+	return genProbeYAMLCore(payload, LocalMetadataSpec{}, opts...)
 }
+
+// GenProbeYAMLWithLocal is like GenProbeYAML but applies local metadata spec overrides:
+// credential block backfill and interval override happen after routing and before the
+// ProxyAdmin nil fallback. Only when spec.Groups is non-empty. Empty new blocks with no
+// interval render DefaultLocalHarvestInterval / DefaultLocalHarvestTimeout into probe.yaml
+// only; the sidecar keeps empty strings so a future admin interval still wins.
+func GenProbeYAMLWithLocal(
+	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
+) (string, error) {
+	return genProbeYAMLCore(payload, spec, opts...)
+}
+
+func genProbeYAMLCore(
+	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
+) (string, error) {
+	byBlock := buildEndpointsFromMetadata(payload.Metadata)
 
 // GenProbeYAMLWithLocal is like GenProbeYAML but applies local metadata spec overrides:
 // credential block backfill and interval override happen after routing and before the
@@ -95,7 +111,7 @@ func genProbeYAMLCore(
 	if len(spec.Groups) > 0 {
 		backfillLocalCredentials(&payload, spec,
 			mysqlEndpoints, mysqlProxyAdminEndpoints, redisEndpoints, extraEndpoints)
-		warnLocalProxyAdminWithoutCredentials(mysqlProxyAdminEndpoints, payload.ProxyAdmin)
+		applyLocalProxyAdminCredentials(mysqlProxyAdminEndpoints, spec, payload.ProxyAdmin)
 	}
 
 	if payload.ProxyAdmin == nil && len(mysqlProxyAdminEndpoints) > 0 {
