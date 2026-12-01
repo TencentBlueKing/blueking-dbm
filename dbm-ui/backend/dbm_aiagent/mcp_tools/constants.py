@@ -79,6 +79,7 @@ class DBMMcpTools(StrStructuredEnum):
     ES_READONLY_API = EnumField("es-readonly-api", "es-readonly-api")
     DORIS_METRICS = EnumField("doris-metrics", "doris-metrics")
     DORIS_QUERY_META = EnumField("doris-query-meta", "doris-query-meta")
+    DORIS_SLOW_QUERY = EnumField("doris-slow-query", "doris-slow-query")
     ORACLE_QUERY = EnumField("oracle-query", _("Oracle 查询"))
     HDFS_METRICS = EnumField("hdfs-metrics", "hdfs-metrics")
     HDFS_QUERY_META = EnumField("hdfs-query-meta", "hdfs-query-meta")

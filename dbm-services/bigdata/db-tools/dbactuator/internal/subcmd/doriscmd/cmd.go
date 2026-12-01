@@ -37,6 +37,7 @@ func DorisCommand() *cobra.Command {
 				CheckBackendsAliveCommand(),
 				CreateResourceCommand(),
 				DropResourceCommand(),
+				SlowQueryCommand(),
 				DecompressDorisPkgV2Command(),
 				RenderConfigV2Command(),
 				UpgradeNodeCommand(),

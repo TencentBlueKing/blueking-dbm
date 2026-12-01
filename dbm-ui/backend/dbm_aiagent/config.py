@@ -730,6 +730,21 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "tools": [],
     },
     {
+        "name": "doris-slow-query",
+        "description": """Doris slow query analysis services. Query the cluster audit log
+        and SHOW CREATE TABLE through a fixed read-only actuator action. Partition
+        definitions are clipped. No arbitrary SQL is accepted""",
+        # 主动授权 app_code
+        "target_app_codes": [env.APP_CODE, "ai-dbm"],
+        "labels": ["doris-slow-query"],
+        # 是否启用：1-启用，0-停止
+        "status": 1,
+        # 是否公开
+        "is_public": False,
+        # 自动发现并填充该 MCP 服务器对应的工具
+        "tools": [],
+    },
+    {
         "name": "hdfs-metrics",
         "description": """HDFS cluster monitoring metrics query services, covering NameNode/DataNode system
         resources and HDFS internal metrics such as filesystem capacity usage, corrupt and missing blocks,
