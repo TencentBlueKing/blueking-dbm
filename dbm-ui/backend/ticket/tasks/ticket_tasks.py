@@ -408,7 +408,10 @@ class TicketTask(object):
             # 完善补货信息
             info.update(count=count, operator=operator)
             slz = ResourceHcmReplenishSerializer(data=info)
-            slz.is_valid()
+            # 补货必须带云地域 + 云可用区，校验不过的行直接跳过，不生成跑不通的单据
+            if not slz.is_valid():
+                logger.warning(_("资源水位数据不满足补货要求，跳过：spec_id={}, 错误={}").format(info.get("spec_id"), slz.errors))
+                continue
             replenish_infos.append(slz.data)
 
         if not replenish_infos:

@@ -16,6 +16,7 @@ from rest_framework import serializers
 
 from backend.components import DBConfigApi
 from backend.components.dbconfig import constants as dbconf_const
+from backend.db_meta.api.cloud_region import resolve_logical_city
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.enums.comm import SystemTagEnum, TagType
 from backend.db_meta.models import AppCache, Cluster, Tag
@@ -208,19 +209,20 @@ class TendbFixPointRollbackFlowBuilder(BaseTendbTicketFlowBuilder):
         cluster = Cluster.objects.get(id=self.ticket.details["infos"][0]["cluster_id"])
         cluster_name = f"{cluster.name}-tmp{date2str(datetime.date.today(), '%Y%m%d')}-{self.ticket.id}"
         db_app_abbr = AppCache.get_app_attr(cluster.bk_biz_id)
+        spider = cluster.proxyinstance_set.first()
 
         # 集群部署的基本信息
         apply_details = {
             "bk_cloud_id": cluster.bk_cloud_id,
             "db_app_abbr": db_app_abbr,
             "cluster_name": cluster_name,
-            "city": cluster.region,
+            "city": resolve_logical_city(cluster.bk_cloud_region, spider.machine),
             "module": cluster.db_module_id,
             "db_module_id": cluster.db_module_id,
             "disaster_tolerance_level": cluster.disaster_tolerance_level,
             "immutable_domain": f"spider.{cluster_name}.{db_app_abbr}.db",
             "ip_source": IpSource.RESOURCE_POOL,
-            "spider_port": cluster.proxyinstance_set.first().port,
+            "spider_port": spider.port,
         }
         # 填充配置信息
         self.get_cluster_config(cluster, apply_details)

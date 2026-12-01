@@ -14,6 +14,9 @@ from django.utils.translation import gettext_lazy as _
 from backend.bk_web.models import AuditedModel
 from backend.utils.cache import func_cache_decorator
 
+# 「地域随机」的哨兵值，不是真实地域，用到云地域的场景必须先过滤
+RANDOM_REGION = "default"
+
 
 # 1. 提供机器城市到逻辑城市的映射, 如机器的城市属性是扬州的, 实际当作南京看待
 # 2. 两类城市需要预先人工注册
