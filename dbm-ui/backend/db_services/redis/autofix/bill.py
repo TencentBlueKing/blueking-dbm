@@ -164,6 +164,7 @@ master_ips:{},slave_ips:{},slave_ips_by_tuple:{}""".format(
         msgs, title = {}, _("{} - 🥸🥸忽略自愈🥸🥸".format(cluster.immute_domain))
         msgs[_("BKID")] = cluster.bk_biz_id
         msgs[_("集群类型")] = cluster.cluster_type
+        msgs[_("切换来源")] = cluster.switch_source
         msgs[_("故障机S")] = json.dumps(cluster.fault_machines)
         msgs[_("忽略原因")] = _("屮-集群中存在同时是Master和Slave的IP:{} or {}".format(mutil_role, diff_slave))
         send_msg_2_qywx(title, msgs)
@@ -186,8 +187,13 @@ def will_ignore_autofix_by_half_switch(cluster: RedisAutofixCore):
             msgs, title = {}, _("{} - 🥸忽略自愈🥸".format(cluster.immute_domain))
             msgs[_("BKID")] = cluster.bk_biz_id
             msgs[_("集群类型")] = cluster.cluster_type
+            msgs[_("切换来源")] = cluster.switch_source
             msgs[_("故障机S")] = json.dumps(cluster.fault_machines)
-            msgs[_("忽略原因")] = _("(30分钟内)Redis部分切换: {}#{} ".format(half_switch.ip, json.dumps(half_switch.sw_result)))
+            msgs[_("忽略原因")] = _(
+                "(30分钟内)Redis部分切换: {}#{}(来源:{}) ".format(
+                    half_switch.ip, json.dumps(half_switch.sw_result), half_switch.switch_source
+                )
+            )
             send_msg_2_qywx(title, msgs)
             return True
         return False
@@ -222,6 +228,7 @@ def will_ignore_autofix_by_domain(cluster: RedisAutofixCore):
         msgs, title = {}, _("{} - 🥸忽略自愈🥸".format(cluster.immute_domain))
         msgs[_("BKID")] = cluster.bk_biz_id
         msgs[_("集群类型")] = cluster.cluster_type
+        msgs[_("切换来源")] = cluster.switch_source
         msgs[_("故障机S")] = json.dumps(cluster.fault_machines)
         msgs[_("忽略原因")] = _("存在配置了忽略的集群: {} ".format(json.dumps(ignore_domains)))
         send_msg_2_qywx(title, msgs)
@@ -367,7 +374,7 @@ def create_ticket(
             bk_biz_id=cluster.bk_biz_id,
             ticket_type=TicketType.REDIS_CLUSTER_AUTOFIX.value,
             creator=redisDBA.users[0],
-            remark=_("自动发起-{}".format(ips)),
+            remark=_("自动发起-{}（切换来源:{}）".format(ips, cluster.switch_source)),
             details=details,
             send_msg_config=send_msg_config,
             helpers=get_ticket_heplers(),
@@ -386,6 +393,7 @@ def create_ticket(
         msgs[_("流程ID")] = ticket.id
         msgs[_("集群IDS")] = cluster_ids
         msgs[_("集群类型")] = cluster.cluster_type
+        msgs[_("切换来源")] = cluster.switch_source
         msgs[_("故障机S")] = json.dumps(ips)
         send_msg_2_qywx(title, msgs)
     except Exception as e:

@@ -19,6 +19,7 @@ from django.utils.translation import gettext as _
 
 from backend.db_periodic_task.local_tasks.register import register_periodic_task
 from backend.db_services.redis.autofix.bill import generate_autofix_ticket
+from backend.db_services.redis.autofix.const import SWITCH_SMALL
 from backend.db_services.redis.autofix.enums import AutofixItem, AutofixStatus
 from backend.db_services.redis.autofix.message import send_msg_2_qywx
 from backend.db_services.redis.autofix.models import RedisAutofixCore, RedisAutofixCtl
@@ -27,6 +28,10 @@ from backend.db_services.redis.autofix.watcher import (
     save_swithed_host_by_cluster,
     watcher_get_by_hosts,
 )
+from backend.db_services.redis.autofix.watcher_v2 import classify_and_process as classify_and_process_v2
+from backend.db_services.redis.autofix.watcher_v2 import get_switch_cursor as get_v2_switch_cursor
+from backend.db_services.redis.autofix.watcher_v2 import save_switch_cursor as save_v2_switch_cursor
+from backend.db_services.redis.autofix.watcher_v2 import watcher_get_by_hosts as watcher_get_by_hosts_v2
 from backend.ticket.constants import TicketStatus
 from backend.ticket.models import Ticket
 from backend.utils.time import datetime2str
@@ -67,6 +72,47 @@ def watch_dbha_switch():
     RedisAutofixCtl.objects.filter(ctl_name=AutofixItem.DBHA_ID.value).update(
         ctl_value=next_id, update_at=datetime2str(datetime.datetime.now(datetime.utc))
     )
+
+
+@register_periodic_task(run_every=crontab(minute="*/1"))
+def watch_dbha_v2_switch():
+    """
+    监控 dbha-v2 自愈切换队列
+
+    与 v1(watch_dbha_switch) 完全独立：独立开关(enable_v2)、独立游标(last_id_v2)、
+    独立等待状态与异常处理，接口不可用或未开启时不影响 v1 自愈。
+    """
+    try:
+        onoff = RedisAutofixCtl.objects.get(ctl_name=AutofixItem.AUTOFIX_V2_ENABLE.value)
+        if onoff.ctl_value == "off":
+            logger.info("dbha-v2 autofix is off, bye ^_^")
+            return
+    except RedisAutofixCtl.DoesNotExist:
+        RedisAutofixCtl.objects.create(
+            bk_cloud_id=0, bk_biz_id=0, ctl_value="off", ctl_name=AutofixItem.AUTOFIX_V2_ENABLE.value
+        ).save()
+        return
+
+    # 游标未初始化（首次接入或初始化接口失败）时，本轮不拉取，避免回放历史切换
+    if get_v2_switch_cursor() is None:
+        return
+
+    current_id, window_max_uid, switch_hosts = watcher_get_by_hosts_v2()
+    if current_id == SWITCH_SMALL:
+        # 接口异常或游标不可用，游标原地不动，下一轮重试
+        return
+
+    if len(switch_hosts) == 0:
+        save_v2_switch_cursor(current_id)
+        logger.info("no hosts switched by dbha-v2, heartbeat update ! next sw_id: {}".format(current_id))
+        return
+
+    logger.info(
+        "query dbha-v2 switch logs :: {}:{} window max {}".format(current_id, switch_hosts.keys(), window_max_uid)
+    )
+    # watch 阶段只做聚合 + 分类 + 落表，返回下一轮游标
+    next_id = classify_and_process_v2(current_id, window_max_uid, switch_hosts)
+    save_v2_switch_cursor(next_id)
 
 
 @register_periodic_task(run_every=crontab(minute="*/1"))
@@ -127,6 +173,7 @@ def watch_autofix_flow():
             msgs, title = {}, ""
             msgs["BKID"] = flow.bk_biz_id
             msgs[_("集群类型")] = flow.cluster_type
+            msgs[_("切换来源")] = flow.switch_source
             msgs[_("故障机器")] = json.dumps(flow.fault_machines)
 
             if ticket_obj.status == TicketStatus.RUNNING.value:

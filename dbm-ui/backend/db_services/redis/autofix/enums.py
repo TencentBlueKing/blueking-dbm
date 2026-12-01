@@ -26,12 +26,32 @@ class AutofixItem(StrStructuredEnum):
     """切换控制"""
 
     AUTOFIX_ENABLE = EnumField("enable", _("自愈开关"))
+    AUTOFIX_V2_ENABLE = EnumField("enable_v2", _("dbha-v2 自愈开关"))
     DBHA_ID = EnumField("last_id", _("监控到的id"))
+    DBHA_V2_ID = EnumField("last_id_v2", _("监控到的dbha-v2 id"))
     CHAT_IDS = EnumField("chat_ids", _("群消息IDS"))
     REDIS_HELPERS = EnumField("redis_helpers", _("Redis自愈协助人列表"))
     IGNORE_APPS = EnumField("ignore_apps", _("忽略自愈的APP列表"))
     IGNORE_DOMAINS = EnumField("ignore_domains", _("忽略自愈的集群列表"))
     PROBE_DEPLOY_BIZS = EnumField("probe_deploy_bizs", _("探针部署业务白名单: ALL 表示所有业务, 否则为 bk_biz_id 的 json 数组"))
+
+
+class SwitchSource(StrStructuredEnum):
+    """切换事件来源，用于自愈落表/消息/单据备注上的来源标识"""
+
+    DBHA_V1 = EnumField("dbha-v1", _("dbha-v1"))
+    DBHA_V2 = EnumField("dbha-v2", _("dbha-v2"))
+    OTHER = EnumField("other", _("其他来源"))
+
+
+class SwitchStage(StrStructuredEnum):
+    """切换完成度分类（watch 阶段按主机聚合后判定）"""
+
+    COMPLETE = EnumField("complete", _("完整切换"))
+    PARTIAL = EnumField("partial", _("部分切换"))
+    FAILED = EnumField("failed", _("切换失败"))
+    WAITING = EnumField("waiting", _("等待切换完成"))
+    TIMEOUT = EnumField("timeout", _("等待超时"))
 
 
 class AutofixStatus(StrStructuredEnum):
