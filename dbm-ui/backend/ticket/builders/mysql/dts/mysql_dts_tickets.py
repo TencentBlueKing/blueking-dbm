@@ -59,6 +59,8 @@ from backend.ticket.models import Flow, Ticket
 
 logger = logging.getLogger("root")
 
+# 资源池 v2 只认云地域 + 云可用区，这些园区口径字段一出现就会被直接拒单
+
 
 class DtsHostSpecSerializer(serializers.Serializer):
     ip = serializers.CharField(help_text=_("主机IP"))
@@ -335,13 +337,7 @@ class TaskSpecSerializer(serializers.Serializer):
 
 
 class DtsResourceSpecRoleSerializer(serializers.Serializer):
-    """资源池申请规格（按角色 worker）：spec_id + 数量 + 标签，不依赖城市匹配。
-
-    申请参数透传给资源池（flow_manager.resource.ResourceApplyFlow.fetch_apply_params），
-    标签用于从资源池精确匹配目标机器；位置匹配 location_spec 可选，联调按标签匹配时无需填城市。
-
-    master 为管控节点，规格固定 2c4G(后端按 cpu/mem 范围申请)
-    """
+    """资源池申请规格（按角色）：spec_id + 数量 + 标签，位置可选，留空则由源集群云口径补齐"""
 
     spec_id = serializers.IntegerField(help_text=_("规格ID（资源池机型规格，必填）"))
     count = serializers.IntegerField(min_value=1, help_text=_("申请数量（必填）"))
@@ -349,7 +345,7 @@ class DtsResourceSpecRoleSerializer(serializers.Serializer):
         child=serializers.CharField(),
         required=False,
         default=list,
-        help_text=_("资源标签：从资源池精确匹配目标机器，如 ['dts-pool']（联调按标签匹配时无需传城市）"),
+        help_text=_("资源标签：从资源池精确匹配目标机器，如 ['dts-pool']（联调按标签匹配时无需传位置）"),
     )
     label_names = serializers.ListField(
         child=serializers.CharField(),
@@ -1385,7 +1381,7 @@ class DtsMigrateFlowBuilder(BaseMySQLTicketFlowBuilder):
         _patch_migrate_deploy_cluster_names(self.ticket)
         # master 规格缺省时按默认 2c4G 补齐（申请走 cpu/mem 范围，回填沿用 worker 规格）
         _ensure_master_resource_spec(self.ticket.details)
-        # 资源申请地域默认取源集群地域：前端未显式传 city 时按行以各自源集群填充，随 resource_spec 透传给资源池
+        # 资源申请位置默认继承源集群的云地域 + 云可用区：前端未按 v2 口径填时按行补齐，随 resource_spec 透传
         _patch_resource_location_spec(self.ticket.details)
         super().patch_ticket_detail()
 

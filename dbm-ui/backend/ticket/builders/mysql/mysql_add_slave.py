@@ -92,7 +92,11 @@ class MysqlAddSlaveParamBuilder(builders.FlowParamBuilder):
 
 class MysqlAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
     @classmethod
-    def patch_slave_subzone(cls, ticket_data):
+    def patch_slave_subzone(cls, ticket_data, apply_v2: bool = False):
+        """补充新增从库的位置/亲和参数
+
+        @param apply_v2: 本单据是否按资源池 V2 协议申请（类方法拿不到单据，由调用方传入）
+        """
         cluster_ids = fetch_cluster_ids(ticket_data)
         masters = (
             StorageInstance.objects.select_related("machine")
@@ -102,15 +106,16 @@ class MysqlAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
         cluster_id__master_map = {master.cluster.first().id: master for master in masters}
         for info in ticket_data["infos"]:
             master = cluster_id__master_map[info["cluster_ids"][0]]
-            cls.patch_common_affinity(
+            cls.build_common_affinity(
                 info,
                 role="new_slave",
                 cluster=master.cluster.first(),
                 exclusive_hosts=[master.machine],
+                apply_v2=apply_v2,
             )
 
     def format(self):
-        self.patch_slave_subzone(self.ticket_data)
+        self.patch_slave_subzone(self.ticket_data, apply_v2=self.apply_v2)
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()

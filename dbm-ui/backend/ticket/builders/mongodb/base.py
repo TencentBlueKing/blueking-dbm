@@ -108,7 +108,6 @@ class BaseMongoDBOperateDetailSerializer(
         if len(set(remain_machine_subzone_ids)) < 2:
             raise serializers.ValidationError(_("缩容机器: {} 后不满足容灾要求!").format(ips))
 
-    @classmethod
     def validate_machine_in_different_shard(cls, machines: List[Machine]):
         """校验这一批机器对应的shard节点在不同的分片"""
         storages, storage_id__shard = MongoDBListRetrieveResource.query_storage_shard(Q(machine__in=machines))

@@ -22,7 +22,7 @@ from backend.ticket.builders.common.base import (
     CommonValidate,
     SkipToRepresentationMixin,
     TicketBaseValidateSerializerMixin,
-    get_ticket_zone_list,
+    set_cloud_zone_list,
 )
 from backend.ticket.builders.common.constants import REDIS_PROXY_MIN, RedisRole
 from backend.ticket.builders.redis.base import BaseRedisTicketFlowBuilder, RedisBasePauseParamBuilder
@@ -243,8 +243,8 @@ class RedisClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
         # 校验域名是否合法
         CommonValidate._validate_domain_valid(domain_name)
 
-        # 补充zone_list数据
-        self.ticket_data["zone_list"] = get_ticket_zone_list(self.ticket_data)
+        # 补充云可用区数据
+        set_cloud_zone_list(self.ticket_data, ticket_type=self.ticket.ticket_type)
 
         self.ticket_data.update(
             {
