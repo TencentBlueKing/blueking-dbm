@@ -102,9 +102,8 @@ class Spec(AuditedModel):
         os_type=None,
         exclude_os_name=False,
     ):
-        # 如果没有城市信息，default表示无城市信息
-        if location_spec and location_spec["city"] == "default":
-            location_spec = None
+        # 位置条件原样透传，归一交给 apply_protocol。不能提前把 default 换成 None，
+        # 否则会绕过「SAME_* 亲和必须给地域」的校验
 
         # 如果亲和性为空，则忽略current_hosts
         if affinity == AffinityEnum.NONE.value:
@@ -150,14 +149,16 @@ class Spec(AuditedModel):
             }
             apply_params.update(spec=spec)
 
-        # 格式化参数，将bk_sub_zone_id/exclude_rack_ids/exclude_sub_zone_ids转成str，本身为空也不影响
+        # 云可用区、排除可用区统一成字符串列表（值本身就是可用区名，这里只为口径一致）
         if location_spec:
-            location_spec["sub_zone_ids"] = list(map(str, location_spec.get("sub_zone_ids") or []))
-            location_spec["exclude_rack_ids"] = list(map(str, location_spec.get("exclude_rack_ids") or []))
-            location_spec["exclude_sub_zone_ids"] = list(map(str, location_spec.get("exclude_sub_zone_ids") or []))
+            if location_spec.get("bk_cloud_zone_list"):
+                location_spec["bk_cloud_zone_list"] = list(map(str, location_spec["bk_cloud_zone_list"]))
+            if location_spec.get("exclude_bk_cloud_zone_list"):
+                location_spec["exclude_bk_cloud_zone_list"] = list(
+                    map(str, location_spec["exclude_bk_cloud_zone_list"])
+                )
 
         for host in apply_params["current_hosts"]:
-            host["sub_zone_id"] = str(host["sub_zone_id"])
             host["rack_id"] = str(host["rack_id"])
 
         return apply_params
