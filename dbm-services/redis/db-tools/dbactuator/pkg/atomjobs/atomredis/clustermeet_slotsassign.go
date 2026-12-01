@@ -251,26 +251,11 @@ func (job *ClusterMeetSlotsAssign) SlotsBelongToWho() (err error) {
 		return
 	}
 	masterCnt := len(job.params.ReplicaPairs)
+	// 均衡分配: 不能整除时,仅前 (总slot数 % masterCnt) 个节点多分配一个slot,各节点slot数最多相差1
 	perMasterSlotsCnt := (consts.DefaultMaxSlots + 1) / masterCnt
-	leftSlotCnt := (consts.DefaultMaxSlots + 1) % masterCnt
-
-	stepCnt := perMasterSlotsCnt
-	if leftSlotCnt > 0 {
-		// 不能整除的情况,前面的节点每个多分配一个slot
-		stepCnt++
-	}
-	var start, end int
 	for idx := 0; idx < masterCnt; idx++ {
-		start = idx * stepCnt
-		end = (idx+1)*stepCnt - 1
-		if start > consts.DefaultMaxSlots {
-			break
-		}
-		if end > consts.DefaultMaxSlots {
-			end = consts.DefaultMaxSlots
-		}
+		start, end := GetBESlot(masterCnt, idx, perMasterSlotsCnt)
 		job.params.ReplicaPairs[idx].Slots = fmt.Sprintf("%d-%d", start, end)
-
 	}
 	return nil
 }
