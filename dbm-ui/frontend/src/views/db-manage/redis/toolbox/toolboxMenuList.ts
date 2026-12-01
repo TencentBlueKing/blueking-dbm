@@ -39,6 +39,12 @@ export const toolboxMenuList: ToolboxTreeNode[] = [
         id: 'RedisQueryAccessSource',
         name: t('查询访问来源'),
       },
+      {
+        dbConsoleValue: 'redis.toolbox.keyShardQuery',
+        desc: t('按集群拓扑定位 Key 归属的分片，返回该分片的 Master 与 Slave。'),
+        id: 'RedisKeyShardQuery',
+        name: t('查询 Key 所在分片'),
+      },
     ],
     icon: 'chaxunyubiangeng',
     id: 'data-query',
