@@ -8,7 +8,9 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import copy
 import logging
+from collections import defaultdict
 from typing import Any, Dict, List, Union
 
 from backend.components import DBConfigApi
@@ -19,6 +21,8 @@ from backend.db_services.dbconfig.config_mapping import (
     CLUSTER_VERSION_MODULE,
     COMPONENT_CONFIG_ITEMS,
     COMPONENT_CONFIG_NAMESPACE,
+    DEPARTS_MAPPING,
+    support_apply_config,
 )
 from backend.db_services.dbconfig.dataclass import (
     DBBaseConfig,
@@ -32,6 +36,8 @@ from backend.db_services.dbconfig.runtime import (
     support_cluster_runtime,
 )
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
+from backend.ticket.constants import TicketType
+from backend.utils.basic import generate_root_id
 
 logger = logging.getLogger("root")
 
@@ -516,7 +522,10 @@ class DBConfigHandler:
             for cf in conf_files:
                 name = str(ConfFile.get_choice_label(cf)) if cf in conf_file_values else cf
                 namespace = self._patch_conf_type_namespace(self.meta_cluster_type, ct)
-                results.append({"conf_type": ct, "conf_file": cf, "name": name, "namespace": namespace})
+                can_apply = support_apply_config(self.meta_cluster_type, ct, cf)
+                results.append(
+                    {"conf_type": ct, "conf_file": cf, "name": name, "namespace": namespace, "can_apply": can_apply}
+                )
 
         # 重新查询配置版本文件
         base_deploy_params = {
@@ -726,3 +735,61 @@ class DBConfigHandler:
         default_conf_namespace = cluster_type
         namespace = COMPONENT_CONFIG_NAMESPACE.get(cluster_type, {}).get(conf_type, default_conf_namespace)
         return namespace
+
+    @staticmethod
+    def _push_level_config(conf_type: str, conf_file: str, bk_biz_id: int, created_by: str, cluster_id: int) -> Dict:
+        from backend.flow.engine.bamboo.scene.common.builder import Builder
+        from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import (
+            standardize_mysql_cluster_by_cluster_subflow,
+        )
+        from backend.flow.utils.mysql.mysql_context_dataclass import SystemInfoContext
+
+        key = (str(conf_type), str(conf_file))
+        departs = DEPARTS_MAPPING.get(key)
+        if departs is None:
+            raise ValueError(f"Unsupported config: {key}")
+
+        # 子流程按 bk_cloud_id 过滤集群，单个集群也以列表形式传入
+        cluster_ids = [int(cluster_id)]
+        cloud_clusters = defaultdict(list)
+        for cluster_obj in Cluster.objects.filter(bk_biz_id=bk_biz_id, id__in=cluster_ids):
+            cloud_clusters[cluster_obj.bk_cloud_id].append(cluster_obj.pk)
+        if not cloud_clusters:
+            raise ValueError(f"No available cluster: bk_biz_id={bk_biz_id}, cluster_id={cluster_id}")
+
+        root_id = generate_root_id()
+        ticket_data = {
+            "uid": root_id,
+            "bk_biz_id": bk_biz_id,
+            "created_by": created_by,
+            "ticket_type": TicketType.MYSQL_CLUSTER_STANDARDIZE,
+            "cluster_ids": cluster_ids,
+            "departs": departs,
+        }
+        sub_flow_kwargs = {
+            "root_id": root_id,
+            "bk_biz_id": bk_biz_id,
+            "departs": departs,
+            "with_deploy_binary": True,
+            "with_push_config": True,
+            "with_collect_sysinfo": False,
+            "with_bk_plugin": False,
+            "with_backup_client": False,
+            "with_cc_standardize": False,
+            "with_instance_standardize": False,
+            "with_exporter_config": False,
+        }
+        subpipes = [
+            standardize_mysql_cluster_by_cluster_subflow(
+                data=copy.deepcopy(ticket_data),
+                bk_cloud_id=bk_cloud_id,
+                cluster_ids=cloud_cluster_ids,
+                **sub_flow_kwargs,
+            )
+            for bk_cloud_id, cloud_cluster_ids in cloud_clusters.items()
+        ]
+
+        pipe = Builder(root_id=root_id, data=copy.deepcopy(ticket_data), need_random_pass_cluster_ids=cluster_ids)
+        pipe.add_parallel_sub_pipeline(sub_flow_list=subpipes)
+        pipe.run_pipeline(is_drop_random_user=True, init_trans_data_class=SystemInfoContext())
+        return {"root_id": root_id}
