@@ -82,6 +82,8 @@ func (e *SwitchExecutor) CreateRequestWithGroup(ctx context.Context, group *Fail
 		return nil
 	}
 
+	// Queried by host IP, so DBM returns every instance on those hosts, not just the failed ones.
+	// Host level switch relies on this to cover a whole machine.
 	metadatas, err := e.dbmSync.QueryMetadataFromDbm(ctx, group.BkCloudID, ips)
 	if err != nil {
 		if errors.Is(err, dbm.ErrNoResponse) {

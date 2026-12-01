@@ -258,7 +258,11 @@ func (m *Mysql) buildClusterGroup(req *switcher.Request) map[switchcore.ClusterK
 	return clusterGroup
 }
 
-// checkHostInstanceCompleteness checks if there are extra or missing instances on the same host.
+// Deprecated: retired, no longer called. Whole machine coverage already comes from
+// CreateRequestWithGroup querying DBM by host IP.
+//
+// Both sides are never required to match: that query drops Unavailable instances while expected
+// keeps them. Yet any mismatch, or a mere query error, failed every instance on the host.
 func (m *Mysql) checkHostInstanceCompleteness(ctx context.Context, host switchcore.HostKey,
 	instDataMap switchcore.InstMetadataMap) error {
 
@@ -334,12 +338,6 @@ func (m *Mysql) HostLevelSwitch(ctx context.Context, switchLoggers []switchlogge
 			swReporter := switcher.NewSwitchReporter(switchLoggers, instDataMap, req.SwitchID, req.ActionScope)
 			swReporter.ReportSwitchLogf(switchlogger.SwitchInfo, "start to switch all instances on the current host, "+
 				"instances: [%s]", strings.Join(switchcore.ExtractMetadataKeys(instDataMap), ", "))
-
-			if err := m.checkHostInstanceCompleteness(ctx, host, instDataMap); err != nil {
-				swReporter.ReportSwitchLogf(switchlogger.SwitchFail, "while checking host instance completeness, %s", err.Error())
-				addAllInstsAsFailure(instDataMap)
-				return
-			}
 
 			swInstMap, newErr := m.NewSwitchInstancesOnSameHost(instDataMap, req.SwitchID, req.ActionScope)
 			if newErr != nil {
