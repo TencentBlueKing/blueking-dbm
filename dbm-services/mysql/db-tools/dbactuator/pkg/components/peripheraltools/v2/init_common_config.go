@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"time"
 )
 
 type InitCommonConfig struct {
@@ -22,6 +23,15 @@ type InitCommonConfigParam struct {
 }
 
 func (c *InitCommonConfig) Run() (err error) {
+	lock, err := acquireLock("init_common_config", 10*time.Minute, 10*time.Second)
+	if err != nil {
+		logger.Error(err.Error())
+		return err
+	}
+	defer func() {
+		_ = lock.Unlock()
+	}()
+
 	if len(c.Param.NginxAddrs) == 0 {
 		err = fmt.Errorf("no nginx addresses specified")
 		logger.Error(err.Error())

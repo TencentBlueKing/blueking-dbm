@@ -52,7 +52,7 @@ func generateRun(mode config.CheckMode, configPath string) error {
 	lockFilePath := fmt.Sprintf(".%s_%d_%s.lock", ck.Config.Ip, ck.Config.Port, ck.Mode)
 	lock := fslock.New(lockFilePath)
 	defer func() {
-		_ = os.Remove(lockFilePath)
+		_ = lock.Unlock()
 	}()
 
 	switch ck.Config.InnerRole {

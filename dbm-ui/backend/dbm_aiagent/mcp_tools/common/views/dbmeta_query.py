@@ -51,6 +51,7 @@ from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
 from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpUsernameNotFoundException
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
+from backend.iam_app.handlers.drf_perm.mcp import McpIsDbaPermission
 
 logger = logging.getLogger("root")
 
@@ -166,9 +167,9 @@ class DBMetaQueryMcpToolsViewSet(McpToolsViewSet):
         request_slz=ListMachineInfoInputSerializer,
         response_slz=ListMachineInfoOutputSerializer,
         tags=[DBMMCPTags.READ],
-        mcp=[DBMMcpTools.DBMETA_QUERY, DBMMcpTools.DBM_PUBLIC_MARKET],
+        mcp=[DBMMcpTools.DBMETA_QUERY],
         name_prefix="dbmeta_query",
-        permission_classes=[],
+        permission_classes=[McpIsDbaPermission],
         mcp_auth_parser=None,
     )
     def list_machine_info(self, request, *args, **kwargs):

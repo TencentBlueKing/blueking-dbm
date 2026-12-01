@@ -8,6 +8,7 @@ import (
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/exporter"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/monitor"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/rotatebinlog"
+	"time"
 
 	"github.com/pkg/errors"
 )
@@ -26,6 +27,15 @@ type GenConfigParam struct {
 }
 
 func (c *GenConfig) Run() (err error) {
+	lock, err := acquireLock("gen_config", 10*time.Minute, 10*time.Second)
+	if err != nil {
+		logger.Error(err.Error())
+		return err
+	}
+	defer func() {
+		_ = lock.Unlock()
+	}()
+
 	for _, depart := range c.Param.Departs {
 		err = c.genOne(depart)
 		if err != nil {
@@ -67,5 +77,6 @@ func (c *GenConfig) Example() interface{} {
 			Ports:      []int{3306},
 			Departs:    []string{DepartExporter, DepartMySQLCrond},
 			NginxAddrs: []string{"2.2.2.2:88"},
-		}}
+		},
+	}
 }
