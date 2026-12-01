@@ -23,7 +23,7 @@ const routes: RouteRecordRaw[] = [
     path: 'victoriametrics',
     name: 'VictoriaMetricsManage',
     meta: {
-      navName: 'VictoriaMetrics',
+      navName: t('VictoriaMetrics'),
       skeleton: 'clusterList',
     },
     redirect: {
