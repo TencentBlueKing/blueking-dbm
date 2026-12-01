@@ -185,6 +185,13 @@ class ResourceListSerializer(serializers.Serializer):
     hosts = serializers.CharField(help_text=_("主机IP列表"), required=False)
     bk_cloud_ids = serializers.CharField(help_text=_("云区域ID列表"), required=False)
     city = serializers.CharField(help_text=_("城市"), required=False)
+    # 云地域（等值）/ 云可用区（数组 IN），字段名直接透传资源池
+    bk_cloud_region = serializers.CharField(help_text=_("云地域，如 ap-shanghai"), required=False)
+    bk_cloud_zone_list = serializers.ListField(
+        help_text=_("云可用区列表，如 ['ap-shanghai-1']"), child=serializers.CharField(), required=False
+    )
+    # 存量字段：仅导出接口按单值用，保留兼容老前端
+    bk_cloud_zone = serializers.CharField(help_text=_("云可用区（单值，导出用）"), required=False)
     subzones = serializers.CharField(help_text=_("园区"), required=False)
     subzone_ids = serializers.CharField(help_text=_("园区ID"), required=False)
 
@@ -283,6 +290,14 @@ class ResourceListSerializer(serializers.Serializer):
         # 格式化agent参数
         attrs["gse_agent_alive"] = str(attrs.get("agent_status", "")).lower()
 
+    def to_internal_value(self, data):
+        # 前端可能按逗号拼参数，这里统一成数组
+        zone_list = data.get("bk_cloud_zone_list") if hasattr(data, "get") else None
+        if isinstance(zone_list, str):
+            data = data.copy()
+            data["bk_cloud_zone_list"] = [zone for zone in zone_list.split(",") if zone.strip()]
+        return super().to_internal_value(data)
+
     @staticmethod
     def format_ordering(attrs):
         ordering = attrs.get("ordering", "").strip()
@@ -316,6 +331,7 @@ class ResourceListSerializer(serializers.Serializer):
                 "status",
             ],
         )
+        # 已是数组，不能再按逗号切分
         self.format_ordering(attrs)
         return attrs
 
@@ -428,6 +444,13 @@ class ResourceUpdateSerializer(serializers.Serializer):
     city_meta = serializers.JSONField(help_text=_("地域信息"), required=False)
     sub_zone_meta = serializers.JSONField(help_text=_("园区信息"), required=False)
     device_class = serializers.CharField(help_text=_("机型"), required=False)
+    # 不传=不修改，传空串=清空（纠正 CMDB 里的错误值）
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-shanghai"), required=False, allow_blank=True, allow_null=True
+    )
+    bk_cloud_zone = serializers.CharField(
+        help_text=_("云可用区，如 ap-shanghai-1"), required=False, allow_blank=True, allow_null=True
+    )
     bk_biz_id = serializers.IntegerField(help_text=_("当前业务ID"), required=False)
     remark = serializers.ListField(help_text=_("备注"), required=False, child=serializers.DictField())
     update_type = serializers.CharField(help_text=_("更新类型"), required=False)
@@ -698,11 +721,24 @@ class GetDiskTypeResponseSerializer(serializers.Serializer):
 class SpecCountResourceSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务ID"))
     bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID"))
+    # 云地域 / 云可用区（单选或多选都用数组），与 location_spec 叠加生效
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-shanghai"), required=False, allow_blank=True, default=""
+    )
+    bk_cloud_zone_list = serializers.ListField(
+        help_text=_("云可用区列表，如 ['ap-shanghai-1']"),
+        child=serializers.CharField(),
+        required=False,
+        default=list,
+    )
+    # 园区 ID 列表，v1 语义，走 location_spec
     sub_zone_ids = serializers.ListField(
-        help_text=_("云区域ID列表"), child=serializers.CharField(), required=False, default=[]
+        help_text=_("园区 ID 列表"), child=serializers.CharField(), required=False, default=[]
     )
     spec_ids = serializers.ListField(help_text=_("规格ID列表"), child=serializers.IntegerField())
-    city = serializers.CharField(help_text=_("城市"), default="default", required=False)
+    group_by_cloud_zone = serializers.BooleanField(
+        help_text=_("是否按可用区分组返回数量（跨可用区/指定可用区时使用）"), required=False, default=False
+    )
 
 
 class SpecCostEstimateSerializer(serializers.Serializer):
@@ -711,8 +747,17 @@ class SpecCostEstimateSerializer(serializers.Serializer):
 
 
 class SpecCountResourceResponseSerializer(serializers.Serializer):
+    """规格预估数量：group_by_cloud_zone 为 True 时额外返回 total / by_cloud_zone"""
+
     class Meta:
-        swagger_schema_fields = {"example": {"spec1": 10, "spec2": 10}}
+        swagger_schema_fields = {
+            "example": {
+                "spec1": 10,
+                "spec2": 10,
+                "total": {"spec1": 10, "spec2": 10},
+                "by_cloud_zone": {"ap-guangzhou-3": {"spec1": 4, "spec2": 6}},
+            }
+        }
 
 
 class ListCvmDeviceClassSerializer(serializers.ModelSerializer):
@@ -745,8 +790,9 @@ class CalcResourceWaterLevelSerializer(serializers.Serializer):
 class ResourceHcmReplenishSerializer(serializers.Serializer):
     db_type = serializers.ChoiceField(help_text=_("数据库类型"), choices=DBType.get_choices())
     spec_id = serializers.IntegerField(help_text=_("规格ID"))
-    city = serializers.CharField(help_text=_("城市"))
-    subzone = serializers.CharField(help_text=_("园区名称；传 'all' 表示海磊侧选择「可用区：全部，资源分布式方式：分 Campus（Camplus）生产」"))
+    # 补货目标位置就是云地域 + 云可用区
+    bk_cloud_region = serializers.CharField(help_text=_("云地域 region，如 ap-chongqing"))
+    bk_cloud_zone = serializers.CharField(help_text=_("云可用区，如 ap-chongqing-1；传 all 表示不限可用区，由海磊跨园区（分 Campus）调度"))
     os_name = serializers.CharField(help_text=_("操作系统名称"))
     count = serializers.IntegerField(help_text=_("申请数量"))
     os_type = serializers.CharField(help_text=_("操作系统类型"), required=False)
@@ -769,6 +815,13 @@ class ResourceHcmReplenishSerializer(serializers.Serializer):
     def validate(self, attrs):
         if not env.HCM_APIGW_DOMAIN:
             raise serializers.ValidationError(_("没有合法海磊域名，不支持主机资源补货"))
+
+        cloud_region = (attrs.get("bk_cloud_region") or "").strip()
+        cloud_zone = (attrs.get("bk_cloud_zone") or "").strip()
+        # 补货只按可用区下单，地域和可用区缺一不可（可用区传 all 表示不限可用区）
+        if not (cloud_region and cloud_zone):
+            raise serializers.ValidationError(_("补货必须指定云地域和云可用区"))
+        attrs["bk_cloud_region"], attrs["bk_cloud_zone"] = cloud_region, cloud_zone
         return attrs
 
 
