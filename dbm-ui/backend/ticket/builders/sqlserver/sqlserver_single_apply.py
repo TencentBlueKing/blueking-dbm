@@ -32,7 +32,7 @@ from backend.ticket.builders.common.base import (
     CommonValidate,
     DeployClusterTagsField,
     TicketBaseValidateSerializerMixin,
-    get_ticket_zone_list,
+    set_cloud_zone_list,
 )
 from backend.ticket.builders.sqlserver.base import (
     BaseSQLServerSingleTicketFlowBuilder,
@@ -195,9 +195,9 @@ class SQLServerSingleApplyFlowParamBuilder(builders.FlowParamBuilder):
         if self.ticket_data["ip_source"] == IpSource.MANUAL_INPUT:
             self.insert_ip_into_apply_infos(self.ticket.details, infos)
 
-        # 补充zone_list数据
+        # 补充云可用区数据
         role = "backend" if self.ticket.ticket_type == TicketType.SQLSERVER_SINGLE_APPLY else "backend_group"
-        self.ticket_data["zone_list"] = get_ticket_zone_list(self.ticket_data, role)
+        set_cloud_zone_list(self.ticket_data, role)
 
         self.ticket_data.update(
             {
