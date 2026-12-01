@@ -89,14 +89,38 @@ class RedisRollbackParamBuilder(builders.FlowParamBuilder):
 
 class RedisRollbackResourceParamBuilder(BaseOperateResourceParamBuilder):
     def format(self):
-        cluster_ids = [info["cluster_id"] for info in self.ticket_data["infos"]]
-        id__cluster = {cluster.id: cluster for cluster in Cluster.objects.filter(id__in=cluster_ids)}
+        # Load plans first so resource apply succeeds even if the source cluster was deleted after submission.
+        plans_by_id = {
+            info["plan_id"]: RollbackPlan.load(info["plan_id"])
+            for info in self.ticket_data["infos"]
+            if info.get("plan_id")
+        }
+        fallback_cluster_ids = [
+            info["cluster_id"]
+            for info in self.ticket_data["infos"]
+            if not info.get("plan_id") or not plans_by_id[info["plan_id"]].region
+        ]
+        id__cluster = (
+            {cluster.id: cluster for cluster in Cluster.objects.filter(id__in=fallback_cluster_ids)}
+            if fallback_cluster_ids
+            else {}
+        )
         for info in self.ticket_data["infos"]:
-            cluster = id__cluster[info["cluster_id"]]
+            plan = plans_by_id.get(info.get("plan_id"))
+            if plan is not None:
+                region = plan.region
+                if not region and info["cluster_id"] in id__cluster:
+                    region = id__cluster[info["cluster_id"]].region
+                bk_cloud_id = plan.bk_cloud_id
+            else:
+                cluster = id__cluster[info["cluster_id"]]
+                region = cluster.region
+                bk_cloud_id = cluster.bk_cloud_id
+
             info["resource_spec"]["redis"].update(
-                affinity=AffinityEnum.NONE.value, location_spec={"city": cluster.region, "sub_zone_ids": []}
+                affinity=AffinityEnum.NONE.value, location_spec={"city": region, "sub_zone_ids": []}
             )
-            info.update(bk_cloud_id=cluster.bk_cloud_id, bk_biz_id=self.ticket.bk_biz_id)
+            info.update(bk_cloud_id=bk_cloud_id, bk_biz_id=self.ticket.bk_biz_id)
 
     def post_callback(self):
         super().post_callback()

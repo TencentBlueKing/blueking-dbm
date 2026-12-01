@@ -282,6 +282,8 @@ class RollbackPlan:
     write_buffer_mb: int = 0
     # Tendisplus kvstorecount, read only when binlogs are located; 0 when unknown.
     kvstore_count: int = 0
+    # Source cluster region captured at submission so resource apply needs no live Cluster lookup.
+    region: str = ""
 
     @property
     def locked_rounds(self) -> List[Dict[str, str]]:

@@ -71,29 +71,38 @@ class RedisDataStructureTaskDeleteDetailSerializer(RedisBaseOperateDetailSeriali
             try:
                 prod_cluster = Cluster.objects.get(id=attr["cluster_id"])
             except Cluster.DoesNotExist:
-                raise serializers.ValidationError(_("目标集群{}不存在，请确认.").format(attr["cluster_id"]))
+                prod_cluster = None
 
-            tasks = list(
-                TbTendisRollbackTasks.objects.filter(
-                    bk_biz_id=bk_biz_id,
-                    related_rollback_bill_id=attr["related_rollback_bill_id"],
-                    prod_cluster=prod_cluster.immute_domain,
-                    bk_cloud_id=attr["bk_cloud_id"],
-                    destroyed_status=DestroyedStatus.NOT_DESTROYED,
-                )[:2]
-            )
+            filters = {
+                "bk_biz_id": bk_biz_id,
+                "related_rollback_bill_id": attr["related_rollback_bill_id"],
+                "bk_cloud_id": attr["bk_cloud_id"],
+                "destroyed_status": DestroyedStatus.NOT_DESTROYED,
+            }
+            if prod_cluster is not None:
+                filters["prod_cluster"] = prod_cluster.immute_domain
+                cluster_label = prod_cluster.immute_domain
+            else:
+                # Source cluster was deleted after construction; fall back to the record's stored cluster id.
+                filters["prod_cluster_id"] = attr["cluster_id"]
+                cluster_label = attr["cluster_id"]
+
+            tasks = list(TbTendisRollbackTasks.objects.filter(**filters)[:2])
             if not tasks:
-                raise serializers.ValidationError(_("集群{}: 没有找到未销毁的实例.").format(prod_cluster.immute_domain))
+                raise serializers.ValidationError(_("集群{}: 没有找到未销毁的实例.").format(cluster_label))
             if len(tasks) > 1:
                 raise serializers.ValidationError(
-                    _("集群{}: 单据{}下有多条未销毁的构造记录，请改传 task_id").format(
-                        prod_cluster.immute_domain, attr["related_rollback_bill_id"]
-                    )
+                    _("集群{}: 单据{}下有多条未销毁的构造记录，请改传 task_id").format(cluster_label, attr["related_rollback_bill_id"])
                 )
             return tasks[0]
 
     infos = serializers.ListField(help_text=_("批量操作参数列表"), child=InfoSerializer())
     skip_connections_check = serializers.BooleanField(help_text=_("跳过请求检查"), default=False)
+
+    def validated_biz(self, attrs):
+        # InfoSerializer enforces bk_biz_id ownership directly on TbTendisRollbackTasks; skipping the
+        # base Cluster-table lookup lets temp clusters be destroyed even after the source cluster is deleted.
+        return attrs
 
 
 class RedisDataStructureTaskDeleteParamBuilder(builders.FlowParamBuilder):

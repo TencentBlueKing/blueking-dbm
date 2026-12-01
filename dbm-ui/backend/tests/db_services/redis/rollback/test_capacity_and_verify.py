@@ -532,10 +532,15 @@ def test_construction_record_stores_the_derived_passwords():
             "plan_id": 7,
         }
         meta = RedisDBMeta({"created_by": "a", "uid": 1, "bk_biz_id": 3}, cluster)
-        with patch(
+        with patch("backend.flow.utils.redis.redis_db_meta.RollbackPlan.load", return_value=_manifest_plan(),), patch(
+            "backend.flow.utils.redis.redis_db_meta.PayloadHandler.redis_get_password_by_cluster_meta",
+            return_value={"redis_password": "r", "redis_proxy_password": "p"},
+        ), patch(
             "backend.flow.utils.redis.redis_db_meta.PayloadHandler.redis_get_password_by_domain",
             return_value={"redis_password": "r", "redis_proxy_password": "p"},
-        ), patch("backend.flow.utils.redis.redis_db_meta.TbTendisRollbackTasks") as model:
+        ), patch(
+            "backend.flow.utils.redis.redis_db_meta.TbTendisRollbackTasks"
+        ) as model:
             meta.data_construction_tasks_operate()
         kwargs = model.call_args.kwargs
         decode = lambda value: base64.b64decode(ast.literal_eval(str(value))).decode()  # noqa: E731
@@ -564,6 +569,9 @@ def _proxy_builder(monkeypatch):
     builder._RedisActPayload__get_cluster_config = MagicMock(
         return_value={"redis_password": "r", "password": "p", "redis_proxy_admin_password": "a"}
     )
+    builder._RedisActPayload__get_cluster_config_by_plan = MagicMock(
+        return_value={"redis_password": "r", "password": "p", "redis_proxy_admin_password": "a"}
+    )
     return builder
 
 
@@ -575,25 +583,26 @@ def test_v2_proxy_gets_derived_passwords_and_v1_keeps_the_source(monkeypatch):
     assert (v1["password"], v1["redis_password"], v1["servers"]) == ("p", "r", servers)
 
     derived = {source: rollback_temp_password(source, 7) for source in ("p", "r", "a")}
-    v2 = builder.rollback_twemproxy_payload(ip="2.2.2.2", params={"servers": [], "temp_password_plan_id": 7})
-    v2 = v2["payload"]
-    assert (v2["password"], v2["redis_password"]) == (derived["p"], derived["r"])
-    assert v2["conf_configs"]["password"] == derived["p"]
+    with patch.object(RollbackPlan, "load", return_value=_manifest_plan()):
+        v2 = builder.rollback_twemproxy_payload(ip="2.2.2.2", params={"servers": [], "temp_password_plan_id": 7})
+        v2 = v2["payload"]
+        assert (v2["password"], v2["redis_password"]) == (derived["p"], derived["r"])
+        assert v2["conf_configs"]["password"] == derived["p"]
 
-    predixy = builder.rollback_predixy_payload(ip="2.2.2.2", params={"servers": [], "temp_password_plan_id": 7})
-    predixy = predixy["payload"]
-    assert (predixy["predixypasswd"], predixy["predixyadminpasswd"], predixy["redispasswd"]) == (
-        derived["p"],
-        derived["a"],
-        derived["r"],
-    )
+        predixy = builder.rollback_predixy_payload(ip="2.2.2.2", params={"servers": [], "temp_password_plan_id": 7})
+        predixy = predixy["payload"]
+        assert (predixy["predixypasswd"], predixy["predixyadminpasswd"], predixy["redispasswd"]) == (
+            derived["p"],
+            derived["a"],
+            derived["r"],
+        )
 
 
 def test_v2_instances_get_the_derived_password():
     builder = RedisActPayload.__new__(RedisActPayload)
     builder.bk_biz_id = "3"
-    builder.get_redis_install_4_scene = MagicMock(
-        return_value={"payload": {"password": "r", "redis_conf_configs": {"requirepass": "r", "port": "1"}}}
+    builder._build_rollback_install_payload = MagicMock(
+        return_value={"password": "r", "redis_conf_configs": {"requirepass": "r", "port": "1"}}
     )
     with patch.object(RollbackPlan, "load", return_value=_manifest_plan()):
         payload = builder.redis_rollback_payload(
@@ -621,8 +630,8 @@ def test_payload_sends_the_plans_write_buffer(saved, expected):
     plan = RollbackPlan.from_dict({**data, **saved})
     builder = RedisActPayload.__new__(RedisActPayload)
     builder.bk_biz_id = "3"
-    builder.get_redis_install_4_scene = MagicMock(
-        return_value={"payload": {"password": "r", "redis_conf_configs": {"requirepass": "r"}}}
+    builder._build_rollback_install_payload = MagicMock(
+        return_value={"password": "r", "redis_conf_configs": {"requirepass": "r"}}
     )
     with patch.object(RollbackPlan, "load", return_value=plan):
         payload = builder.redis_rollback_payload(
@@ -645,8 +654,8 @@ def test_payload_always_sends_the_plans_gap_allowance(saved, expected):
     plan = RollbackPlan.from_dict({**data, **saved})
     builder = RedisActPayload.__new__(RedisActPayload)
     builder.bk_biz_id = "3"
-    builder.get_redis_install_4_scene = MagicMock(
-        return_value={"payload": {"password": "r", "redis_conf_configs": {"requirepass": "r"}}}
+    builder._build_rollback_install_payload = MagicMock(
+        return_value={"password": "r", "redis_conf_configs": {"requirepass": "r"}}
     )
     with patch.object(RollbackPlan, "load", return_value=plan):
         payload = builder.redis_rollback_payload(
@@ -665,6 +674,17 @@ def test_with_temp_passwords_leaves_the_source_config_alone():
     config = {"password": "p", "port": 1}
     assert with_temp_passwords(config, 7) == {"password": rollback_temp_password("p", 7), "port": 1}
     assert config == {"password": "p", "port": 1}
+
+
+def test_with_temp_passwords_derives_empty_or_none_present_keys():
+    config = {"password": "", "redis_password": None, "redis_proxy_admin_password": "", "port": 1}
+    derived = rollback_temp_password("", 7)
+    assert with_temp_passwords(config, 7) == {
+        "password": derived,
+        "redis_password": derived,
+        "redis_proxy_admin_password": derived,
+        "port": 1,
+    }
 
 
 def test_plan_carries_max_concurrency_override():
