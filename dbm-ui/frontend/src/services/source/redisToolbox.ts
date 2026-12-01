@@ -11,12 +11,20 @@
  * the specific language governing permissions and limitations under the License.
  */
 import http from '@services/http';
+import KeyShardQuery from '@services/model/redis/keyShardQuery';
 import RedisModel from '@services/model/redis/redis';
 import type { InstanceRelatedCluster, ListBase, MachineRelatedCluster, MachineSpecConfig } from '@services/types';
 
 import type { ClusterTypes } from '@common/const';
 
 const getRootPath = (bizId = window.PROJECT_CONFIG.BIZ_ID) => `/apis/redis/bizs/${bizId}/toolbox`;
+
+// 只读定位 Key 的分片；所有集群的 redis_manage 权限由接口统一校验。
+export function queryKeyShard(params: { rows: { domain: string; keys: string[] }[] }) {
+  return http
+    .post<KeyShardQuery>(`${getRootPath()}/redis_key_shard_query/`, params)
+    .then((data) => new KeyShardQuery(data));
+}
 
 interface MachineInstancePairItem {
   bk_biz_id: number;

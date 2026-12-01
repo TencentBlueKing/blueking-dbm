@@ -32,14 +32,18 @@
 - [组件目录必须 kebab-case](doc/component-dir-kebab-case.md) —— 本次新建或重命名带 `Index.vue` 的组件目录
 - [WebConsole 连接方式不要复用 RoleSelect](doc/webconsole-select-semantics.md) —— `views/db-manage/common/webconsole/**`
   中 `<RoleSelect>` 的 `v-model` 绑定连接方式而非数据库角色
+- [批量设置气泡在粘贴时立刻消失](doc/batch-edit-column-paste-dismiss.md) —— 修改
+  `views/db-manage/common/batch-edit-column-new/**`，或在 `BatchEditColumn` 默认插槽放标签 / 文本域输入控件
+- [DbDialog 默认确定按钮找不到弹窗内容的 submit](doc/db-dialog-submit-provider.md) —— 新增或修改 `DbDialog` 弹窗，使用
+  `show-footer` 默认确定且把 `defineExpose({ submit })` 写在与 `DbDialog` 同一组件里
 - [表格列宽优先 min-width，取值落在约定档位](doc/table-column-width.md) —— 本次新增或改了 `TableColumn` 的 `width` /
   `min-width`（不含 `EditableColumn`）
 - [有样式的容器不能由 `$slots.x` 决定渲染](doc/slot-wrapper-container.md) —— 改 `components/bkui-vue/**` 里带 class 的
   `v-if="$slots.xxx"` 容器，或给自研基础组件新增插槽出口
 - [BkComposeFormItem 里放本地 Db* 组件，第二个控件会掉到下一行](doc/compose-form-item-db-component.md) —— 往
   `<BkComposeFormItem>` 里放 `DbSelect` / `DbInput` / `DbTagInput`，或用它做「输入 + 单位」这类并排布局
-- [表单项用 DbFormItem、输入框用 DbInput](doc/db-form-item-db-input.md) —— 本次新增或改到的模板里有
-  `BkFormItem` / `bk-form-item` / `BkInput` / `bk-input`（ESLint 只报 warn，不拦提交）
+- [表单项用 DbFormItem、输入框用 DbInput](doc/db-form-item-db-input.md) —— 本次新增或改到的模板里有 `BkFormItem` /
+  `bk-form-item` / `BkInput` / `bk-input`（ESLint 只报 warn，不拦提交）
 - [单据详情里的改单数据（内容版本、改单记录）走 props，不用 provide / inject](doc/ticket-modify-data-props.md) —— 改
   `views/ticket-center/common/action-confirm/**` 或 `views/ticket-center/common/ticket-detail/**` 里提交
   `version`、使用改单记录的代码，或新增流程类型入口 / 流程状态组件 / 待办类型
