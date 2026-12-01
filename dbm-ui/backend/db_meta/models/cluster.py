@@ -12,8 +12,9 @@ import itertools
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import TYPE_CHECKING, ClassVar, Dict, List
 
+import django_stubs_ext
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import models
@@ -52,6 +53,8 @@ from backend.flow.consts import DEFAULT_QDRANT_PORT, DEFAULT_RIAK_PORT, DEFAULT_
 from backend.ticket.constants import TicketType
 from backend.ticket.models import ClusterOperateRecord
 
+django_stubs_ext.monkeypatch()  # 让 Manager[...] 在运行期可下标, 不加会 TypeError
+
 logger = logging.getLogger("root")
 
 # 演练源集群要排除的内置集群标签。replenish 是资源标签，不在这里。
@@ -61,7 +64,7 @@ BUILTIN_CLUSTER_TAG_KEYS = (
 )
 
 
-class ClusterQuerySet(models.QuerySet):
+class ClusterQuerySet(models.QuerySet["Cluster"]):
     def _builtin_tagged_cluster_ids(self, tag_keys):
         # 先取标签主键，再查中间表的 cluster_id。集群扫描不再 join 标签表。
         tag_ids = Tag.objects.filter(
@@ -87,7 +90,10 @@ class ClusterQuerySet(models.QuerySet):
 
 
 class Cluster(AuditedModel):
-    objects = ClusterQuerySet.as_manager()
+    if TYPE_CHECKING:
+        objects: ClassVar[ClusterQuerySet]
+    else:
+        objects = ClusterQuerySet.as_manager()
 
     name = models.CharField(max_length=64, default="", help_text=_("集群英文名"))
     alias = models.CharField(max_length=64, default="", help_text=_("集群别名"))

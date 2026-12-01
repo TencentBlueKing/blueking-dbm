@@ -9,6 +9,7 @@ import (
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/dbbackup"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/monitor"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2/rotatebinlog"
+	"time"
 
 	"github.com/pkg/errors"
 )
@@ -33,6 +34,15 @@ type PrepareBinaryParams struct {
 }
 
 func (c *PrepareBinary) Run() (err error) {
+	lock, err := acquireLock("prepare_binary", 10*time.Minute, 10*time.Second)
+	if err != nil {
+		logger.Error(err.Error())
+		return err
+	}
+	defer func() {
+		_ = lock.Unlock()
+	}()
+
 	for k := range c.Params.Departs {
 		err = c.prepareOne(k)
 		if err != nil {
@@ -67,10 +77,12 @@ func (c *PrepareBinary) prepareOne(depart string) (err error) {
 }
 
 func (c *PrepareBinary) Example() interface{} {
-	return PrepareBinaryParams{Departs: map[string]*components.Medium{
-		DepartMySQLCrond: {
-			Pkg:    "mysql-crond",
-			PkgMd5: "12346",
+	return PrepareBinaryParams{
+		Departs: map[string]*components.Medium{
+			DepartMySQLCrond: {
+				Pkg:    "mysql-crond",
+				PkgMd5: "12346",
+			},
 		},
-	}}
+	}
 }
