@@ -216,12 +216,9 @@ func (p *Probe) reconcile(
 	}
 
 	var rendered string
-	switch {
-	case noData && len(localSpec.Groups) == 0:
-		rendered, err = configsync.RenderKeepEndpoints(payload, localSpec, disk.Harvester, config.LocalFields(local)...)
-	case specActive:
+	if specActive {
 		rendered, err = configsync.RenderLocal(payload, localSpec, config.LocalFields(local)...)
-	default:
+	} else {
 		rendered, err = configsync.Render(payload, config.LocalFields(local)...)
 	}
 	if err != nil {
