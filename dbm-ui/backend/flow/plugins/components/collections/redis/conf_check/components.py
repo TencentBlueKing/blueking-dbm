@@ -34,10 +34,7 @@ from backend.flow.consts import SUCCESS_LIST
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.base.payload_handler import DEFAULT_REDIS_PASSWORD_BATCH_SIZE, PayloadHandler
 from backend.flow.utils.redis.redis_report_utils import RedisReportWriter
-from backend.flow.utils.redis.redis_script_template import (
-    CONF_CHECK_SCRIPT_HEADER,
-    redis_fast_execute_script_common_kwargs,
-)
+from backend.flow.utils.redis.redis_script_template import redis_fast_execute_script_common_kwargs
 from backend.utils.string import base64_encode
 
 from .base import CheckTarget
@@ -50,6 +47,7 @@ from .redis_candidates import (
     slice_candidate_cluster_ids,
 )
 from .registry import CHECKER_REGISTRY, checker_overrides
+from .script_templates import CONF_CHECK_SCRIPT_HEADER
 
 logger = logging.getLogger("flow")
 
@@ -723,10 +721,7 @@ def _collapse_conf_check_report_rows(report_rows: List[Dict]) -> List[Dict]:
 
 def _host_conf_data_for_evaluate(data) -> Dict[Tuple[str, str, int], Dict]:
     """Issue-failure markers + parsed logs of finished jobs, built in memory for the evaluate tick."""
-    # host_conf_data: outputs written before issue_failed_targets existed
-    host_conf_data = dict(
-        getattr(data.outputs, "issue_failed_targets", None) or getattr(data.outputs, "host_conf_data", None) or {}
-    )
+    host_conf_data = dict(getattr(data.outputs, "issue_failed_targets", None) or {})
     host_conf_data.update(_collect_host_conf_data(getattr(data.outputs, "completed_jobs", None) or []))
     for job in getattr(data.outputs, "failed_jobs", None) or []:
         mark_host_targets(
@@ -912,10 +907,6 @@ class RedisConfCheckBatchService(BaseService):
 
             if failed_jobs:
                 self.log_warning(_("[{}] {} 个主机脚本执行失败, 相关配置比对将标记为异常").format(node_name, len(failed_jobs)))
-            # outputs persisted by the previous (poll -> drs -> evaluate) order may still hold DRS work
-            if data.outputs.drs_chunk_queue:
-                data.outputs.phase = PHASE_RUN_DRS
-                return True
             phase = PHASE_EVALUATE
             data.outputs.phase = phase
 

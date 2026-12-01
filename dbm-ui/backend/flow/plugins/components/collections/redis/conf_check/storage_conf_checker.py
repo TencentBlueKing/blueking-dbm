@@ -22,10 +22,10 @@ from backend.db_meta.models import Cluster, StorageInstanceTuple
 from backend.db_report.enums import ReportStateType
 from backend.db_services.redis.redis_modules.models import TbRedisModuleSupport
 from backend.flow.utils.redis.redis_act_playload import query_cluster_dbconf_map
-from backend.flow.utils.redis.redis_script_template import build_storage_conf_check_snippet
 
 from .base import BaseConfChecker, CheckTarget, ConfCheckResult
 from .registry import redis_conf_checker
+from .script_templates import build_storage_conf_check_snippet
 from .storage_conf_parse import (
     DEFAULT_STORAGE_CONF_WHITELIST,
     SUBCHECK_LOADMODULE,
