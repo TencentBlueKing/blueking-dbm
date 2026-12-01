@@ -103,7 +103,7 @@ func WriteFileWithLock(path string, data []byte, timeout time.Duration) (bool, e
 	}
 	defer func() { _ = fl.Unlock() }()
 
-	return writeResolvedTarget(target, data)
+	return writeResolvedTarget(target, data, false)
 }
 
 // LockPathFor returns the lock file guarding path, resolving path the same way the write
@@ -132,16 +132,31 @@ func WriteFileLocked(path string, data []byte) (bool, error) {
 		return false, err
 	}
 
-	return writeResolvedTarget(target, data)
+	return writeResolvedTarget(target, data, false)
+}
+
+// WriteSecretFileLocked is WriteFileLocked for files that carry credentials. A new file is
+// created with constant.SecretFileModePermission, and an existing file loses its group and other
+// permission bits, even when its content is unchanged. Stricter modes such as 0400 are kept.
+func WriteSecretFileLocked(path string, data []byte) (bool, error) {
+	target, err := resolveWriteTarget(path)
+	if err != nil {
+		return false, err
+	}
+
+	return writeResolvedTarget(target, data, true)
 }
 
 // writeResolvedTarget performs the replacement itself and assumes the target lock is held.
-func writeResolvedTarget(target string, data []byte) (bool, error) {
+func writeResolvedTarget(target string, data []byte, secret bool) (bool, error) {
 	dir := filepath.Dir(target)
 
 	cleanupStaleTempFiles(dir, filepath.Base(target))
 
 	if isSameContent(target, data) {
+		if secret {
+			tightenSecretMode(target)
+		}
 		return false, nil
 	}
 
@@ -153,7 +168,7 @@ func writeResolvedTarget(target string, data []byte) (bool, error) {
 		info = nil
 	}
 
-	tmpPath, err := writeTempFile(target, data, info)
+	tmpPath, err := writeTempFile(target, data, info, secret)
 	if err != nil {
 		return false, err
 	}
@@ -228,11 +243,29 @@ func cleanupStaleTempFiles(dir, base string) {
 	}
 }
 
+// tightenSecretMode drops the group and other bits of an existing credential file whose
+// content did not change. A failure only warns: the content itself is already correct.
+func tightenSecretMode(target string) {
+	info, err := os.Stat(target)
+	if err != nil {
+		return
+	}
+	perm := info.Mode().Perm()
+	if perm&^os.FileMode(constant.SecretFileModePermission) == 0 {
+		return
+	}
+	if err := os.Chmod(target, perm&os.FileMode(constant.SecretFileModePermission)); err != nil {
+		logger.Warn("tighten secret file mode failed, path: %s, errmsg: %s", target, err)
+	}
+}
+
 // writeTempFile writes data into a temporary file next to target and returns its
 // path, ready to be renamed onto target. info describes the existing target and may
-// be nil, in which case constant.FileModePermission is used and ownership is left
-// to the caller's identity. The temporary file is removed on any failure.
-func writeTempFile(target string, data []byte, info os.FileInfo) (string, error) {
+// be nil, in which case constant.FileModePermission is used, or
+// constant.SecretFileModePermission when secret is set, and ownership is left to the
+// caller's identity. With secret set, an existing mode loses its group and other bits.
+// The temporary file is removed on any failure.
+func writeTempFile(target string, data []byte, info os.FileInfo, secret bool) (string, error) {
 	f, err := os.CreateTemp(filepath.Dir(target), filepath.Base(target)+tempFileInfix+"*")
 	if err != nil {
 		return "", gerrors.NewE(gerrors.Failure, err)
@@ -245,8 +278,14 @@ func writeTempFile(target string, data []byte, info os.FileInfo) (string, error)
 	}
 
 	mode := os.FileMode(constant.FileModePermission)
+	if secret {
+		mode = os.FileMode(constant.SecretFileModePermission)
+	}
 	if info != nil {
 		mode = info.Mode().Perm()
+		if secret {
+			mode &= os.FileMode(constant.SecretFileModePermission)
+		}
 	}
 	if err := os.Chmod(tmpPath, mode); err != nil {
 		_ = os.Remove(tmpPath)

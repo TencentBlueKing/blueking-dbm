@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"reflect"
 	"time"
 
@@ -188,7 +189,17 @@ func (p *Probe) reconcileConfigFile(
 		local = config.Snapshot()
 	}
 
-	rendered, err := configsync.Render(payload, config.LocalFields(local)...)
+	localSpec, specActive, skip := p.loadReconcileLocalSpec(disk, diskErr)
+	if skip {
+		return false, nil
+	}
+
+	var rendered string
+	if specActive {
+		rendered, err = configsync.RenderLocal(payload, localSpec, config.LocalFields(local)...)
+	} else {
+		rendered, err = configsync.Render(payload, config.LocalFields(local)...)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -204,25 +215,69 @@ func (p *Probe) reconcileConfigFile(
 	if diskErr != nil {
 		logger.Warn("config file cannot be parsed, rewriting it from admin, config_path: %s, errmsg: %s",
 			p.configPath, diskErr)
-		return process.WriteFileLocked(p.configPath, []byte(rendered))
+		return process.WriteSecretFileLocked(p.configPath, []byte(rendered))
 	}
 
-	if configEquivalent(disk, renderedCfg) {
+	if configEquivalent(disk, renderedCfg, specActive) {
 		return false, nil
 	}
 
-	return process.WriteFileLocked(p.configPath, []byte(rendered))
+	return process.WriteSecretFileLocked(p.configPath, []byte(rendered))
 }
 
-// configEquivalent compares the two sections periodic sync owns, reporter and harvester.
+// loadReconcileLocalSpec loads the sidecar named by the on-disk config.
+// skip is true when that file is missing or unreadable: this round must not write,
+// so a broken sidecar cannot be replaced by remote instances.
+func (p *Probe) loadReconcileLocalSpec(
+	disk config.Configuration, diskErr error,
+) (spec config.LocalMetadataSpec, active, skip bool) {
+	if diskErr != nil || disk.LocalMetadataFile == "" {
+		return config.LocalMetadataSpec{}, false, false
+	}
+	sidecarPath := config.ResolveSidecarAbsPath(disk.LocalMetadataFile, p.configPath)
+	loaded, loadErr := config.LoadLocalSpec(sidecarPath)
+	if loadErr != nil {
+		if os.IsNotExist(loadErr) {
+			logger.Warn("local metadata file missing, skip this round, file: %s", sidecarPath)
+		} else {
+			logger.Warn("local metadata file parse failed, skip this round, file: %s, errmsg: %s",
+				sidecarPath, loadErr)
+		}
+		return config.LocalMetadataSpec{}, false, true
+	}
+	active = !loaded.IsZero()
+	if active {
+		total := len(loaded.Groups)
+		for i, g := range loaded.Groups {
+			logger.Info("local metadata applied, source: admin-sync, file: %s, group: %d/%d, %s",
+				sidecarPath, i+1, total, g.LogString())
+		}
+	}
+	return loaded, active, false
+}
+
+// configEquivalent compares the sections periodic sync owns.
 //
-// Comparing rendered bytes against the file would instead report a difference for every comment
-// and formatting choice in it, and rewriting would then erase them on the first sync. Comparing
-// against the parsed file rather than the applied config also matters: the file is what the
-// next reload reads, so converging on it is what makes repeated syncs settle.
-func configEquivalent(disk, rendered config.Configuration) bool {
-	return reflect.DeepEqual(disk.Reporter, rendered.Reporter) &&
-		reflect.DeepEqual(disk.Harvester, rendered.Harvester)
+// When specActive is false (no sidecar or zero spec), it compares Reporter and Harvester only,
+// preserving the existing behavior for machines without local metadata.
+// When specActive is true, it also compares Health and LocalMetadataFile, so a sidecar
+// change to healthDiskWriteDirs or the sidecar path itself triggers a rewrite and reload.
+func configEquivalent(disk, rendered config.Configuration, specActive bool) bool {
+	if !reflect.DeepEqual(disk.Reporter, rendered.Reporter) {
+		return false
+	}
+	if !reflect.DeepEqual(disk.Harvester, rendered.Harvester) {
+		return false
+	}
+	if specActive {
+		if !reflect.DeepEqual(disk.Health, rendered.Health) {
+			return false
+		}
+		if disk.LocalMetadataFile != rendered.LocalMetadataFile {
+			return false
+		}
+	}
+	return true
 }
 
 func adminPullParamsEqual(disk, used config.AdminConfig) bool {

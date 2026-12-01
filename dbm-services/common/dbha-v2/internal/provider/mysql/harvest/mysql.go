@@ -216,6 +216,12 @@ func (m *MySql) makeCollector(epoint config.DbEndpointConfig, eport int, isAdmin
 
 	c.user = m.cfg.User
 	c.password = m.cfg.Password
+	// Endpoint-level credentials take priority over block-level: local metadata groups
+	// carry per-instance user/password, while admin-provided blocks use block-level.
+	if epoint.User != "" || epoint.Password != "" {
+		c.user = epoint.User
+		c.password = epoint.Password
+	}
 	c.timeout = m.cfg.Timeout
 
 	c.endpoint = &hanet.Endpoint{}

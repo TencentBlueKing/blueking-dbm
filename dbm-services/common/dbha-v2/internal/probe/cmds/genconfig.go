@@ -26,6 +26,7 @@ package cmds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -47,12 +48,14 @@ import (
 type genConfigFlags struct {
 	endpointsStr     string
 	endpoints        []string
+	endpointsSet     bool
 	cloudID          uint64
 	cloudIDSet       bool
 	localIP          string
 	localIPInterface string
 	clearPorts       []int
 	clearPortsSet    bool
+	local            localModeInput
 }
 
 // genConfigResolved is the fetch-and-write parameter set. The three admin pull fields must equal
@@ -69,12 +72,13 @@ type genConfigResolved struct {
 // Stage 3 compares it under the file lock and aborts if another writer changed those fields
 // during the fetch.
 type genConfigBaseline struct {
-	exists     bool
-	usable     bool
-	endpoints  []string
-	bkCloudID  uint64
-	localIP    string
-	clearPorts []int
+	exists            bool
+	usable            bool
+	endpoints         []string
+	bkCloudID         uint64
+	localIP           string
+	clearPorts        []int
+	localMetadataFile string
 }
 
 type genConfigFile struct {
@@ -101,7 +105,7 @@ func parseGenConfigFlags(cmd *cobra.Command) (
 	genConfigFlags, string, time.Duration, time.Duration, bool, error,
 ) {
 	adminEndpointsStr, _ := cmd.Flags().GetString("admin-endpoints")
-	cloudID, _ := cmd.Flags().GetUint64("cloud-id")
+	cloudID, _ := cmd.Flags().GetUint64(FlagCloudID)
 	localIP, _ := cmd.Flags().GetString("local-ip")
 	localIPInterface, _ := cmd.Flags().GetString("local-ip-interface")
 	outputPath, _ := cmd.Flags().GetString("output")
@@ -110,46 +114,90 @@ func parseGenConfigFlags(cmd *cobra.Command) (
 	clearPortStr, _ := cmd.Flags().GetString("clear-port")
 	reload, _ := cmd.Flags().GetBool("reload")
 
-	if adminEndpointsStr == "" {
-		return genConfigFlags{}, "", 0, 0, false, fmt.Errorf("admin-endpoints is required")
+	localIn := parseLocalModeInput(cmd)
+	groups, err := validateLocalModeFlags(localIn)
+	if err != nil {
+		return genConfigFlags{}, "", 0, 0, false, err
 	}
+	localIn.groups = groups
+
 	clearPorts, err := validateGenConfigFlags(clearPortStr, outputPath, reload)
 	if err != nil {
 		return genConfigFlags{}, "", 0, 0, false, err
 	}
-	endpoints := parseAdminEndpoints(adminEndpointsStr)
-	if len(endpoints) == 0 {
-		return genConfigFlags{}, "", 0, 0, false, fmt.Errorf("admin-endpoints has no valid address")
-	}
 
+	// In local mode, admin-endpoints is optional; in non-local mode it is required.
+	var endpoints []string
+	if adminEndpointsStr != "" {
+		endpoints = parseAdminEndpoints(adminEndpointsStr)
+		if len(endpoints) == 0 {
+			return genConfigFlags{}, "", 0, 0, false, fmt.Errorf("admin-endpoints has no valid address")
+		}
+	}
 	flags := genConfigFlags{
 		endpointsStr:     adminEndpointsStr,
 		endpoints:        endpoints,
+		endpointsSet:     cmd.Flags().Changed("admin-endpoints"),
 		cloudID:          cloudID,
-		cloudIDSet:       cmd.Flags().Changed("cloud-id"),
+		cloudIDSet:       cmd.Flags().Changed(FlagCloudID),
 		localIP:          localIP,
 		localIPInterface: localIPInterface,
 		clearPorts:       clearPorts,
 		clearPortsSet:    cmd.Flags().Changed("clear-port"),
+		local:            localIn,
 	}
 	return flags, outputPath, timeout, lockTimeout, reload, nil
 }
 
 func runGenConfigStdout(cmd *cobra.Command, flags genConfigFlags, timeout time.Duration) error {
-	resolved, err := resolveGenConfigParams(flags, config.Configuration{}, false)
+	previewOutputPath, err := previewProbeYAMLPath()
 	if err != nil {
 		return err
 	}
-	payload, err := fetchProbePayload(timeout, resolved)
+	// Preview uses the same virtual probe.yaml path a later write in this directory would use,
+	// and reads that file when it already exists so localMetadataFile, cloud id, and inherited
+	// fields match the file path.
+	stage1, err := readGenConfigFile(previewOutputPath)
 	if err != nil {
 		return err
 	}
-	yamlStr, err := renderNewProbeYAML(payload, resolved)
+	localSt, err := buildLocalModeState(flags.local, stage1.local, stage1.baseline.exists, previewOutputPath)
+	if err != nil {
+		return err
+	}
+	resolved, err := resolveGenConfigParams(flags, stage1.local, stage1.baseline.usable)
+	if err != nil {
+		return err
+	}
+	inheritLocalEndpoints(&resolved, flags, stage1.local, stage1.baseline.usable, localSt.isLocal)
+	if localSt.cloudID != nil {
+		resolved.bkCloudID = *localSt.cloudID
+	}
+	payload, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
+	if err != nil {
+		return err
+	}
+	yamlStr, err := renderGenConfigPreview(
+		payload, resolved, stage1, localSt, flags.cloudIDSet || localSt.cloudID != nil)
 	if err != nil {
 		return err
 	}
 	fmt.Fprint(cmd.OutOrStdout(), yamlStr)
 	return nil
+}
+
+// renderGenConfigPreview renders the YAML a write would produce, without taking locks or
+// touching either file. An existing usable probe.yaml keeps its local fields; otherwise the
+// result is a new file.
+func renderGenConfigPreview(
+	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved,
+	stage1 genConfigFile, localSt localModeState, cloudIDSet bool,
+) (string, error) {
+	if !stage1.baseline.usable {
+		return renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet)
+	}
+	yamlStr, _, err := renderLockedProbeYAML(payload, resolved, cloudIDSet, stage1, localSt)
+	return yamlStr, err
 }
 
 func runGenConfigToFile(
@@ -160,11 +208,20 @@ func runGenConfigToFile(
 	if err != nil {
 		return err
 	}
+	localSt, err := buildLocalModeState(flags.local, stage1.local, stage1.baseline.exists, outputPath)
+	if err != nil {
+		return err
+	}
 	resolved, err := resolveGenConfigParams(flags, stage1.local, stage1.baseline.usable)
 	if err != nil {
 		return err
 	}
-	payload, err := fetchProbePayload(timeout, resolved)
+	inheritLocalEndpoints(&resolved, flags, stage1.local, stage1.baseline.usable, localSt.isLocal)
+	// Local mode: override cloud_id before fetch so request and write-back agree.
+	if localSt.cloudID != nil {
+		resolved.bkCloudID = *localSt.cloudID
+	}
+	payload, err := loadGenConfigPayload(timeout, resolved, &localSt, stage1.local)
 	if err != nil {
 		return err
 	}
@@ -175,7 +232,8 @@ func runGenConfigToFile(
 		stage1:      stage1,
 		resolved:    resolved,
 		payload:     payload,
-		cloudIDSet:  flags.cloudIDSet,
+		cloudIDSet:  flags.cloudIDSet || localSt.cloudID != nil,
+		localSt:     localSt,
 	})
 	if err != nil {
 		return err
@@ -194,6 +252,7 @@ type genConfigCommit struct {
 	resolved    genConfigResolved
 	payload     probeconfig.ProbeConfigPayload
 	cloudIDSet  bool
+	localSt     localModeState
 }
 
 // commitGenConfigFile is stage 3: take the file lock, re-read the file, verify nobody changed the
@@ -215,6 +274,20 @@ func commitGenConfigFile(cmd *cobra.Command, c genConfigCommit) (config.Configur
 	}
 	defer func() { _ = fl.Unlock() }()
 
+	// Local mode: acquire sidecar lock after probe.yaml lock (fixed order: main → sidecar).
+	var sidecarFl *process.FileLock
+	if c.localSt.hasSidecarWrite() {
+		scLockPath, err := c.localSt.sidecarLockPath()
+		if err != nil {
+			return config.Configuration{}, fmt.Errorf("resolve sidecar lock path: %w", err)
+		}
+		sidecarFl, err = process.AcquireFileLock(scLockPath, c.lockTimeout)
+		if err != nil {
+			return config.Configuration{}, fmt.Errorf("acquire sidecar lock: %w", err)
+		}
+		defer func() { _ = sidecarFl.Unlock() }()
+	}
+
 	stage3, err := readGenConfigFile(c.outputPath)
 	if err != nil {
 		return config.Configuration{}, err
@@ -223,26 +296,59 @@ func commitGenConfigFile(cmd *cobra.Command, c genConfigCommit) (config.Configur
 		return config.Configuration{}, fmt.Errorf("config file changed while fetching from admin, retry gen-config")
 	}
 
-	yamlStr, parsed, err := renderLockedProbeYAML(c.payload, c.resolved, c.cloudIDSet, stage3)
+	if err := ensureSidecarUnchanged(c.localSt); err != nil {
+		return config.Configuration{}, err
+	}
+
+	yamlStr, parsed, err := renderLockedProbeYAML(c.payload, c.resolved, c.cloudIDSet, stage3, c.localSt)
 	if err != nil {
 		return config.Configuration{}, err
 	}
-	if _, err := process.WriteFileLocked(c.outputPath, []byte(yamlStr)); err != nil {
-		return config.Configuration{}, fmt.Errorf("write config file: %w", err)
+
+	if err := writeConfigAndSidecar(c.outputPath, yamlStr, c.localSt); err != nil {
+		return config.Configuration{}, err
 	}
 	printAdminEndpointChange(cmd, stage3, c.resolved)
 	fmt.Fprintln(cmd.OutOrStdout(), "Config written to", c.outputPath)
 	return parsed, nil
 }
 
+// writeConfigAndSidecar writes probe.yaml and the sidecar in the order that never leaves
+// probe.yaml pointing at a missing sidecar. A write puts the sidecar first, so a failure leaves
+// at most an unreferenced or newer sidecar that the next run converges on. A clear writes
+// probe.yaml first, dropping the reference, then deletes the sidecar; a failed delete only
+// leaves an unreferenced file, so it is logged rather than failing the command.
+func writeConfigAndSidecar(outputPath, yamlStr string, st localModeState) error {
+	if st.shouldWriteSidecar() && !st.shouldDeleteSidecar() {
+		if _, err := config.WriteLocalSpecLocked(st.sidecarAbs, st.spec); err != nil {
+			return fmt.Errorf("write local metadata file: %w", err)
+		}
+		logLocalMetadataApplied("gen-config", st.sidecarAbs, st.spec.Groups)
+	}
+
+	if _, err := process.WriteSecretFileLocked(outputPath, []byte(yamlStr)); err != nil {
+		return fmt.Errorf("write config file: %w", err)
+	}
+
+	if st.shouldDeleteSidecar() {
+		if err := config.RemoveLocalSpecLocked(st.sidecarAbs); err != nil {
+			logger.Warn("remove local metadata file failed, file: %s, errmsg: %s", st.sidecarAbs, err)
+			return nil
+		}
+		logger.Info("local metadata cleared, file: %s", st.sidecarAbs)
+	}
+	return nil
+}
+
 func renderLockedProbeYAML(
-	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, cloudIDSet bool, src genConfigFile,
+	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, cloudIDSet bool,
+	src genConfigFile, localSt localModeState,
 ) (string, config.Configuration, error) {
 	if !src.baseline.usable {
 		if src.parseErr != nil {
 			logger.Warn("config file cannot be parsed, writing a new one, errmsg: %s", src.parseErr)
 		}
-		yamlStr, err := renderNewProbeYAML(payload, resolved)
+		yamlStr, err := renderNewProbeYAMLLocal(payload, resolved, localSt, cloudIDSet)
 		if err != nil {
 			return "", config.Configuration{}, err
 		}
@@ -257,7 +363,20 @@ func renderLockedProbeYAML(
 	if err != nil {
 		return "", config.Configuration{}, err
 	}
-	yamlStr, err := configsync.Render(payload, config.LocalFields(local)...)
+	// Clear: blank LocalMetadataFile in memory before LocalFields so the key disappears.
+	if localSt.isClear {
+		local.LocalMetadataFile = ""
+	}
+	// Local mode: set the sidecar path name so it persists in probe.yaml.
+	if localSt.isLocal && localSt.sidecarName != "" {
+		local.LocalMetadataFile = localSt.sidecarName
+	}
+	var yamlStr string
+	if localSt.isLocal || localSt.isClear {
+		yamlStr, err = configsync.RenderLocal(payload, localSt.spec, config.LocalFields(local)...)
+	} else {
+		yamlStr, err = configsync.Render(payload, config.LocalFields(local)...)
+	}
 	if err != nil {
 		return "", config.Configuration{}, err
 	}
@@ -283,6 +402,31 @@ func renderNewProbeYAML(payload probeconfig.ProbeConfigPayload, resolved genConf
 		config.WithClearPorts(resolved.clearPorts),
 		config.WithAdmin(adminFromResolved(resolved)),
 	)
+}
+
+// renderNewProbeYAMLLocal renders a new file, applying local mode overrides when active.
+// When local mode is not active, it delegates to renderNewProbeYAML for byte-identical output.
+func renderNewProbeYAMLLocal(
+	payload probeconfig.ProbeConfigPayload, resolved genConfigResolved, localSt localModeState, cloudIDSet bool,
+) (string, error) {
+	if !localSt.isLocal && !localSt.isClear {
+		return renderNewProbeYAML(payload, resolved)
+	}
+	opts := []config.GenOption{
+		config.WithClearPorts(resolved.clearPorts),
+		config.WithAdmin(adminFromResolved(resolved)),
+	}
+	if localSt.isLocal && localSt.sidecarName != "" {
+		opts = append(opts, config.WithLocalMetadataFile(localSt.sidecarName))
+	}
+	if cloudIDSet {
+		reporterID, err := reporterBkCloudIDFromUint64(resolved.bkCloudID)
+		if err != nil {
+			return "", err
+		}
+		opts = append(opts, config.WithBkCloudID(reporterID))
+	}
+	return configsync.RenderLocal(payload, localSt.spec, opts...)
 }
 
 // adminFromResolved leaves SyncInterval at zero: it has no flag and no file to inherit from, so
@@ -338,6 +482,7 @@ func readGenConfigFile(path string) (genConfigFile, error) {
 	out.baseline.bkCloudID = parsed.Admin.BkCloudID
 	out.baseline.localIP = parsed.Admin.LocalIP
 	out.baseline.clearPorts = copyInts(parsed.ClearPorts)
+	out.baseline.localMetadataFile = parsed.LocalMetadataFile
 	return out, nil
 }
 
@@ -369,6 +514,18 @@ func resolveGenConfigParams(flags genConfigFlags, local config.Configuration, us
 		out.clearPorts = copyInts(local.ClearPorts)
 	}
 	return out, nil
+}
+
+// inheritLocalEndpoints keeps the file's admin endpoints in local mode when --admin-endpoints was
+// not passed, so adding local instances does not silently stop periodic sync. An explicit empty
+// value still clears the list. Admin and clear runs keep requiring the flag.
+func inheritLocalEndpoints(
+	resolved *genConfigResolved, flags genConfigFlags, local config.Configuration, usable, isLocal bool,
+) {
+	if !isLocal || flags.endpointsSet || !usable {
+		return
+	}
+	resolved.endpoints = copyStrings(local.Admin.Endpoints)
 }
 
 func applyResolvedLocal(
@@ -416,6 +573,7 @@ func baselinesMatch(a, b genConfigBaseline) bool {
 	return reflect.DeepEqual(a.endpoints, b.endpoints) &&
 		a.bkCloudID == b.bkCloudID &&
 		a.localIP == b.localIP &&
+		a.localMetadataFile == b.localMetadataFile &&
 		clearPortsEqual(a.clearPorts, b.clearPorts)
 }
 
@@ -436,10 +594,116 @@ func printAdminEndpointChange(cmd *cobra.Command, src genConfigFile, resolved ge
 	if reflect.DeepEqual(src.baseline.endpoints, resolved.endpoints) {
 		return
 	}
+	previous := strings.Join(src.baseline.endpoints, ";")
 	fmt.Fprintf(cmd.OutOrStdout(),
 		"admin endpoints updated, previous: %s, current: %s\n",
-		strings.Join(src.baseline.endpoints, ";"),
-		strings.Join(resolved.endpoints, ";"))
+		previous, strings.Join(resolved.endpoints, ";"))
+	if len(resolved.endpoints) == 0 {
+		logger.Warn("admin endpoints cleared, periodic sync will not run, previous: %s", previous)
+	}
+}
+
+func loadGenConfigPayload(
+	timeout time.Duration, resolved genConfigResolved, localSt *localModeState, disk config.Configuration,
+) (probeconfig.ProbeConfigPayload, error) {
+	if err := finishLocalGroups(localSt, resolved.localIP); err != nil {
+		return probeconfig.ProbeConfigPayload{}, err
+	}
+	if len(resolved.endpoints) == 0 {
+		if localSt == nil || !localSt.isLocal {
+			return probeconfig.ProbeConfigPayload{}, fmt.Errorf("admin-endpoints is required")
+		}
+		return offlinePayload(disk, localSt.spec)
+	}
+	payload, err := fetchProbePayload(timeout, resolved)
+	if err == nil {
+		return payload, nil
+	}
+	if localSt == nil || !localSt.isLocal {
+		return probeconfig.ProbeConfigPayload{}, err
+	}
+	if !errors.Is(err, configsync.ErrNoData) {
+		logger.Warn("admin fetch failed, falling back to local config, errmsg: %s", err)
+	}
+	return offlinePayload(disk, localSt.spec)
+}
+
+func offlinePayload(
+	disk config.Configuration, spec config.LocalMetadataSpec,
+) (probeconfig.ProbeConfigPayload, error) {
+	payload, _ := config.PayloadFromConfiguration(disk)
+	endpoint, dataID := mergedOfflineGSE(payload, spec)
+	if endpoint == "" || dataID == 0 {
+		return probeconfig.ProbeConfigPayload{}, fmt.Errorf(
+			"gse endpoint and data id are required for offline gen-config, use --gse-endpoint and --gse-data-id")
+	}
+	// The instance list only comes from the sidecar offline; rendering without groups would write
+	// an empty harvester and silently stop all collection.
+	if len(spec.Groups) == 0 {
+		return probeconfig.ProbeConfigPayload{}, fmt.Errorf(
+			"offline gen-config has no local instance groups, define them with --instance or " +
+				"--cluster-type/--machine-type/--port, or make admin reachable")
+	}
+	if payload.Gse.ConnTimeout == "" && spec.GseConnTimeout == "" {
+		payload.Gse.ConnTimeout = config.DefaultLocalGseConnTimeout.String()
+	}
+	return payload, nil
+}
+
+func mergedOfflineGSE(payload probeconfig.ProbeConfigPayload, spec config.LocalMetadataSpec) (string, uint64) {
+	endpoint := payload.Gse.Endpoint
+	if spec.GseEndpoint != "" {
+		endpoint = spec.GseEndpoint
+	}
+	dataID := payload.Gse.DataID
+	if spec.GseDataID != 0 {
+		dataID = spec.GseDataID
+	}
+	return endpoint, dataID
+}
+
+func finishLocalGroups(st *localModeState, ip string) error {
+	if st == nil || !st.isLocal {
+		return nil
+	}
+	for i := range st.spec.Groups {
+		if st.spec.Groups[i].IP == "" {
+			st.spec.Groups[i].IP = ip
+		}
+		config.NormalizeLocalGroup(&st.spec.Groups[i])
+	}
+	if len(st.spec.Groups) == 0 {
+		return nil
+	}
+	return validateInstanceGroups(st.spec.Groups)
+}
+
+func ensureSidecarUnchanged(st localModeState) error {
+	if !st.isLocal || st.isClear {
+		return nil
+	}
+	reSpec, err := config.LoadLocalSpec(st.sidecarAbs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if st.diskSpecExists {
+				return fmt.Errorf("config file changed while fetching from admin, retry gen-config")
+			}
+			return nil
+		}
+		return fmt.Errorf("local metadata file parse failed, file: %s, errmsg: %s", st.sidecarAbs, err)
+	}
+	if !st.diskSpecExists || !reflect.DeepEqual(reSpec, st.diskSpec) {
+		return fmt.Errorf("config file changed while fetching from admin, retry gen-config")
+	}
+	return nil
+}
+
+func logLocalMetadataApplied(source, absPath string, groups []config.LocalInstanceGroup) {
+	total := len(groups)
+	for i, g := range groups {
+		logger.Info("local metadata applied, source: %s, file: %s, group: %d/%d, %s",
+			source, absPath, i+1, total, g.LogString())
+	}
 }
 
 func copyStrings(in []string) []string {

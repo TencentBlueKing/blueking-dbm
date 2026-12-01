@@ -26,6 +26,7 @@ package probe
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,9 +36,12 @@ import (
 
 	"dbm-services/common/dbha-v2/internal/probe/config"
 	"dbm-services/common/dbha-v2/internal/probe/configsync"
+	"dbm-services/common/dbha-v2/pkg/logger"
 	"dbm-services/common/dbha-v2/pkg/probeconfig"
 	"dbm-services/common/dbha-v2/pkg/process"
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
+
+	"go.uber.org/zap"
 
 	_ "dbm-services/common/dbha-v2/internal/provider/allprobe"
 )
@@ -540,4 +544,126 @@ func TestRunAdminSync_ExitsWithoutConfigPath(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("sync loop should exit immediately without a config path")
 	}
+}
+
+func TestReconcileConfigFile_LocalMetadataReplacesRemote(t *testing.T) {
+	restoreCfg(t)
+	p := syncProbe(t, "name: probe\nlocalMetadataFile: side.yaml\nadmin:\n  localIP: 127.0.0.1\n")
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{{
+		ClusterType: "tendbha",
+		MachineType: "backend",
+		AccessLayer: "storage",
+		IP:          "127.0.0.1",
+		Ports:       []int{3307},
+		User:        "local-user",
+		Password:    "local-pass",
+	}}}
+	raw, err := config.MarshalLocalSpec(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	side := filepath.Join(filepath.Dir(p.configPath), "side.yaml")
+	if err := os.WriteFile(side, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := reconcile(t, p, syncPayload(3306))
+	if err != nil {
+		t.Fatalf("round failed, errmsg: %s", err)
+	}
+	if !changed {
+		t.Fatal("local metadata should rewrite probe.yaml")
+	}
+	got := readFile(t, p.configPath)
+	if !strings.Contains(got, "3307") || strings.Contains(got, "3306") {
+		t.Fatalf("remote instance leaked into local render:\n%s", got)
+	}
+	if !strings.Contains(got, "local-user") {
+		t.Fatalf("endpoint user missing:\n%s", got)
+	}
+}
+
+func TestReconcileConfigFile_MissingOrBrokenSidecarSkipsWrite(t *testing.T) {
+	restoreCfg(t)
+	warns := captureWarns(t)
+	p := syncProbe(t, "name: probe\nlocalMetadataFile: side.yaml\nadmin:\n  localIP: 127.0.0.1\n")
+	before := readFile(t, p.configPath)
+	changed, err := reconcile(t, p, syncPayload(3306))
+	if err != nil || changed || readFile(t, p.configPath) != before {
+		t.Fatalf("missing sidecar changed file, changed: %v, err: %v", changed, err)
+	}
+	if !strings.Contains(warns.text(), "local metadata file missing, skip this round, file:") {
+		t.Fatalf("missing warn: %q", warns.text())
+	}
+
+	side := filepath.Join(filepath.Dir(p.configPath), "side.yaml")
+	if err := os.WriteFile(side, []byte("groups: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	warns.lines = nil
+	changed, err = reconcile(t, p, syncPayload(3306))
+	if err != nil || changed || readFile(t, p.configPath) != before {
+		t.Fatalf("broken sidecar changed file, changed: %v, err: %v", changed, err)
+	}
+	if !strings.Contains(warns.text(), "local metadata file parse failed, skip this round, file:") ||
+		!strings.Contains(warns.text(), "errmsg:") {
+		t.Fatalf("parse warn: %q", warns.text())
+	}
+}
+
+func TestReconcileConfigFile_HealthDirsConverge(t *testing.T) {
+	restoreCfg(t)
+	p := syncProbe(t, "name: probe\nlocalMetadataFile: side.yaml\nadmin:\n  localIP: 127.0.0.1\n")
+	side := filepath.Join(filepath.Dir(p.configPath), "side.yaml")
+	writeSide := func(dir string) {
+		t.Helper()
+		raw, err := config.MarshalLocalSpec(config.LocalMetadataSpec{HealthDiskWriteDirs: []string{dir}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(side, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSide("/data/dbha")
+	changed, err := reconcile(t, p, syncPayload(3306))
+	if err != nil || !changed || !strings.Contains(readFile(t, p.configPath), "/data/dbha") {
+		t.Fatalf("health dirs should rewrite, changed: %v, err: %v, file:\n%s",
+			changed, err, readFile(t, p.configPath))
+	}
+	writeSide("/data/dbha-next")
+	changed, err = reconcile(t, p, syncPayload(3306))
+	if err != nil || !changed || !strings.Contains(readFile(t, p.configPath), "/data/dbha-next") {
+		t.Fatalf("edited sidecar should converge, changed: %v, err: %v, file:\n%s",
+			changed, err, readFile(t, p.configPath))
+	}
+	changed, err = reconcile(t, p, syncPayload(3306))
+	if err != nil || changed {
+		t.Fatalf("unchanged sidecar should converge, changed: %v, err: %v", changed, err)
+	}
+}
+
+type warnCapture struct {
+	lines []string
+}
+
+func (w *warnCapture) OriginLogger() *zap.Logger { return zap.NewNop() }
+func (w *warnCapture) Debug(string, ...any)      {}
+func (w *warnCapture) Info(string, ...any)       {}
+func (w *warnCapture) Error(string, ...any)      {}
+func (w *warnCapture) Fatal(string, ...any)      {}
+
+func (w *warnCapture) Warn(format string, args ...any) {
+	w.lines = append(w.lines, fmt.Sprintf(format, args...))
+}
+
+func (w *warnCapture) text() string { return strings.Join(w.lines, "\n") }
+
+func captureWarns(t *testing.T) *warnCapture {
+	t.Helper()
+	prev := logger.Log()
+	got := &warnCapture{}
+	logger.SetLogger(got)
+	t.Cleanup(func() { logger.SetLogger(prev) })
+	return got
 }

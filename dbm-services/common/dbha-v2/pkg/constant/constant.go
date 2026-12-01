@@ -47,6 +47,7 @@ const (
 )
 
 const (
-	DirModePermission  = 0755
-	FileModePermission = 0644
+	DirModePermission        = 0755
+	FileModePermission       = 0644
+	SecretFileModePermission = 0600
 )

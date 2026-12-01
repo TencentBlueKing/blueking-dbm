@@ -32,7 +32,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -291,35 +290,7 @@ func validateGenConfigFlags(clearPortStr, outputPath string, reload bool) ([]int
 // Empty segments from repeated or trailing separators are ignored, but a non-empty
 // value that yields no port at all is an error instead of a silent no-op.
 func parseClearPorts(s string) ([]int, error) {
-	if strings.TrimSpace(s) == "" {
-		return nil, nil
-	}
-
-	seen := make(map[int]struct{})
-	var ports []int
-	for _, token := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' }) {
-		token = strings.TrimSpace(token)
-		if token == "" {
-			continue
-		}
-		port, err := strconv.Atoi(token)
-		if err != nil {
-			return nil, fmt.Errorf("clear-port has an invalid port: %q", token)
-		}
-		if port < 1 || port > 65535 {
-			return nil, fmt.Errorf("clear-port is out of range 1-65535: %d", port)
-		}
-		if _, dup := seen[port]; dup {
-			continue
-		}
-		seen[port] = struct{}{}
-		ports = append(ports, port)
-	}
-
-	if len(ports) == 0 {
-		return nil, fmt.Errorf("clear-port has no valid port: %q", s)
-	}
-	return ports, nil
+	return parsePortList(s, "clear-port", true)
 }
 
 func parseAdminEndpoints(s string) []string {

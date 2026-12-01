@@ -244,19 +244,20 @@ type PausePort struct {
 
 // Configuration receiver's configuration
 type Configuration struct {
-	Name       string          `yaml:"name"       mapstructure:"name"`
-	Version    string          `yaml:"version"    mapstructure:"version"`
-	ServiceID  string          `yaml:"serviceID"  mapstructure:"serviceID"`
-	PidFile    string          `yaml:"pidFile"    mapstructure:"pidFile"`
-	Reporter   *ReporterConfig `yaml:"reporter"   mapstructure:"reporter"`
-	Client     ClientConfig    `yaml:"client"     mapstructure:"client"`
-	Admin      AdminConfig     `yaml:"admin"      mapstructure:"admin"`
-	Harvester  HarvesterConfig `yaml:"harvester"  mapstructure:"harvester"`
-	Health     HealthConfig    `yaml:"health"     mapstructure:"health"`
-	Log        LogConfig       `yaml:"log"        mapstructure:"log"`
-	Collect    CollectConfig   `yaml:"collect"    mapstructure:"collect"`
-	ClearPorts []int           `yaml:"clearPorts" mapstructure:"clearPorts"`
-	PausePorts []PausePort     `yaml:"pausePorts" mapstructure:"pausePorts"`
+	Name              string          `yaml:"name"              mapstructure:"name"`
+	Version           string          `yaml:"version"           mapstructure:"version"`
+	ServiceID         string          `yaml:"serviceID"         mapstructure:"serviceID"`
+	PidFile           string          `yaml:"pidFile"           mapstructure:"pidFile"`
+	Reporter          *ReporterConfig `yaml:"reporter"          mapstructure:"reporter"`
+	Client            ClientConfig    `yaml:"client"            mapstructure:"client"`
+	Admin             AdminConfig     `yaml:"admin"             mapstructure:"admin"`
+	Harvester         HarvesterConfig `yaml:"harvester"         mapstructure:"harvester"`
+	Health            HealthConfig    `yaml:"health"            mapstructure:"health"`
+	Log               LogConfig       `yaml:"log"               mapstructure:"log"`
+	Collect           CollectConfig   `yaml:"collect"           mapstructure:"collect"`
+	ClearPorts        []int           `yaml:"clearPorts"        mapstructure:"clearPorts"`
+	PausePorts        []PausePort     `yaml:"pausePorts"        mapstructure:"pausePorts"`
+	LocalMetadataFile string          `yaml:"localMetadataFile" mapstructure:"localMetadataFile"`
 }
 
 // IsPortPaused reports whether collection of port is currently paused.

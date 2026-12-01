@@ -22,7 +22,7 @@
 | `flow-strategy-matching.svg` | [flows/failure-detection-and-failover.md](../../flows/failure-detection-and-failover.md) | 策略匹配 |
 | `flow-config-sync-sequence.svg` | [flows/config-sync.md](../../flows/config-sync.md) | 配置下发时序 |
 | `flow-harvest-report-sequence.svg` | [flows/probe-harvest-and-report.md](../../flows/probe-harvest-and-report.md) | 采集与上报时序 |
-| `flow-gen-config.svg` | [flows/gen-config-design.md](../../flows/gen-config-design.md) | gen-config 执行流程 |
+| `flow-gen-config.svg` | [flows/gen-config-design.md](../../flows/gen-config-design.md)、[flows/gen-config-usage.md](../../flows/gen-config-usage.md) | gen-config 执行流程 |
 
 ## SVG 结构契约
 
