@@ -35,6 +35,7 @@ from backend.db_proxy.reverse_api.common.impl import list_nginx_addrs
 from backend.db_services.redis.maxmemory_set.util import (
     get_dbmon_maxmemory_config_by_bkbizid,
     get_dbmon_maxmemory_config_by_cluster_ids,
+    get_dbmon_maxmemory_config_by_cluster_meta,
 )
 from backend.db_services.redis.redis_dts.models.tb_tendis_dts_switch_backup import TbTendisDtsSwitchBackup
 from backend.db_services.redis.redis_modules.models.redis_module_support import ClusterRedisModuleAssociate
@@ -708,6 +709,39 @@ class RedisActPayload(object):
 
         return data["content"]
 
+    @staticmethod
+    def __get_cluster_config_by_plan(plan: RollbackPlan, conf_file: str, conf_type: str) -> Any:
+        """Fetch source cluster DBConfig and passwords from plan metadata without querying db_meta.Cluster."""
+        passwd_ret = PayloadHandler.redis_get_password_by_cluster_meta(
+            cluster_id=plan.cluster_id,
+            bk_cloud_id=plan.bk_cloud_id,
+            bk_biz_id=plan.bk_biz_id,
+            immute_domain=plan.immute_domain,
+            cluster_type=plan.cluster_type,
+            major_version=plan.db_version,
+        )
+        data = DBConfigApi.query_conf_item(
+            params={
+                "bk_biz_id": str(plan.bk_biz_id),
+                "level_name": LevelName.CLUSTER,
+                "level_value": plan.immute_domain,
+                "level_info": {"module": str(DEFAULT_DB_MODULE_ID)},
+                "conf_file": conf_file,
+                "conf_type": conf_type,
+                "namespace": plan.cluster_type,
+                "format": FormatType.MAP,
+            }
+        )
+        content = (data or {}).get("content") or {}
+        if conf_type == ConfigTypeEnum.ProxyConf.value:
+            content["redis_password"] = passwd_ret.get("redis_password") or ""
+            content["password"] = passwd_ret.get("redis_proxy_password") or ""
+            content["redis_proxy_admin_password"] = passwd_ret.get("redis_proxy_admin_password") or ""
+        elif conf_type == ConfigTypeEnum.DBConf.value:
+            content["requirepass"] = passwd_ret.get("redis_password") or ""
+
+        return content
+
     def update_cluster_password(self, cluster_map: dict) -> Any:
         # 密码随机化
         PayloadHandler.redis_save_password_by_domain(
@@ -1001,13 +1035,20 @@ class RedisActPayload(object):
             return params["servers"]
         return self.cluster["servers"]
 
-    @staticmethod
-    def __rollback_proxy_config(proxy_config: dict, **kwargs) -> dict:
-        """v2 passes ``temp_password_plan_id`` so its temp proxy gets derived passwords; v1 keeps the source ones."""
+    def _get_rollback_proxy_config(self, **kwargs) -> dict:
+        """Resolve proxy config for rollback temp clusters.
+
+        v2 passes ``temp_password_plan_id`` so config and passwords are read via RollbackPlan metadata
+        (no live db_meta.Cluster lookup) and derived into temp passwords; v1 keeps its original domain lookup.
+        """
         plan_id = (kwargs.get("params") or {}).get("temp_password_plan_id")
         if plan_id:
+            plan = RollbackPlan.load(plan_id)
+            proxy_config = self.__get_cluster_config_by_plan(plan, self.proxy_version, ConfigTypeEnum.ProxyConf)
             return with_temp_passwords(proxy_config, plan_id)
-        return proxy_config
+        return self.__get_cluster_config(
+            self.cluster["bk_biz_id"], self.cluster["domain_name"], self.proxy_version, ConfigTypeEnum.ProxyConf
+        )
 
     def rollback_predixy_payload(self, **kwargs) -> dict:
         """Installs predixy for a rollback temp cluster (v1 REDIS_DATA_STRUCTURE, v2 REDIS_ROLLBACK).
@@ -1018,12 +1059,7 @@ class RedisActPayload(object):
         self.proxy_pkg = get_redis_package_v2_release(
             pkg_type=MediumEnum.Predixy, series=PredixyVersion.PredixyLatest.value
         )
-        proxy_config = self.__rollback_proxy_config(
-            self.__get_cluster_config(
-                self.cluster["bk_biz_id"], self.cluster["domain_name"], self.proxy_version, ConfigTypeEnum.ProxyConf
-            ),
-            **kwargs,
-        )
+        proxy_config = self._get_rollback_proxy_config(**kwargs)
 
         return {
             "db_type": DBActuatorTypeEnum.Proxy.value,
@@ -1031,9 +1067,11 @@ class RedisActPayload(object):
             "payload": {
                 "ip": kwargs["ip"],
                 "port": self.cluster["proxy_port"],
-                "predixypasswd": proxy_config["password"],
-                "predixyadminpasswd": proxy_config["redis_proxy_admin_password"],
-                "redispasswd": proxy_config["redis_password"],
+                "predixypasswd": proxy_config.get("password") or "",
+                "predixyadminpasswd": proxy_config.get("redis_proxy_admin_password")
+                or proxy_config.get("password")
+                or "",
+                "redispasswd": proxy_config.get("redis_password") or "",
                 "servers": self.__get_proxy_servers(**kwargs),
                 "dbconfig": proxy_config,
                 "mediapkg": {
@@ -1071,12 +1109,7 @@ class RedisActPayload(object):
         self.proxy_pkg = get_redis_package_v2_release(
             pkg_type=MediumEnum.Twemproxy, series=TwemproxyVersion.TwemproxyLatest.value
         )
-        proxy_config = self.__rollback_proxy_config(
-            self.__get_cluster_config(
-                self.cluster["bk_biz_id"], self.cluster["domain_name"], self.proxy_version, ConfigTypeEnum.ProxyConf
-            ),
-            **kwargs,
-        )
+        proxy_config = self._get_rollback_proxy_config(**kwargs)
 
         return {
             "db_type": DBActuatorTypeEnum.Proxy.value,
@@ -1084,8 +1117,8 @@ class RedisActPayload(object):
             "payload": {
                 "pkg": self.proxy_pkg.name,
                 "pkg_md5": self.proxy_pkg.md5,
-                "redis_password": proxy_config["redis_password"],
-                "password": proxy_config["password"],
+                "redis_password": proxy_config.get("redis_password") or "",
+                "password": proxy_config.get("password") or "",
                 "port": self.cluster["proxy_port"],
                 "data_dirs": ConfigDefaultEnum.DATA_DIRS,
                 "db_type": self.cluster["cluster_type"],
@@ -1519,12 +1552,39 @@ class RedisActPayload(object):
         """bk-dbmon for rollback temp hosts: only heartbeat and maxmemory_set stay scheduled.
 
         Backups would report under the source domain and monitor would count temp instances
-        against the source cluster; dbmon skips any job whose cron is empty.
+        against the source cluster; dbmon skips any job whose cron is empty. Builds directly from
+        server/plan metadata so the node does not fail if the source Cluster was deleted mid-flight.
         """
-        payload = self.bkdbmon_install(**kwargs)
+        servers = (kwargs.get("params") or {}).get("servers") or []
+        server = servers[0] if servers else {}
+        cluster_domain = server.get("cluster_domain") or self.cluster.get("immute_domain") or None
+        namespace = server.get("cluster_type") or self.namespace or NameSpaceEnum.RedisCommon
+        bk_biz_id = int(server.get("bk_biz_id") or self.bk_biz_id)
+        bk_cloud_id = server.get("bk_cloud_id")
+        if bk_cloud_id is None:
+            bk_cloud_id = self.cluster.get("bk_cloud_id")
+
+        payload = self.get_bkdbmon_payload_header(
+            str(bk_biz_id),
+            namespace=namespace,
+            cluster_domain=cluster_domain,
+            tools_pkg=self.tools_pkg,
+        )
+        if cluster_domain:
+            if bk_cloud_id is not None:
+                payload["nginx_addrs"] = list_nginx_addrs(bk_cloud_id=int(bk_cloud_id))
+            payload["redis_maxmemory_set"] = get_dbmon_maxmemory_config_by_cluster_meta(
+                bk_biz_id=bk_biz_id,
+                cluster_type=namespace,
+                immute_domain=cluster_domain,
+            )
         for job in ("redis_fullbackup", "redis_binlogbackup", "redis_keylife", "redis_monitor"):
-            payload["payload"][job]["cron"] = ""
-        return payload
+            payload[job]["cron"] = ""
+        return {
+            "db_type": DBActuatorTypeEnum.Bkdbmon.value,
+            "action": DBActuatorTypeEnum.Bkdbmon.value + "_" + RedisActuatorActionEnum.Install.value,
+            "payload": payload,
+        }
 
     @staticmethod
     def get_bkdbmon_servers_params(cluster: Cluster, ip: str) -> dict:
@@ -2280,12 +2340,47 @@ class RedisActPayload(object):
             },
         }
 
+    def _build_rollback_install_payload(self, plan: RollbackPlan, dest_ip: str, ports: list) -> dict:
+        """Build the inline redis_install payload from RollbackPlan without querying db_meta.Cluster."""
+        self.namespace = plan.cluster_type
+        self.__get_redis_pkg(plan.cluster_type, plan.db_version)
+        redis_config = self.__get_cluster_config_by_plan(plan, plan.db_version, ConfigTypeEnum.DBConf)
+        redis_conf = copy.deepcopy(redis_config)
+        redis_modules_pkg = {}
+        if self.redis_modules_pkg:
+            redis_modules_pkg = {"pkg": self.redis_modules_pkg.name, "pkg_md5": self.redis_modules_pkg.md5}
+
+        raw_modules = redis_config.get("loadmodule") or ""
+        modules_name = [m for m in raw_modules.split(",") if m]
+        load_modules_detail = get_redis_modules_detail(plan.db_version, modules_name) if modules_name else []
+
+        install_payload = {
+            "dbtoolspkg": {"pkg": self.tools_pkg.name, "pkg_md5": self.tools_pkg.md5},
+            "redis_modules_pkg": redis_modules_pkg,
+            "pkg": self.redis_pkg.name,
+            "pkg_md5": self.redis_pkg.md5,
+            "db_type": plan.cluster_type,
+            "password": redis_config.get("requirepass") or "",
+            "data_dirs": ConfigDefaultEnum.DATA_DIRS,
+            "ports": ports,
+            "databases": 2,
+            "maxmemory": 0,
+            "ip": dest_ip,
+            "inst_num": 0,
+            "start_port": min(ports) if ports else 0,
+            "redis_conf_configs": redis_conf,
+            "load_modules_detail": load_modules_detail,
+        }
+        if is_twemproxy_proxy_type(self.namespace):
+            install_payload["databases"] = int(redis_config["databases"])
+        return install_payload
+
     def redis_rollback_payload(self, **kwargs) -> dict:
         """Builds payload for redis_rollback atomjob.
 
         The install section reuses redis_install parameter schema so the actuator
-        can prepare instances inline before restoring data. Nodes built before plans were
-        persisted carry ``instances`` and ``recover_at`` themselves instead of ``plan_id``.
+        can prepare instances inline before restoring data. Reads source config and passwords
+        via RollbackPlan metadata so execution succeeds even if the source Cluster was deleted.
         """
         params = kwargs["params"]
         plan = RollbackPlan.load(params["plan_id"])
@@ -2293,18 +2388,7 @@ class RedisActPayload(object):
         recover_at = plan.recover_at.isoformat() if plan.recover_at else ""
         max_concurrency = plan.max_concurrency
         ports = [instance["dest_port"] for instance in instances]
-        install_payload = self.get_redis_install_4_scene(
-            params={
-                "bk_biz_id": self.bk_biz_id,
-                "exec_ip": params["dest_ip"],
-                "immute_domain": params["immute_domain"],
-                "cluster_type": params["cluster_type"],
-                "db_version": params["db_version"],
-                "ports": ports,
-                "start_port": min(ports) if ports else 0,
-                "inst_num": 0,
-            }
-        )["payload"]
+        install_payload = self._build_rollback_install_payload(plan, params["dest_ip"], ports)
         temp_password = rollback_temp_password(install_payload["password"], params["plan_id"])
         install_payload["password"] = temp_password
         install_payload["redis_conf_configs"] = {**install_payload["redis_conf_configs"], "requirepass": temp_password}

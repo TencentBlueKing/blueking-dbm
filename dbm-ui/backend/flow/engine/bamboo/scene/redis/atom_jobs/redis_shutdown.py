@@ -164,8 +164,8 @@ def RedisBatchShutdownAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, shutd
     )
 
     # 整机下架后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
-    # 当 env.ENABLE_DBHA_V2 = False 时禁用
-    if env.ENABLE_DBHA_V2:
+    # 当 env.ENABLE_DBHA_V2 = False 或处于回档演练场景时跳过
+    if env.ENABLE_DBHA_V2 and not ticket_data.get("is_rollback_drill", False):
         sub_pipeline.add_sub_pipeline(
             sub_flow=probe_stop_sub_flow(
                 root_id=root_id,

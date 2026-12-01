@@ -169,3 +169,76 @@ def test_flow_dispatches_by_the_stored_version(task_model, v1_build, v2_flow, bu
     assert subs == ["v2-a.db", "v1-b.db", "v1-c.db"]
     queried = [call.kwargs["id"] for call in task_model.objects.filter.call_args_list]
     assert queried == [1, 2], "infos without task_id must not be looked up"
+
+
+def _create_orphan_task(
+    bk_biz_id=BK_BIZ_ID,
+    prod_cluster_id=9801,
+    prod_cluster="deleted.example.db",
+    related_rollback_bill_id="8801",
+    bk_cloud_id=0,
+    temp_ip="2.2.2.2",
+):
+    from backend.db_services.redis.rollback.models import TbTendisRollbackTasks
+
+    return TbTendisRollbackTasks.objects.create(
+        related_rollback_bill_id=related_rollback_bill_id,
+        bk_biz_id=bk_biz_id,
+        bk_cloud_id=bk_cloud_id,
+        prod_cluster_type="TwemproxyRedisInstance",
+        prod_cluster_id=prod_cluster_id,
+        prod_cluster=prod_cluster,
+        prod_instance_range=["1.1.1.1:30000"],
+        temp_cluster_type="TwemproxyRedisInstance",
+        temp_instance_range=[f"{temp_ip}:30000"],
+        temp_cluster_proxy=f"{temp_ip}:50000",
+        prod_temp_instance_pairs=[["1.1.1.1:30000", f"{temp_ip}:30000"]],
+        host_count=1,
+        recovery_time_point="2026-01-01 01:00:00",
+        status=1,
+        destroyed_status=DestroyedStatus.NOT_DESTROYED,
+        rollback_version="rollback",
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("use_task_id", [True, False])
+def test_outer_serializer_allows_orphan_task_when_source_cluster_deleted(use_task_id):
+    from backend.db_meta.models import Cluster
+
+    cluster_id = 9801 if use_task_id else 9802
+    bill_id = "8801" if use_task_id else "8802"
+    task = _create_orphan_task(prod_cluster_id=cluster_id, related_rollback_bill_id=bill_id)
+    assert not Cluster.objects.filter(id=cluster_id).exists()
+
+    item = (
+        {"task_id": task.id}
+        if use_task_id
+        else {"related_rollback_bill_id": bill_id, "cluster_id": cluster_id, "bk_cloud_id": 0}
+    )
+    serializer = RedisDataStructureTaskDeleteDetailSerializer(
+        data={"infos": [item]},
+        context={"bk_biz_id": BK_BIZ_ID, "ticket_type": TicketType.REDIS_DATA_STRUCTURE_TASK_DELETE.value},
+    )
+    assert serializer.is_valid(), serializer.errors
+    info = serializer.validated_data["infos"][0]
+    assert info["task_id"] == task.id
+    assert info["cluster_id"] == cluster_id
+    assert info["prod_cluster"] == "deleted.example.db"
+
+
+@pytest.mark.django_db
+def test_outer_serializer_rejects_cross_biz_when_source_cluster_deleted():
+    task = _create_orphan_task(bk_biz_id=BK_BIZ_ID + 1, prod_cluster_id=9804, related_rollback_bill_id="8804")
+
+    by_id = RedisDataStructureTaskDeleteDetailSerializer(
+        data={"infos": [{"task_id": task.id}]},
+        context={"bk_biz_id": BK_BIZ_ID, "ticket_type": TicketType.REDIS_DATA_STRUCTURE_TASK_DELETE.value},
+    )
+    assert not by_id.is_valid()
+
+    by_legacy = RedisDataStructureTaskDeleteDetailSerializer(
+        data={"infos": [{"related_rollback_bill_id": "8804", "cluster_id": 9804, "bk_cloud_id": 0}]},
+        context={"bk_biz_id": BK_BIZ_ID, "ticket_type": TicketType.REDIS_DATA_STRUCTURE_TASK_DELETE.value},
+    )
+    assert not by_legacy.is_valid()
