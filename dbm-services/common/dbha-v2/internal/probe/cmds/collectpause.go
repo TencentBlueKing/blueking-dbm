@@ -210,7 +210,7 @@ func commitPausePorts(path string, ports []config.PausePort) (config.Configurati
 			fmt.Errorf("the rewritten config does not parse, keeping the current file: %w", err)
 	}
 
-	changed, err := process.WriteFileLocked(path, rendered)
+	changed, err := process.WriteSecretFileLocked(path, rendered)
 	if err != nil {
 		return config.Configuration{}, false, fmt.Errorf("write config file: %w", err)
 	}
