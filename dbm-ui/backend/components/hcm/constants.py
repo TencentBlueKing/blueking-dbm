@@ -10,9 +10,10 @@ specific language governing permissions and limitations under the License.
 """
 
 # 可用区全部，DBM 侧与海磊侧取值统一为 "all"：
-# 1) subzone 传该值，表示不限定园区，由海磊跨园区调度分配资源
+# 1) 补货单 bk_cloud_zone 传该值，表示不指定可用区，由海磊跨园区调度分配资源
 #    （海磊侧对应「可用区：全部 + 资源分布式方式：分 Campus（Camplus）生产」）
-# 2) 提单时 spec.zones 传 [该值]，表示可用区全部
+# 2) 存量补货单的 subzone 也存这个值，重试时仍然兼容
+# 3) 提单时 spec.zones 传 [该值]，表示可用区全部
 SUBZONE_ALL = "all"
 
 # 海磊资源分布式方式（res_assign）取值：2 = 分 Campus（Camplus）生产

@@ -33,8 +33,18 @@ def spec():
 
 
 class TestFindCandidateDevice:
+    def test_cloud_zone_all_skips_capacity_check(self, spec):
+        """新口径：bk_cloud_zone="all"（不限可用区、海磊跨园区调度）同样跳过容量预检"""
+        kwargs = {"bk_cloud_region": "ap-shanghai", "bk_cloud_zone": SUBZONE_ALL}
+        assert _find_candidate_device(_FakeService(), spec, kwargs, 1) == 1
+
+    def test_cloud_zone_all_exhausted(self, spec):
+        kwargs = {"bk_cloud_region": "ap-shanghai", "bk_cloud_zone": SUBZONE_ALL}
+        with pytest.raises(Exception, match="库存容量"):
+            _find_candidate_device(_FakeService(), spec, kwargs, 3)
+
     def test_subzone_all_skips_capacity_check(self, spec):
-        # subzone="all" 跳过单园区容量预检，直接返回当前候选机型下标
+        # 存量单据重试带的是 subzone="all"，跳过单园区容量预检，直接返回当前候选机型下标
         kwargs = {"subzone": SUBZONE_ALL}
         assert _find_candidate_device(_FakeService(), spec, kwargs, 1) == 1
 

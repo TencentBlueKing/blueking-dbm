@@ -15,6 +15,7 @@ from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum, DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
+from backend.db_meta.api.cloud_region import resolve_logical_city
 from backend.db_meta.models import Cluster, Machine, StorageInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
@@ -22,7 +23,7 @@ from backend.flow.engine.controller.redis import RedisController
 from backend.flow.utils.redis.redis_databases import validate_apply_databases
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
-from backend.ticket.builders.common.base import CommonValidate, DeployClusterTagsField, get_ticket_zone_list
+from backend.ticket.builders.common.base import CommonValidate, DeployClusterTagsField, set_cloud_zone_list
 from backend.ticket.builders.redis.base import BaseRedisInstanceTicketFlowBuilder, RedisBaseOperateDetailSerializer
 from backend.ticket.constants import TicketType
 
@@ -145,9 +146,10 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
             # 获取集群
             cluster = master_host__cluster[master_host]
             # 更新追加集群的部署信息
+            logical_city = resolve_logical_city(cluster.bk_cloud_region, master_host__machine[master_host])
             info.update(
-                city=cluster.region,
-                city_code=cluster.region,
+                city=logical_city,
+                city_code=logical_city,
                 disaster_tolerance_level=cluster.disaster_tolerance_level,
                 port=master_host__max_port[master_host],
                 db_version=cluster.major_version,
@@ -161,8 +163,8 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
         if self.ticket_data["append_apply"]:
             self.format_append_cluster_info()
 
-        # 补充zone_list数据
-        self.ticket_data["zone_list"] = get_ticket_zone_list(self.ticket_data)
+        # 补充云可用区数据
+        set_cloud_zone_list(self.ticket_data, ticket_type=self.ticket.ticket_type)
 
 
 class RedisInstanceApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):

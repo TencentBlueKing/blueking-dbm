@@ -114,6 +114,22 @@ class TestCreateApply:
     @patch("backend.components.hcm.client.CCApi.list_biz_hosts")
     @patch("backend.components.hcm.client.SystemSettings.get_setting_value", return_value={"tlinux 2.2": "img-1"})
     @patch.object(HCMApi, "create_biz_apply", return_value={"order_id": "order-1"})
+    def test_spec_with_cloud_zone_all(self, mocked_apply, mocked_setting, mocked_cc, mocked_biz, subzone_fixture):
+        """新口径：bk_cloud_zone 传 all 就代表可用区全部，地域直接用入参"""
+        mocked_cc.return_value = {"info": [{"bk_cloud_inst_id": "ins-1"}]}
+        HCMApi.create_apply(cloud_region="ap-shanghai", cloud_zone=SUBZONE_ALL, **self.APPLY_KWARGS)
+
+        spec = mocked_apply.call_args.kwargs["params"]["suborders"][0]["spec"]
+        assert spec["region"] == "ap-shanghai"
+        assert spec["zones"] == [SUBZONE_ALL]
+        assert spec["res_assign"] == RES_ASSIGN_SPLIT_CAMPUS
+        assert spec["anti_affinity_level"] == ANTI_AFFINITY_LEVEL_ANTI_CAMPUS
+        assert "zone" not in spec
+
+    @patch("backend.components.hcm.client.get_hcm_apply_resource_biz", return_value=2005000002)
+    @patch("backend.components.hcm.client.CCApi.list_biz_hosts")
+    @patch("backend.components.hcm.client.SystemSettings.get_setting_value", return_value={"tlinux 2.2": "img-1"})
+    @patch.object(HCMApi, "create_biz_apply", return_value={"order_id": "order-1"})
     def test_spec_with_normal_subzone(self, mocked_apply, mocked_setting, mocked_cc, mocked_biz, subzone_fixture):
         mocked_cc.return_value = {"info": [{"bk_cloud_inst_id": "ins-1"}]}
         HCMApi.create_apply(subzone="上海-一区", **self.APPLY_KWARGS)

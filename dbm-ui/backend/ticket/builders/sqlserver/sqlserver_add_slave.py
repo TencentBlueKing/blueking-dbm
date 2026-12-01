@@ -56,7 +56,7 @@ class SQLServerAddSlaveResourceParamBuilder(SQLServerBaseOperateResourceParamBui
     def format(self):
         super().format()
         # 新增slave亲和性同mysql一致
-        MysqlAddSlaveResourceParamBuilder.patch_slave_subzone(self.ticket_data)
+        MysqlAddSlaveResourceParamBuilder.patch_slave_subzone(self.ticket_data, apply_v2=self.apply_v2)
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()

@@ -310,7 +310,7 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
 
     @staticmethod
     def get_apply_zone_list(cluster: Cluster) -> List[str]:
-        """与集群部署单据保持一致：只有子zone级别的容灾才限定机房列表"""
+        """与集群部署单据保持一致：只有可用区级别的容灾才限定园区列表"""
         if cluster.disaster_tolerance_level in [
             AffinityEnum.CROS_SUBZONE,
             AffinityEnum.SAME_SUBZONE,

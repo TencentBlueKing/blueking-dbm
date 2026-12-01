@@ -14,10 +14,12 @@ from unittest.mock import patch
 import pytest
 from django.conf import settings
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.test import APIClient
 
+from backend.db_services.dbresource.serializers import ResourceHcmReplenishSerializer
 from backend.db_services.dbresource.views.replenish import DBReplenishViewSet
 from backend.ticket.constants import TicketStatus
 
@@ -44,7 +46,7 @@ def setup_permissions():
 
 class TestDBReplenishViewSet:
     @staticmethod
-    def _build_ticket_apply_info(status_value, flow_obj_id, err_msg):
+    def _build_ticket_apply_info(status_value, flow_obj_id, err_msg, cloud_region="", cloud_zone=""):
         return {
             "ticket": SimpleNamespace(status=status_value),
             "inner_flow": SimpleNamespace(flow_obj_id=flow_obj_id, err_msg=err_msg),
@@ -52,6 +54,8 @@ class TestDBReplenishViewSet:
                 "db_type": "mysql",
                 "city": "gz",
                 "subzone": "sz",
+                "bk_cloud_region": cloud_region,
+                "bk_cloud_zone": cloud_zone,
                 "os_name": "linux",
                 "spec": {"spec_machine_type": "backend", "spec_name": "S5.4XL"},
             },
@@ -68,9 +72,12 @@ class TestDBReplenishViewSet:
     def test_export_replenish_tickets_with_node_logs(
         self, mock_get_apply_info, mock_get_specific_nodes, mock_get_version_logs, mock_serialize, mock_response
     ):
-        """失败单据优先使用失败节点日志，成功单据错误日志为空"""
+        """失败单据优先使用失败节点日志，成功单据错误日志为空；地域/可用区只取单据自身记录，存量单据留空"""
         mock_get_apply_info.return_value = {
-            1: self._build_ticket_apply_info(TicketStatus.FAILED, "root-1", "flow-error-fallback"),
+            1: self._build_ticket_apply_info(
+                TicketStatus.FAILED, "root-1", "flow-error-fallback", "ap-guangzhou", "ap-guangzhou-3"
+            ),
+            # 存量补货单没有地域/可用区字段，园区也不再反查
             2: self._build_ticket_apply_info(TicketStatus.SUCCEEDED, "root-2", ""),
         }
         mock_get_specific_nodes.return_value = [{"node_id": "node-1", "version_id": "v1"}]
@@ -89,7 +96,49 @@ class TestDBReplenishViewSet:
         assert len(rows) == 2
         assert rows[0]["ticket_id"] == 1
         assert rows[0]["error_log"] == "error-1\nerror-2"
+        assert rows[0]["bk_cloud_region"] == "ap-guangzhou"
+        assert rows[0]["bk_cloud_zone"] == "ap-guangzhou-3"
         assert rows[1]["ticket_id"] == 2
         assert rows[1]["error_log"] == ""
+        assert rows[1]["bk_cloud_region"] == ""
+        assert rows[1]["bk_cloud_zone"] == ""
         assert mock_get_specific_nodes.call_count == 1
         assert mock_get_version_logs.call_count == 1
+
+
+class TestResourceHcmReplenishSerializer:
+    """补货只按云地域 + 云可用区下单"""
+
+    def test_city_and_subzone_removed(self):
+        fields = ResourceHcmReplenishSerializer().fields
+        assert "city" not in fields
+        assert "subzone" not in fields
+        assert fields["bk_cloud_region"].required
+        assert fields["bk_cloud_zone"].required
+
+    def test_validate_requires_region_and_zone(self):
+        slz = ResourceHcmReplenishSerializer()
+        with patch("backend.db_services.dbresource.serializers.env") as mock_env:
+            mock_env.HCM_APIGW_DOMAIN = "http://hcm.example.com"
+            with pytest.raises(ValidationError):
+                slz.validate({"bk_cloud_region": "ap-shanghai"})
+            with pytest.raises(ValidationError):
+                slz.validate({"bk_cloud_region": "", "bk_cloud_zone": "ap-shanghai-1"})
+            # 只传园区/城市不再兜底
+            with pytest.raises(ValidationError):
+                slz.validate({"city": "上海", "subzone": "上海-一区"})
+
+    def test_all_cloud_zone_is_allowed(self):
+        """bk_cloud_zone 传 all 表示不限可用区（海磊跨园区分 Campus 生产），只看地域必填"""
+        slz = ResourceHcmReplenishSerializer()
+        with patch("backend.db_services.dbresource.serializers.env") as mock_env:
+            mock_env.HCM_APIGW_DOMAIN = "http://hcm.example.com"
+            attrs = slz.validate({"bk_cloud_region": "ap-shanghai", "bk_cloud_zone": "all"})
+        assert attrs["bk_cloud_zone"] == "all"
+
+    def test_validate_strips_location(self):
+        slz = ResourceHcmReplenishSerializer()
+        with patch("backend.db_services.dbresource.serializers.env") as mock_env:
+            mock_env.HCM_APIGW_DOMAIN = "http://hcm.example.com"
+            attrs = slz.validate({"bk_cloud_region": " ap-shanghai ", "bk_cloud_zone": " ap-shanghai-1 "})
+        assert attrs == {"bk_cloud_region": "ap-shanghai", "bk_cloud_zone": "ap-shanghai-1"}
