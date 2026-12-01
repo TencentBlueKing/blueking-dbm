@@ -9,7 +9,48 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from typing import Dict
+
 from backend.db_meta.enums import ClusterType
+from backend.db_meta.models import Cluster
+
+# 内存版 Redis 集群类型，其余 Redis 集群类型均视为存储版
+MEMORY_REDIS_CLUSTER_TYPES = (
+    ClusterType.TendisTwemproxyRedisInstance.value,
+    ClusterType.TendisPredixyRedisCluster.value,
+    ClusterType.TendisRedisInstance.value,
+)
+
+
+def count_redis_biz_by_storage_type() -> Dict[str, Dict]:
+    """
+    统计 Redis 内存版/存储版各覆盖了多少业务（按 bk_biz_id 去重）
+    内存版: TendisTwemproxyRedisInstance、TendisPredixyRedisCluster、TendisRedisInstance
+    存储版: 除内存版以外的其他 Redis 集群类型
+
+    :return: 例如
+        {
+            "memory": {"biz_count": 2, "bk_biz_ids": [1, 3]},
+            "storage": {"biz_count": 1, "bk_biz_ids": [2]},
+        }
+    """
+    rows = (
+        Cluster.objects.filter(cluster_type__in=[t.value for t in ClusterType.redis_cluster_types()])
+        .values_list("bk_biz_id", "cluster_type")
+        .distinct()
+    )
+
+    memory_biz_ids, storage_biz_ids = set(), set()
+    for bk_biz_id, cluster_type in rows.iterator():
+        if cluster_type in MEMORY_REDIS_CLUSTER_TYPES:
+            memory_biz_ids.add(bk_biz_id)
+        else:
+            storage_biz_ids.add(bk_biz_id)
+
+    return {
+        "memory": {"biz_count": len(memory_biz_ids), "bk_biz_ids": sorted(memory_biz_ids)},
+        "storage": {"biz_count": len(storage_biz_ids), "bk_biz_ids": sorted(storage_biz_ids)},
+    }
 
 
 def is_redis_instance_type(cluster_type: str) -> bool:

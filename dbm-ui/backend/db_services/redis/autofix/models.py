@@ -17,7 +17,7 @@ from backend.bk_web.models import AuditedModel
 from backend.db_meta.enums import ClusterType
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
-from .enums import AutofixStatus
+from .enums import AutofixStatus, SwitchSource
 
 
 class RedisAutofixCtl(AuditedModel):
@@ -40,6 +40,13 @@ class RedisAutofixCore(AuditedModel):
     ticket_id = models.BigIntegerField(verbose_name=_("单据ID"), default=-1)
     deal_status = models.CharField(verbose_name=_("自愈状态"), choices=AutofixStatus.get_choices(), max_length=LEN_NORMAL)
     status_version = models.CharField(verbose_name=_("状态版本"), max_length=LEN_NORMAL)
+    # 切换事件来源(dbha-v1/dbha-v2)，用于区分自愈是由哪套切换系统触发的
+    switch_source = models.CharField(
+        verbose_name=_("切换来源"),
+        max_length=LEN_NORMAL,
+        choices=SwitchSource.get_choices(),
+        default=SwitchSource.DBHA_V1.value,
+    )
 
     class Meta:
         db_table = "tb_tendis_autofix_core"
@@ -61,6 +68,13 @@ class RedisIgnoreAutofix(AuditedModel):
     sw_max_id = models.IntegerField(verbose_name=_("切换最大值"))
     sw_result = models.JSONField(verbose_name=_("切换结果"), max_length=LEN_LONG)
     ignore_msg = models.CharField(verbose_name=_("忽略类型"), max_length=LEN_NORMAL)
+    # 切换事件来源(dbha-v1/dbha-v2)，用于区分该条忽略记录由哪套切换系统产生
+    switch_source = models.CharField(
+        verbose_name=_("切换来源"),
+        max_length=LEN_NORMAL,
+        choices=SwitchSource.get_choices(),
+        default=SwitchSource.DBHA_V1.value,
+    )
 
     class Meta:
         db_table = "tb_tendis_autofix_ignore"

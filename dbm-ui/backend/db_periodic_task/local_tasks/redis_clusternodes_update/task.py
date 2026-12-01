@@ -27,7 +27,7 @@ from backend.components.bklog.client import BKLogApi
 from backend.db_meta.enums import ClusterEntryRole, InstanceInnerRole, InstanceRole, InstanceStatus
 from backend.db_meta.models import Cluster, StorageInstance, StorageInstanceTuple
 from backend.db_periodic_task.local_tasks.register import register_periodic_task
-from backend.db_services.redis.autofix.enums import AutofixStatus
+from backend.db_services.redis.autofix.enums import AutofixStatus, SwitchSource
 from backend.db_services.redis.autofix.global_msg import CanClusterStartAutoFix
 from backend.db_services.redis.autofix.models import (
     NodeUpdateTaskStatus,
@@ -408,6 +408,7 @@ class RedisClusterNodesUpdateJob:
                 fault_machines=json.dumps(fault_machines),
                 deal_status=AutofixStatus.AF_TICKET.value,
                 status_version=get_random_string(length=12),
+                switch_source=SwitchSource.OTHER.value,
             ).save()
 
     def deal_nodes_update_event(self):
