@@ -25,107 +25,177 @@
 package switchmutex
 
 import (
+	"container/list"
+	"context"
 	"sync"
 	"time"
+
+	"dbm-services/common/dbha-v2/pkg/logger"
 )
 
+// lockWaiter is one acquisition attempt. The pointer itself is the ownership
+// token: only the Releaser bound to it can release the lock it was granted.
 type lockWaiter struct {
+	// ready is closed, under m.mu, when the lock is handed over to this waiter.
 	ready chan struct{}
+	elem  *list.Element
 }
 
-// SwitchMutex is an in-memory mutex. Waiters acquire it in arrival order.
+// SwitchMutex is an in-memory mutex whose waiters acquire it in arrival order.
+// The zero value is ready to use.
+//
+// Invariants, all protected by mu:
+//
+//   - owner == nil implies an empty queue: waiters are only ever queued while
+//     the lock is held, and handoffLocked clears owner only when the queue is
+//     already empty. So the fast path cannot jump ahead of a queued waiter,
+//     which is what makes the order strict (no barging).
+//
+//   - A waiter leaves the queue at the moment it is granted the lock, so it is
+//     never both queued and owner. abandon relies on this.
+//
+//   - The lock passes straight from the owner to the first waiter, never going
+//     free while the queue is non-empty. Nobody starves, at the cost of the
+//     lock idling until the woken goroutine is scheduled. A switch request must
+//     not starve behind newer ones, which here outweighs raw throughput.
+//
+// A failed acquisition never leaves the caller holding the lock.
+//
+// SwitchMutex is NOT reentrant: locking a key already held by the caller blocks
+// until that caller's own timeout expires.
 type SwitchMutex struct {
 	mu      sync.Mutex
-	held    bool
+	key     string
 	owner   *lockWaiter
-	waiters []*lockWaiter
+	waiters list.List
+
+	// staleReleases counts releases attempted by a non-owner. Any non-zero
+	// value means the calling code is buggy.
+	staleReleases uint64
 }
 
-var mutexes sync.Map
-
-// waiterQueuedHook, when set, runs after a waiter joins the queue and before it blocks.
-// The mutex is not held. Tests use it to release the next requester only after this one is queued.
-var waiterQueuedHook func()
-
-// Get returns a mutex by key, creating it if needed.
-func Get(key string) *SwitchMutex {
-	mutex, _ := mutexes.LoadOrStore(key, &SwitchMutex{})
-	return mutex.(*SwitchMutex)
+// Releaser releases a lock acquired from a SwitchMutex.
+type Releaser interface {
+	// Unlock releases the lock and hands it to the earliest remaining waiter.
+	// It is idempotent and safe to call from any goroutine.
+	Unlock()
 }
 
-// TryLock acquires the mutex within timeout. Waiters are served FIFO.
-// A non-positive timeout does not wait. A timed-out waiter leaves the queue.
-// If the lock was granted at the same moment, it is passed to the next waiter
-// and TryLock still returns false.
-func (m *SwitchMutex) TryLock(timeout time.Duration) bool {
+type releaser struct {
+	once   sync.Once
+	mutex  *SwitchMutex
+	waiter *lockWaiter
+}
+
+func (r *releaser) Unlock() {
+	r.once.Do(func() { r.mutex.release(r.waiter) })
+}
+
+// TryLock acquires the mutex, waiting at most timeout for its turn.
+// A non-positive timeout does not wait, but still succeeds on a free lock.
+// On failure it returns nil and the caller holds nothing.
+func (m *SwitchMutex) TryLock(timeout time.Duration) (Releaser, bool) {
+	if timeout <= 0 {
+		return m.tryLockNoWait()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return m.TryLockContext(ctx)
+}
+
+// TryLockContext acquires the mutex, giving up as soon as ctx is done. Prefer
+// it wherever a context is available, so a cancelled flow stops waiting at once
+// instead of holding its place in the queue until the timeout expires.
+func (m *SwitchMutex) TryLockContext(ctx context.Context) (Releaser, bool) {
 	waiter := &lockWaiter{ready: make(chan struct{})}
 
 	m.mu.Lock()
-	if !m.held && len(m.waiters) == 0 {
-		m.held = true
+	if m.owner == nil {
 		m.owner = waiter
 		m.mu.Unlock()
-		return true
+		return m.newReleaser(waiter), true
 	}
-	if timeout <= 0 {
+	// Busy, and the caller is already done waiting: queueing it here would only
+	// mean abandoning it on the next line.
+	if ctx.Err() != nil {
 		m.mu.Unlock()
-		return false
+		return nil, false
 	}
-	m.waiters = append(m.waiters, waiter)
+	waiter.elem = m.waiters.PushBack(waiter)
 	m.mu.Unlock()
-	if waiterQueuedHook != nil {
-		waiterQueuedHook()
-	}
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 
 	select {
 	case <-waiter.ready:
-		return true
-	case <-timer.C:
+		return m.newReleaser(waiter), true
+	case <-ctx.Done():
 		m.abandon(waiter)
-		return false
+		return nil, false
 	}
 }
 
-// abandon removes a timed-out waiter. If the lock was handed to it in the same
-// moment, the lock is passed to the next waiter.
+func (m *SwitchMutex) tryLockNoWait() (Releaser, bool) {
+	waiter := &lockWaiter{ready: make(chan struct{})}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owner != nil {
+		return nil, false
+	}
+	m.owner = waiter
+	return m.newReleaser(waiter), true
+}
+
+func (m *SwitchMutex) newReleaser(waiter *lockWaiter) Releaser {
+	return &releaser{mutex: m, waiter: waiter}
+}
+
+// release is the owner-checked unlock behind Releaser.Unlock. Handing the lock
+// over for a stale token would take it from the goroutine that legitimately
+// holds it, letting two callers switch the same cluster at once, so such an
+// attempt is reported and ignored.
+func (m *SwitchMutex) release(waiter *lockWaiter) {
+	m.mu.Lock()
+	if m.owner != waiter {
+		m.staleReleases++
+		m.mu.Unlock()
+		// Logged outside m.mu: no I/O under the hot lock.
+		logger.Error("switchmutex: ignored a release from a non-owner, key: %q", m.key)
+		return
+	}
+	m.handoffLocked()
+	m.mu.Unlock()
+}
+
+// abandon handles a waiter that gave up. Owner and queued being mutually
+// exclusive, one comparison separates the two cases: either the handoff won the
+// race and the lock must be passed on rather than lost, or the waiter is still
+// queued and is simply removed. Removing an element twice is a no-op, so this
+// is safe to call repeatedly.
 func (m *SwitchMutex) abandon(waiter *lockWaiter) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for i, cur := range m.waiters {
-		if cur != waiter {
-			continue
-		}
-		m.waiters = append(m.waiters[:i], m.waiters[i+1:]...)
-		return
-	}
 	if m.owner == waiter {
 		m.handoffLocked()
-	}
-}
-
-// Unlock releases the mutex and wakes the earliest remaining waiter.
-func (m *SwitchMutex) Unlock() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.held {
 		return
 	}
-	m.handoffLocked()
+	if waiter.elem != nil {
+		m.waiters.Remove(waiter.elem)
+	}
 }
 
+// handoffLocked passes the lock to the earliest waiter, or frees it when the
+// queue is empty. m.mu must be held.
 func (m *SwitchMutex) handoffLocked() {
-	if len(m.waiters) == 0 {
-		m.held = false
+	front := m.waiters.Front()
+	if front == nil {
 		m.owner = nil
 		return
 	}
-	next := m.waiters[0]
-	m.waiters = m.waiters[1:]
-	m.held = true
+
+	m.waiters.Remove(front)
+	next := front.Value.(*lockWaiter)
 	m.owner = next
 	close(next.ready)
 }

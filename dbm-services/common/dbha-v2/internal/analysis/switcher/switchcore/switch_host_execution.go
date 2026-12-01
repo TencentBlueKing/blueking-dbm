@@ -215,7 +215,7 @@ func checkOnSameHostSameCluster(ctx context.Context, clusterKey ClusterKey,
 
 	// lock the cluster once for all of its instances on this host
 	lockLogFunc := newSharedClusterLockLogFunc("[shared by same-host-same-cluster instance(s)] ", group)
-	unlock, lockErr := LockClusterWithTimeout(lockLogFunc, clusterKey, ClusterLockTimeout())
+	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
 	if lockErr != nil {
 		for instKey := range group {
 			checkFailedInsts = append(checkFailedInsts, instKey)
@@ -348,7 +348,7 @@ func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
 
 	// lock the cluster once for all instances in this switch group
 	lockLogFunc := newSharedClusterLockLogFunc(fmt.Sprintf("[shared by same host switch group(key=%s)] ", groupKey), group)
-	unlock, lockErr := LockClusterWithTimeout(lockLogFunc, clusterKey, ClusterLockTimeout())
+	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
 	if lockErr != nil {
 		for instKey := range group {
 			errMap[instKey] = lockErr
