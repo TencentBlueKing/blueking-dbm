@@ -45,6 +45,28 @@ class TendbMasterFailOverFlowBuilder(BaseTendbTicketFlowBuilder):
     inner_flow_name = _("TendbCluster 主故障切换")
 
 
+class TendbInstanceFailOverDetailSerializer(TendbMasterFailOverDetailSerializer):
+    """主库实例故障切换单据序列化, master 必须携带端口"""
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        for info in attrs["infos"]:
+            for switch_tuple in info["switch_tuples"]:
+                if not switch_tuple["master"].get("port"):
+                    raise serializers.ValidationError(_("主库实例故障切换需要指定主库端口"))
+        # 主库故障后从库 IO 线程必然中断, 延迟检测一定失败, 实例级故障切换固定不检测延迟
+        attrs["is_check_delay"] = False
+        return attrs
+
+
+class TendbInstanceFailOverParamBuilder(builders.FlowParamBuilder):
+    controller = SpiderController.tendbcluster_inst_failover_scene
+
+
 @builders.BuilderFactory.register(TicketType.TENDBCLUSTER_INSTANCE_FAIL_OVER, iam=ActionEnum.TENDBCLUSTER_MANAGE)
-class TendbInstanceFailOverFlowBuilder(TendbMasterFailOverFlowBuilder):
+class TendbInstanceFailOverFlowBuilder(BaseTendbTicketFlowBuilder):
+    """主库实例故障切换走独立流程, 与主机级故障切换/主从互切互不依赖"""
+
+    serializer = TendbInstanceFailOverDetailSerializer
+    inner_flow_builder = TendbInstanceFailOverParamBuilder
     inner_flow_name = _("TendbCluster 主库实例故障切换")

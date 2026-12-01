@@ -1668,6 +1668,37 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             },
         }
 
+    def tendb_cluster_inst_failover_switch(self, **kwargs):
+        """
+        定义拼接TenDB-Cluster集群主库实例故障切换的payload参数
+        switch_pairs 在流程构建时已按复制关系解析, 只包含单据指定的实例
+        """
+        c = Cluster.objects.get(id=self.cluster["cluster_id"])
+        switch_paris = [
+            {
+                "shard_id": pair["shard_id"],
+                "master": {"host": pair["master"]["ip"], "port": pair["master"]["port"]},
+                "slave": {"host": pair["slave"]["ip"], "port": pair["slave"]["port"]},
+            }
+            for pair in self.cluster["switch_pairs"]
+        ]
+
+        return {
+            "db_type": DBActuatorTypeEnum.SpiderCtl.value,
+            "action": DBActuatorActionEnum.TenDBClusterBackendSwitch.value,
+            "payload": {
+                "general": {"runtime_account": self.account},
+                "extend": {
+                    "host": kwargs["ip"],
+                    "port": c.proxyinstance_set.first().admin_port,
+                    "slave_delay_check": False,
+                    "force": self.ticket_data["force"],
+                    "switch_paris": switch_paris,
+                    "batch_id": self.cluster["batch_id"],
+                },
+            },
+        }
+
     def tendb_cluster_remote_migrate(self, **kwargs):
         """
         定义拼接TenDB-Cluster成对迁移的payload参数

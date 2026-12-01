@@ -7,6 +7,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import logging
 from collections import defaultdict
 from typing import List, Optional
 
@@ -27,7 +28,7 @@ from backend.db_meta.enums import (
     MachineType,
     TenDBClusterSpiderRole,
 )
-from backend.db_meta.exceptions import InstanceNotExistException
+from backend.db_meta.exceptions import DBMetaException, InstanceNotExistException
 from backend.db_meta.models import Cluster, ClusterEntry, ProxyInstance, StorageInstance, StorageInstanceTuple
 from backend.db_package.models import Package
 from backend.flow.consts import MediumEnum, TenDBBackUpLocation
@@ -35,6 +36,8 @@ from backend.flow.engine.bamboo.scene.common.get_real_version import get_mysql_r
 from backend.flow.utils.cc_manage import CcManage
 from backend.flow.utils.mysql.mysql_module_operate import MysqlCCTopoOperator
 from backend.flow.utils.spider.spider_act_dataclass import ShardInfo
+
+logger = logging.getLogger("root")
 
 
 class TenDBClusterClusterHandler(ClusterHandler):
@@ -355,6 +358,128 @@ class TenDBClusterClusterHandler(ClusterHandler):
                 instances=list(master_objs) + list(slave_objs),
                 is_increment=True,
             )
+
+    @classmethod
+    def get_instance_switch_pairs(cls, cluster: Cluster, switch_tuples: list) -> list:
+        """
+        以 StorageInstanceTuple 为唯一依据, 解析实例级故障切换的 remote 主从实例对
+        同一主机上可能有多个实例, 且部分实例可能已被 DBHA 切换, 必须按 ip:port 精确定位
+        @param cluster: 集群对象
+        @param switch_tuples: 单据切换组, 元素格式 {"master": {"ip", "port"}, "slave": {"ip"}}
+        @return: [{"shard_id", "master": {"id", "ip", "port"}, "slave": {"id", "ip", "port"}}]
+        """
+        switch_pairs, seen_master_ids = [], set()
+        for switch_tuple in switch_tuples:
+            master_ip = switch_tuple["master"]["ip"]
+            master_port = switch_tuple["master"].get("port")
+            slave_ip = switch_tuple["slave"]["ip"]
+            if not master_port:
+                raise DBMetaException(message=_("实例级切换缺少主库端口: {}").format(master_ip))
+
+            inst_tuple = (
+                StorageInstanceTuple.objects.select_related(
+                    "ejector__machine", "receiver__machine", "tendbclusterstorageset"
+                )
+                .filter(ejector__cluster=cluster, ejector__machine__ip=master_ip, ejector__port=master_port)
+                .first()
+            )
+            if not inst_tuple:
+                cls._raise_instance_not_master(cluster, master_ip, master_port)
+
+            ejector, receiver = inst_tuple.ejector, inst_tuple.receiver
+            if ejector.id in seen_master_ids:
+                continue
+            # 从库必须在单据指定的从库主机上, 否则说明单据与元数据不一致, 不能继续切换
+            if receiver.machine.ip != slave_ip:
+                raise DBMetaException(
+                    message=_("主库 {} 的从库 {} 不在单据指定的从库主机 {} 上").format(ejector.ip_port, receiver.ip_port, slave_ip)
+                )
+            seen_master_ids.add(ejector.id)
+            storage_set = getattr(inst_tuple, "tendbclusterstorageset", None)
+            switch_pairs.append(
+                {
+                    "shard_id": storage_set.shard_id if storage_set else -1,
+                    "master": {"id": ejector.id, "ip": master_ip, "port": master_port},
+                    "slave": {"id": receiver.id, "ip": receiver.machine.ip, "port": receiver.port},
+                }
+            )
+        return switch_pairs
+
+    @classmethod
+    def _raise_instance_not_master(cls, cluster: Cluster, ip: str, port: int):
+        """
+        实例级切换时, 单据指定的主库实例在元数据中不是任何复制关系的主库, 一律报错不跳过
+        已是从库通常说明已被 DBHA 切换, 但仅凭元数据无法确认中控路由同样已切, 交由用户核对单据
+        """
+        if StorageInstanceTuple.objects.filter(
+            receiver__cluster=cluster, receiver__machine__ip=ip, receiver__port=port
+        ).exists():
+            raise DBMetaException(
+                message=_("单据指定的主库实例 {}:{} 在集群 {} 中当前已是从库, 可能已被切换, 请核对单据").format(ip, port, cluster.immute_domain)
+            )
+        raise DBMetaException(message=_("实例 {}:{} 在集群 {} 中不存在主从关系").format(ip, port, cluster.immute_domain))
+
+    @classmethod
+    @transaction.atomic
+    def remote_instance_switch(cls, cluster_id: int, switch_pairs: list):
+        """
+        实例级故障切换的元数据变更, 只修改切换对内的实例
+        故障切换场景旧主库已不可用, 状态置为 UNAVAILABLE
+        已经变更过的实例对直接跳过, 节点重试可安全重入
+        @param cluster_id: 集群id
+        @param switch_pairs: get_instance_switch_pairs 的返回值
+        """
+        cluster = Cluster.objects.get(id=cluster_id)
+        spider_masters = list(
+            cluster.proxyinstance_set.filter(
+                tendbclusterspiderext__spider_role__in=[
+                    TenDBClusterSpiderRole.SPIDER_MASTER,
+                    TenDBClusterSpiderRole.SPIDER_MNT,
+                ]
+            )
+        )
+        spider_slaves = list(
+            cluster.proxyinstance_set.filter(tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_SLAVE)
+        )
+
+        changed_instances = []
+        for pair in switch_pairs:
+            old_master = StorageInstance.objects.get(id=pair["master"]["id"])
+            new_master = StorageInstance.objects.get(id=pair["slave"]["id"])
+            inst_tuple = StorageInstanceTuple.objects.filter(ejector=old_master, receiver=new_master).first()
+            if not inst_tuple:
+                if StorageInstanceTuple.objects.filter(ejector=new_master, receiver=old_master).exists():
+                    logger.info(_("{} -> {} 元数据已切换, 跳过").format(old_master.ip_port, new_master.ip_port))
+                    continue
+                raise DBMetaException(message=_("{} 与 {} 之间不存在主从关系").format(old_master.ip_port, new_master.ip_port))
+
+            # 翻转复制关系, 分片记录引用的是同一条 tuple, 无需修改
+            inst_tuple.ejector, inst_tuple.receiver = new_master, old_master
+            inst_tuple.save(update_fields=["ejector", "receiver"])
+
+            new_master.instance_role = InstanceRole.REMOTE_MASTER
+            new_master.instance_inner_role = InstanceInnerRole.MASTER
+            new_master.save(update_fields=["instance_role", "instance_inner_role"])
+
+            old_master.instance_role = InstanceRole.REMOTE_SLAVE
+            old_master.instance_inner_role = InstanceInnerRole.SLAVE
+            old_master.status = InstanceStatus.UNAVAILABLE
+            old_master.save(update_fields=["instance_role", "instance_inner_role", "status"])
+
+            # proxy 和 storage 是 many_to_many 关系, 重复添加或删除不存在的关联会被静默忽略
+            for spider in spider_masters:
+                spider.storageinstance.remove(old_master)
+                spider.storageinstance.add(new_master)
+            for spider in spider_slaves:
+                spider.storageinstance.remove(new_master)
+                spider.storageinstance.add(old_master)
+
+            changed_instances.extend([old_master, new_master])
+
+        if changed_instances:
+            cc_topo_operator = MysqlCCTopoOperator(cluster)
+            cc_topo_operator.is_bk_module_created = True
+            cc_topo_operator.transfer_instances_to_cluster_module(instances=changed_instances, is_increment=True)
 
     def get_remote_address(self, role=TenDBBackUpLocation.REMOTE) -> str:
         """
