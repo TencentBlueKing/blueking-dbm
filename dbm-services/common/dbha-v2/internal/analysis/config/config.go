@@ -211,7 +211,8 @@ type DatabaseConfig struct {
 
 // DetectorConfig detector's configuration
 type DetectorConfig struct {
-	// CheckProbeProcessCmd remote SSH command; only "cd <workdir> && ./bin/dbha-probe health -j" is allowed.
+	// CheckProbeProcessCmd remote SSH command; only "cd <workdir> && ./bin/dbha-probe health -j"
+	// or the same command with ./dbha-probe is allowed.
 	CheckProbeProcessCmd string `yaml:"checkProbeProcessCmd" mapstructure:"checkProbeProcessCmd"`
 	Ssh                  struct {
 		Port      int           `yaml:"port"      mapstructure:"port"`
