@@ -125,6 +125,7 @@ class DorisDBMeta(object):
             "creator": self.ticket_data["created_by"],
             "major_version": self.ticket_data["db_version"],
             "region": self.ticket_data["city_code"],
+            "tags": self.ticket_data.get("tags", []),
         }
 
         with atomic():

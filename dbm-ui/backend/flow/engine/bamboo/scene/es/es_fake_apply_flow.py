@@ -42,6 +42,7 @@ class EsFakeApplyFlow(EsFlow):
         """
         super().__init__(root_id, data)
         self.cluster_alias = data.get("cluster_alias")
+        self.tags = data.get("tags", [])
 
         # 定义证书文件分发的目标路径
         self.cer_target_path = "/data/install/"
@@ -50,6 +51,7 @@ class EsFakeApplyFlow(EsFlow):
     def __get_flow_data(self) -> dict:
         flow_data = self.get_flow_base_data()
         flow_data["cluster_alias"] = self.cluster_alias
+        flow_data["tags"] = self.tags
         flow_data["nodes"] = self.nodes
         return flow_data
 
