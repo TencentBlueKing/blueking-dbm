@@ -119,6 +119,7 @@ class EsDBMeta(object):
             "major_version": self.ticket_data["db_version"],
             "region": self.ticket_data["city_code"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
+            "tags": self.ticket_data.get("tags", []),
         }
 
         with atomic():
