@@ -503,7 +503,7 @@ class CleanDataBakDirSvr(BkJobService):
         clean_root_id_dir = ""
         root_id = str(kwargs.get("root_id", ""))
         if re.fullmatch(r"[0-9a-zA-Z_-]{1,64}", root_id):
-            clean_root_id_dir = "rmdir /data/mysqldata/{0} /data1/mysqldata/{0} 2>/dev/null || true".format(root_id)
+            clean_root_id_dir = "rm -rf /data/mysqldata/{0} /data1/mysqldata/{0} 2>/dev/null || true".format(root_id)
         else:
             self.log_info(_("root_id 格式不合法，跳过本次演练目录清理：{}").format(root_id))
 
