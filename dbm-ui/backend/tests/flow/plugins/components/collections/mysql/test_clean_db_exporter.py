@@ -85,3 +85,8 @@ class CleanDataBakDirSvrTest(SimpleTestCase):
         self.assertIn("检测到 mysqld 进程，拒绝清理备份目录", script)
         self.assertIn("mysqllog", script)
         self.assertIn("dbbak", script)
+        self.assertIn(
+            "rm -rf /data/mysqldata/root-exercise /data1/mysqldata/root-exercise",
+            script,
+        )
+        self.assertNotIn("rmdir", script)
