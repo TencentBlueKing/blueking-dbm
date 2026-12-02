@@ -122,6 +122,16 @@ class _SQLSimulationApi(BaseApi):
             url="/syntax/parse/file/queries",
             description=_("按语句解析 SQL 文件"),
         )
+        # 使用示例：
+        # {
+        #     "path": "mysql/dts_schema/123",
+        #     "files": ["schema.sql"]
+        # }
+        self.parse_file_schema_tables = self.generate_data_api(
+            method="POST",
+            url="/syntax/parse/file/schema/tables",
+            description=_("解析表结构文件的库表清单及数量"),
+        )
 
 
 SQLSimulationApi = _SQLSimulationApi()

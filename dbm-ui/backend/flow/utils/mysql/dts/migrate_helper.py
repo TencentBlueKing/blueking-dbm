@@ -329,10 +329,13 @@ class TargetGrantSpec(NamedTuple):
     primary_tdbctl: bool = False
 
 
-def _collect_target_grant_specs(cluster: Cluster, migrate_type: str) -> list[TargetGrantSpec]:
+def _collect_target_grant_specs(
+    cluster: Cluster, migrate_type: str, target_spider: str | None = None
+) -> list[TargetGrantSpec]:
     """目标授权点。
 
     Spider 与 tdbctl 是 MariaDB，不授 BACKUP_ADMIN。存储主库按集群版本决定。
+    target_spider 指向运维节点时不在 spider master 清单内，需按地址补充授权。
     """
     specs: list[TargetGrantSpec] = []
     if migrate_type == MigrateType.HA_TO_CLUSTER.value or cluster.cluster_type == ClusterType.TenDBCluster.value:
@@ -341,6 +344,15 @@ def _collect_target_grant_specs(cluster: Cluster, migrate_type: str) -> list[Tar
         )
         for proxy in spider_masters:
             specs.append(TargetGrantSpec(proxy.machine.ip, proxy.port, allow_backup_admin=False))
+        if target_spider:
+            mnt_ip, mnt_port = resolve_cluster_target_spider_endpoint(cluster, target_spider)
+            is_mnt_spider = cluster.proxyinstance_set.filter(
+                machine__ip=mnt_ip,
+                port=mnt_port,
+                tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MNT,
+            ).exists()
+            if is_mnt_spider:
+                specs.append(TargetGrantSpec(mnt_ip, mnt_port, allow_backup_admin=False))
         # tdbctl 为中控主从复制，仅对 Primary 授权（勿对所有 spider 的 admin_port / 从中控授权）
         if spider_masters:
             ctl_ip, ctl_port = _resolve_tdbctl_endpoint(cluster, spider_masters[0])
@@ -377,7 +389,9 @@ def collect_migrate_grant_targets(plan: DtsMigratePlan) -> list[DtsGrantTarget]:
             if dump:
                 _append_grant_target(targets, cluster, dump[0], dump[1])
         target_cluster = Cluster.objects.get(id=task_spec.target_cluster_id)
-        for spec in _collect_target_grant_specs(target_cluster, plan.migrate_type):
+        for spec in _collect_target_grant_specs(
+            target_cluster, plan.migrate_type, target_spider=task_spec.target_spider
+        ):
             _append_grant_target(
                 targets,
                 target_cluster,

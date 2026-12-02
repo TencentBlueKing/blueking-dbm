@@ -225,7 +225,8 @@ type MySQLDumperAppend struct {
 func (m *MySQLDumperAppend) Dump() (err error) {
 	outputFile := path.Join(m.DumpDir, m.OutputfileName)
 	errFile := path.Join(m.DumpDir, m.OutputfileName+".err")
-	fd, err := os.OpenFile(outputFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	// O_TRUNC：每次 Dump 从空文件开始，act 重试/重复执行时产物不重复追加
+	fd, err := os.OpenFile(outputFile, os.O_TRUNC|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return fmt.Errorf("open file failed %s", err.Error())
 	}
