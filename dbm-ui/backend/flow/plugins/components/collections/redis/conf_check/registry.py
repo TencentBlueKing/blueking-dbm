@@ -50,5 +50,6 @@ def get_candidate_cluster_types() -> List[str]:
 
 # Import every checker module here so @redis_conf_checker runs at import time.
 # New checker modules must be imported here to complete registration.
+from . import dbmon_conf_checker as _dbmon_conf_checker  # noqa: F401,E402
 from . import predixy_servers_checker as _predixy_servers_checker  # noqa: F401,E402
 from . import storage_conf_checker as _storage_conf_checker  # noqa: F401,E402

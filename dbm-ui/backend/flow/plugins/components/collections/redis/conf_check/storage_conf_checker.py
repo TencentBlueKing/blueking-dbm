@@ -199,7 +199,7 @@ class StorageConfChecker(BaseConfChecker):
             return None
         return build_storage_conf_check_snippet([t.port for t in targets_on_host], ip=targets_on_host[0].ip) or None
 
-    def prepare_evaluation(self, targets: List[CheckTarget]) -> None:
+    def prepare_evaluation(self, targets: List[CheckTarget], checker_config: Optional[Dict] = None) -> None:
         contexts = load_cluster_contexts({t.cluster_id for t in targets})
         for target in targets:
             target.extra[CLUSTER_CTX_KEY] = contexts.get(target.cluster_id)
