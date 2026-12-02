@@ -44,19 +44,22 @@
               {{ t('恢复默认') }}
             </BkButton>
           </AuthTemplate>
-          <AuthButton
-            v-if="runtimeEnabled"
+          <span
+            v-if="canApply"
             v-bk-tooltips="{
               content: t('全部参数的运行值均与设定值一致'),
-              disabled: canApplyConfig,
-            }"
-            :action-id="actionId"
-            :disabled="!canApplyConfig"
-            :permission="permissions[actionId]"
-            :resource="resourceId"
-            @click="handleShowApplyDialog">
-            {{ t('应用设定值') }}
-          </AuthButton>
+              disabled: !applyButtonDisabled,
+            }">
+            <AuthButton
+              :action-id="actionId"
+              :disabled="applyButtonDisabled"
+              :loading="applyChecking"
+              :permission="permissions[actionId]"
+              :resource="resourceId"
+              @click="handleShowApplyDialog">
+              {{ t('应用设定值') }}
+            </AuthButton>
+          </span>
         </div>
         <div class="param-operations-right">
           <BkCheckbox
@@ -329,11 +332,15 @@
         :runtime="runtimeConfigMap[runtimeDetailParameter.conf_name]"
         @close="runtimeDetailParameter = undefined" />
       <ApplyConfigDialog
-        v-if="runtimeEnabled"
+        v-if="canApply"
         v-model:is-show="applyDialog.isShow"
-        :cluster="String(levelValue)"
+        :bk-biz-id="globalBizsStore.currentBizId"
+        :cluster-id="clusterId"
+        :conf-file="version"
+        :conf-type="confType"
         :items="applyDialog.items"
-        :runtime-config-map="applyDialog.runtimeConfigMap" />
+        :runtime-config-map="applyDialog.runtimeConfigMap"
+        @success="handleApplySuccess" />
     </BkLoading>
   </ApplyPermissionCatch>
 </template>
@@ -371,13 +378,15 @@
   import RuntimeValueDetail from '@views/db-configure/components/RuntimeValueDetail.vue';
   import ValueEditor from '@views/db-configure/components/ValueEditor.vue';
 
-  import { messageSuccess } from '@utils';
+  import { messageSuccess, messageWarn } from '@utils';
 
   type LevelConfigResult = ServiceReturnType<typeof getLevelConfig>;
 
   export type ConfItem = LevelConfigResult['conf_items'][number];
 
   export interface Props {
+    /** 当前配置文件是否支持「应用设定值」（来自 list_cluster_module_conf_files 的 can_apply） */
+    canApply?: boolean;
     /** 集群 ID（用于集群级权限 Resource ID） */
     clusterId?: number | string;
     clusterType?: ClusterTypes;
@@ -403,6 +412,7 @@
   }
 
   const props = withDefaults(defineProps<Props>(), {
+    canApply: false,
     clusterId: undefined,
     configName: '',
     fixedPagination: false,
@@ -474,15 +484,26 @@
   });
   const runtimeConfigMap = ref<Record<string, RuntimeConfig>>({});
   const runtimeDetailParameter = ref<ConfItem>();
-  // 应用范围是当前 Tab 全量参数，不受勾选、只读或表格筛选影响。
-  const canApplyConfig = computed(() =>
-    allConfItems.value.some((item) => runtimeConfigMap.value[item.conf_name]?.comparison !== 'consistent'),
-  );
   const applyDialog = reactive({
     isShow: false,
     items: [] as ConfItem[],
     runtimeConfigMap: {} as Record<string, RuntimeConfig>,
   });
+  const applyChecking = ref(false);
+
+  // 应用设定值按 4.2 分三态：未获取到运行值、存在不一致、全部一致。
+  const applyHasInconsistent = computed(() =>
+    allConfItems.value.some((item) => runtimeConfigMap.value[item.conf_name]?.comparison === 'inconsistent'),
+  );
+  const applyRuntimeNotFetched = computed(
+    () =>
+      allConfItems.value.length > 0 &&
+      allConfItems.value.every(
+        (item) => (runtimeConfigMap.value[item.conf_name]?.comparison ?? 'unknown') === 'unknown',
+      ),
+  );
+  // 全部一致时按钮置灰、不弹窗；未获取到运行值或存在不一致时可用。
+  const applyButtonDisabled = computed(() => !applyRuntimeNotFetched.value && !applyHasInconsistent.value);
 
   // 行唯一标识字段
   const rowKeyField = computed(() => props.rowKey as keyof ConfItem);
@@ -723,6 +744,32 @@
       ? getLevelConfigWithClusterRuntime({ ...params, level_name: 'cluster' })
       : getLevelConfig(params);
 
+  // 由后台返回的配置项构造运行值快照：1 不一致、0 一致、-1 未取得有效运行时配置。
+  const buildRuntimeConfigMap = (res: LevelConfigResult): Record<string, RuntimeConfig> =>
+    Object.fromEntries(
+      (res.conf_items || []).map((item) => [
+        item.conf_name,
+        {
+          comparison:
+            item.flag_difference === 1 ? 'inconsistent' : item.flag_difference === 0 ? 'consistent' : 'unknown',
+          equivalentExpressions: false,
+          error: item.runtime_error ?? res.runtime_error,
+          fetchedAt: null,
+          hasFailedInstances: false,
+          instances: (item.difference_detail ?? []).map((detail) => ({
+            address: detail.instance,
+            comparison:
+              detail.flag_difference === 1 ? 'inconsistent' : detail.flag_difference === 0 ? 'consistent' : 'unknown',
+            fetchedAt: detail.updated_at,
+            role: detail.instance_role,
+            value: detail.conf_value_runtime ?? null,
+          })),
+          // 空字符串是合法运行值，需与获取失败（null）区分，不能用真值判断
+          values: typeof item.conf_value_runtime === 'string' ? [item.conf_value_runtime] : [],
+        } satisfies RuntimeConfig,
+      ]),
+    );
+
   /** 拉取配置列表（并且刷新表格） */
   const { loading, run: fetchLevelConfig } = useRequest(requestLevelConfig, {
     manual: true,
@@ -732,32 +779,7 @@
       originConfItems.value = _.cloneDeep(res.conf_items || []);
       runtimeConfigMap.value = {};
       if (runtimeEnabled.value) {
-        runtimeConfigMap.value = Object.fromEntries(
-          (res.conf_items || []).map((item) => [
-            item.conf_name,
-            {
-              comparison:
-                item.flag_difference === 1 ? 'inconsistent' : item.flag_difference === 0 ? 'consistent' : 'unknown',
-              equivalentExpressions: false,
-              error: item.runtime_error ?? res.runtime_error,
-              fetchedAt: null,
-              hasFailedInstances: false,
-              instances: (item.difference_detail ?? []).map((detail) => ({
-                address: detail.instance,
-                comparison:
-                  detail.flag_difference === 1
-                    ? 'inconsistent'
-                    : detail.flag_difference === 0
-                      ? 'consistent'
-                      : 'unknown',
-                fetchedAt: detail.updated_at,
-                role: detail.instance_role,
-                value: detail.conf_value_runtime ?? null,
-              })),
-              values: item.conf_value_runtime ? [item.conf_value_runtime] : [],
-            } satisfies RuntimeConfig,
-          ]),
-        );
+        runtimeConfigMap.value = buildRuntimeConfigMap(res);
         runtimeDetailParameter.value = undefined;
         applyDialog.isShow = false;
         selectedRows.value = [];
@@ -999,12 +1021,37 @@
     batchEditConfig.isShow = true;
   };
 
-  const handleShowApplyDialog = () => {
-    if (!canApplyConfig.value) return;
-    // 待 PEER 确认：以后台最新运行值预检查替换当前全量快照，预览不等于最终提交范围。
-    applyDialog.items = _.cloneDeep(allConfItems.value);
-    applyDialog.runtimeConfigMap = _.cloneDeep(runtimeConfigMap.value);
-    applyDialog.isShow = true;
+  const handleShowApplyDialog = async () => {
+    applyChecking.value = true;
+    try {
+      // 4.2：点击后按最新运行值重新计算参数状态，再决定弹窗形态。
+      const res = await requestLevelConfig(fetchParams.value);
+      const items = res.conf_items || [];
+      const latestRuntimeMap = buildRuntimeConfigMap(res);
+      // 同步页面运行值快照，按钮置灰态与提示随之对齐。
+      runtimeConfigMap.value = latestRuntimeMap;
+      applyDialog.items = _.cloneDeep(items);
+      applyDialog.runtimeConfigMap = _.cloneDeep(latestRuntimeMap);
+
+      const notFetched =
+        items.length > 0 &&
+        items.every((item) => (latestRuntimeMap[item.conf_name]?.comparison ?? 'unknown') === 'unknown');
+      const hasInconsistent = Object.values(latestRuntimeMap).some((config) => config.comparison === 'inconsistent');
+      if (!notFetched && !hasInconsistent) {
+        // 获取成功但全部一致：不展示弹窗、不提交。
+        messageWarn(t('全部参数的运行值均与设定值一致'));
+        applyDialog.isShow = false;
+        return;
+      }
+      applyDialog.isShow = true;
+    } finally {
+      applyChecking.value = false;
+    }
+  };
+
+  /** 应用设定值任务创建成功后刷新配置与运行值快照 */
+  const handleApplySuccess = () => {
+    fetchLevelConfig(fetchParams.value);
   };
 
   /**

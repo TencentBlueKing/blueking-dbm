@@ -13,23 +13,34 @@
 
 <template>
   <Component
-    :is="readonly ? 'span' : 'button'"
+    :is="isReadonly ? 'span' : 'button'"
     class="param-runtime-value"
     :class="{
-      'param-runtime-value-has-value': hasValues && !readonly,
-      'param-runtime-value-inconsistent': comparison === 'inconsistent' && !readonly,
-      'param-runtime-value-readonly': readonly,
+      'param-runtime-value-has-value': hasValues && !isReadonly,
+      'param-runtime-value-inconsistent': comparison === 'inconsistent' && !isReadonly,
+      'param-runtime-value-readonly': isReadonly,
     }"
-    :type="readonly ? undefined : 'button'"
-    @click="!readonly && emit('click')">
+    :type="isReadonly ? undefined : 'button'"
+    @click="!isReadonly && emit('click')">
     <span
-      v-bk-tooltips="{ content: tooltip, allowHTML: false, disabled: !tooltip }"
-      class="param-runtime-value-text">
+      v-if="isEmptyStringValue"
+      class="param-runtime-value-empty">
+      {{ t('空字符串') }}
+    </span>
+    <span
+      v-else
+      v-bk-tooltips="{
+        content: tooltipContent,
+        disabled: !tooltipContent,
+        extCls: 'param-runtime-value-tooltip',
+      }"
+      class="param-runtime-value-text"
+      @mouseenter="handleMouseEnter">
       {{ displayValue }}
     </span>
     <DbIcon
-      v-if="comparison === 'unknown'"
-      v-bk-tooltips="{ content: tooltip, allowHTML: false, disabled: !tooltip }"
+      v-if="comparison === 'unknown' && hasValues"
+      v-bk-tooltips="{ content: conclusion, disabled: !conclusion }"
       class="param-runtime-value-warning"
       type="attention" />
   </Component>
@@ -67,25 +78,40 @@
       return collator.compare(left, right);
     }),
   );
-  const hasValues = computed(() => values.value.some((value) => value.length > 0));
+  const hasValues = computed(() => values.value.length > 0);
+  // 运行值为空字符串（合法值）时展示灰字「空字符串」，与获取失败（null）的 '--' 区分
+  const isEmptyStringValue = computed(() => values.value.length === 1 && values.value[0] === '');
+  // 一致态、以及获取不到运行值时，按只读形态渲染（不可点击、无 hover 态）
+  const isReadonly = computed(() => props.readonly || !hasValues.value || comparison.value === 'consistent');
   const visibleValues = computed(() => values.value.map((value) => (props.encrypted ? '******' : value)));
   const displayValue = computed(() => {
     if (!hasValues.value) return '--';
     const text = visibleValues.value.slice(0, 3).join('，');
     return visibleValues.value.length > 3 ? `${text}…（${t('共n种', { n: visibleValues.value.length })}）` : text;
   });
-  const tooltip = computed(() => {
-    const lines = visibleValues.value.length > 1 ? [visibleValues.value.join('，')] : [];
+  // 结论文本：不一致 / 表达不同 / 部分实例失败，不超长时直接作为 tooltip
+  const conclusion = computed(() => {
+    const lines: string[] = [];
     if (comparison.value === 'inconsistent') {
       lines.push(t('与设定值不一致'));
       if (props.runtime?.hasFailedInstances) lines.push(t('部分实例运行值获取失败'));
-    } else if (comparison.value === 'unknown') {
-      lines.push(t('部分实例未获取运行值，无法判断是否全部与设定值一致'));
     } else if (props.runtime?.equivalentExpressions) {
       lines.push(t('表达不同，语义一致'));
     }
-    if (props.runtime?.error) lines.push(props.runtime.error);
     return lines.join('\n');
+  });
+  const isOverflow = ref(false);
+  const handleMouseEnter = (e: MouseEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    isOverflow.value = el.scrollWidth > el.clientWidth;
+  };
+  // 超长时 tooltip 展示完整值；不一致时首行为「与设定值不一致」，换行后再展示完整值
+  const tooltipContent = computed(() => {
+    const fullValue = visibleValues.value.join('，');
+    if (isOverflow.value) {
+      return conclusion.value ? `${conclusion.value}\n${fullValue}` : fullValue;
+    }
+    return conclusion.value || (visibleValues.value.length > 1 ? fullValue : '');
   });
 </script>
 
@@ -105,9 +131,14 @@
     gap: 4px;
 
     .param-runtime-value-text {
+      max-width: 300px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    .param-runtime-value-empty {
+      color: #c4c6cc;
     }
 
     .param-runtime-value-warning {
@@ -132,5 +163,13 @@
 
   .param-runtime-value-readonly {
     cursor: default;
+  }
+</style>
+
+<style lang="less">
+  .param-runtime-value-tooltip {
+    max-width: 400px;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
   }
 </style>
