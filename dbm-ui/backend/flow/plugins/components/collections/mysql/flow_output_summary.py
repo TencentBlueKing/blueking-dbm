@@ -33,6 +33,8 @@ mysql/spider 流程输出摘要通用组件。
 """
 
 import logging
+import random
+import time
 from typing import Dict, List, Type
 
 from django.utils.translation import gettext as _
@@ -77,6 +79,8 @@ class MysqlFlowOutputSummaryService(BaseService):
       - 流程未关联 Flow (临时 root_id) -> 记录 info 日志，返回 True（与 RedisApplySummaryService 一致）。
       - 预设 Serializer 字段校验失败 -> FlowOutputHandler.insert_data 内部抛 ValidationError，
         经 BaseService.execute 捕获后 return False。
+      - 写入失败(如并发死锁) -> 随机等待 10~20 秒后重试一次(错峰重试，降低再次死锁概率)，
+        仍失败则抛出异常，由 BaseService.execute 捕获后 return False（节点显式失败）。
       - 重复主键写入 -> 依赖 insert_data 的主键合并分支覆盖旧行，天然幂等（详见预设 Serializer docstring）。
     """
 
@@ -92,6 +96,14 @@ class MysqlFlowOutputSummaryService(BaseService):
         "message": MessageSummarySerializer,
         "pt_table_sync": PtTableSyncSummarySerializer,
     }
+
+    #: 摘要写入失败(如 DB 死锁)时的最大尝试次数(1 次首写 + 1 次重试)
+    WRITE_MAX_ATTEMPTS: int = 2
+
+    #: 重试等待间隔的随机区间(秒)：在 [下限, 上限] 之间取随机数作为等待时间，
+    #: 使并发节点的重试错峰，降低再次死锁的概率
+    WRITE_RETRY_INTERVAL_MIN_SEC: int = 10
+    WRITE_RETRY_INTERVAL_MAX_SEC: int = 20
 
     def _execute(self, data, parent_data) -> bool:
         kwargs: Dict = data.get_one_of_inputs("kwargs") or {}
@@ -115,8 +127,35 @@ class MysqlFlowOutputSummaryService(BaseService):
             self.log_info(_("当前流程[{}]未关联单据Flow记录，跳过写入执行摘要").format(root_id))
             return True
 
-        # 4) 一次性写入；相同 table_primary_key 的重复写入会走 insert_data 的合并覆盖分支，天然幂等
-        FlowOutputHandler(slz_cls).insert_data(root_id, items)
+        # 4) 一次性写入；相同 table_primary_key 的重复写入会走 insert_data 的合并覆盖分支，天然幂等。
+        #    并发写入 FlowSummary 可能触发 DB 死锁：失败后随机等待 10~20s 重试一次（错峰重试，
+        #    降低再次死锁概率），仍失败则抛出异常，由 BaseService.execute 捕获后 return False，
+        #    节点显式失败便于重试/排障。
+        for attempt in range(1, self.WRITE_MAX_ATTEMPTS + 1):
+            try:
+                FlowOutputHandler(slz_cls).insert_data(root_id, items)
+                break
+            except Exception as exc:
+                if attempt >= self.WRITE_MAX_ATTEMPTS:
+                    self.log_error(
+                        _("preset=[{}] 写入摘要到 table_name=[{}] 失败(已重试 {} 次)：{}").format(
+                            preset_key, slz_cls.table_name, attempt, exc
+                        )
+                    )
+                    raise
+                # 随机等待 10~20s，使并发节点的重试错峰，降低再次死锁的概率
+                retry_interval = random.randint(self.WRITE_RETRY_INTERVAL_MIN_SEC, self.WRITE_RETRY_INTERVAL_MAX_SEC)
+                self.log_warning(
+                    _("preset=[{}] 写入摘要到 table_name=[{}] 出错：{}，等待 {}s 后重试({}/{})").format(
+                        preset_key,
+                        slz_cls.table_name,
+                        exc,
+                        retry_interval,
+                        attempt,
+                        self.WRITE_MAX_ATTEMPTS - 1,
+                    )
+                )
+                time.sleep(retry_interval)
         self.log_info(_("preset=[{}] 已写入 {} 行摘要到 table_name=[{}]").format(preset_key, len(items), slz_cls.table_name))
         return True
 
