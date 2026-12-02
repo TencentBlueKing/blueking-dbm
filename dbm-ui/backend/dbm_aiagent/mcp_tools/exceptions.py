@@ -107,12 +107,6 @@ class DBMMcpForbiddenException(DBMMcpBaseException):
     MESSAGE_TPL = _("{msg}")
 
 
-class DBMMcpInvalidPipelineNodeException(DBMMcpBaseException):
-    ERROR_CODE = "014"
-    MESSAGE = _("非法的 pipeline 节点")
-    MESSAGE_TPL = _("{msg}")
-
-
 class DBMMcpFeatureDisabledException(DBMMcpBaseException):
     ERROR_CODE = "016"
     MESSAGE = _("功能未启用")
