@@ -11,7 +11,6 @@ specific language governing permissions and limitations under the License.
 import logging
 
 from django.utils.translation import gettext_lazy as _
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from backend.db_meta.enums.cluster_type import ClusterType
@@ -20,16 +19,11 @@ from backend.db_periodic_task.models import MySQLBackupRecoverTask, TaskPhase
 from backend.db_report.enums import ReportStateType
 from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import auth_parse_bizs, auth_parse_taskflow
 from backend.dbm_aiagent.mcp_tools.common.impl.taskflow_error_log import get_taskflow_error_logs
-from backend.dbm_aiagent.mcp_tools.common.impl.taskflow_running_nodes import get_running_nodes_with_duration
 from backend.dbm_aiagent.mcp_tools.common.serializers.taskflow_log_query import (
     FailedTaskflowListInputSerializer,
     FailedTaskflowListOutputSerializer,
     TaskflowErrorLogOutputSerializer,
     TaskflowLogQueryInputSerializer,
-)
-from backend.dbm_aiagent.mcp_tools.common.serializers.taskflow_running_nodes import (
-    TaskflowRunningNodesInputSerializer,
-    TaskflowRunningNodesOutputSerializer,
 )
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
@@ -43,20 +37,6 @@ logger = logging.getLogger("root")
 
 
 class TaskflowQueryMcpToolsViewSet(McpToolsViewSet):
-    @staticmethod
-    def _check_clusters_in_flow_biz(root_id: str, cluster_ids: list):
-        """
-        历史耗时对比的 cluster_ids 必须与任务同业务，避免借此读取其他业务的历史任务。
-        无 FlowTree 的任务已在鉴权层限定为 DBA，这里不再校验。
-        """
-        flow = FlowTree.objects.filter(root_id=root_id).only("bk_biz_id").first()
-        if not flow:
-            return
-        target_ids = set(cluster_ids)
-        biz_cluster_count = Cluster.objects.filter(id__in=target_ids, bk_biz_id=flow.bk_biz_id).count()
-        if biz_cluster_count != len(target_ids):
-            raise PermissionDenied(_("cluster_ids 必须属于任务所在业务 {}").format(flow.bk_biz_id))
-
     @mcp_tools_api_decorator(
         description=str(_("根据任务 root_id 查询最后一个失败节点的错误日志")),
         request_slz=TaskflowLogQueryInputSerializer,
@@ -70,37 +50,6 @@ class TaskflowQueryMcpToolsViewSet(McpToolsViewSet):
     def get_taskflow_error_logs(self, request, *args, **kwargs):
         root_id = self.get_param("root_id")
         result = get_taskflow_error_logs(root_id)
-        return Response(result)
-
-    @mcp_tools_api_decorator(
-        description=str(
-            _(
-                "根据任务 root_id 查询正在运行的节点及其耗时。可选传入 worker_subprocess_id 精确过滤主任务子流程下的节点，不传则查询所有节点。"
-                "支持开启历史耗时对比(enable_historical_comparison=True + cluster_ids)，"
-                "通过同集群同类型历史单据的入参相似度匹配，返回每个运行节点的历史耗时基准数据。"
-            )
-        ),
-        request_slz=TaskflowRunningNodesInputSerializer,
-        response_slz=TaskflowRunningNodesOutputSerializer,
-        tags=[DBMMCPTags.READ],
-        permission_classes=[McpTaskflowDetailPermission],
-        mcp_auth_parser=auth_parse_taskflow,
-        mcp=[DBMMcpTools.TASKFLOW_QUERY],
-        name_prefix="taskflow_query",
-    )
-    def get_running_nodes_with_duration(self, request, *args, **kwargs):
-        root_id = self.get_param("root_id")
-        worker_subprocess_id = self.get_param("worker_subprocess_id") or None
-        enable_historical_comparison = self.get_param("enable_historical_comparison") or False
-        cluster_ids = self.get_param("cluster_ids") or None
-        if cluster_ids:
-            self._check_clusters_in_flow_biz(root_id, cluster_ids)
-        result = get_running_nodes_with_duration(
-            root_id=root_id,
-            worker_subprocess_id=worker_subprocess_id,
-            enable_historical_comparison=enable_historical_comparison,
-            cluster_ids=cluster_ids,
-        )
         return Response(result)
 
     @mcp_tools_api_decorator(
