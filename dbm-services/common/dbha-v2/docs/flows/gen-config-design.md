@@ -35,7 +35,9 @@ dbha-probe gen-config --admin-endpoints 127.0.0.1:19001 -o etc/probe.yaml --relo
 
 参数校验排在网络调用之前。`parseGenConfigFlags` 先校验本地实例参数，再校验 `--clear-port` 和 `--reload`，最后检查 `--admin-endpoints` 能否解析出有效地址。未传 `--admin-endpoints` 时解析阶段不报错；非本地模式下，`loadGenConfigPayload` 在读文件并确定参数后返回 `admin-endpoints is required`，此时尚未发起网络连接。
 
-校验通过后按是否传 `-o` 分流。未传 `-o` 时读取工作目录下的 `probe.yaml`（二进制位于 `<root>/bin/` 时已切到安装根目录），据此确定 `cloud-id`、`local-ip` 和 `localMetadataFile` 后将渲染结果打印到 stdout，不加锁也不写文件。传了 `-o` 时进入写文件流程；本地模式在 Admin 不可达或返回无数据时回退到已有文件与旁路文件，且不会用 Admin 下发的值回填本地实例凭据。离线回退时旁路文件中没有实例组会直接报错，避免写出空的 `harvester`。
+校验通过后按是否传 `-o` 分流。未传 `-o` 时读取工作目录下的 `probe.yaml`（二进制位于 `<root>/bin/` 时已切到安装根目录），据此确定 `cloud-id`、`local-ip` 和 `localMetadataFile` 后将渲染结果打印到 stdout，不加锁也不写文件。传了 `-o` 时进入写文件流程；本地模式在 Admin 不可达、或旧版 Admin 返回无数据时回退到已有文件与旁路文件，且不会用 Admin 下发的值回填本地实例凭据。离线回退时旁路文件中没有实例组会直接报错，避免写出空的 `harvester`。
+
+新版 Admin 在本机无元数据时仍返回 `PROBE_CONFIG_NO_DATA`，但载荷里带上 GSE、块级账号、间隔和 health 默认值，`metadata` 为空数组（`GenProbeConfig` 用 `buildProbeDefaultsPayload` 组装，与有数据时同一份配置快照）。`configsync.Fetch` 此时同时返回载荷和 `ErrNoData`，`configsync.HasDefaults` 用来区分旧版 Admin 的空载荷。`loadGenConfigPayload` 收到带默认值的无数据响应时返回载荷和 `noData` 标记，不改走离线；有本地实例组时在锁外补齐 GSE（旁路文件、Admin、已有 `probe.yaml` 依次取非空值）。保留哪些实例在渲染阶段按持锁重读的文件决定：有 `groups` 用 `RenderLocal`；没有 `groups` 且文件里已有实例、本次又不是清除时，用 `RenderKeepEndpoints` 保留文件里的 endpoints；其余情况渲染空实例清单并输出 Warn。预览走同一套选择。
 
 本地模式未传 `--admin-endpoints` 时，`inheritLocalEndpoints` 沿用文件中的地址，请求与写回仍然同源；显式传空串才会清空，清空时输出 Warn。`--clear-local-metadata` 不能与 GSE、采集间隔、磁盘目录等覆盖参数同用，否则两者同时生效会让 `probe.yaml` 保留 `localMetadataFile` 而旁路文件已被删除。
 

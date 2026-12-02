@@ -73,11 +73,11 @@
     <g id="node-p1">
       <rect x="635" y="236" width="300" height="52" rx="6" fill="#f8fafc" stroke="#334155"/>
       <text x="785" y="258" text-anchor="middle">有地址时按顺序拉取</text>
-      <text x="785" y="278" text-anchor="middle">成功即返回；无数据则停</text>
+      <text x="785" y="278" text-anchor="middle">成功，或无数据但带默认值，即返回</text>
     </g>
     <g id="node-p2">
       <rect x="635" y="318" width="300" height="52" rx="6" fill="#f8fafc" stroke="#334155"/>
-      <text x="785" y="340" text-anchor="middle">无可用地址，或拉取失败、无数据</text>
+      <text x="785" y="340" text-anchor="middle">无可用地址、拉取失败或旧版 Admin 无数据</text>
       <text x="785" y="360" text-anchor="middle">非本地模式（含清除）：退出码 1</text>
     </g>
     <g id="node-p3">
