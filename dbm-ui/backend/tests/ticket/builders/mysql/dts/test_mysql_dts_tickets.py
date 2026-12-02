@@ -1034,6 +1034,10 @@ def _mock_cluster(cluster_id: int, cluster_type: str, proxies=None):
             if role is not None:
                 role_val = getattr(role, "value", role)
                 items = [p for p in items if p.spider_role == role_val]
+            roles = kwargs.get("tendbclusterspiderext__spider_role__in")
+            if roles is not None:
+                role_vals = [getattr(r, "value", r) for r in roles]
+                items = [p for p in items if p.spider_role in role_vals]
             ip = kwargs.get("machine__ip")
             if ip is not None:
                 items = [p for p in items if p.machine.ip == ip]

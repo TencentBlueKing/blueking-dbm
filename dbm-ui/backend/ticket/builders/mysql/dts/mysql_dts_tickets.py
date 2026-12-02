@@ -44,6 +44,7 @@ from backend.flow.utils.mysql.dts.migrate_plan import (
     resolve_ticket_destroy_policy,
     resolve_ticket_lifecycle,
 )
+from backend.flow.utils.mysql.dts.schema_file import is_dts_schema_file_path
 from backend.flow.utils.mysql.dts.sync_scope_exist import scope_to_exist_query
 from backend.flow.utils.mysql.dts.sync_scope_overlap import landing_object_set, objects_overlap, source_object_set
 from backend.flow.utils.mysql.dts.task_name import patch_migrate_task_names_into_details
@@ -128,7 +129,7 @@ class MigrateTargetSerializer(serializers.Serializer):
     target_spider = serializers.CharField(
         required=False,
         allow_blank=True,
-        help_text=_("指定目标 Spider Master 地址 ip:port（可选，仅 TenDBCluster 目标有效）"),
+        help_text=_("指定目标 Spider Master 或运维节点地址 ip:port（可选，仅 TenDBCluster 目标有效）"),
     )
 
     def validate(self, attrs):
@@ -158,14 +159,20 @@ class MigrateTargetSerializer(serializers.Serializer):
                 {"target_spider": gettext_runtime("target_spider 格式必须为 ip:port")}
             ) from exc
 
-        is_spider_master = cluster.proxyinstance_set.filter(
+        # 允许指定 SPIDER_MASTER 或运维节点（SPIDER_MNT）作为 DTS 数据面入口
+        allowed_roles = [TenDBClusterSpiderRole.SPIDER_MASTER, TenDBClusterSpiderRole.SPIDER_MNT]
+        is_allowed_spider = cluster.proxyinstance_set.filter(
             machine__ip=ip,
             port=port,
-            tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER,
+            tendbclusterspiderext__spider_role__in=allowed_roles,
         ).exists()
-        if not is_spider_master:
+        if not is_allowed_spider:
             raise serializers.ValidationError(
-                {"target_spider": gettext_runtime("{}:{} 不是目标集群 {} 的 SPIDER_MASTER").format(ip, port, cluster.id)}
+                {
+                    "target_spider": gettext_runtime("{}:{} 不是目标集群 {} 的 SPIDER_MASTER 或运维节点").format(
+                        ip, port, cluster.id
+                    )
+                }
             )
 
         attrs["target_spider"] = "{}{}{}".format(ip, IP_PORT_DIVIDER, port)
@@ -302,6 +309,28 @@ class TaskSpecSerializer(serializers.Serializer):
         default=dict,
         help_text=_("引擎透传选项，如 {full_migrate: {}, incr_migrate: {}}"),
     )
+    schema_file_path = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text=_("前端编辑后的表结构文件 bkrepo 路径（可选；传入后迁移前在目标端预建表）"),
+    )
+
+    def validate_schema_file_path(self, value):
+        """schema_file_path 必须指向 mysql/dts_schema/{biz}/ 下的合法 .sql 文件。"""
+        if not value:
+            return value
+        # 从单据顶层 initial_data 取 bk_biz_id 做目录归属校验，取不到时只校验前缀与文件名
+        bk_biz_id = 0
+        root = getattr(self, "root", None)
+        initial_data = getattr(root, "initial_data", None) or {}
+        if isinstance(initial_data, dict):
+            bk_biz_id = int(initial_data.get("bk_biz_id") or 0)
+        if not is_dts_schema_file_path(value, bk_biz_id):
+            raise serializers.ValidationError(
+                _("schema_file_path {} 非法：需指向 mysql/dts_schema/{}/ 目录下的 .sql 文件").format(value, bk_biz_id)
+            )
+        return value
 
 
 class DtsResourceSpecRoleSerializer(serializers.Serializer):

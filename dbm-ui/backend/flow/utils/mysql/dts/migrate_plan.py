@@ -159,6 +159,8 @@ class DtsTaskConfig:
     incr_migrate: dict = field(default_factory=dict)
     full_load_engine: str = FullLoadEngine.BUILTIN.value
     myloader: MyloaderSpec | None = None
+    # 前端编辑后的表结构文件 bkrepo 路径；非空时迁移前在目标端预建表
+    schema_file_path: str = ""
 
 
 @dataclass
@@ -369,6 +371,7 @@ def _parse_dts_task_config(raw: dict | None) -> DtsTaskConfig:
         incr_migrate=raw.get("incr_migrate", {}),
         full_load_engine=raw.get("full_load_engine", FullLoadEngine.BUILTIN.value),
         myloader=_parse_myloader_spec(raw.get("myloader")),
+        schema_file_path=raw.get("schema_file_path", ""),
     )
 
 
@@ -794,6 +797,7 @@ def normalize_migrate_ticket_details(
         "incr_migrate": engine_options.get("incr_migrate", {}),
         "full_load_engine": full_load.get("engine", FullLoadEngine.BUILTIN.value),
         "myloader": full_load.get("myloader"),
+        "schema_file_path": task.get("schema_file_path", ""),
     }
     return flat
 

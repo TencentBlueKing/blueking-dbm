@@ -845,6 +845,53 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             },
         }
 
+    def get_dts_export_schema_payload(self, **kwargs) -> dict:
+        """
+        获取 dts 导出表结构的 payload
+
+        复用 semantic-dumpschema 动作，for_dts_export=True 使产物只含纯 CREATE TABLE
+        （无 DROP/routine/event），special_tbls 按库精确过滤表，Go 侧直传 bkrepo。
+        """
+        bk_cloud_id = self.bk_cloud_id
+        db_cloud_token = AsymmetricHandler.encrypt(
+            name=AsymmetricCipherConfigType.PROXYPASS.value, content=f"{bk_cloud_id}_dbactuator_token"
+        )
+        return {
+            "db_type": DBActuatorTypeEnum.MySQL.value,
+            "action": DBActuatorActionEnum.SemanticDumpSchema.value,
+            "payload": {
+                "general": {"runtime_account": self.account},
+                "extend": {
+                    "bk_cloud_id": bk_cloud_id,
+                    "db_cloud_token": db_cloud_token,
+                    "host": kwargs["ip"],
+                    "port": self.cluster["port"],
+                    "charset": self.cluster["charset"],
+                    "dump_all": False,
+                    # parse_need_dump_dbs 与源端现存库取交集，保证 special_tbls 的库都在 dump 范围内
+                    "parse_need_dump_dbs": self.cluster["dump_dbs"],
+                    "parse_create_dbs": [],
+                    "execute_objects": [],
+                    "just_dump_special_tbls": True,
+                    "special_tbls": self.cluster["special_tbls"],
+                    "for_dts_export": True,
+                    "backup_file_name": self.cluster["backup_file_name"],
+                    # cleanHistorySchemaFile 按 *{suffix}.sql* 清理 3 天前历史文件，
+                    # suffix 取去掉 .sql 的文件名，精确匹配本流程产物且不误删其他文件
+                    "backup_file_name_suffix": self.cluster["backup_file_name"].removesuffix(".sql"),
+                    "backup_dir": BK_PKG_INSTALL_PATH,
+                    "fileserver": {
+                        "url": get_bk_repo_url(bk_cloud_id),
+                        "bucket": settings.BKREPO_BUCKET,
+                        "username": settings.BKREPO_USERNAME,
+                        "password": settings.BKREPO_PASSWORD,
+                        "project": settings.BKREPO_PROJECT,
+                        "upload_path": self.cluster["upload_path"],
+                    },
+                },
+            },
+        }
+
     @staticmethod
     def get_clear_machine_crontab(**kwargs):
         """

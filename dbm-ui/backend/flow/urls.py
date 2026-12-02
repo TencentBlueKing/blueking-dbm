@@ -140,6 +140,7 @@ from backend.flow.views.mysql_clb_operation import (
 )
 from backend.flow.views.mysql_clone_cluster import MysqlCloneClusterSceneApiView
 from backend.flow.views.mysql_data_migrate import MysqlDataMigrateSceneApiView
+from backend.flow.views.mysql_dts_export_schema import MysqlDtsExportSchemaApiView
 from backend.flow.views.mysql_edit_config import MysqlEditConfigSceneApiView
 from backend.flow.views.mysql_failover_drill import MysqlFailoverDrillSceneApiView
 from backend.flow.views.mysql_flashback import MysqlFlashbackSceneApiView
@@ -566,6 +567,7 @@ urlpatterns = [
     url(r"^scene/machine_idle_check$", MachineIdleCheckFlowApiView.as_view()),
     url(r"^scene/baseline_disk_benchmark$", BaselineDiskBenchmarkSceneApiView.as_view()),
     url("^scene/mysql_data_migrate$", MysqlDataMigrateSceneApiView.as_view()),
+    url("^scene/mysql_dts_export_schema$", MysqlDtsExportSchemaApiView.as_view()),
     url("^scene/mysql_machine_clear$", MysqlMachineClearApiView.as_view()),
     # spider
     url(r"^scene/add_spider_mnt$", AddSpiderMNTSceneApiView.as_view()),
