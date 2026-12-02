@@ -39,7 +39,13 @@ from backend.db_services.ipchooser.types import ScopeList
 from backend.db_services.taskflow.handlers import TaskFlowHandler
 from backend.flow.consts import StateType
 from backend.flow.utils.cc_manage import CcManage
-from backend.ticket.constants import FlowErrCode, TicketFlowStatus, TicketStatus, TicketType
+from backend.ticket.constants import (
+    TICKET_FINISHED_STATUS_SET,
+    FlowErrCode,
+    TicketFlowStatus,
+    TicketStatus,
+    TicketType,
+)
 from backend.ticket.models import Flow, Ticket, Todo
 from backend.utils.cache import func_cache_decorator
 from backend.utils.excel import ExcelHandler
@@ -821,6 +827,25 @@ class ResourceHandler(object):
         return ExcelHandler.response(wb, "dbm_resource_list.xlsx")
 
     @classmethod
+    def fill_importing_ticket_ids(cls, hosts, host_id_key="bk_host_id"):
+        """补充主机未结束的资源导入单据，包含仍占用主机的失败单据。"""
+        host_ticket_ids = {host[host_id_key]: [] for host in hosts}
+        if not host_ticket_ids:
+            return
+        tickets = (
+            Ticket.objects.filter(ticket_type=TicketType.RESOURCE_IMPORT)
+            .exclude(status__in=TICKET_FINISHED_STATUS_SET)
+            .order_by("id")
+            .values_list("id", "details__hosts")
+        )
+        for ticket_id, ticket_hosts in tickets:
+            for host_id in {host["host_id"] for host in (ticket_hosts or [])}:
+                if host_id in host_ticket_ids:
+                    host_ticket_ids[host_id].append(ticket_id)
+        for host in hosts:
+            host["importing_ticket_ids"] = host_ticket_ids[host[host_id_key]]
+
+    @classmethod
     def list_dba_hosts(cls, params, bk_biz_id):
         scope_list: ScopeList = [{"scope_id": bk_biz_id, "scope_type": "biz", "bk_biz_id": bk_biz_id}]
         trees: List[Dict] = TopoHandler.trees(all_scope=True, mode=ModeType.IDLE_ONLY.value, scope_list=scope_list)
@@ -836,6 +861,7 @@ class ResourceHandler(object):
 
         for host in host_infos["data"]:
             host.update(occupancy=(host["host_id"] in resource_host_ids))
+        cls.fill_importing_ticket_ids(host_infos["data"], host_id_key="host_id")
         return host_infos
 
     @classmethod
