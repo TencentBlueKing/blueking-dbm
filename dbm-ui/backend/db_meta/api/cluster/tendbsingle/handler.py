@@ -97,7 +97,7 @@ class TenDBSingleClusterHandler(ClusterHandler):
                 region=region,
                 zone_list=zone_list,
             )
-            new_clusters.append(cluster)
+            new_clusters.append(c)
             # 增加集群标签的录取
             cluster_tags = cluster.get("tags", [])
             add_cluster_tag_keys(
