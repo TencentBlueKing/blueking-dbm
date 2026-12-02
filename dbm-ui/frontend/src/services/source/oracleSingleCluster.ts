@@ -61,14 +61,14 @@ export function getOracleSingleClusterTopoGraph(params: { cluster_id: number }) 
 /**
  * 导出数据为 excel 文件
  */
-export function exportOracleSingleClusterToExcel(params: { bk_host_ids?: number[] }) {
+export function exportOracleSingleClusterToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportOracleSingleInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportOracleSingleInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 
