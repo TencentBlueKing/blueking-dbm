@@ -32,6 +32,7 @@ use (
 	mysql/db-tools/mysql-monitor
 	mysql/db-tools/mysql-rotatebinlog
 	mysql/db-tools/mysql-table-checksum
+	mysql/db-tools/binlogsplitter
 	mysql/slow-query-parser-service
 	oracle/db-tools/dbactuator
 	redis/db-tools/dbactuator
