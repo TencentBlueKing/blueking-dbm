@@ -39,6 +39,7 @@ def deploy_binary(
     把一个 ip 要部署哪些包放到了 payload 中决定
     所以每个 ip 的参数可能不一样
     只能按 ip 单个执行
+    介质包按 departs 按需下发: 仅当包含 MySQLDBBackup / MySQLMonitor / DBAToolKit 时才下发对应的包(dbbackup的包有400M)
     这不是执行效率最高的, 但是编码非常简单
     """
     sp = SubBuilder(root_id=root_id, data=data)
@@ -49,7 +50,11 @@ def deploy_binary(
             DownloadMediaKwargs(
                 bk_cloud_id=bk_cloud_id,
                 exec_ip=ips,
-                file_list=GetFileList(db_type=DBType.MySQL).get_mysql_surrounding_apps_package(),
+                file_list=GetFileList(db_type=DBType.MySQL).get_mysql_surrounding_apps_package(
+                    is_install_backup=DeployPeripheralToolsDepart.MySQLDBBackup in departs,
+                    is_install_monitor=DeployPeripheralToolsDepart.MySQLMonitor in departs,
+                    is_install_toolkit=DeployPeripheralToolsDepart.DBAToolKit in departs,
+                ),
             )
         ),
     )
