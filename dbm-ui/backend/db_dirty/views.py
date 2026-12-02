@@ -32,6 +32,7 @@ from backend.db_dirty.serializers import (
     ListMachinePoolSerializer,
     TransferDirtyMachineSerializer,
 )
+from backend.db_services.dbresource.handlers import ResourceHandler
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
@@ -152,4 +153,5 @@ class DBDirtyMachineViewSet(viewsets.SystemViewSet):
         ResourceQueryHelper.fill_agent_status(machine_data, fill_key="agent_status")
         # 补充主机最新主机事件
         MachineEvent.fill_hosts_latest_event(machine_data)
+        ResourceHandler.fill_importing_ticket_ids(machine_data)
         return self.paginator.get_paginated_response(data=machine_data)
