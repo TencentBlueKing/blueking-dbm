@@ -437,12 +437,28 @@ export function getListClusterModuleConfFiles(params: {
 }) {
   return http.get<
     {
+      // 后端标记该配置文件是否支持「应用设定值」（下发到集群实例）；占位 Tab 无此字段
+      can_apply?: boolean;
       conf_file: string;
       conf_type: string;
       name: string;
       namespace: string;
     }[]
   >(`${path}/list_cluster_module_conf_files/`, params);
+}
+
+// 应用设定值（推送层级配置），返回流程 root_id 供查询进度
+// 待 PEER 确认：路径按后端 ConfigViewSet.push_level_config action 推断
+export function pushLevelConfig(params: {
+  bk_biz_id: number | string;
+  cluster_id: number | string;
+  conf_file: string;
+  conf_type: string;
+  created_by: string;
+}) {
+  return http.post<{
+    root_id: string;
+  }>(`${path}/push_level_config/`, params);
 }
 
 // 删除模块配置
