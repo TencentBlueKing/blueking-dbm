@@ -88,19 +88,6 @@ export const getClusterStateFilterCascaderList = (fields: ClusterStateFilterFiel
   }));
 
 /**
- * 回显文本：按字段分组，「字段名 ： 值1、值2」，多个字段以「；」分隔
- */
-export const formatClusterStateFilterText = (
-  values: { label: string; value: string | number }[],
-  fieldNameMap: Record<string, string>,
-) => {
-  const groupMap = _.groupBy(values, (item) => decodeClusterStateFilterKey(item.value));
-  return Object.entries(groupMap)
-    .map(([key, items]) => `${fieldNameMap[key] || key} ： ${items.map((item) => item.label).join('、')}`)
-    .join('；');
-};
-
-/**
  * 不作为筛选选项的取值
  * phase 的 destroy 只用于单据校验，不会写入集群（后端 2026-11-17 需求备注）
  */

@@ -13,7 +13,7 @@
       #edit>
       <TagEdit
         :config="currentDataConfig!"
-        :last-value="value"
+        :last-value="editValue"
         :last-value-text="lastValueText"
         @change="handleChange"
         @error="handleEditError" />
@@ -36,10 +36,13 @@
 
   interface Props {
     data: ContextProps['data'];
+    // 编辑时回填、提交的取值，始终是整个搜索项的取值；拆分出的标签 value 只含本分组的取值
+    editValue: IValue;
     value: IValue;
   }
   interface Emits {
-    (e: 'remove'): void;
+    // 要移除的取值：点 × 移除本标签的取值，编辑时清空移除整个搜索项的取值
+    (e: 'remove', value: IValue): void;
     (e: 'change', value: IValue): void;
     (e: 'error', message: string): void;
     (e: 'focus', message: string): void;
@@ -56,7 +59,7 @@
   const lastValueText = computed(() => getValuesText(props.value.values, currentDataConfig.value));
 
   const handleRemove = () => {
-    emits('remove');
+    emits('remove', props.value);
   };
 
   const handleEditError = (message: string) => {
@@ -69,12 +72,13 @@
       return;
     }
     isFocused.value = false;
+    // 编辑的是整个搜索项，清空后整个搜索项一起移除
     if (value.values.length < 1) {
-      emits('remove');
+      emits('remove', props.editValue);
       return;
     }
     // 退出编辑时值没有变化，不触发搜索
-    if (_.isEqual(value.values, props.value.values)) {
+    if (_.isEqual(value.values, props.editValue.values)) {
       return;
     }
     emits('change', value);
