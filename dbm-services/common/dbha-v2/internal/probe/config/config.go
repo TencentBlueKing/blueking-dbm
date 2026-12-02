@@ -220,6 +220,21 @@ func (h HarvesterConfig) HasEndpoints(name string) bool {
 	return b != nil && len(b.Endpoints) > 0
 }
 
+// AnyEndpoints reports whether any block, named or extra, lists at least one endpoint.
+func (h HarvesterConfig) AnyEndpoints() bool {
+	for _, b := range []*RawHarvesterConfig{h.MySql, h.MySqlProxyAdmin, h.Redis} {
+		if b != nil && len(b.Endpoints) > 0 {
+			return true
+		}
+	}
+	for _, b := range h.Extra {
+		if b != nil && len(b.Endpoints) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // HealthConfig health check configuration. DiskWriteDirs lists the directories the probe health
 // command writes a marker file into to verify the local disk is writable; empty means fall back to
 // the default dirs (DefaultDiskWriteDirs).

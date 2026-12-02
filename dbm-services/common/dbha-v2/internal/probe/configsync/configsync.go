@@ -55,17 +55,37 @@ var ErrNoData = errors.New("admin has no metadata for this machine")
 // The caller owns the context deadline: it bounds the whole walk over the endpoints, not each
 // individual attempt.
 //
-// When admin knows nothing about this machine the error wraps ErrNoData; callers that sync
-// periodically should recognise it and avoid rewriting a working config with an empty one.
+// When admin knows nothing about this machine the error wraps ErrNoData. The returned payload
+// then holds admin's defaults (gse, credentials, intervals, health) with no metadata, or is the
+// zero value when admin sent none (older admin) or they do not parse. Callers check HasDefaults
+// before using it and must never treat its empty metadata as "this machine has no instances".
 func Fetch(
 	ctx context.Context, endpoints []string, req *proto.ProbeConfigRequest,
 ) (probeconfig.ProbeConfigPayload, error) {
 	raw, err := fetchPayload(ctx, endpoints, req)
+	if errors.Is(err, ErrNoData) {
+		if raw == "" {
+			return probeconfig.ProbeConfigPayload{}, err
+		}
+		payload, parseErr := unmarshalPayload(raw)
+		if parseErr != nil {
+			return probeconfig.ProbeConfigPayload{}, err
+		}
+		return payload, err
+	}
 	if err != nil {
 		return probeconfig.ProbeConfigPayload{}, err
 	}
 
 	return unmarshalPayload(raw)
+}
+
+// HasDefaults reports whether a payload carries any admin defaults, which tells a defaults-only
+// NO_DATA answer from the empty one an older admin sends.
+func HasDefaults(payload probeconfig.ProbeConfigPayload) bool {
+	return payload.Gse.Endpoint != "" || payload.Gse.DataID != 0 ||
+		payload.MySQL != nil || payload.Redis != nil || payload.ProxyAdmin != nil ||
+		len(payload.Harvesters) > 0
 }
 
 // Render turns a payload into the probe YAML document. Options carry the fields admin does not
@@ -99,6 +119,22 @@ func RenderLocal(
 	return rendered, nil
 }
 
+// RenderKeepEndpoints renders a defaults-only payload while keeping the endpoints of kept, the
+// harvester section of the current file. spec contributes its GSE, health and interval
+// overlays; its groups are ignored, callers with groups use RenderLocal instead.
+func RenderKeepEndpoints(
+	payload probeconfig.ProbeConfigPayload, spec config.LocalMetadataSpec, kept config.HarvesterConfig,
+	opts ...config.GenOption,
+) (string, error) {
+	spec.Groups = nil
+	config.OverridePayloadWithLocal(&payload, spec)
+	rendered, err := config.GenProbeYAMLKeepEndpoints(payload, spec, kept, opts...)
+	if err != nil {
+		return "", fmt.Errorf("generate probe config: %w", err)
+	}
+	return rendered, nil
+}
+
 func fetchPayload(ctx context.Context, endpoints []string, req *proto.ProbeConfigRequest) (string, error) {
 	var lastErr error
 	for _, endpoint := range endpoints {
@@ -116,8 +152,10 @@ func fetchPayload(ctx context.Context, endpoints []string, req *proto.ProbeConfi
 		if resp.GetCode() == proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA {
 			// Answered, just with nothing: trying the remaining endpoints would only repeat
 			// the same lookup, and reporting it as a failure would hide a real misconfiguration
-			// behind a generic "all endpoints failed".
-			return "", fmt.Errorf("%w, endpoint: %s, errmsg: %s", ErrNoData, endpoint, resp.GetErrmsg())
+			// behind a generic "all endpoints failed". A non-empty payload here holds admin
+			// defaults without metadata.
+			return resp.GetPayload(),
+				fmt.Errorf("%w, endpoint: %s, errmsg: %s", ErrNoData, endpoint, resp.GetErrmsg())
 		}
 		if resp.GetCode() != proto.ProbeConfigCode_PROBE_CONFIG_SUCCESS {
 			lastErr = fmt.Errorf("admin %s returned code: %s, errmsg: %s",

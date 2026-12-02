@@ -29,11 +29,13 @@ import (
 	"strings"
 	"testing"
 
+	"dbm-services/common/dbha-v2/pkg/probeconfig"
 	"dbm-services/common/dbha-v2/pkg/proto"
 )
 
 func TestAdminControl_RespondsByMode(t *testing.T) {
-	ctl := newAdminControl([]byte(`{"gse":{},"metadata":[]}`))
+	ctl := newAdminControl([]byte(`{"gse":{"endpoint":"127.0.0.1:1","data_id":1},` +
+		`"metadata":[{"ip":"127.0.0.1","port":13306}]}`))
 
 	got := ctl.respond()
 	if got.GetCode() != proto.ProbeConfigCode_PROBE_CONFIG_SUCCESS {
@@ -50,8 +52,20 @@ func TestAdminControl_RespondsByMode(t *testing.T) {
 	if got.GetCode() != proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA {
 		t.Fatalf("no_data mode code: %s", got.GetCode())
 	}
-	if got.GetPayload() != "" {
-		t.Fatal("no_data must not carry a payload the probe could write")
+	var noData probeconfig.ProbeConfigPayload
+	if err := json.Unmarshal([]byte(got.GetPayload()), &noData); err != nil {
+		t.Fatalf("no_data payload does not parse, errmsg: %s", err)
+	}
+	if noData.Gse.Endpoint != "127.0.0.1:1" || len(noData.Metadata) != 0 {
+		t.Fatalf("no_data must carry defaults without metadata: %+v", noData)
+	}
+
+	if err := ctl.setMode(adminModeNoDataEmpty); err != nil {
+		t.Fatalf("set no_data_empty failed, errmsg: %s", err)
+	}
+	got = ctl.respond()
+	if got.GetCode() != proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA || got.GetPayload() != "" {
+		t.Fatalf("no_data_empty must answer NO_DATA without payload, code: %s", got.GetCode())
 	}
 
 	if err := ctl.setMode(adminModeFail); err != nil {

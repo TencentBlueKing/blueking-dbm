@@ -73,13 +73,19 @@ admin:
 - **不会拿坏配置覆盖好配置**：渲染结果先自解析校验，解析不过就保留原文件并告警；反过来，磁盘文件已经损坏时会用 admin 的内容重写以自愈。
 - **`syncInterval` 下限 10s**，低于此值会被抬高并告警。每轮加最多 1/10 间隔的抖动，首轮再额外错峰（最多 30s），避免整片机器同时打 admin。
 - **改 `syncInterval` 不中断采集**：只有 `admin` 块变化的 reload 只更新配置，不重建 harvester。
-- **admin 无该机元数据时保持原配置**：返回 `PROBE_CONFIG_NO_DATA` 只告警，不会把正在工作的配置清空。这一判断在读旁路文件之前，本地实例模式同样只告警、不写盘。拉取失败的其他错误也是告警后返回，周期同步不做 gen-config 那样的离线回退。
+- **admin 无该机元数据时只应用默认值**：返回 `PROBE_CONFIG_NO_DATA` 时，新版 admin 仍带上 GSE、块级账号、间隔和 health 默认值。周期同步输出告警 `admin has no metadata for this machine, applying defaults only, ip: %s`，然后按默认值渲染，不会把正在工作的实例清单清空：
+  - 旁路文件有 `groups` 时，实例清单仍取本地实例组。
+  - 没有 `groups` 时（包括只有覆盖项的旁路文件），保留文件里已有的 endpoints，旁路文件的覆盖项照常生效。
+  - 磁盘文件无法解析时跳过本轮，不写盘。
+  - 渲染结果与文件等价时不写盘、不 reload。没有旁路文件时只比较 `reporter` 和 `harvester`，`health` 单独变化不触发写盘。
+  - 旧版 admin 的无数据响应不带默认值，此时只告警 `admin has no metadata for this machine, keeping current config, ip: %s`，不写盘。
+  - 拉取失败的其他错误也是告警后返回，周期同步不做 gen-config 那样的离线回退。
 
 容量估算：每台 probe 每个周期给 admin 一次元数据查询。10k 台按 60s 约 167 req/s，缓存命中时不落到 DBM。据此选 `syncInterval`，不要为了「更快感知」把它压到很低。
 
 ## 6. 运维注意
 
-- 元数据为空时返回 `PROBE_CONFIG_NO_DATA`，需先保证 analysis 同步或 DBM 侧有该 IP 的实例信息。
+- 元数据为空时返回 `PROBE_CONFIG_NO_DATA`，载荷中只有默认值、没有实例。要让 probe 采集 Admin 管理的实例，需先保证 analysis 同步或 DBM 侧有该 IP 的实例信息。gen-config 遇到这种响应时的处理见 [gen-config 用法](gen-config-usage.md) 第 7.2 节。
 - 部署侧常用 `dbha-probe gen-config` 后再 `start` / `daemon-start`；自动化见 scripts 与 `ensure` 子命令。首次部署不要在 start 之前带 `--reload`。
 - 运行中更新配置：`dbha-probe gen-config --admin-endpoints <地址列表> -o <probe.yaml 路径> --reload`。非本地模式下不传 `--admin-endpoints` 会报 `admin-endpoints is required`，不会沿用文件里的地址；本地模式不传时沿用文件里的地址。写已有文件时会保留本机 `admin` / `client` / `log` / `clearPorts` 等字段；`--admin-endpoints` 覆盖文件里的地址列表，必须一次传全。未传 `--cloud-id` / `--local-ip` 时沿用文件值。打包布局下命令会切到安装根目录；`-o` 应与进程 `-c` 为同一文件。
 - Admin 下发默认 reporter 为 GSE；运行时 gRPC / GSE 二选一与改法见 [采集与上报](probe-harvest-and-report.md)。**若把 reporter 手工改成 gRPC，又同时开了周期同步**，那么每轮都会检出差异并把它改回 GSE。这两项要么只用其一，要么让 admin 侧的 `probeGse` 与本机期望一致。

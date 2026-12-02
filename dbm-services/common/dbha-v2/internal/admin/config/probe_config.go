@@ -77,6 +77,10 @@ var metadataGroup singleflight.Group
 // GenProbeConfig returns ProbeConfigPayload (gse defaults + metadata) as JSON by cloudid + ip:
 // metadata is taken from DBHA DB first, then DBM API fallback; gse defaults come from admin config.
 // The probe uses this payload to generate the final probe config YAML locally.
+//
+// When the machine has no metadata the error is ErrNoData and the returned JSON still carries
+// the defaults with an empty metadata list, so a probe can keep GSE and harvester settings in
+// step with admin. The string is empty only when that JSON cannot be built.
 func GenProbeConfig(ctx context.Context, db *hamysql.GormDB, bkCloudID int, ip string) (string, error) {
 	if db == nil {
 		return "", ErrDbNil
@@ -88,11 +92,26 @@ func GenProbeConfig(ctx context.Context, db *hamysql.GormDB, bkCloudID int, ip s
 	if err != nil {
 		return "", err
 	}
+
+	payload := buildProbeDefaultsPayload(cfg)
 	if len(items) == 0 {
 		logger.Warnf("no metadata for bk_cloud_id: %d, ip: %s", bkCloudID, ip)
-		return "", ErrNoData
+		raw, mErr := marshalProbeConfigPayload(payload)
+		if mErr != nil {
+			logger.Warn("marshal probe defaults failed, errmsg: %s", mErr)
+			return "", ErrNoData
+		}
+		return raw, ErrNoData
 	}
 
+	payload.Metadata = items
+	fillInstanceCredentials(ctx, bkCloudID, payload.Metadata)
+	return marshalProbeConfigPayload(payload)
+}
+
+// buildProbeDefaultsPayload assembles everything in the payload that does not depend on the
+// machine: gse reporter, health dirs and harvester credential blocks. Metadata is an empty list.
+func buildProbeDefaultsPayload(cfg Configuration) probeconfig.ProbeConfigPayload {
 	payload := probeconfig.ProbeConfigPayload{
 		Gse: probeconfig.GseConfig{
 			Endpoint:        cfg.ProbeGse.Endpoint,
@@ -100,15 +119,14 @@ func GenProbeConfig(ctx context.Context, db *hamysql.GormDB, bkCloudID int, ip s
 			ConnTimeout:     cfg.ProbeGse.ConnTimeout,
 			LocalSocketPort: cfg.ProbeGse.LocalSocketPort,
 		},
-		Metadata: items,
+		Metadata: []probeconfig.ProbeMetadataItem{},
 	}
 
 	payload.Health = &probeconfig.ProbeHealthConfig{
 		DiskWriteDirs: cfg.ProbeHealth.DiskWriteDirs,
 	}
 	applyAllHarvesterPayload(&payload, cfg)
-	fillInstanceCredentials(ctx, bkCloudID, payload.Metadata)
-	return marshalProbeConfigPayload(payload)
+	return payload
 }
 
 func applyAllHarvesterPayload(payload *probeconfig.ProbeConfigPayload, cfg Configuration) {

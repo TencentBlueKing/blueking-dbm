@@ -449,6 +449,39 @@ else:
     raise SystemExit("FAIL no sync round after switching to NO_DATA")
 PY
 
+python3 - "$CFG" <<'PY'
+import json, sys, time, urllib.request
+from pathlib import Path
+
+req = urllib.request.Request(
+    "http://127.0.0.1:18090/admin/mode",
+    data=json.dumps({"mode": "no_data_empty"}).encode(),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(req) as resp:
+    body = json.load(resp)
+if body.get("mode") != "no_data_empty":
+    raise SystemExit(f"FAIL set no_data_empty mode, got: {body}")
+
+path = Path(sys.argv[1])
+before_text = path.read_text()
+before_calls = json.load(urllib.request.urlopen("http://127.0.0.1:18090/stats")).get(
+    "get_probe_config", 0
+)
+deadline = time.time() + 25
+while time.time() < deadline:
+    stats = json.load(urllib.request.urlopen("http://127.0.0.1:18090/stats"))
+    if stats.get("get_probe_config", 0) > before_calls:
+        if path.read_text() != before_text:
+            raise SystemExit("FAIL empty NO_DATA rewrote the config file")
+        print("PASS empty NO_DATA kept the current config")
+        break
+    time.sleep(0.5)
+else:
+    raise SystemExit("FAIL no sync round after switching to no_data_empty")
+PY
+
 if ! kill -0 "$(cat "$PIDF")" 2>/dev/null; then
   echo "FAIL probe died during periodic sync" | tee -a "$RESULT"
   tail -n 40 "$ROOT/logs/probe.log" | tee -a "$RESULT" || true
