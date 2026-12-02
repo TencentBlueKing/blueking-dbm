@@ -68,24 +68,30 @@ class GetFileList(object):
 
     @staticmethod
     def get_mysql_surrounding_apps_package(
-        is_install_backup: bool = True, is_install_monitor: bool = True, db_backup_pkg_type: MediumEnum = None
+        is_install_backup: bool = True,
+        is_install_monitor: bool = True,
+        is_install_toolkit: bool = True,
+        db_backup_pkg_type: MediumEnum = None,
     ):
         """
         mysql的备份介质包和数据校验介质包，提供切换后重建用的
         @param is_install_backup 是否要下发备份程序的介质包
         @param is_install_monitor 是否要下发监控程序的介质包
+        @param is_install_toolkit 是否要下发dba-toolkit的介质包
         @param db_backup_pkg_type 下发备份程序的介质包类型
         """
         checksum_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLChecksum)
         rotate_binlog = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLRotateBinlog)
         mysql_crond_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLCrond)
-        dba_toolkit_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLToolKit)
         pkg_list = [
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{checksum_pkg.path}",
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{rotate_binlog.path}",
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{mysql_crond_pkg.path}",
-            f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{dba_toolkit_pkg.path}",
         ]
+        if is_install_toolkit:
+            # 下发dba-toolkit的介质包
+            dba_toolkit_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLToolKit)
+            pkg_list.append(f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{dba_toolkit_pkg.path}")
         if is_install_monitor:
             # 下发监控程序的介质包
             mysql_monitor_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLMonitor)

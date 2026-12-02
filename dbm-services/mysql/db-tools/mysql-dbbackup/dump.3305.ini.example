@@ -30,7 +30,6 @@ IsFullBackup    =   auto
 
 [PhysicalBackup]
 Threads =       2
-Throttle        =       200
 LockDDL         =       false
 DefaultsFile    =       /etc/my.cnf
 DisableSlaveMultiThread =       true

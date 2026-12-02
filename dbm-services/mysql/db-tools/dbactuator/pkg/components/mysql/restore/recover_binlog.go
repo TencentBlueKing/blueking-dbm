@@ -145,12 +145,12 @@ func (r *RecoverBinlog) initBinlogSplitter() {
 	}
 	toolset, err := tools.NewToolSetWithPick(tools.ToolBinlogSplitter)
 	if err != nil {
-		logger.Warn("binlogsplitter is not available, import binlog without it: %s", err.Error())
+		logger.Info("binlogsplitter is not available, import binlog without it: %s", err.Error())
 		return
 	}
 	_ = r.ToolSet.Set(tools.ToolBinlogSplitter, toolset.MustGet(tools.ToolBinlogSplitter))
 	r.useBinlogSplitter = true
-	logger.Info("use binlogsplitter to split big transaction when import binlog")
+	logger.Warn("use binlogsplitter to split big transaction when import binlog")
 }
 
 // splitterCli mysqlbinlog 与 mysql 客户端之间的管道命令，没有启用 binlogsplitter 时返回空串
