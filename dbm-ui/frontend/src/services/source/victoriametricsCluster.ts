@@ -117,7 +117,7 @@ export function exportVictoriametricsClusterClusterToExcel(params: { cluster_ids
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportVictoriametricsClusterInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportVictoriametricsClusterInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 

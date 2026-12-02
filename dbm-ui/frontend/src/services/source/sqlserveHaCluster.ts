@@ -85,7 +85,7 @@ export function exportSqlServerHaClusterToExcel(params: { bk_host_ids?: number[]
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportSqlServerHaInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportSqlServerHaInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 

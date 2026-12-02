@@ -66,7 +66,7 @@ export function exportOracleHaClusterToExcel(params: { bk_host_ids?: number[] })
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportOracleHaInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportOracleHaInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 

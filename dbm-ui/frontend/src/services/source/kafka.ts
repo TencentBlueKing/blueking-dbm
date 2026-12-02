@@ -144,7 +144,7 @@ export function exportKafkaClusterToExcel(params: { cluster_ids?: number[] }) {
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportKafkaInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportKafkaInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 
