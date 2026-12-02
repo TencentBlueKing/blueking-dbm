@@ -8,21 +8,25 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from fnmatch import fnmatchcase
 
 from django.utils.translation import gettext as _
 
 from backend.components import DRSApi
+from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
 from backend.flow.consts import SYSTEM_DBS
 from backend.flow.engine.validate.mysql_base_validate import MysqlBaseValidator, validator_log_format
+from backend.flow.utils.mysql.dts.constants import FullLoadEngine
 from backend.flow.utils.mysql.dts.migrate_helper import (
     effective_backup_locale,
     resolve_cluster_master_endpoint,
     resolve_dump_endpoint,
 )
 from backend.flow.utils.mysql.dts.migrate_plan import build_migrate_plan, build_migrate_plans
+from backend.flow.utils.mysql.dts.schema_file import parse_schema_tables
 from backend.flow.utils.mysql.dts.sync_scope_exist import scope_to_exist_query
 from backend.flow.utils.mysql.mysql_bk_config import get_cluster_config, get_engine_from_bk_mysql_config
 
@@ -30,6 +34,8 @@ logger = logging.getLogger("root")
 
 _COLLATION_SHOW_LIMIT = 10
 _NON_TABLE_LIMIT = 11
+# 覆盖范围差异消息里最多展示的库数，避免差异消息过长
+_SCHEMA_FILE_DIFF_LIMIT = 10
 
 
 class ClusterSqlError(Exception):
@@ -148,6 +154,80 @@ def expand_source_scope(cluster_id: int, sync_scope, bk_biz_id: int) -> tuple[li
     if databases and query.need_check_tables:
         tables = remote_handler.show_table_with_pattern(cluster_id, databases, query.tables, query.ignore_tables)
     return databases, tables
+
+
+def _scope_table_entries(items) -> list[tuple[str, str]]:
+    """把 do_tables/ignore_tables 项规整为 (schema_pattern, table_pattern)。"""
+    entries = []
+    for item in items or []:
+        if isinstance(item, dict):
+            entries.append((item.get("schema") or "*", item.get("table") or item.get("tablename") or "*"))
+    return entries
+
+
+def _scope_entry_match(db: str, table: str, entries: list[tuple[str, str]]) -> bool:
+    """按单据四列通配判断 db.table 是否命中；% 任意长度、? 单字符、整段 * 全部。"""
+    for schema_pattern, table_pattern in entries:
+        schema_fn = schema_pattern.replace("%", "*")
+        table_fn = table_pattern.replace("%", "*")
+        if fnmatchcase(db, schema_fn) and fnmatchcase(table, table_fn):
+            return True
+    return False
+
+
+def expand_scope_tables(cluster_id: int, sync_scope, bk_biz_id: int) -> dict[str, list[str]]:
+    """把同步范围展开为 {db: [table, ...]}（源端现存基表，按四列通配过滤），供覆盖范围比对。"""
+    databases, _ = expand_source_scope(cluster_id, sync_scope, bk_biz_id)
+    if not databases:
+        return {}
+    sql = "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_TYPE='BASE TABLE' AND {}".format(
+        _schema_scope_sql("TABLE_SCHEMA", databases)
+    )
+    rows = rpc_cluster_sql(cluster_id, bk_biz_id, sql)
+    include_entries = _scope_table_entries(sync_scope.do_tables) or [("*", "*")]
+    ignore_entries = _scope_table_entries(sync_scope.ignore_tables)
+    tables: dict[str, list[str]] = {}
+    for row in rows:
+        db, table = row.get("TABLE_SCHEMA"), row.get("TABLE_NAME")
+        if not db or not table:
+            continue
+        if not _scope_entry_match(db, table, include_entries):
+            continue
+        if _scope_entry_match(db, table, ignore_entries):
+            continue
+        tables.setdefault(db, []).append(table)
+    return tables
+
+
+def _format_scope_diff(diff: dict[str, list[str]]) -> str:
+    """格式化库表差异，最多展示 _SCHEMA_FILE_DIFF_LIMIT 个库。"""
+    head_items = list(diff.items())[:_SCHEMA_FILE_DIFF_LIMIT]
+    parts = ["{}.{}({})".format(db, ",".join(tables[:5]), len(tables)) for db, tables in head_items]
+    if len(diff) > _SCHEMA_FILE_DIFF_LIMIT:
+        parts.append("...")
+    return "; ".join(parts)
+
+
+def _diff_scope_tables(expected: dict, got: dict) -> str:
+    """比对文件覆盖库表与同步范围展开结果，返回差异消息；一致返回空串。"""
+    missing = {}
+    for db, tables in expected.items():
+        diff = sorted(set(tables) - set(got.get(db, [])))
+        if diff:
+            missing[db] = diff
+    extra = {}
+    for db, tables in got.items():
+        diff = sorted(set(tables) - set(expected.get(db, set())))
+        if diff:
+            extra[db] = diff
+    if not missing and not extra:
+        return ""
+    parts = []
+    if missing:
+        parts.append(_("文件缺失: {}").format(_format_scope_diff(missing)))
+    if extra:
+        parts.append(_("文件多余: {}").format(_format_scope_diff(extra)))
+    return _("表结构文件与同步范围不一致（{}）").format("；".join(parts))
 
 
 def _source_collation_sql(databases: list[str], tables: list[str] | None) -> str:
@@ -479,6 +559,80 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
                 errors.append(self._row_error(index, message))
         return errors
 
+    def _schema_file_errors(self, plans, clusters: dict) -> list:
+        """schema_file_path 预建表模式校验：同目标拦截/引擎/改名/目标类型/文件可读/覆盖范围。"""
+        errors = []
+        bk_biz_id = int(self.data.get("bk_biz_id") or 0)
+        file_rows = []
+        for index, plan in enumerate(plans):
+            for spec in plan.task_specs:
+                config = getattr(spec, "dts_task_config", None)
+                schema_file_path = getattr(config, "schema_file_path", "") if config else ""
+                if schema_file_path:
+                    file_rows.append((index, spec, schema_file_path))
+        # 多行预建表指向同一目标集群时，并行 import-sql-file 会在同一 ctl 撞「表已存在」，直接拦截
+        blocked_indexes = self._same_target_precreate_errors(file_rows, errors)
+        for index, spec, schema_file_path in file_rows:
+            if index in blocked_indexes:
+                continue
+            errors.extend(self._schema_file_task_errors(index, spec, schema_file_path, clusters, bk_biz_id))
+        return errors
+
+    def _same_target_precreate_errors(self, file_rows: list, errors: list) -> set:
+        """对同目标集群的多行预建表追加行错误，返回被拦截的行号集合。"""
+        target_indexes: dict[int, list[int]] = {}
+        for index, spec, _path in file_rows:
+            target_indexes.setdefault(spec.target_cluster_id, []).append(index)
+        blocked = set()
+        for target_cluster_id, indexes in target_indexes.items():
+            if len(indexes) < 2:
+                continue
+            for index in indexes:
+                errors.append(
+                    self._row_error(
+                        index,
+                        _("多行预建表指向同一目标集群 {}，并行建表会冲突，请拆分为多张单据").format(target_cluster_id),
+                    )
+                )
+                blocked.add(index)
+        return blocked
+
+    def _schema_file_task_errors(
+        self, index: int, spec, schema_file_path: str, clusters: dict, bk_biz_id: int
+    ) -> list:
+        config = spec.dts_task_config
+        if config.full_load_engine == FullLoadEngine.MYLOADER.value:
+            return [self._row_error(index, _("schema_file_path 预建表仅支持 builtin 全量引擎，myloader 会从逻辑全备恢复原始表结构"))]
+        if any(source.sync_scope.table_routes for source in spec.sources):
+            return [self._row_error(index, _("schema_file_path 预建表不支持改名场景（存在 table_routes）"))]
+        target_cluster = clusters.get(spec.target_cluster_id)
+        if target_cluster is None:
+            # 目标集群缺失由其他校验项报告，这里不重复报错
+            return []
+        if target_cluster.cluster_type != ClusterType.TenDBCluster:
+            return [
+                self._row_error(
+                    index,
+                    _("schema_file_path 预建表仅支持目标集群为 TenDBCluster，实际为 {}").format(target_cluster.cluster_type),
+                )
+            ]
+        # 解析异常在单据参数装配期收敛为行错误，不能让未捕获异常直接 500
+        try:
+            file_tables = parse_schema_tables(schema_file_path)
+        except Exception as exc:
+            logger.exception(_("解析表结构文件 {} 失败").format(schema_file_path))
+            return [self._row_error(index, _("表结构文件 {} 读取或解析失败: {}").format(schema_file_path, exc))]
+        try:
+            expected_tables: dict[str, set[str]] = {}
+            for source in spec.sources:
+                for db, tables in expand_scope_tables(source.cluster_id, source.sync_scope, bk_biz_id).items():
+                    expected_tables.setdefault(db, set()).update(tables)
+        except Exception as exc:
+            logger.exception(_("展开集群同步范围失败"))
+            return [self._row_error(index, _("展开同步范围失败: {}").format(exc))]
+        message = _diff_scope_tables(expected_tables, file_tables)
+        return [self._row_error(index, message)] if message else []
+
     def __call__(self):
         plans = _plans_from_details(self.data)
         clusters = _load_clusters(_collect_cluster_ids(plans))
@@ -488,4 +642,5 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
         if self.data.get("check_non_table_object", True):
             errors.extend(self._non_table_errors(plans, clusters))
         errors.extend(self._backup_locale_errors(plans, clusters))
+        errors.extend(self._schema_file_errors(plans, clusters))
         return errors or None

@@ -17,6 +17,9 @@ from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_catchup_cutover_subflo
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_myloader_import_subflow import (
     mysql_dts_myloader_import_subflow,
 )
+from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_precreate_schema_subflow import (
+    mysql_dts_precreate_schema_subflow,
+)
 from backend.flow.plugins.components.collections.mysql.dts.migrate.create_task import MysqlDtsCreateTaskComponent
 from backend.flow.plugins.components.collections.mysql.dts.migrate.poll_full_load import MysqlDtsPollFullLoadComponent
 from backend.flow.plugins.components.collections.mysql.dts.migrate.register_source import (
@@ -111,6 +114,19 @@ def mysql_dts_migrate_task_subflow(
             ).build_sub_process(sub_name=_("myloader 全量导入并建启任务"))
         )
     else:
+        # 传入表结构文件时，先在目标集群预建表，再创建并启动 DTS 任务；
+        # 预建表失败时 task 尚未创建，重试不撞同名 task
+        if task_spec.dts_task_config.schema_file_path:
+            sub.add_sub_pipeline(
+                sub_flow=mysql_dts_precreate_schema_subflow(
+                    root_id=root_id,
+                    bk_biz_id=bk_biz_id,
+                    ticket_id=ticket_id,
+                    task_spec=task_spec,
+                    migrate_plan=migrate_plan,
+                    creator=creator,
+                ).build_sub_process(sub_name=_("预建表结构"))
+            )
         sub.add_act(
             act_name=_("创建 DTS 任务"),
             act_component_code=MysqlDtsCreateTaskComponent.code,

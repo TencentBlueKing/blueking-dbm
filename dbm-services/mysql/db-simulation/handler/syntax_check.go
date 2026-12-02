@@ -72,6 +72,7 @@ func (s *SyntaxHandler) RegisterRouter(engine *gin.Engine) {
 		r.POST("/parse/sql/statement", s.ParseSQLTables)
 		r.POST("/parse/file/statement", s.ParseSQLFileStatement)
 		r.POST("/parse/file/queries", s.ParseFileQueries)
+		r.POST("/parse/file/schema/tables", s.ParseFileSchemaTables)
 		r.POST("/parse/set/dumpall", s.SetDumpAll)
 	}
 }
@@ -680,4 +681,31 @@ func (s *SyntaxHandler) ParseSQLRelationDb(r *gin.Context) {
 		"dump_all":   dumpAll,
 		"timestamp":  time.Now().Unix(),
 	})
+}
+
+// ParseFileSchemaTables 解析制品库表结构文件（mysqldump 产物）：按库聚合 CREATE TABLE 清单及数量
+func (s *SyntaxHandler) ParseFileSchemaTables(r *gin.Context) {
+	var param CheckFileParam
+	if err := s.Prepare(r, &param); err != nil {
+		logger.Error("ShouldBind failed %s", err)
+		return
+	}
+	p := &syntax.TmysqlParseFile{
+		TmysqlParse: syntax.TmysqlParse{
+			TmysqlParseBinPath: tmysqlParserBin,
+			BaseWorkdir:        workdir,
+		},
+		Param: syntax.CheckSQLFileParam{
+			BkRepoBasePath: param.Path,
+			FileNames:      param.Files,
+			ClusterInfo:    param.ClusterInfo,
+		},
+	}
+	defer p.DelTempDir()
+	result, err := p.ParseSchemaDbTables("")
+	if err != nil {
+		s.SendResponse(r, err, nil)
+		return
+	}
+	s.SendResponse(r, nil, result)
 }

@@ -27,6 +27,7 @@ from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.flow import M
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_cluster_apply import MysqlDtsClusterApplyFlow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_cluster_destroy import MysqlDtsClusterDestroyFlow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_cluster_reinstall import MysqlDtsClusterReinstallFlow
+from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema import MysqlDtsExportSchemaFlow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_ha_to_cluster_migrate import MysqlHaToClusterMigrateFlow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_rename_migrate import MysqlRenameMigrateFlow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_to_mysql_migrate import MysqlToMysqlMigrateFlow
@@ -898,6 +899,11 @@ class MySQLController(BaseController):
     @validates_with(MysqlDtsMigrateFlowValidator)
     def mysql_ha_to_cluster_migrate_scene(self):
         flow = MysqlHaToClusterMigrateFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.run_flow()
+
+    def mysql_dts_export_schema_scene(self):
+        # 导出表结构：前端直接触发，独立 flow 不与迁移流程串联
+        flow = MysqlDtsExportSchemaFlow(root_id=self.root_id, data=self.ticket_data)
         flow.run_flow()
 
     @revoke_with(MysqlDtsMigrateRevokeFlow)

@@ -59,6 +59,8 @@ type DumpSchemaParam struct {
 	ExecuteObjects      []ExecuteSQLFileObj `json:"execute_objects"`
 	JustDumpSpecialTbls bool                `json:"just_dump_special_tbls"`
 	SpecialTbls         []SpecialTblInfo    `json:"special_tbls"`
+	// ForDtsExport 为 true 时按 DTS 导出表结构场景导出：产物只含表 DDL，不带 DROP TABLE / routine / event
+	ForDtsExport bool `json:"for_dts_export"`
 	UploadBkRepoParam
 }
 
@@ -116,7 +118,7 @@ func (c *SemanticDumpSchemaComp) cleanHistorySchemaFile() {
 	}
 	cleanCmd := fmt.Sprintf(`find %s -name "*%s.sql*" -type f -mtime +3 -delete `, c.Params.BackupDir,
 		c.Params.BackupFileNameSuffix)
-	logger.Info("delete before 7 days dump schema file")
+	logger.Info("delete dump schema files older than 3 days")
 	logger.Info("will execute: %s", cleanCmd)
 	out, err := osutil.StandardShellCommand(false, cleanCmd)
 	if err != nil {
@@ -282,6 +284,12 @@ func (c *SemanticDumpSchemaComp) DumpSchema() (err error) {
 		DumpEvent:     true,
 		Quick:         true,
 		GtidPurgedOff: c.gtidPurgedOff,
+	}
+	if c.Params.ForDtsExport {
+		// DTS 导出表结构场景：产物给前端编辑并在目标端预建表，只保留纯 CREATE TABLE
+		dumpOption.AddDropTable = false
+		dumpOption.DumpRoutine = false
+		dumpOption.DumpEvent = false
 	}
 	if c.isSpider {
 		dumpOption.GtidPurgedOff = true
