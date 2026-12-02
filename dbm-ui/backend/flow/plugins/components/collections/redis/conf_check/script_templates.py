@@ -429,3 +429,126 @@ def build_storage_conf_check_snippet(
         .replace("__DBM_SCC_TIMEOUT__", str(STORAGE_CONF_CMD_TIMEOUT))
     )
     return funcs + "\n" + calls + "\n"
+
+
+DBMON_CONF_DEFAULT_PATH = "/home/mysql/bk-dbmon/dbmon-config.yaml"
+DBMON_CONF_DEFAULT_PORT = 6677
+
+# Bash helpers for the dbmon_conf checker (bash 3.2 compatible, no python/yq on host).
+# Reads dbmon-config.yaml at most once per host, strips monitor token lines before
+# gzip+base64 encoding so credentials never enter BK-Job logs, and probes bk-dbmon
+# process liveness + start timestamp alongside config file mtime.
+_DBMON_CONF_FUNCS = r"""
+__DBM_DCC_CONF_PATH=__DBM_DCC_CONF_PATH_VALUE__
+__DBM_DCC_PS_BIN=__DBM_DCC_PS_BIN_VALUE__
+__DBM_DCC_DONE=0
+__DBM_DCC_PROC_ALIVE=0
+__DBM_DCC_PROC_START_TS=0
+
+__dbm_dcc_b64() {
+    gzip -c 2>/dev/null | base64 2>/dev/null | tr -d '\n\r'
+}
+
+__dbm_dcc_json_path() {
+    case "$1" in
+        *[!A-Za-z0-9_./-]*) printf 'unsafe_path' ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+__dbm_dcc_mtime() {
+    local ts=""
+    ts=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || true)
+    case "$ts" in
+        ''|*[!0-9]*) printf '0' ;;
+        *) printf '%s' "$ts" ;;
+    esac
+}
+
+__dbm_dcc_strip_tokens() {
+    awk 'BEGIN { skip = -1 }
+    {
+        raw = $0; sub(/\r$/, "", raw)
+        if (skip >= 0) {
+            if (raw ~ /^[ \t]*$/) next
+            match(raw, /^[ \t]*/); ind = RLENGTH
+            if (ind > skip) next
+            skip = -1
+        }
+        if (raw ~ /^[ \t]*#/) {
+            if (tolower(raw) ~ /bkmonitor_(event_|metirc_|metric_)?token/) next
+            print raw; next
+        }
+        match(raw, /^[ \t]*(-[ \t]+)?/); kind = RLENGTH
+        k = substr(raw, kind + 1)
+        if (index(k, ":") > 0) {
+            sub(/[ \t]*:.*$/, "", k); sub(/^["\047]/, "", k); sub(/["\047]$/, "", k)
+            k = tolower(k)
+            if (k == "bkmonitor_event_token" || k == "bkmonitor_metirc_token") { skip = kind; next }
+            if (k == "bkmonitor_metric_token" || k == "bkmonitor_token") { skip = kind; next }
+        }
+        if (tolower(raw) ~ /bkmonitor_(event_|metirc_|metric_)?token["\047]?[ \t]*:/) next
+        print raw
+    }'
+}
+
+__dbm_dcc_probe_proc() {
+    __DBM_DCC_PROC_ALIVE=0
+    __DBM_DCC_PROC_START_TS=0
+    local ps_bin="${__DBM_DCC_PS_BIN:-ps}" pid="" ts="" etimes="" now=""
+    [ -n "$ps_bin" ] || ps_bin="ps"
+    pid=$("$ps_bin" aux 2>/dev/null | awk '/bk-dbmon/ && /--config/ && !/dbactuator/ && !/awk/ {print $2; exit}')
+    case "$pid" in
+        ''|*[!0-9]*) return ;;
+    esac
+    __DBM_DCC_PROC_ALIVE=1
+    [ -d "/proc/$pid" ] && ts=$(stat -c %Y "/proc/$pid" 2>/dev/null || true)
+    case "$ts" in
+        ''|*[!0-9]*|0)
+            etimes=$("$ps_bin" -p "$pid" -o etimes= 2>/dev/null | tr -d '[:space:]' || true)
+            now=$(date +%s 2>/dev/null || true)
+            case "$etimes:$now" in
+                ''|:*|*:|*[!0-9:]*) ts="0" ;;
+                *) [ "$now" -ge "$etimes" ] 2>/dev/null && ts=$((now - etimes)) || ts="0" ;;
+            esac
+            ;;
+    esac
+    case "$ts" in ''|*[!0-9]*) ts="0" ;; esac
+    __DBM_DCC_PROC_START_TS="$ts"
+}
+
+__dbm_dcc_collect() {
+    [ "$__DBM_DCC_DONE" -eq 1 ] && return
+    __DBM_DCC_DONE=1
+    local port="$1" conf="${DBM_DBMON_CONF_PATH:-$__DBM_DCC_CONF_PATH}"
+    local conf_b64="" conf_err="" conf_mtime="0"
+    if [ ! -e "$conf" ] || [ ! -f "$conf" ]; then
+        conf_err="conf_not_found"
+    elif [ ! -r "$conf" ]; then
+        conf_err="conf_unreadable"
+    else
+        conf_mtime=$(__dbm_dcc_mtime "$conf")
+        conf_b64=$(__dbm_dcc_strip_tokens < "$conf" | __dbm_dcc_b64)
+        [ -z "$conf_b64" ] && [ -s "$conf" ] && conf_err="encode_failed"
+    fi
+    __dbm_dcc_probe_proc
+    local fmt='<CONFCHK checker="dbmon_conf" port="%s">{"conf_path":"%s","conf":"%s",'
+    fmt="$fmt"'"conf_err":"%s","proc_alive":%s,"proc_start_ts":%s,"conf_mtime":%s}</CONFCHK>\n'
+    printf "$fmt" \
+        "$port" "$(__dbm_dcc_json_path "$conf")" "$conf_b64" "$conf_err" \
+        "$__DBM_DCC_PROC_ALIVE" "$__DBM_DCC_PROC_START_TS" "$conf_mtime"
+}
+"""
+
+
+def build_dbmon_conf_check_snippet(
+    conf_path: str = DBMON_CONF_DEFAULT_PATH,
+    port: int = DBMON_CONF_DEFAULT_PORT,
+    ps_bin: str = "",
+) -> str:
+    """Build the dbmon_conf on-host snippet (single-read, token-stripped, bash 3.2 compatible)."""
+    port_str = str(int(port)) if str(port).isdigit() else str(DBMON_CONF_DEFAULT_PORT)
+    funcs = _DBMON_CONF_FUNCS.replace("__DBM_DCC_CONF_PATH_VALUE__", shlex.quote(conf_path)).replace(
+        "__DBM_DCC_PS_BIN_VALUE__", shlex.quote(ps_bin)
+    )
+    return funcs + '\n__dbm_dcc_collect "{}"\n'.format(port_str)
