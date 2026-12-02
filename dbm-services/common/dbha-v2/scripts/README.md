@@ -256,7 +256,7 @@ cd /usr/local/dbha-v2 && ./bin/dbha-probe health -j
 ```
 
 - `/usr/local/dbha-v2`：须与 `deploy.sh -t` 安装目录一致（`PROBE_INSTALL_DIR`）。
-- `./bin/dbha-probe`：与 `start-probe.sh` 使用的二进制路径一致。
+- `./bin/dbha-probe`：与 `start-probe.sh` 使用的二进制路径一致；若二进制直接放在安装根目录，也允许 `./dbha-probe`。
 - `health -j`：输出 JSON，供 analysis 解析 probe 进程状态。
 
 配置途径：
