@@ -119,6 +119,22 @@ func RenderLocal(
 	return rendered, nil
 }
 
+// RenderKeepEndpoints renders a defaults-only payload while keeping the endpoints of kept, the
+// harvester section of the current file. spec contributes its GSE, health and interval
+// overlays; its groups are ignored, callers with groups use RenderLocal instead.
+func RenderKeepEndpoints(
+	payload probeconfig.ProbeConfigPayload, spec config.LocalMetadataSpec, kept config.HarvesterConfig,
+	opts ...config.GenOption,
+) (string, error) {
+	spec.Groups = nil
+	config.OverridePayloadWithLocal(&payload, spec)
+	rendered, err := config.GenProbeYAMLKeepEndpoints(payload, spec, kept, opts...)
+	if err != nil {
+		return "", fmt.Errorf("generate probe config: %w", err)
+	}
+	return rendered, nil
+}
+
 func fetchPayload(ctx context.Context, endpoints []string, req *proto.ProbeConfigRequest) (string, error) {
 	var lastErr error
 	for _, endpoint := range endpoints {
