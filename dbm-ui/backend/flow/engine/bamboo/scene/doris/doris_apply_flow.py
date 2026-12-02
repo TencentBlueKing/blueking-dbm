@@ -67,10 +67,12 @@ class DorisApplyFlow(DorisBaseFlow):
         """
         super().__init__(root_id, data)
         self.cluster_alias = data.get("cluster_alias")
+        self.tags = data.get("tags", [])
 
     def __get_flow_data(self) -> dict:
         flow_data = self.get_flow_base_data()
         flow_data["cluster_alias"] = self.cluster_alias
+        flow_data["tags"] = self.tags
         flow_data["nodes"] = self.nodes
 
         # 重置root admin 密码，与界面默认用户 密码不同
