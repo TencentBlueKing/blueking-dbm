@@ -17,6 +17,7 @@ from backend.db_meta import request_validator
 from backend.db_meta.api import common
 from backend.db_meta.enums import ClusterEntryType, ClusterPhase, ClusterStatus, ClusterType, InstanceRole
 from backend.db_meta.models import Cluster, ClusterEntry, StorageInstance
+from backend.db_services.dbbase.cluster.tags import add_cluster_tag_keys
 from backend.flow.utils.doris.doris_module_operate import DorisCCTopoOperator
 
 logger = logging.getLogger("root")
@@ -34,6 +35,7 @@ def create(
     creator: str = "",
     major_version: str = "",
     region: str = "",
+    tags: Optional[List] = None,
 ):
     """
     创建 Doris 集群
@@ -58,6 +60,9 @@ def create(
         bk_cloud_id=bk_cloud_id,
         region=region,
     )
+
+    # 绑定集群标签
+    add_cluster_tag_keys(bk_biz_id=bk_biz_id, cluster_ids=[cluster.id], tags=tags or [])
 
     cluster_entry = ClusterEntry.objects.create(
         cluster=cluster, cluster_entry_type=ClusterEntryType.DNS, entry=immute_domain, creator=creator
