@@ -84,11 +84,11 @@ dbha-probe gen-config \
 
 满足第三种情况时，如果 `localMetadataFile` 指向的旁路文件不存在，而本次命令又没有定义实例组，命令报错 `local metadata file missing, file: %s`。
 
-满足第二种情况但旁路文件中没有实例组时，非空的 `--gse-*` 和 `--health-disk-write-dirs` 会覆盖 Admin 下发的对应配置；非空的 `--harvest-interval` 和 `--harvest-timeout` 会写入旁路文件，但只在存在本地实例组时才写入 `probe.yaml`。
+满足第二种情况但旁路文件中没有实例组时，非空的 `--gse-*` 和 `--health-disk-write-dirs` 会覆盖 Admin 下发的对应配置；非空的 `--harvest-interval` 和 `--harvest-timeout` 会写入旁路文件，但只在存在本地实例组时才写入 `probe.yaml`。Admin 返回本机无数据而保留已有实例时例外，两者同样写入 `probe.yaml`（见 7.2 节）。
 
 Admin 模式每次都必须传 `--admin-endpoints`，不会沿用已有文件中的地址。本地模式下 `--admin-endpoints` 按以下三种情况处理：
 
-- **传入有效地址**：先请求 Admin，再把本地配置覆盖到返回结果上；请求失败或返回本机无数据时自动回退到离线生成（见第 7 节）。Admin 不可达时，要等 `--timeout`（默认 30s）超时后才回退。传入的地址始终写入 `admin.endpoints`。「先请求 Admin」只是数据源顺序，不会让 Admin 下发的值覆盖本地实例组和密码（见 5.2 节）。
+- **传入有效地址**：先请求 Admin，再把本地配置覆盖到返回结果上；请求失败时自动回退到离线生成（见 7.1 节），返回本机无数据时按 7.2 节处理。Admin 不可达时，要等 `--timeout`（默认 30s）超时后才回退。传入的地址始终写入 `admin.endpoints`。「先请求 Admin」只是数据源顺序，不会让 Admin 下发的值覆盖本地实例组和密码（见 5.2 节）。
 - **传入非空但无有效地址**（如 `'; ;;'`）：在参数校验阶段直接报错 `admin-endpoints has no valid address`，不发起网络请求，也不读写文件。
 - **未传**：沿用已有文件中的 `admin.endpoints`，按上面"传入有效地址"的方式处理。已有文件中没有地址时，直接离线生成。
 - **传空串**（`--admin-endpoints ''`）：直接离线生成，并清空文件中的 `admin.endpoints`（见 4.9 节）。
@@ -99,7 +99,7 @@ Admin 模式每次都必须传 `--admin-endpoints`，不会沿用已有文件中
 
 ![gen-config 执行流程](../assets/diagrams/flow-gen-config.svg)
 
-> 图例：本图只使用中性色，颜色没有成功、失败或告警的含义。中间一列是写文件的主路径，两侧是提前退出、只打印和清除分支。右侧虚线框是取得配置数据的子流程，离线生成见第 7 节。
+> 图例：本图只使用中性色，颜色没有成功、失败或告警的含义。中间一列是写文件的主路径，两侧是提前退出、只打印和清除分支。右侧虚线框是取得配置数据的子流程，离线生成见 7.1 节。
 
 ## 4. 常见场景
 
@@ -154,7 +154,7 @@ dbha-probe gen-config \
 
 `admin endpoints updated, previous: 127.0.0.1:19001, current: 127.0.0.1:19001;127.0.0.1:19002`
 
-执行后 `admin.endpoints` 变为两项。拉取时按书写顺序逐个尝试，第一个返回有效配置的地址生效。前面的地址连不上，或返回无数据以外的错误时，继续尝试后面的地址；某个地址明确返回本机无数据时，停止尝试后面的地址，Admin 模式下命令直接失败。
+执行后 `admin.endpoints` 变为两项。拉取时按书写顺序逐个尝试，第一个返回有效配置的地址生效。前面的地址连不上，或返回无数据以外的错误时，继续尝试后面的地址；某个地址明确返回本机无数据时，停止尝试后面的地址，按 7.2 节处理。
 
 **写完后热加载。** 在上述任一写文件命令后加 `--reload`，写完文件后会通知运行中的 probe 重新加载。`--reload` 必须与 `-o` 同用。probe 未运行且没有有效 pid 文件时输出如下，退出码为 1，但配置文件已经写入：
 
@@ -490,11 +490,11 @@ MySQL 类集群（如 `tendbha`、`tendbcluster`）的实例组必须指定用�
 
 | 配置部分 | 生效来源与优先级 |
 | --- | --- |
-| `harvester.*.endpoints` 实例清单（IP、端口、集群/机器类型、角色、接入层） | 旁路文件中存在 `groups` 时，由本地实例组**整体替换**，Admin 返回的实例清单全部丢弃；旁路文件中没有 `groups` 时，在线拉取使用 Admin 返回的实例清单，离线生成报错 |
+| `harvester.*.endpoints` 实例清单（IP、端口、集群/机器类型、角色、接入层） | 旁路文件中存在 `groups` 时，由本地实例组**整体替换**，Admin 返回的实例清单全部丢弃；旁路文件中没有 `groups` 时，在线拉取使用 Admin 返回的实例清单，Admin 返回本机无数据时保留已有实例（见 7.2 节），离线生成报错 |
 | endpoint 账号密码（数据端口、Spider 管理端口） | 旁路文件中存在 `groups` 时取本地实例组的值，未指定或传空串均按空处理，不从 Admin 补齐；旁路文件中没有 `groups` 时随 Admin 实例清单下发 |
 | mysql-proxy 管理端口 endpoint 账号密码 | 实例组指定了 `admin_user` 时取本地的 `admin_user`、`admin_passwd`；未指定 `admin_user` 时清空 endpoint 账号，回退使用 `harvester.mysqlProxyAdmin` 的块级账号 |
-| `harvester.*` 块级账号 | 取自 Admin 下发配置（离线生成时沿用已有 `probe.yaml`）；Admin 未下发对应采集块时由本地补空块，保证本地 endpoint 能正常渲染输出 |
-| `harvester.*` 的 `interval`、`timeout` | 仅在存在本地实例组时写入 `probe.yaml`：本地非空值覆盖 Admin；本地为空时沿用 Admin（离线沿用已有 `probe.yaml`）；两处都为空时取默认值 `10s`、`5s` |
+| `harvester.*` 块级账号 | 取自 Admin 下发配置（离线生成时沿用已有 `probe.yaml`）；Admin 未下发对应采集块时由本地补空块，保证本地 endpoint 能正常渲染输出；Admin 返回本机无数据而保留已有实例时，缺少的采集块沿用已有 `probe.yaml` 中的账号和间隔（见 7.2 节） |
+| `harvester.*` 的 `interval`、`timeout` | 仅在存在本地实例组，或 Admin 返回本机无数据而保留已有实例时写入 `probe.yaml`：本地非空值覆盖 Admin；本地为空时沿用 Admin（离线沿用已有 `probe.yaml`）；两处都为空时取默认值 `10s`、`5s` |
 | `reporter` 的 GSE 配置、`health.diskWriteDirs` | 本地非空值逐项覆盖 Admin；本地未传或传空时沿用 Admin（离线沿用已有 `probe.yaml`） |
 | `cloud_id`（`admin.bkCloudID`、`reporter.bkCloudID`、组内 `bkCloudID`） | 冲突时直接报错，不会静默二选一（规则见 5.7 节） |
 | 本机字段（`admin`、`clearPorts`、`pausePorts`、`pidFile`、`log`、`client`、`collect`、`version`、`serviceID`、`localMetadataFile`） | Admin 不下发这些字段，始终以已有 `probe.yaml` 和本次命令行参数为准；本地模式未传 `--admin-endpoints` 时，`admin.endpoints` 沿用已有文件；`clearPorts` 在 `harvester` 渲染完成后执行端口剔除 |
@@ -587,13 +587,15 @@ Admin 模式、probe 进程启动/热加载，以及 `--clear-local-metadata` �
 - `clearPorts`：未传 `--clear-port` 时原样继承，不会按当前实例端口自动裁剪；恢复需显式传 `--clear-port ''`。
 - 已过期的 `pausePorts`：`gen-config` 原样继承旧文件中的暂停条目（过期条目在运行时不生效，但仍留在文件里）；清理需执行 `dbha-probe collect-resume`。
 
-## 7. 离线生成
+## 7. 离线生成与本机无数据
+
+### 7.1 离线生成
 
 本地模式下，`gen-config` 在以下任一情况改用本机已有文件生成配置：
 
 - 没有可用的 Admin 地址：未传 `--admin-endpoints` 且已有文件中也没有地址，或显式传了空串。
 - 请求 Admin 失败。
-- Admin 返回本机无数据。
+- 旧版 Admin 返回本机无数据。旧版 Admin 指无数据响应不带任何配置的 Admin，与新版的区别见 7.2 节。
 
 离线生成时，GSE、块级账号、采集间隔和磁盘检查目录先从已有 `probe.yaml` 读取，再用本次命令行参数和旁路文件覆盖。已有 `probe.yaml` 中的 endpoint 不会回填为实例清单，实例清单只来自旁路文件。旁路文件中没有实例组时，命令报错且不写文件，避免写出空的采集配置：
 
@@ -611,7 +613,42 @@ Admin 模式、probe 进程启动/热加载，以及 `--clear-local-metadata` �
 
 GSE 连接超时在已有文件和本地参数中都未提供时，使用默认值 `5s`。
 
-Admin 模式不支持离线生成，未传地址、请求失败或返回本机无数据都会直接报错。离线生成在整体流程中的位置见第 3 节流程图。
+Admin 模式不支持离线生成，未传地址或请求失败都会直接报错。离线生成在整体流程中的位置见第 3 节流程图。
+
+### 7.2 Admin 返回本机无数据
+
+Admin 查不到本机元数据时返回 `PROBE_CONFIG_NO_DATA`。本文按这个响应的内容区分两类 Admin：
+
+- **新版 Admin**：响应里仍带上 GSE、块级账号、采集间隔和磁盘检查目录，只是实例清单为空。下文把这部分配置称为 Admin 默认值。
+- **旧版 Admin**：响应里不带任何配置。
+
+收到 Admin 默认值后，本地模式和 Admin 模式按同一套规则生成配置：
+
+| 情况 | 实例清单 | 其余配置 |
+| --- | --- | --- |
+| 旁路文件中有实例组 | 取本地实例组 | 取 Admin 默认值，本地参数照常覆盖 |
+| 没有实例组，已有 `probe.yaml` 中有实例 | 保留已有实例 | 取 Admin 默认值，旁路文件中的覆盖项照常生效 |
+| 没有实例组，也没有已有实例 | 为空 | 取 Admin 默认值 |
+| `--clear-local-metadata` | 为空，已有实例来自被清除的本地实例组，不保留 | 取 Admin 默认值 |
+
+有实例组时，GSE 地址和 data id 按以下顺序取第一个非空值：本次命令行或旁路文件、Admin 默认值、已有 `probe.yaml`。三处都没有时命令报错，报错原文与 7.1 节缺少 GSE 时相同，其中的 `offline gen-config` 字样不代表本次走了离线生成。只要 Admin 默认值或已有 `probe.yaml` 中有 GSE，命令行不传 `--gse-endpoint` 和 `--gse-data-id` 也能生成配置。
+
+保留已有实例时，如果 Admin 默认值中缺少某个采集块的账号，该块沿用已有 `probe.yaml` 中的账号和采集间隔，实例照常保留。
+
+实例清单为空时，命令仍然写出 `probe.yaml`，stderr 输出告警：
+
+`admin has no metadata for this machine, writing config without instances, ip: %s`
+
+这样的配置可以正常启动 probe，只是不采集任何实例。实例何时补上取决于 `admin.syncInterval`：
+
+- 大于 0 时，周期同步拿到本机元数据后自动补上实例。
+- 等于 0 时，周期同步关闭，需要重新执行 `gen-config`。模板默认值是 0，`gen-config` 新建文件时也不写 `syncInterval`。
+
+DBM 部署和重启探针时都执行不带实例参数的 `gen-config --admin-endpoints <地址> -o etc/probe.yaml`。已有 `probe.yaml` 中有 `localMetadataFile` 时，这条命令按本地模式执行（见第 3 节），否则按 Admin 模式执行。新机器在 Admin 中没有元数据时，部署不再失败，而是写出不含实例的配置；重启时没有元数据，则保留原有实例。
+
+保留已有实例时，这些实例已经按旧的 `clearPorts` 过滤过。本次缩小 `--clear-port` 不能恢复已排除的端口，需要等 Admin 中有本机元数据后再执行 `gen-config`。
+
+旧版 Admin 的无数据响应不带 Admin 默认值。此时本地模式按 7.1 节离线生成，Admin 模式直接报错。
 
 ## 8. 参数参考
 
@@ -658,13 +695,13 @@ Admin 模式不支持离线生成，未传地址、请求失败或返回本机�
 
 ## 9. 日志与报错
 
-命令失败时，stdout 输出 `failed to execute probe. errmsg:` 加报错原文，退出码为 1。本地模式写入成功时，stderr 为每个实例组输出一行 `local metadata applied`，其中密码只显示为 `***`（非空）或 `<empty>`（为空）。
+命令失败时，stdout 输出 `failed to execute probe. errmsg:` 加报错原文，退出码为 1。本地模式写入成功时，stderr 为每个实例组输出一行 `local metadata applied`，其中密码只显示为 `***`（非空）或 `<empty>`（为空）。Admin 返回本机无数据、生成的配置不含实例时，stderr 输出告警 `admin has no metadata for this machine, writing config without instances, ip: %s`，命令仍然成功（见 7.2 节）。
 
 | 场景 | 报错原文 |
 | --- | --- |
 | Admin 模式未传地址 | `admin-endpoints is required` |
 | 地址中没有有效项 | `admin-endpoints has no valid address` |
-| 离线生成缺少 GSE | `gse endpoint and data id are required for offline gen-config, use --gse-endpoint and --gse-data-id` |
+| 缺少 GSE（离线生成，或本机无数据且有实例组） | `gse endpoint and data id are required for offline gen-config, use --gse-endpoint and --gse-data-id` |
 | 离线生成没有实例组 | `offline gen-config has no local instance groups, define them with --instance or --cluster-type/--machine-type/--port, or make admin reachable` |
 | 清除与覆盖参数同用 | `--clear-local-metadata cannot be combined with --gse-endpoint`（参数名随实际传入的覆盖参数变化） |
 | MySQL 实例组缺少用户名 | `group 1: user is required for mysql cluster_type` |
@@ -686,7 +723,7 @@ Admin 模式不支持离线生成，未传地址、请求失败或返回本机�
 ## 10. 注意事项与已知限制
 
 - `--status` 和 `--biz-id` 只保存在旁路文件中，不会写入 `probe.yaml` 的 endpoint，不参与采集和切换。切换时使用的业务 ID 由 analysis 从 DBM 元数据中查询。
-- Admin 查不到本机元数据时返回 `PROBE_CONFIG_NO_DATA`（见 [配置下发](config-sync.md) 第 6 节），此时也不下发 GSE 配置。本地模式需由已有 `probe.yaml` 或 `--gse-*` 提供 GSE，并且必须定义实例组。
+- Admin 查不到本机元数据时返回 `PROBE_CONFIG_NO_DATA`（见 [配置下发](config-sync.md) 第 6 节）。新版 Admin 仍下发 GSE 等默认配置，处理规则见 7.2 节。旧版 Admin 不下发，本地模式需由已有 `probe.yaml` 或 `--gse-*` 提供 GSE，并且必须定义实例组。
 - Admin 不可达时无法用命令退出本地模式，处理方法见 4.11 节。
 - `etc/templates/probe.yaml` 不含 `localMetadataFile`。使用 `scripts/render_configs.py` 重新渲染后该键会丢失，周期同步会改回跟随 Admin，需重新执行本地模式的 `gen-config`。
 - `scripts/compare_probe_config.py` 不读取旁路文件。本地模式下实例清单与 Admin 不同时，比对结果会报告差异。
