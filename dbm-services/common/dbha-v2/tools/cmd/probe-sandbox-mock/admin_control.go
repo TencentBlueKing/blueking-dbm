@@ -35,8 +35,11 @@ import (
 
 const (
 	adminModeSuccess = "success"
-	adminModeNoData  = "no_data"
-	adminModeFail    = "fail"
+	// adminModeNoData answers NO_DATA with the current payload minus its metadata, as admin does.
+	adminModeNoData = "no_data"
+	// adminModeNoDataEmpty answers NO_DATA with no payload, as an older admin does.
+	adminModeNoDataEmpty = "no_data_empty"
+	adminModeFail        = "fail"
 )
 
 // adminControl is the live GetProbeConfig answer the HTTP control plane can change
@@ -95,7 +98,7 @@ func (c *adminControl) snapshotMode() string {
 
 func (c *adminControl) setMode(mode string) error {
 	switch mode {
-	case adminModeSuccess, adminModeNoData, adminModeFail:
+	case adminModeSuccess, adminModeNoData, adminModeNoDataEmpty, adminModeFail:
 	default:
 		return fmt.Errorf("unknown admin mode: %s", mode)
 	}
@@ -131,6 +134,12 @@ func (c *adminControl) respond() *proto.ProbeConfigResponse {
 	switch c.mode {
 	case adminModeNoData:
 		return &proto.ProbeConfigResponse{
+			Code:    proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA,
+			Errmsg:  "no data",
+			Payload: defaultsOnly(c.payload),
+		}
+	case adminModeNoDataEmpty:
+		return &proto.ProbeConfigResponse{
 			Code:   proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA,
 			Errmsg: "no data",
 		}
@@ -146,4 +155,19 @@ func (c *adminControl) respond() *proto.ProbeConfigResponse {
 			Payload: string(c.payload),
 		}
 	}
+}
+
+// defaultsOnly returns raw with its metadata emptied, so the no_data answer carries exactly the
+// same non-metadata settings as the success answer. An unparsable payload yields "".
+func defaultsOnly(raw []byte) string {
+	var payload probeconfig.ProbeConfigPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	payload.Metadata = []probeconfig.ProbeMetadataItem{}
+	out, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }

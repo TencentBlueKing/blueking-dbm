@@ -55,7 +55,7 @@ const defaultProbeConfigVersion = "v2.0.0"
 // When admin omits payload.ProxyAdmin (e.g. older admin), mysql-proxy admin-port endpoints fall
 // back to harvester.mysql with payload.MySQL credentials so the probe degrades to legacy behavior.
 func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (string, error) {
-	return genProbeYAMLCore(payload, LocalMetadataSpec{}, opts...)
+	return genProbeYAMLCore(payload, LocalMetadataSpec{}, buildEndpointsFromMetadata(payload.Metadata), opts...)
 }
 
 // GenProbeYAMLWithLocal is like GenProbeYAML but applies local metadata spec overrides:
@@ -66,14 +66,15 @@ func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (st
 func GenProbeYAMLWithLocal(
 	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
 ) (string, error) {
-	return genProbeYAMLCore(payload, spec, opts...)
+	return genProbeYAMLCore(payload, spec, buildEndpointsFromMetadata(payload.Metadata), opts...)
 }
 
+// genProbeYAMLCore renders byBlock, the endpoints already split per harvester block. It owns
+// byBlock and deletes the named blocks from it.
 func genProbeYAMLCore(
-	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
+	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec,
+	byBlock map[string][]DbEndpointConfig, opts ...GenOption,
 ) (string, error) {
-	byBlock := buildEndpointsFromMetadata(payload.Metadata)
-
 	mysqlEndpoints := byBlock[HarvesterBlockMySQL]
 	mysqlProxyAdminEndpoints := byBlock[HarvesterBlockMySQLProxyAdmin]
 	redisEndpoints := byBlock[HarvesterBlockRedis]
