@@ -26,13 +26,17 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
 
 const defaultCheckProbeProcessCmd = "cd /usr/local/dbha-v2 && ./bin/dbha-probe health -j"
 
-var allowedProbeHealthTokens = []string{"./bin/dbha-probe", "health", "-j"}
+var allowedProbeHealthCommands = [][]string{
+	{"./bin/dbha-probe", "health", "-j"},
+	{"./dbha-probe", "health", "-j"},
+}
 
 func validateCheckProbeProcessCmd(cmd string) error {
 	trimmed := strings.TrimSpace(cmd)
@@ -127,15 +131,11 @@ func validateProbeWorkdir(workdir string) error {
 
 func validateProbeHealthSubcmd(probeCmd string) error {
 	tokens := strings.Fields(probeCmd)
-	if len(tokens) != len(allowedProbeHealthTokens) {
-		return fmt.Errorf("invalid detector checkProbeProcessCmd: probe subcommand")
-	}
-
-	for i, want := range allowedProbeHealthTokens {
-		if tokens[i] != want {
-			return fmt.Errorf("invalid detector checkProbeProcessCmd: probe subcommand")
+	for _, want := range allowedProbeHealthCommands {
+		if slices.Equal(tokens, want) {
+			return nil
 		}
 	}
-
-	return nil
+	
+	return fmt.Errorf("invalid detector checkProbeProcessCmd: probe subcommand")
 }
