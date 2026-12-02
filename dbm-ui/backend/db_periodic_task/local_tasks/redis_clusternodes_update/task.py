@@ -101,52 +101,62 @@ def redis_clusternodes_update_record():
         return
     domain_latest_nodes = redis_cluster_nodes_group_by_domain(reports)
     for domain, nodes_data in domain_latest_nodes.items():
-        row = TbRedisClusterNodesUpdateTask.objects.create(
-            bk_biz_id=nodes_data["bk_biz_id"],
-            immute_domain=nodes_data["immute_domain"],
-            report_server_ip=nodes_data["server_ip"],
-            report_server_port=nodes_data["server_port"],
-            report_nodes_data=nodes_data["nodes_data"],
-            report_time=strptime(nodes_data["update_at"]),
-            status=NodeUpdateTaskStatus.TODO.value,
-        )
-        cluster = Cluster.objects.get(
-            immute_domain=nodes_data["immute_domain"], bk_biz_id=int(nodes_data["bk_biz_id"])
-        )
-        if not cluster:
-            # 根据上报的immute_domain找不到对应的集群,记做失败
-            row.status = NodeUpdateTaskStatus.FAILED.value
-            row.message = _("根据上报的immute_domain找不到对应的集群")
+        # 单个集群的上报数据处理异常不能影响其他集群
+        row = None
+        try:
+            row = TbRedisClusterNodesUpdateTask.objects.create(
+                bk_biz_id=nodes_data["bk_biz_id"],
+                immute_domain=nodes_data["immute_domain"],
+                report_server_ip=nodes_data["server_ip"],
+                report_server_port=nodes_data["server_port"],
+                report_nodes_data=nodes_data["nodes_data"],
+                report_time=strptime(nodes_data["update_at"]),
+                status=NodeUpdateTaskStatus.TODO.value,
+            )
+            cluster = Cluster.objects.filter(
+                immute_domain=nodes_data["immute_domain"], bk_biz_id=int(nodes_data["bk_biz_id"])
+            ).first()
+            if not cluster:
+                # 根据上报的immute_domain找不到对应的集群,记做失败
+                row.status = NodeUpdateTaskStatus.FAILED.value
+                row.message = _("根据上报的immute_domain找不到对应的集群")
+                row.save()
+                continue
+            row.cluster_id = cluster.id
+            row.cluster_type = cluster.cluster_type
+            # 判断是否有节点变更类型的单据正在执行,如果有,不做处理
+            opers = ClusterOperateRecord.objects.get_cluster_active_operations(cluster_id=cluster.id)
+            oper_title = ""
+            oper_type = ""
+            for oper in opers:
+                if oper["ticket_type"] and oper["ticket_type"] in [
+                    TicketType.REDIS_CLUSTER_AUTOFIX.value,
+                    TicketType.REDIS_SCALE_UPDOWN.value,
+                    TicketType.REDIS_CLUSTER_CUTOFF.value,
+                    TicketType.REDIS_MASTER_SLAVE_SWITCH.value,
+                    TicketType.REDIS_CLUSTER_ADD_SLAVE.value,
+                    TicketType.REDIS_VERSION_UPDATE_ONLINE.value,
+                    TicketType.REDIS_TENDISPLUS_LIGHTNING_DATA.value,
+                ]:
+                    oper_title = oper["title"]
+                    oper_type = oper["ticket_type"]
+                    break
+            if oper_type:
+                row.status = NodeUpdateTaskStatus.CANCELED.value
+                row.message = _("集群:{} 存在'{}({})'的单据正在执行").format(domain, oper_title, oper_type)
+                row.save()
+                continue
+            # 记录为待执行
+            row.status = NodeUpdateTaskStatus.TODO.value
+            row.message = _("待执行")
             row.save()
-            continue
-        row.cluster_id = cluster.id
-        row.cluster_type = cluster.cluster_type
-        # 判断是否有节点变更类型的单据正在执行,如果有,不做处理
-        opers = ClusterOperateRecord.objects.get_cluster_active_operations(cluster_id=cluster.id)
-        oper_title = ""
-        oper_type = ""
-        for oper in opers:
-            if oper["ticket_type"] and oper["ticket_type"] in [
-                TicketType.REDIS_CLUSTER_AUTOFIX.value,
-                TicketType.REDIS_SCALE_UPDOWN.value,
-                TicketType.REDIS_CLUSTER_CUTOFF.value,
-                TicketType.REDIS_MASTER_SLAVE_SWITCH.value,
-                TicketType.REDIS_CLUSTER_ADD_SLAVE.value,
-                TicketType.REDIS_VERSION_UPDATE_ONLINE.value,
-                TicketType.REDIS_TENDISPLUS_LIGHTNING_DATA.value,
-            ]:
-                oper_title = oper["title"]
-                oper_type = oper["ticket_type"]
-                break
-        if oper_type:
-            row.status = NodeUpdateTaskStatus.CANCELED.value
-            row.message = _("集群:{} 存在'{}({})'的单据正在执行").format(domain, oper_title, oper_type)
-            row.save()
-            continue
-        # 记录为待执行
-        row.status = NodeUpdateTaskStatus.TODO.value
-        row.message = _("待执行")
-        row.save()
+        except Exception as e:
+            logger.error(traceback.format_exc())
+            if row is not None:
+                # 避免异常时留下 status=todo 但 message 为空的"僵尸"记录
+                row.status = NodeUpdateTaskStatus.FAILED.value
+                row.message = _("处理上报数据异常,{}").format(e)
+                row.save()
 
 
 @register_periodic_task(run_every=crontab(minute="*/1"))
@@ -160,19 +170,26 @@ def redis_clusternodes_update_deal():
         create_time__gte=datetime.now(timezone.utc) - timedelta(hours=2),
     )
     for row in rows:
-        # 根据上报的immute_domain找到对应的集群
-        cluster = Cluster.objects.get(immute_domain=row.immute_domain, bk_biz_id=row.bk_biz_id)
-        if not cluster:
-            # 根据上报的immute_domain找不到对应的集群,记做失败
+        # 单条记录处理失败(异常)不能影响后续记录
+        try:
+            # 根据上报的immute_domain找到对应的集群
+            cluster = Cluster.objects.filter(immute_domain=row.immute_domain, bk_biz_id=row.bk_biz_id).first()
+            if not cluster:
+                # 根据上报的immute_domain找不到对应的集群,记做失败
+                row.status = NodeUpdateTaskStatus.FAILED.value
+                row.message = _("根据上报的immute_domain找不到对应的集群")
+                row.save(update_fields=["status", "message"])
+                continue
+            job = RedisClusterNodesUpdateJob(
+                task_record=row,
+            )
+            # 根据上报的nodes_data更新meta中的节点状态
+            job.deal_nodes_update_event()
+        except Exception as e:
+            logger.error(traceback.format_exc())
             row.status = NodeUpdateTaskStatus.FAILED.value
-            row.message = _("根据上报的immute_domain找不到对应的集群")
-            row.save()
-            continue
-        job = RedisClusterNodesUpdateJob(
-            task_record=row,
-        )
-        # 根据上报的nodes_data更新meta中的节点状态
-        job.deal_nodes_update_event()
+            row.message = _("处理异常,{}").format(e)
+            row.save(update_fields=["status", "message"])
 
 
 class RedisClusterNodesUpdateJob:
