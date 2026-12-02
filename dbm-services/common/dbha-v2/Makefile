@@ -63,8 +63,8 @@ define GO_BUILD
 				-o $(BUILD_DIR)/$(BIN_PREFIX)$(1) cmd/$(1)/main.go
 endef
 
-.PHONY: all proto $(SERVICES) doc toolkits cluster bwmgr probe-sandbox-mock ha-sandbox-mock \
-        clean format test test-scripts package package-server package-probe help \
+.PHONY: all proto $(SERVICES) doc toolkits cluster bwmgr cli probe-sandbox-mock ha-sandbox-mock \
+        cli-sandbox-mock clean format test test-scripts package package-server package-probe help \
         probe-windows package-probe-windows check-windows check-generate
 
 # package
@@ -80,8 +80,10 @@ PROBE_BINS  = dbha-probe
 PROBE_WINDOWS_BIN = dbha-probe.exe
 
 # server-side toolkit binaries (keep in sync with scripts/deploy.sh TOOLKIT_FILES)
-SERVER_TOOLKITS = dbha-cluster dbha-bwmgr
-SERVER_TOOLKIT_CONFIGS = cluster.yaml bwmgr.yaml
+SERVER_TOOLKITS = dbha-cluster dbha-bwmgr dbha-cli
+SERVER_TOOLKIT_CONFIGS = cluster.yaml bwmgr.yaml dbhacli.yaml
+# third-party license notices shipped next to the dbha-cli binary
+CLI_THIRD_PARTY_LICENSES = tools/cmd/dbhacli/THIRD_PARTY_LICENSES
 
 # per-module template/snippet files (relative to etc/templates and
 # etc/templates/snippets respectively)
@@ -151,7 +153,7 @@ doc:
 	$(BUILD_DIR)/swag init -g cmd/admin/main.go --parseDependency --parseDepth 3
 
 
-toolkits: cluster bwmgr
+toolkits: cluster bwmgr cli
 
 # test toolkits build target
 cluster:
@@ -165,12 +167,25 @@ bwmgr:
 	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) -gcflags="all=-trimpath=$(PWD)" \
 				-asmflags="all=-trimpath=$(PWD)" -o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./tools/cmd/bwmgr
 
+# dbha-v2 status inspection toolkit (target name yields dbha-cli)
+cli:
+	@mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) -gcflags="all=-trimpath=$(PWD)" \
+				-asmflags="all=-trimpath=$(PWD)" -o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./tools/cmd/dbhacli
+
 # local HA mock (etcd gRPC + MySQL protocol); not packaged with toolkits
 ha-sandbox-mock:
 	@mkdir -p $(BUILD_DIR)
 	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) \
 				-gcflags="all=-trimpath=$(PWD)" -asmflags="all=-trimpath=$(PWD)" \
 				-o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./tools/cmd/ha-sandbox-mock
+
+# local CLI mock (Admin HTTP + embedded MySQL); not packaged with toolkits
+cli-sandbox-mock:
+	@mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) \
+				-gcflags="all=-trimpath=$(PWD)" -asmflags="all=-trimpath=$(PWD)" \
+				-o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./tools/cmd/cli-sandbox-mock
 
 # build protobuf to go
 $(GEN_DIR)/%.pb.go: $(PROTO_DIR)/%.proto
@@ -212,6 +227,7 @@ package-server: admin analysis receiver toolkits
 		$(SERVER_PKG_DIR)/toolkits
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_BINS)) $(SERVER_PKG_DIR)/bin/
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_TOOLKITS)) $(SERVER_PKG_DIR)/toolkits/
+	@cp $(CLI_THIRD_PARTY_LICENSES) $(SERVER_PKG_DIR)/toolkits/dbha-cli.THIRD_PARTY_LICENSES
 	@cp $(SERVER_SCRIPTS) $(SERVER_PKG_DIR)/
 	@chmod +x $(SERVER_PKG_DIR)/render_configs.py
 	@mkdir -p $(SERVER_PKG_DIR)/lib
@@ -294,11 +310,13 @@ help:
 	@echo "  probe      - Build probe service"
 	@echo "  probe-windows  - Build Windows probe binary (dbha-probe.exe)"
 	@echo "  check-windows  - Cross-compile the whole module for Windows (build gate)"
-	@echo "  toolkits   - Build toolkit binaries (cluster, bwmgr)"
+	@echo "  toolkits   - Build toolkit binaries (cluster, bwmgr, cli)"
 	@echo "  cluster    - Build cluster toolkit (dbha-cluster)"
 	@echo "  bwmgr      - Build black-white list manager (dbha-bwmgr)"
+	@echo "  cli        - Build status inspection tool (dbha-cli)"
 	@echo "  probe-sandbox-mock - Build local probe full-path mock (not packaged)"
 	@echo "  ha-sandbox-mock - Build local HA etcd/MySQL mock (not packaged)"
+	@echo "  cli-sandbox-mock - Build local CLI Admin/MySQL mock (not packaged)"
 	@echo "  package    - Build and create both server and probe release packages"
 	@echo "  package-server - Create server release package (services + toolkits + etc templates)"
 	@echo "  package-probe  - Create probe release package ($(VERSION)-probe.tar.gz)"

@@ -1,0 +1,35 @@
+# DBHA v2 status inspection tool (dbha-cli) configuration template
+#
+# Configuration priority (high -> low):
+#   1. Command line flags (--admin-endpoint, --storage-endpoint, --storage-user, ...)
+#   2. Environment variables:
+#        DBHACLI_ADMIN_ENDPOINT    - Admin web address
+#        DBHACLI_ADMIN_TIMEOUT     - Admin HTTP timeout, e.g. "30s"
+#        DBHACLI_STORAGE_ENDPOINT  - HA storage MySQL address
+#        DBHACLI_STORAGE_USER      - HA storage MySQL user
+#        DBHACLI_STORAGE_PASSWORD  - HA storage MySQL password
+#        DBHACLI_STORAGE_TIMEOUT   - storage connect and query timeout, e.g. "10s"
+#   3. This YAML configuration file
+#
+# This file may hold a password: keep it mode 0600 (deploy.sh sets it on install).
+
+admin:
+  # web.listenAddress of any Admin node (see etc/admin.yaml). The scheme may be omitted.
+  # Admin Web has no authentication: only use dbha-cli from a trusted network or jump host.
+  endpoint: "http://127.0.0.1:50060"
+
+  # HTTP timeout for each Admin API call.
+  timeout: 30s
+
+storage:
+  # Same address as COMMON_STORAGE_TCP_ENDPOINT. The database is always dbha_data.
+  endpoint: "127.0.0.1:3306"
+
+  # A read-only account is recommended; every query also runs in a read-only transaction.
+  user: "root"
+
+  # Prefer DBHACLI_STORAGE_PASSWORD over writing the password here.
+  password: ""
+
+  # Connect timeout and per-query timeout.
+  timeout: 10s

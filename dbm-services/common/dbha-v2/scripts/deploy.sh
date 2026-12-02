@@ -24,6 +24,17 @@ readonly PROBE_BIN_FILES=(
 readonly TOOLKIT_FILES=(
     dbha-cluster
     dbha-bwmgr
+    dbha-cli
+)
+
+# non-executable files shipped with toolkits (third-party license notices)
+readonly TOOLKIT_NOTICE_FILES=(
+    dbha-cli.THIRD_PARTY_LICENSES
+)
+
+# configs that may hold credentials and must be owner-only
+readonly PRIVATE_CONF_FILES=(
+    dbhacli.yaml
 )
 
 readonly SERVER_SCRIPT_FILES=(
@@ -50,6 +61,7 @@ readonly SERVER_CONF_FILES=(
     receiver.yaml
     cluster.yaml
     bwmgr.yaml
+    dbhacli.yaml
 )
 
 readonly PROBE_CONF_FILES=(
@@ -289,6 +301,11 @@ deploy_toolkits() {
             chmod +x "${tgt}/toolkits/${f}"
         fi
     done
+    for f in "${TOOLKIT_NOTICE_FILES[@]}"; do
+        if [ -f "${src}/toolkits/${f}" ]; then
+            cp -f "${src}/toolkits/${f}" "${tgt}/toolkits/${f}"
+        fi
+    done
     info "toolkits deployed to ${tgt}/toolkits/"
 }
 
@@ -374,6 +391,11 @@ deploy_configs() {
             cp -f "${src}/etc/${f}" "${tgt}/etc/${f}"
         fi
     done
+    for f in "${PRIVATE_CONF_FILES[@]}"; do
+        if [ -f "${tgt}/etc/${f}" ]; then
+            chmod 600 "${tgt}/etc/${f}"
+        fi
+    done
     info "configs deployed to ${tgt}/etc/"
 }
 
@@ -418,6 +440,7 @@ do_install() {
         info "     ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD='cd <probe install directory> && ./bin/dbha-probe health -j'"
         info "  4. toolkits: ./toolkits/dbha-cluster -c ./etc/cluster.yaml"
         info "             ./toolkits/dbha-bwmgr -c ./etc/bwmgr.yaml"
+        info "             ./toolkits/dbha-cli -c ./etc/dbhacli.yaml summary"
     else
         info "  1. configure probe config: edit ${tgt}/etc/probe.yaml"
         info "  2. start probe: ./start-probe.sh"
@@ -468,7 +491,11 @@ do_update() {
         info "if probe runs on other hosts, ensure server rc has:"
         info "  PROBE_INSTALL_DIR=<probe install directory>"
         info "  ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD='cd <probe install directory> && ./bin/dbha-probe health -j'"
-        info "toolkit binaries updated; etc/cluster.yaml and etc/bwmgr.yaml are not changed by update"
+        info "toolkit binaries updated; etc/cluster.yaml, etc/bwmgr.yaml and etc/dbhacli.yaml" \
+             "are not changed by update"
+        if [ ! -f "${tgt}/etc/dbhacli.yaml" ]; then
+            info "etc/dbhacli.yaml is missing; copy it from the package etc/ and chmod 600 before using dbha-cli"
+        fi
     else
         info "ensure server analysis rc uses probe install path: ${tgt}"
     fi
