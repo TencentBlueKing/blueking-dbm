@@ -76,6 +76,7 @@ class HdfsDBMeta(object):
             "creator": self.ticket_data["created_by"],
             "region": self.ticket_data["city_code"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
+            "tags": self.ticket_data.get("tags", []),
         }
 
         with atomic():
