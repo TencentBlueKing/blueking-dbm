@@ -125,10 +125,11 @@ func (g *AdminGrpcService) GetProbeConfig(
 	payload, err := adminconfig.GenProbeConfig(ctx, db, int(req.GetBkCloudId()), req.GetIp())
 	if err != nil {
 		if errors.Is(err, adminconfig.ErrNoData) {
+			// The payload carries admin defaults without metadata; older probes ignore it.
 			return &proto.ProbeConfigResponse{
 				Code:    proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA,
 				Errmsg:  err.Error(),
-				Payload: "",
+				Payload: payload,
 			}, nil
 		}
 

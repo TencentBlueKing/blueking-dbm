@@ -96,6 +96,51 @@ func TestFetch_NoDataIsDistinctFromFailure(t *testing.T) {
 	}
 }
 
+// TestFetch_NoDataKeepsGSEDefaults lets callers use the defaults a NO_DATA answer still carries.
+func TestFetch_NoDataKeepsGSEDefaults(t *testing.T) {
+	raw := `{"gse":{"endpoint":"127.0.0.1:58625","data_id":9,"conn_timeout":"5s"},"metadata":[]}`
+	stub := &stubAdmin{resp: &proto.ProbeConfigResponse{
+		Code:    proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA,
+		Errmsg:  "no data",
+		Payload: raw,
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	payload, err := configsync.Fetch(
+		ctx, []string{startStubAdmin(t, stub)}, &proto.ProbeConfigRequest{Ip: "127.0.0.1"},
+	)
+	if !errors.Is(err, configsync.ErrNoData) {
+		t.Fatalf("expected ErrNoData, errmsg: %s", err)
+	}
+	if payload.Gse.Endpoint != "127.0.0.1:58625" || payload.Gse.DataID != 9 {
+		t.Fatalf("gse defaults dropped, endpoint empty: %v, data id zero: %v",
+			payload.Gse.Endpoint == "", payload.Gse.DataID == 0)
+	}
+	if !configsync.HasDefaults(payload) {
+		t.Fatal("a payload with gse must count as carrying defaults")
+	}
+}
+
+// An older admin answers NO_DATA with nothing; callers must see no defaults to act on.
+func TestFetch_EmptyNoDataHasNoDefaults(t *testing.T) {
+	stub := &stubAdmin{resp: &proto.ProbeConfigResponse{
+		Code: proto.ProbeConfigCode_PROBE_CONFIG_NO_DATA, Errmsg: "no data",
+	}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	payload, err := configsync.Fetch(
+		ctx, []string{startStubAdmin(t, stub)}, &proto.ProbeConfigRequest{Ip: "127.0.0.1"},
+	)
+	if !errors.Is(err, configsync.ErrNoData) {
+		t.Fatalf("expected ErrNoData, errmsg: %s", err)
+	}
+	if configsync.HasDefaults(payload) {
+		t.Fatalf("empty NO_DATA must not carry defaults: %+v", payload)
+	}
+}
+
 // TestFetch_NoDataSkipsRemainingEndpoints keeps the walk from asking every admin the same
 // question: they share one metadata source, so the answer would not change.
 func TestFetch_NoDataSkipsRemainingEndpoints(t *testing.T) {
