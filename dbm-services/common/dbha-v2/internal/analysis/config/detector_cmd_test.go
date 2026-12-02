@@ -39,6 +39,7 @@ func TestValidateCheckProbeProcessCmd_ValidCustom(t *testing.T) {
 	cases := []string{
 		"cd /opt/dbha-v2 && ./bin/dbha-probe health -j",
 		"cd ~/dbha-v2 && ./bin/dbha-probe health -j",
+		"cd /home/mysql/dbhav2 && ./dbha-probe health -j",
 	}
 
 	for _, cmd := range cases {
@@ -56,6 +57,9 @@ func TestValidateCheckProbeProcessCmd_Reject(t *testing.T) {
 		{name: "empty", cmd: ""},
 		{name: "whitespace", cmd: "   "},
 		{name: "wrong_binary", cmd: "cd ~ && ./probe health -j"},
+		{name: "absolute_binary", cmd: "cd ~ && /usr/local/dbha-v2/bin/dbha-probe health -j"},
+		{name: "root_binary_wrong_subcommand", cmd: "cd ~ && ./dbha-probe status -j"},
+		{name: "root_binary_extra_arg", cmd: "cd ~ && ./dbha-probe health -j -x"},
 		{name: "wrong_subcommand", cmd: "cd ~ && ./bin/dbha-probe status -j"},
 		{name: "extra_chain", cmd: "cd ~ && ./bin/dbha-probe health -j && echo x"},
 		{name: "delete", cmd: "cd ~ && /bin/rm -rf /tmp/x"},
