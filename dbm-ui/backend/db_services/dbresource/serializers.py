@@ -40,7 +40,13 @@ from backend.db_services.ipchooser.serializers.base import PaginationSer
 from backend.exceptions import HostImportValidationError
 from backend.ticket.builders.common.base import HostInfoSerializer
 from backend.ticket.builders.common.field import DBTimezoneField
-from backend.ticket.constants import TICKET_RUNNING_STATUS_SET, ReplenishTypeEnum, TicketStatus, TicketType
+from backend.ticket.constants import (
+    TICKET_FINISHED_STATUS_SET,
+    TICKET_RUNNING_STATUS_SET,
+    ReplenishTypeEnum,
+    TicketStatus,
+    TicketType,
+)
 from backend.ticket.models import Ticket
 
 
@@ -73,6 +79,18 @@ class ResourceImportSerializer(serializers.Serializer):
         error_extra = {}
         # 如果主机存在元数据，则拒绝导入
         host_ids = [host["host_id"] for host in attrs["hosts"]]
+        # 主机占用不区分业务和 DB 类型；失败单据可重试，仍占用主机。
+        importing_host_ids = {
+            host["host_id"]
+            for hosts in Ticket.objects.filter(ticket_type=TicketType.RESOURCE_IMPORT)
+            .exclude(status__in=TICKET_FINISHED_STATUS_SET)
+            .values_list("details__hosts", flat=True)
+            for host in (hosts or [])
+        }
+        importing_ips = [host["ip"] for host in attrs["hosts"] if host["host_id"] in importing_host_ids]
+        if importing_ips:
+            error_groups["importing_ticket"] = importing_ips
+
         exist_hosts = list(Machine.objects.filter(bk_host_id__in=host_ids).values_list("ip", flat=True))
         if exist_hosts:
             error_groups.setdefault("machine_exists", []).extend(exist_hosts)
@@ -132,6 +150,7 @@ class ResourceImportSerializer(serializers.Serializer):
             }
 
         error_map = {
+            "importing_ticket": _("主机正在导入中"),
             "machine_exists": _("主机已被 DBM 管理，无法重复导入"),
             "uwork_xwork": _("主机存在关联的 uwork/xwork 单据"),
             "dissolved": _("主机处于待裁撤状态"),
