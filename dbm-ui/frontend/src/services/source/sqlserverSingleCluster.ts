@@ -68,7 +68,7 @@ export function exportSqlServerSingleClusterToExcel(params: { bk_host_ids?: numb
 /**
  * 导出数据为 excel 文件
  */
-export function exportSqlServerSingleInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportSqlServerSingleInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 

@@ -47,6 +47,6 @@ export function exportInfluxdbClusterToExcel(params: { cluster_ids?: number[] })
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportInfluxdbInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportInfluxdbInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }

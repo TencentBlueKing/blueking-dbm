@@ -131,7 +131,7 @@ export function exportSurrealdbSingleClusterToExcel(params: { cluster_ids?: numb
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportSurrealdbSingleInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportSurrealdbSingleInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 

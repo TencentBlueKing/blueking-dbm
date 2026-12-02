@@ -213,7 +213,7 @@ export function exportMongodbClusterToExcel(params: { cluster_ids?: number[] }) 
 /**
  * 导出Mongo实例数据为 excel 文件
  */
-export function exportMongodbInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportMongodbInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 
