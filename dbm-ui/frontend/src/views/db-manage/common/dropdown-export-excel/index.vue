@@ -219,11 +219,11 @@
     } else {
       // 导出实例
       const params = {
-        bk_host_ids: props.ids,
+        instance_ids: props.ids,
       };
       if (type === 'all') {
         // 导出所有
-        delete params.bk_host_ids;
+        delete params.instance_ids;
       }
       await apiMap[props.type].instance(params);
     }

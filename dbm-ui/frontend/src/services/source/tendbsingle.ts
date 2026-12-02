@@ -148,7 +148,7 @@ export function exportTendbsingleClusterToExcel(params: { cluster_ids?: number[]
 /**
  * 导出实例数据为 excel 文件
  */
-export function exportTendbsingleInstanceToExcel(params: { bk_host_ids?: number[] }) {
+export function exportTendbsingleInstanceToExcel(params: { instance_ids?: number[] }) {
   return http.post<string>(`${getRootPath()}/export_instance/`, params, { responseType: 'blob' });
 }
 
