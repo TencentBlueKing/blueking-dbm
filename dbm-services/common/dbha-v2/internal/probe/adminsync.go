@@ -102,19 +102,24 @@ func (p *Probe) syncOnce(admin config.AdminConfig) {
 	}
 
 	payload, err := p.fetchRemoteConfig(admin)
+	noData := false
 	if err != nil {
-		if errors.Is(err, configsync.ErrNoData) {
-			// Admin answered, it just has nothing for this machine. Overwriting a working
-			// config with an empty one would silently stop all collection here, so the
-			// existing config stays and this is surfaced for an operator to look at.
+		if !errors.Is(err, configsync.ErrNoData) {
+			logger.Warn("fetch config from admin failed, errmsg: %s", err)
+			return
+		}
+		// Admin answered, it just has no metadata for this machine. Overwriting a working
+		// config with an empty instance list would silently stop all collection, so only the
+		// defaults admin still sends are applied; an older admin sends none.
+		if !configsync.HasDefaults(payload) {
 			logger.Warn("admin has no metadata for this machine, keeping current config, ip: %s", admin.LocalIP)
 			return
 		}
-		logger.Warn("fetch config from admin failed, errmsg: %s", err)
-		return
+		logger.Warn("admin has no metadata for this machine, applying defaults only, ip: %s", admin.LocalIP)
+		noData = true
 	}
 
-	changed, err := p.reconcileConfigFile(payload, admin)
+	changed, err := p.reconcile(payload, admin, noData)
 	if err != nil {
 		logger.Warn("reconcile config file failed, config_path: %s, errmsg: %s", p.configPath, err)
 		return
@@ -155,6 +160,15 @@ func (p *Probe) fetchRemoteConfig(admin config.AdminConfig) (probeconfig.ProbeCo
 func (p *Probe) reconcileConfigFile(
 	payload probeconfig.ProbeConfigPayload, admin config.AdminConfig,
 ) (bool, error) {
+	return p.reconcile(payload, admin, false)
+}
+
+// reconcile is reconcileConfigFile with noData set for a defaults-only payload. Such a payload
+// never replaces the instances: local groups render as usual, and without groups the endpoints
+// already in the file are kept.
+func (p *Probe) reconcile(
+	payload probeconfig.ProbeConfigPayload, admin config.AdminConfig, noData bool,
+) (bool, error) {
 	lockPath, err := process.LockPathFor(p.configPath)
 	if err != nil {
 		return false, fmt.Errorf("resolve config lock path: %w", err)
@@ -166,6 +180,13 @@ func (p *Probe) reconcileConfigFile(
 	defer func() { _ = fl.Unlock() }()
 
 	disk, diskErr := config.Parse(p.configPath)
+	if noData && diskErr != nil {
+		// The file's instances cannot be kept when it does not parse; a defaults-only payload
+		// must not rewrite it with an empty instance list.
+		logger.Warn("config file cannot be parsed, skip applying admin defaults, config_path: %s, errmsg: %s",
+			p.configPath, diskErr)
+		return false, nil
+	}
 
 	if diskErr == nil && !adminPullParamsEqual(disk.Admin, admin) {
 		logger.Warn(
@@ -195,9 +216,12 @@ func (p *Probe) reconcileConfigFile(
 	}
 
 	var rendered string
-	if specActive {
+	switch {
+	case noData && len(localSpec.Groups) == 0:
+		rendered, err = configsync.RenderKeepEndpoints(payload, localSpec, disk.Harvester, config.LocalFields(local)...)
+	case specActive:
 		rendered, err = configsync.RenderLocal(payload, localSpec, config.LocalFields(local)...)
-	} else {
+	default:
 		rendered, err = configsync.Render(payload, config.LocalFields(local)...)
 	}
 	if err != nil {

@@ -116,7 +116,7 @@ func handleAdminMode(w http.ResponseWriter, r *http.Request, ctl *adminControl) 
 			Mode string `json:"mode"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil || req.Mode == "" {
-			http.Error(w, "body must be {\"mode\":\"success|no_data|fail\"}", http.StatusBadRequest)
+			http.Error(w, "body must be {\"mode\":\"success|no_data|no_data_empty|fail\"}", http.StatusBadRequest)
 			return
 		}
 		if err := ctl.setMode(req.Mode); err != nil {

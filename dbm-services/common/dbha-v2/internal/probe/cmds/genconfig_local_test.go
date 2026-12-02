@@ -338,7 +338,7 @@ func TestRenderNewProbeYAMLLocal_WritesCloudID(t *testing.T) {
 	st := localModeState{isLocal: true, sidecarName: "probe_meta_local.yaml"}
 	out, err := renderNewProbeYAMLLocal(probeconfig.ProbeConfigPayload{
 		Gse: probeconfig.GseConfig{Endpoint: "127.0.0.1:58625", DataID: 9, ConnTimeout: "5s"},
-	}, resolved, st, true)
+	}, resolved, st, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
