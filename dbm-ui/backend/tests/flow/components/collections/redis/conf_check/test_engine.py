@@ -35,6 +35,7 @@ from backend.flow.plugins.components.collections.redis.conf_check.components imp
     _run_drs_chunk_slice,
     _run_single_drs_chunk,
 )
+from backend.flow.plugins.components.collections.redis.conf_check.dbmon_conf_checker import DbmonConfChecker
 from backend.flow.plugins.components.collections.redis.conf_check.predixy_servers_checker import PredixyServersChecker
 from backend.flow.plugins.components.collections.redis.conf_check.storage_conf_checker import StorageConfChecker
 
@@ -127,6 +128,23 @@ class TestConfCheckHostCollectionErrors:
                 ("noise without tags\n", None),
                 [{"checker": "predixy_servers", "port": 50000, "cluster_id": 1}],
                 {("predixy_servers", "1.1.1.1", 50000): {"error": "no_confchk_output"}},
+            ),
+            (
+                (
+                    '<CONFCHK checker="storage_conf" port="30000">{"disk":"ok"}</CONFCHK>\n'
+                    '<CONFCHK checker="storage_conf" port="6677">{"disk":"same_port"}</CONFCHK>\n',
+                    None,
+                ),
+                [
+                    {"checker": "storage_conf", "port": 30000, "cluster_id": 1},
+                    {"checker": "storage_conf", "port": 6677, "cluster_id": 1},
+                    {"checker": "dbmon_conf", "port": 6677, "cluster_id": 1},
+                ],
+                {
+                    ("storage_conf", "1.1.1.1", 30000): {"disk": "ok"},
+                    ("storage_conf", "1.1.1.1", 6677): {"disk": "same_port"},
+                    ("dbmon_conf", "1.1.1.1", 6677): {"error": "no_confchk_output"},
+                },
             ),
         ],
     )
@@ -543,6 +561,7 @@ class TestConfCheckCandidateSelection:
             _evaluate_and_report(
                 [], {}, "system", target_infos=[target_info], checker_customized={"role": {"foo": "bar"}}
             )
+        assert checker.prepare_evaluation.call_args.kwargs["checker_config"] == {"foo": "bar"}
         assert checker.evaluate.call_args.kwargs["checker_config"] == {"foo": "bar"}
 
     @pytest.mark.parametrize(
@@ -552,9 +571,21 @@ class TestConfCheckCandidateSelection:
             ({"bizs": [100, 200], "clusters": [10, 20, 30, 40, 60]}, [10, 20, 30, 60]),
             ({"bizs": [100, 200], "clusters": [10, 20, 30], "clusters_ignored": [20], "bizs_ignored": [200]}, [10]),
             ({"clusters": [10], "customized": {"predixy_servers": {"clusters": [60]}}}, [10, 60]),
-            ({"bizs": [100], "customized": {"storage_conf": {"bizs": [200]}}}, [30, 50, 60]),
             (
-                {"customized": {"storage_conf": {"bk_cloud_ids": [0]}, "predixy_servers": {"bk_cloud_ids": [1]}}},
+                {
+                    "bizs": [100],
+                    "customized": {"storage_conf": {"bizs": [200]}, "dbmon_conf": {"bizs": [200]}},
+                },
+                [30, 50, 60],
+            ),
+            (
+                {
+                    "customized": {
+                        "storage_conf": {"bk_cloud_ids": [0]},
+                        "dbmon_conf": {"bk_cloud_ids": [0]},
+                        "predixy_servers": {"bk_cloud_ids": [1]},
+                    }
+                },
                 [10, 20, 30, 50, 60],
             ),
         ],
@@ -572,3 +603,4 @@ class TestConfCheckCandidateSelection:
         with patch(target, return_value={"bizs": [100], "clusters": [10, 20]}):
             config = RedisConfCheckConfig.from_settings()
         assert (config.bizs, config.clusters) == ([100], [10, 20])
+        assert checker_query_filters(config, DbmonConfChecker())["bizs"] == [100]

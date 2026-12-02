@@ -58,8 +58,8 @@ class BaseConfChecker(abc.ABC):
        delivers a single job per host.
     3. ``drs_request(target)`` -> optional ``(command, password_key)`` describing
        the live-state query issued via ``DRSApi.redis_rpc``.
-    4. ``prepare_evaluation(targets)`` -> optional batch hook that loads shared
-       context (e.g. per-cluster dbconfig) once and attaches it to ``target.extra``.
+    4. ``prepare_evaluation(targets, checker_config)`` -> optional batch hook that
+       loads shared context (e.g. per-cluster dbconfig) once and attaches it to ``target.extra``.
     5. ``evaluate(target, drs_result, host_block, checker_config, drs_error)`` -> report rows.
 
     Adding a new check = subclass this and decorate with ``@redis_conf_checker``.
@@ -100,11 +100,12 @@ class BaseConfChecker(abc.ABC):
         """
         return None
 
-    def prepare_evaluation(self, targets: List[CheckTarget]) -> None:
+    def prepare_evaluation(self, targets: List[CheckTarget], checker_config: Optional[Dict] = None) -> None:
         """
         Called once per batch with all of this checker's targets before ``evaluate``.
         Checkers that need per-cluster context load it here (once per cluster) and
         attach it to each ``target.extra``; the targets are not persisted afterwards.
+        ``checker_config`` carries per-checker overrides from REDIS_CONF_CHECK.customized.
         """
         return None
 

@@ -395,18 +395,18 @@ def _collect_host_conf_data(completed_jobs: List[Dict]) -> Dict[Tuple[str, str, 
             if not log_content:
                 mark_host_targets(host_conf_data, job["exec_ip"], conf_targets, "empty_log")
                 continue
-            matched_ports = set()
+            matched_keys = set()
             for match in CONFCHK_PATTERN.finditer(log_content):
                 checker_name = match.group("checker")
                 port = int(match.group("port"))
-                matched_ports.add(port)
+                matched_keys.add((checker_name, port))
                 try:
                     body = json.loads(match.group("body"))
                 except json.JSONDecodeError:
                     body = {"error": "bad_json"}
                 host_conf_data[(checker_name, job["exec_ip"], port)] = body
             for ct in conf_targets:
-                if ct["port"] not in matched_ports:
+                if (ct["checker"], ct["port"]) not in matched_keys:
                     mark_host_targets(host_conf_data, job["exec_ip"], [ct], "no_confchk_output")
     return host_conf_data
 
@@ -638,11 +638,14 @@ def _evaluate_and_report(
         eval_tasks.append((target_info, checker, target, command, host_block))
         targets_by_checker.setdefault(checker.name, (checker, []))[1].append(target)
 
+    prepare_errors: Dict[str, str] = {}
     for checker, checker_targets in targets_by_checker.values():
+        checker_config = checker_overrides(checker_customized, checker.name)
         try:
-            checker.prepare_evaluation(checker_targets)
+            checker.prepare_evaluation(checker_targets, checker_config=checker_config)
         except Exception as e:  # pylint: disable=broad-except
             logger.error(f"checker {checker.name} prepare_evaluation failed: {e}")
+            prepare_errors[checker.name] = str(e)
 
     report_rows = []
     for target_info, checker, target, command, host_block in eval_tasks:
@@ -662,6 +665,20 @@ def _evaluate_and_report(
                     creator,
                     state=ReportStateType.ABNORMAL.value,
                     msg=_("evaluate_internal_error[{}]: {}").format(checker.name, e),
+                    ip=target.ip,
+                    port=target.port,
+                )
+            )
+            continue
+        prep_err = prepare_errors.get(checker.name)
+        if prep_err and all(r.state == ReportStateType.NORMAL.value for r in results):
+            report_rows.append(
+                _report_row(
+                    target_info,
+                    report_day,
+                    creator,
+                    state=ReportStateType.ABNORMAL.value,
+                    msg=_("prepare_evaluation_failed[{}]: {}").format(checker.name, prep_err),
                     ip=target.ip,
                     port=target.port,
                 )
