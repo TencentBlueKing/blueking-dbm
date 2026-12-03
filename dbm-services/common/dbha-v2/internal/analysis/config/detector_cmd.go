@@ -136,6 +136,6 @@ func validateProbeHealthSubcmd(probeCmd string) error {
 			return nil
 		}
 	}
-	
+
 	return fmt.Errorf("invalid detector checkProbeProcessCmd: probe subcommand")
 }
