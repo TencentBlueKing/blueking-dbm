@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 from unittest.mock import patch
 
 import pytest
+from django.test import TestCase
 
 from backend.exceptions import AppBaseException
 from backend.flow.engine.bamboo.scene.common import failover_drill_flow as mod
@@ -303,35 +304,6 @@ class TestDualRoleParallelAndIsolation:
         assert "3.3.3.3" in backend_add and "1.1.1.9" not in backend_add
         assert "3.3.3.3" in backend_clean and "1.1.1.9" not in backend_clean
 
-    def test_report_trigger_time_falls_back_to_combined_report(self, request):
-        from django.test import TestCase
-
-        from backend.db_meta.enums import ClusterType
-        from backend.db_report.models import FailoverDrillReport
-        from backend.flow.plugins.components.collections.common.failover_status_check import FailoverStatusCheckService
-
-        old = TestCase.databases
-        TestCase.databases = {"default", "report_db"}
-        try:
-            request.getfixturevalue("db")
-            rpt = FailoverDrillReport.objects.create(
-                bk_biz_id=3,
-                cluster_type=ClusterType.TendisTwemproxyRedisInstance,
-                main_task_id="m-dual-trigger",
-                instance_type="proxy+backend",
-            )
-            flow_obj = mod.FailoverDrillFlow(root_id=ROOT_ID, data={"bk_biz_id": 3, "drill_infos": []})
-            flow_obj.report_trigger_time("m-dual-trigger", "proxy")
-            rpt.refresh_from_db()
-            assert rpt.trigger_dbha_time is not None
-
-            FailoverDrillReport.objects.filter(id=rpt.id).update(trigger_dbha_time=None)
-            FailoverStatusCheckService().report_trigger_time("m-dual-trigger", "backend")
-            rpt.refresh_from_db()
-            assert rpt.trigger_dbha_time is not None
-        finally:
-            TestCase.databases = old
-
     def test_legacy_mysql_v1_build_dbha_iptables_scripts_clean_not_empty(self):
         from backend.flow.engine.bamboo.scene.mysql.mysql_failover_drill_v1_flow import build_dbha_iptables_scripts
 
@@ -347,3 +319,28 @@ class TestDualRoleParallelAndIsolation:
         assert "iptables -I INPUT -s 2.2.2.2 -j DROP" in add_cmd
         assert "iptables -D INPUT -s 1.1.1.9 -j DROP || true" in clean_cmd
         assert "iptables -D INPUT -s 2.2.2.2 -j DROP || true" in clean_cmd
+
+
+class TestCombinedReportTriggerTime(TestCase):
+    databases = {"default", "report_db"}
+
+    def test_report_trigger_time_falls_back_to_combined_report(self):
+        from backend.db_meta.enums import ClusterType
+        from backend.db_report.models import FailoverDrillReport
+        from backend.flow.plugins.components.collections.common.failover_status_check import FailoverStatusCheckService
+
+        rpt = FailoverDrillReport.objects.create(
+            bk_biz_id=3,
+            cluster_type=ClusterType.TendisTwemproxyRedisInstance,
+            main_task_id="m-dual-trigger",
+            instance_type="proxy+backend",
+        )
+        flow_obj = mod.FailoverDrillFlow(root_id=ROOT_ID, data={"bk_biz_id": 3, "drill_infos": []})
+        flow_obj.report_trigger_time("m-dual-trigger", "proxy")
+        rpt.refresh_from_db()
+        assert rpt.trigger_dbha_time is not None
+
+        FailoverDrillReport.objects.filter(id=rpt.id).update(trigger_dbha_time=None)
+        FailoverStatusCheckService().report_trigger_time("m-dual-trigger", "backend")
+        rpt.refresh_from_db()
+        assert rpt.trigger_dbha_time is not None
