@@ -90,8 +90,9 @@ def create_table_partition_conf(
         raise DBMMcpBaseException(msg=_("分区配置创建失败：分区服务未返回配置"))
 
     tickets: List[Dict[str, Any]] = []
-    if execute:
-        tickets = _execute_created_configs(username, items)
+    # 先不执行，等待用户确认后去平台执行
+    # if execute:
+    #     tickets = _execute_created_configs(username, items)
 
     return {
         "cluster_domain": cluster.immute_domain,
