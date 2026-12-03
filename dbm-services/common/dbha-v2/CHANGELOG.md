@@ -1,5 +1,29 @@
 # DBHA-v2 Change Log
 
+## v2.1.0-beta.4
+- 【新增】不在白名单内而跳过切换的实例写入快照日志，日志接口中可显示该实例由原有版本接入。
+- 【新增】非白名单实例和仅通知策略的日志与告警增加实例缓存，reportedInstanceTTL（默认 10 分钟）内只推送一次滑动窗口；快照日志写入前也会查库，过滤该周期内已写入的实例，避免重复报告。
+- 【新增】新增 dbmApiSetMachinesUnavailable 配置，MySQL 整机切换时按主机 IP 调用该 API 批量标记实例不可用。
+- 【新增】探针 gen-config 子命令支持通过命令行参数设置元数据信息。
+- 【新增】MySQL 连接新增选项 OptionAutoSelectVersion（默认关闭），开启且 OptionSkipInitializeWithVersion 为 true 时，建连后自动执行 SELECT VERSION()。
+- 【新增】MySQL 连接新增选项 OptionLogSlowConnect（默认 3s），建连失败或耗时达到阈值时打印慢连接日志并输出分段耗时，设为 0 或负数时关闭。
+- 【新增】新增 NewGormDBWithTimeout，保证 OptionTimeout 覆盖整个建连过程。
+- 【新增】Analysis 选主成功后自动清理 t_dbm_metadata、t_dbha_status 中 updated_at 超过保留期的数据，默认开启，保留 336 小时（14 天），平时每 6 小时一轮，积压时每 5 分钟一轮。
+- 【新增】analysis.yaml 与 server rc 增加 workflow.retention 配置，未配置时使用默认值；渲染旧 rc 时自动补齐缺省的 17 个 ANALYSIS_WORKFLOW_RETENTION_* 项，已有值不变。
+- 【新增】migrate 为 t_dbm_metadata、t_dbha_status 的 updated_at 增加索引 idx_updated_at（步骤 224、225），供积压时的健康检查使用；迁移执行前该查询会扫描全表。
+- 【新增】数据清理过程补充调度、跳过和停滞日志，并按表、阶段、原因上报指标。
+- 【优化】enableWhiteListForScan 默认改为开启，未配置时 Scan 阶段只探测原有版本白名单内的集群；如需探测全部实例，需显式设为 false。
+- 【优化】analysis 启动时校验 Scan 白名单配置：enableWhiteListForScan 为 true 但 dbhav1ApiBlackWhitelistGet.api 为空时拒绝启动，render_configs.py 渲染时给出 warning。
+- 【优化】集群锁改为按请求到达顺序排队，避免后到请求插队导致先到请求长期等待；锁注册表按引用计数回收空闲条目，避免锁对象随切换次数无限增长。
+- 【优化】数据清理的窗口扫描和删除固定走主键；batchSize 超过 13106 时，批大小、单轮行数和扫描窗口一并回退默认值，避免单条 DELETE 的占位符超过 65535。
+- 【修复】元数据全量同步的分片 0 请求缺少 hash_value，DBM 返回全量数据，导致请求超时、部分主机当轮未同步。
+- 【修复】元数据同步和状态上报的 upsert 写入零值 deleted_at，严格模式下变成 0000-00-00 导致整条语句失败、updated_at 未刷新；改为不写该列，新行为 NULL，已有值不变。
+- 【修复】analysis 启动时未执行 config.Load()，导致 dbmApiMetadataHashCnt 下限 200、checkProbeProcessCmd 校验、ssh.timeout 兜底等配置不生效。
+- 【修复】checkProbeProcessCmd 兼容安装根目录布局，支持 `cd <workdir> && ./dbha-probe health -j` 写法。
+- 【修复】探测和切换的 GORM 连接改用 NewGormDBWithTimeout，NewSqlxDB 设置 OptionTimeout 后也覆盖整个建连过程，确保连接超时参数生效。
+- 【修复】移除 MySQL 整机切换前的主机实例完整性检查，减少因 DBM 查询失败导致的切换异常。
+- 【修复】本地实例模式生成 endpoint 的规则：按集群解析凭证的 DB 类型在 cluster_id > 0 且同一集群各组账号密码完全一致时才合并为一条 endpoint，不一致时返回异常；cluster_id 为 0 时每个实例端口单独写一条。
+
 ## v2.1.0-beta.3
 - 【新增】bwmgr 支持将 DBM 导出的集群 xlsx 转为白名单导入文件，并自动校验。
 - 【新增】tdbctl flush routing [force] 支持独立设置超时，默认 30s。
