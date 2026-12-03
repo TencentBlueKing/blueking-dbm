@@ -2018,14 +2018,16 @@ class RedisActPayload(object):
     # Tendis 单实例/集群 架构-实例切换;
     def redis__switch_precheck_4_scene(self, **kwargs) -> dict:
         """same as redis__switch_4_scene"""
-        params, proxy_pass, storage_pass = kwargs["params"], "<", ">"
+        params, proxy_pass, proxy_admin_pass, storage_pass = kwargs["params"], "<", "", ">"
         self.namespace = params["cluster_type"]
         cluster_meta = nosqlcomm.other.get_cluster_detail(cluster_id=params["cluster_id"])[0]
         passwd_ret = PayloadHandler.redis_get_password_by_domain(params["immute_domain"])
         if self.namespace == ClusterType.RedisInstance.value:
             storage_pass = passwd_ret.get("redis_password")
         else:
-            proxy_pass, storage_pass = passwd_ret.get("redis_proxy_password"), passwd_ret.get("redis_password")
+            proxy_pass = passwd_ret.get("redis_proxy_password")
+            proxy_admin_pass = passwd_ret.get("redis_proxy_admin_password") or ""
+            storage_pass = passwd_ret.get("redis_password")
 
         logger.info("switch cluster {}, switch infos : {}".format(params["immute_domain"], params["switch_info"]))
         return {
@@ -2040,6 +2042,7 @@ class RedisActPayload(object):
                     "twemproxy_status_set": cluster_meta["twemproxy_status_set"],
                     "redis_master_set": cluster_meta["redis_master_set"],
                     "proxy_pass": proxy_pass,
+                    "proxy_admin_pass": proxy_admin_pass,
                     "storage_pass": storage_pass,
                 },
                 "switch_info": params["switch_info"],  # list
@@ -2057,14 +2060,16 @@ class RedisActPayload(object):
             "switch_condition":{},
         }
         """
-        params, proxy_pass, storage_pass = kwargs["params"], "<", ">"
+        params, proxy_pass, proxy_admin_pass, storage_pass = kwargs["params"], "<", "", ">"
         self.namespace = params["cluster_type"]
         cluster_meta = nosqlcomm.other.get_cluster_detail(cluster_id=params["cluster_id"])[0]
         passwd_ret = PayloadHandler.redis_get_password_by_domain(params["immute_domain"])
         if self.namespace == ClusterType.RedisInstance.value:
             storage_pass = passwd_ret.get("redis_password")
         else:
-            proxy_pass, storage_pass = passwd_ret.get("redis_proxy_password"), passwd_ret.get("redis_password")
+            proxy_pass = passwd_ret.get("redis_proxy_password")
+            proxy_admin_pass = passwd_ret.get("redis_proxy_admin_password") or ""
+            storage_pass = passwd_ret.get("redis_password")
 
         logger.info("switch cluster {}, switch infos : {}".format(params["immute_domain"], params["switch_info"]))
         return {
@@ -2081,6 +2086,7 @@ class RedisActPayload(object):
                     "redis_master_set": cluster_meta["redis_master_set"],
                     # "redis_slave_set": cluster_meta["redis_slave_set"], # 似乎没有用.
                     "proxy_pass": proxy_pass,
+                    "proxy_admin_pass": proxy_admin_pass,
                     "storage_pass": storage_pass,
                     # cache 互切降级方向(old_master 变从库)的 appendonly 目标值由它决定:
                     # rdb 模式从库不开 AOF, aof/未配置(空)时开 AOF
