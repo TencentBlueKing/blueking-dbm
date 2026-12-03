@@ -32,6 +32,8 @@ data:
   BK_DOMAIN: "{{ .Values.global.bkDomain }}"
   BK_SAAS_HOST: "{{ .Values.dbm.envs.bkSaasUrl }}"
   BK_SAAS_BACKEND_HOST: "{{ .Values.dbm.envs.bkSaasBackendUrl | default .Values.dbm.envs.bkSaasUrl }}"
+  # 取值来自 values.dbm.envs.bkSharedResUrl
+  BKPAAS_SHARED_RES_URL: "{{ .Values.dbm.envs.bkSharedResUrl }}"
   BROKER_URL: "{{ .Values.dbm.envs.brokerUrl }}"
   DBA_APP_BK_BIZ_ID: "{{ .Values.dbm.envs.dbaAppBkBizId }}"
   CORS_ALLOWED_ORIGINS: "{{ .Values.dbm.envs.corsAllowedOrigins | default "" }}"
