@@ -22,11 +22,11 @@ class ResetDtsTaskSerializer(serializers.Serializer):
 
 
 class HeteroSchemaSqlSerializer(serializers.Serializer):
-    """获取异构迁移目标表结构。库表通配规则与提单 sync_scope 相同。"""
+    """触发表结构导出流程并返回 root_id。库表通配规则与提单 sync_scope 相同。"""
 
-    cluster_id = serializers.IntegerField(help_text=_("源集群 ID，TenDBHA 或 TenDBSingle"))
-    target_cluster_id = serializers.IntegerField(help_text=_("目标 TenDBCluster 集群 ID"))
+    cluster_id = serializers.IntegerField(help_text=_("源集群 ID，仅支持 TenDBHA"))
     db_patterns = serializers.ListField(child=DBTableField(db_field=True), allow_empty=False)
     ignore_dbs = serializers.ListField(child=DBTableField(db_field=True), required=False, default=list)
     table_patterns = serializers.ListField(child=DBTableField(), allow_empty=False)
     ignore_tables = serializers.ListField(child=DBTableField(), required=False, default=list)
+    created_by = serializers.CharField(help_text=_("创建人"))

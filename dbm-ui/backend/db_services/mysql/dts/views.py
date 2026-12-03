@@ -41,15 +41,16 @@ class MySQLDtsMigrateViewSet(viewsets.SystemViewSet):
         return Response(result)
 
     @common_swagger_auto_schema(
-        operation_summary=_("获取异构迁移目标表结构 SQL"),
+        operation_summary=_("导出异构迁移表结构（异步，返回流程 root_id）"),
         request_body=HeteroSchemaSqlSerializer(),
         tags=[SWAGGER_TAG],
     )
     @action(methods=["POST"], detail=False, serializer_class=HeteroSchemaSqlSerializer)
     def schema_sql(self, request, bk_biz_id, *args, **kwargs):
         """
-        展开源集群库表通配符，返回一整份 TSpider 建表 SQL。
-        响应字段 sql 即单据 target_schema_sql 的原文。
+        按库表范围触发表结构导出流程，返回 root_id 供轮询流程状态。
+        SQL 产物上传 bkrepo 固定目录，可供页面编辑后写回迁移单据。
         """
         data = self.params_validate(HeteroSchemaSqlSerializer)
-        return Response(build_hetero_schema_sql(bk_biz_id, data))
+        created_by = data.get("created_by") or request.user.username
+        return Response(build_hetero_schema_sql(bk_biz_id, data, created_by=created_by))
