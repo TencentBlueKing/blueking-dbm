@@ -2,8 +2,10 @@ package myredis
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +115,7 @@ func GetTwemproxyBackendsDecoded(ip string, port int) (
 // PredixyInfoServer predixy执行info server结果
 type PredixyInfoServer struct {
 	Server        string `json:"Server"`
+	Slots         string `json:"Slots,omitempty"`
 	Role          string `json:"Role"`
 	Group         string `json:"Group"`
 	DC            string `json:"DC"`
@@ -123,6 +126,81 @@ type PredixyInfoServer struct {
 	Responses     uint64 `json:"Responses"`
 	SendBytes     uint64 `json:"SendBytes"`
 	RecvBytes     uint64 `json:"RecvBytes"`
+}
+
+// ParsePredixyInfoServers 解析 predixy 'info servers' 原始输出.
+// 大小写不敏感解析 Slots/Slot 字段, 并兼容末尾无空行的输出.
+func ParsePredixyInfoServers(raw string) []*PredixyInfoServer {
+	rets := make([]*PredixyInfoServer, 0)
+	item := &PredixyInfoServer{}
+	flush := func() {
+		if item.Server == "" {
+			return
+		}
+		rets = append(rets, item)
+		item = &PredixyInfoServer{}
+	}
+	for _, infoItem := range strings.Split(raw, "\n") {
+		infoItem = strings.TrimSpace(infoItem)
+		if len(infoItem) == 0 {
+			flush()
+			continue
+		}
+		if strings.HasPrefix(infoItem, "#") {
+			continue
+		}
+		list01 := strings.SplitN(infoItem, ":", 2)
+		if len(list01) < 2 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(list01[0]))
+		val := strings.TrimSpace(list01[1])
+		switch key {
+		case "server":
+			item.Server = val
+		case "slots", "slot":
+			item.Slots = val
+		case "role":
+			item.Role = val
+		case "group":
+			item.Group = val
+		case "dc":
+			item.DC = val
+		case "currentisfail":
+			item.CurrentIsFail, _ = strconv.Atoi(val)
+		case "connections":
+			item.Connections, _ = strconv.Atoi(val)
+		case "connect":
+			item.Connect, _ = strconv.Atoi(val)
+		case "requests":
+			item.Requests, _ = strconv.ParseUint(val, 10, 64)
+		case "responses":
+			item.Responses, _ = strconv.ParseUint(val, 10, 64)
+		case "sendbytes":
+			item.SendBytes, _ = strconv.ParseUint(val, 10, 64)
+		case "recvbytes":
+			item.RecvBytes, _ = strconv.ParseUint(val, 10, 64)
+		}
+	}
+	flush()
+	return rets
+}
+
+// PredixyServersMD5 计算 predixy 内存后端列表(slots|server)的稳定 MD5 摘要,
+// 与 dbha-v2 的 PredixyServerList.MD5String 口径保持一致, 不受顺序和 CurrentIsFail 影响.
+func PredixyServersMD5(servers []*PredixyInfoServer) string {
+	pairs := make([]string, 0, len(servers))
+	for _, item := range servers {
+		if item == nil {
+			continue
+		}
+		pairs = append(pairs, fmt.Sprintf("%s|%s", item.Slots, item.Server))
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		return pairs[i] > pairs[j]
+	})
+	out, _ := json.Marshal(pairs)
+	return fmt.Sprintf("%x", md5.Sum(out))
 }
 
 // GetPredixyInfoServersRaw 获取predixy info server原始内容 s
@@ -150,49 +228,7 @@ func GetPredixyInfoServersDecoded(ip string, port int, password string) (rets []
 	if err != nil {
 		return
 	}
-	infoList := strings.Split(svrsinfo, "\n")
-	item01 := &PredixyInfoServer{}
-	for _, infoItem := range infoList {
-		infoItem = strings.TrimSpace(infoItem)
-		if strings.HasPrefix(infoItem, "#") {
-			continue
-		}
-		if len(infoItem) == 0 {
-			if item01.Server != "" {
-				rets = append(rets, item01)
-				item01 = &PredixyInfoServer{}
-			}
-			continue
-		}
-		list01 := strings.SplitN(infoItem, ":", 2)
-		if len(list01) < 2 {
-			continue
-		}
-		if strings.HasPrefix(list01[0], "Server") {
-			item01.Server = list01[1]
-		} else if strings.HasPrefix(list01[0], "Role") {
-			item01.Role = list01[1]
-		} else if strings.HasPrefix(list01[0], "Group") {
-			item01.Group = list01[1]
-		} else if strings.HasPrefix(list01[0], "DC") {
-			item01.DC = list01[1]
-		} else if strings.HasPrefix(list01[0], "CurrentIsFail") {
-			item01.CurrentIsFail, _ = strconv.Atoi(list01[1])
-		} else if strings.HasPrefix(list01[0], "Connections") {
-			item01.Connections, _ = strconv.Atoi(list01[1])
-		} else if strings.HasPrefix(list01[0], "Connect") {
-			item01.Connect, _ = strconv.Atoi(list01[1])
-		} else if strings.HasPrefix(list01[0], "Requests") {
-			item01.Requests, _ = strconv.ParseUint(list01[1], 10, 64)
-		} else if strings.HasPrefix(list01[0], "Responses") {
-			item01.Responses, _ = strconv.ParseUint(list01[1], 10, 64)
-		} else if strings.HasPrefix(list01[0], "SendBytes") {
-			item01.SendBytes, _ = strconv.ParseUint(list01[1], 10, 64)
-		} else if strings.HasPrefix(list01[0], "RecvBytes") {
-			item01.RecvBytes, _ = strconv.ParseUint(list01[1], 10, 64)
-		}
-	}
-	return rets, nil
+	return ParsePredixyInfoServers(svrsinfo), nil
 }
 
 // GetTwemproxyRunTimeVersion 获取twemproxy运行时版本

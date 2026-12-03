@@ -2,6 +2,10 @@ package atomredis
 
 import (
 	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"dbm-services/common/go-pubpkg/logger"
@@ -194,4 +198,154 @@ func settleReplication(cli *myredis.RedisClient, expect replSnapshot, metaRole s
 		return err
 	}
 	return nil
+}
+
+// isRocksdbMasterKey 判断 INFO replication 的键是否形如 rocksdb<N>_master
+func isRocksdbMasterKey(key string) bool {
+	if !strings.HasPrefix(key, "rocksdb") || !strings.HasSuffix(key, "_master") {
+		return false
+	}
+	mid := key[len("rocksdb") : len(key)-len("_master")]
+	if mid == "" {
+		return false
+	}
+	for i := 0; i < len(mid); i++ {
+		if mid[i] < '0' || mid[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseInfoKVFields 解析 "ip=1.1.1.1,port=30000,state=online,lag=0" 这类逗号分隔键值串.
+// 首次写入生效且遇到 TendisPlus REPL_ERR 尾部的 error=<msg> 即停止, 防止自由文本里的逗号/等号覆写前序字段.
+func parseInfoKVFields(raw string) map[string]string {
+	out := make(map[string]string)
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		if k == "error" {
+			break
+		}
+		if _, exists := out[k]; !exists {
+			out[k] = strings.TrimSpace(v)
+		}
+	}
+	return out
+}
+
+// queryTendisplusStoreCount 查询 TendisPlus 实例的 kvstorecount.
+// 非 TendisPlus 类型不发请求直接返回 0; 查询失败或未配置时降级返回 0(仍强制要求至少 1 条 rocksdb<N>_master).
+func queryTendisplusStoreCount(cli *myredis.RedisClient, clusterType string, log *logger.Logger) int {
+	if !consts.IsTendisplusInstanceDbType(clusterType) || cli == nil {
+		return 0
+	}
+	cfg, err := cli.ConfigGet("kvstorecount")
+	if err != nil {
+		if log != nil {
+			log.Warn("addr=%s config get kvstorecount failed,skip exact store count check,err:%v", cli.Addr, err)
+		}
+		return 0
+	}
+	raw := ""
+	for k, v := range cfg {
+		if strings.EqualFold(k, "kvstorecount") {
+			raw = strings.TrimSpace(v)
+			break
+		}
+	}
+	if raw == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		if log != nil {
+			log.Warn("addr=%s invalid kvstorecount=%q,skip exact store count check", cli.Addr, raw)
+		}
+		return 0
+	}
+	return n
+}
+
+func sortedRocksdbMasterKeys(repls map[string]string) []string {
+	rocksKeys := make([]string, 0)
+	for k := range repls {
+		if isRocksdbMasterKey(k) {
+			rocksKeys = append(rocksKeys, k)
+		}
+	}
+	sort.Strings(rocksKeys)
+	return rocksKeys
+}
+
+// checkTendisplusStoresOnline 检查 TendisPlus 从库是否存在进行中的全量同步、缺失 store 或未进入 online 状态.
+//
+// TendisPlus 的 master_link_status 初始为 "up", 仅 REPL_ERR 时才变 "down":
+// connecting / send_bulk 阶段它依然是 "up", 且仅同步了部分 store 时其余 store 不会出现在 INFO 中,
+// 必须核对 master_sync_in_progress、rocksdb0_master..rocksdb<N-1>_master 覆盖度与每条 state==online.
+func checkTendisplusStoresOnline(
+	repls map[string]string, expectMasterAddr string, expectedStoreCount int,
+) (bool, string) {
+	if repls["master_sync_in_progress"] == "1" {
+		return false, "master_sync_in_progress=1"
+	}
+	rocksKeys := sortedRocksdbMasterKeys(repls)
+	if len(rocksKeys) == 0 {
+		return false, "missing rocksdb<N>_master entries in info replication"
+	}
+	if expectedStoreCount > 0 {
+		for i := 0; i < expectedStoreCount; i++ {
+			wantKey := fmt.Sprintf("rocksdb%d_master", i)
+			if _, ok := repls[wantKey]; !ok {
+				return false, fmt.Sprintf("missing %s (got %d/%d stores)", wantKey, len(rocksKeys), expectedStoreCount)
+			}
+		}
+	}
+	for _, key := range rocksKeys {
+		fields := parseInfoKVFields(repls[key])
+		if state := fields["state"]; state != "online" {
+			return false, fmt.Sprintf("%s state=%s (want online)", key, state)
+		}
+		if expectMasterAddr != "" && fields["ip"] != "" && fields["port"] != "" {
+			if gotAddr := net.JoinHostPort(fields["ip"], fields["port"]); gotAddr != expectMasterAddr {
+				return false, fmt.Sprintf("%s master=%s (want %s)", key, gotAddr, expectMasterAddr)
+			}
+		}
+	}
+	return true, ""
+}
+
+// checkTendisplusStoresLag 检查 TendisPlus 聚合 binlog lag 与逐条 rocksdb<N>_master 的 lag.
+//
+// 同时检查逐条 lag 是为了兜住 TendisPlus ReplManager::getLastBinlogTs() 的已知缺陷:
+// 当 store 0 尚未收到首条 binlog(lastBinlogTs==0) 而 store 1 已更新时, min==0 条件会被 store 1 覆盖,
+// 导致聚合字段 master_last_binlog_seconds_ago 报 0, 只有逐条检查每条 rocksdb<N>_master 的 lag 才能发现.
+func checkTendisplusStoresLag(repls map[string]string, maxBinlogLagSeconds int) (bool, string) {
+	binlogLagStr, hasBinlogLag := repls["master_last_binlog_seconds_ago"]
+	if !hasBinlogLag || strings.TrimSpace(binlogLagStr) == "" {
+		return false, "missing master_last_binlog_seconds_ago in info replication"
+	}
+	lag, err := strconv.Atoi(strings.TrimSpace(binlogLagStr))
+	if err != nil || lag < 0 || lag > maxBinlogLagSeconds {
+		return false, fmt.Sprintf("master_last_binlog_seconds_ago=%s (want <= %d)", binlogLagStr, maxBinlogLagSeconds)
+	}
+	for _, key := range sortedRocksdbMasterKeys(repls) {
+		fields := parseInfoKVFields(repls[key])
+		storeLagStr, ok := fields["lag"]
+		if !ok || storeLagStr == "" {
+			continue
+		}
+		storeLag, parseErr := strconv.Atoi(storeLagStr)
+		if parseErr != nil || storeLag < 0 || storeLag > maxBinlogLagSeconds {
+			return false, fmt.Sprintf("%s lag=%s (want <= %d)", key, storeLagStr, maxBinlogLagSeconds)
+		}
+	}
+	return true, ""
 }

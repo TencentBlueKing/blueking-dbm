@@ -179,8 +179,11 @@ def RedisClusterSwitchAtomJob(root_id, data, act_kwargs: ActKwargs, sync_params:
             kwargs=asdict(check_act),
         )
 
-    # 清理掉GCS 过来的instance.conf中slaveof 配置项
-    if act_kwargs.cluster["cluster_type"] not in [ClusterType.TendisPredixyTendisplusCluster.value]:
+    # 清理掉GCS 过来的instance.conf中slaveof 配置项 (TendisPlus 主从元数据在 catalog 中，不写 slaveof 进 conf)
+    if act_kwargs.cluster["cluster_type"] not in [
+        ClusterType.TendisPredixyTendisplusCluster.value,
+        ClusterType.TendisPredixyTendisplusInstance.value,
+    ]:
         acts_list = []
         for sync_host in sync_params:
             act_kwargs.exec_ip = sync_host["sync_dst1"]

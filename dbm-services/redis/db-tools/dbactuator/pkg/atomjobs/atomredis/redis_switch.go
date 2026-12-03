@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -104,11 +105,12 @@ type ClusterInfo struct {
 	ClusterType  string `json:"cluster_type"`
 	MajorVersion string `json:"major_version"`
 	// ProxySet        []string          `json:"twemproxy_set"`        // addr ip:port
-	ProxyStatusSet  map[string]string `json:"twemproxy_status_set"` // addr ip:port
-	RedisMasterSet  []string          `json:"redis_master_set"`     // addr ip:port [seg_start seg_end]
-	RedisSlaveSet   []string          `json:"redis_slave_set"`      // addr ip:port
-	ProxyPassword   string            `json:"proxy_pass"`
-	StoragePassword string            `json:"storage_pass"`
+	ProxyStatusSet     map[string]string `json:"twemproxy_status_set"` // addr ip:port
+	RedisMasterSet     []string          `json:"redis_master_set"`     // addr ip:port [seg_start seg_end]
+	RedisSlaveSet      []string          `json:"redis_slave_set"`      // addr ip:port
+	ProxyPassword      string            `json:"proxy_pass"`
+	ProxyAdminPassword string            `json:"proxy_admin_pass"`
+	StoragePassword    string            `json:"storage_pass"`
 	// CacheBackupMode 可选(aof/rdb), 决定 cluster 互切降级方向(old_master 变从库)的 appendonly 目标值;
 	// rdb 模式从库不开 AOF, aof / 未配置(空)时开 AOF. 缺省按现状口径(aof)处理.
 	CacheBackupMode string `json:"cache_backup_mode"`
@@ -153,13 +155,19 @@ func NewRedisSwitch() jobruntime.JobRunner {
 	}
 }
 
-var supportedClusterType map[string]struct{}
+var (
+	supportedClusterType            map[string]struct{}
+	slaveOfNoOneWaitDuration        = 3 * time.Second
+	predixyAdminChangeMaxRetry      = 3
+	predixyAdminChangeRetryInterval = 1 * time.Second
+)
 
 func init() {
 	supportedClusterType = map[string]struct{}{}
 	supportedClusterType[consts.TendisTypeTwemproxyTendisSSDInstance] = struct{}{}
 	supportedClusterType[consts.TendisTypeTwemproxyRedisInstance] = struct{}{}
 	supportedClusterType[consts.TendisTypePredixyTendisplusCluster] = struct{}{}
+	supportedClusterType[consts.TendisTypePredixyTendisplusInstance] = struct{}{}
 	supportedClusterType[consts.TendisTypePredixyRedisCluster] = struct{}{}
 	supportedClusterType[consts.TendisTypeRedisCluster] = struct{}{}
 	supportedClusterType[consts.TendisTypeRedisInstance] = struct{}{}
@@ -260,7 +268,8 @@ func (job *RedisSwitch) Run() (err error) {
 		}
 
 		if job.params.SyncCondition.CanWriteBeforeSwitch &&
-			consts.IsTwemproxyClusterType(job.params.ClusterMeta.ClusterType) {
+			(consts.IsTwemproxyClusterType(job.params.ClusterMeta.ClusterType) ||
+				job.params.ClusterMeta.ClusterType == consts.TendisTypePredixyTendisplusInstance) {
 			if err := job.enableWrite4Slave(storagePair.SlaveInfo.IP,
 				storagePair.SlaveInfo.Port, job.params.ClusterMeta.StoragePassword); err != nil {
 				job.runtime.Logger.Error("enable write before change 2 master %d:[%+v];with err:%+v", idx, storagePair, err)
@@ -295,6 +304,18 @@ func (job *RedisSwitch) Run() (err error) {
 			// 	job.runtime.Logger.Error("redisswitch after check all proxy backends consistency with err:%+v", err)
 			// 	return err
 			// }
+		} else if job.params.ClusterMeta.ClusterType == consts.TendisTypePredixyTendisplusInstance {
+			job.runtime.Logger.Info("do switch of predixy standalone arch %s:%s",
+				job.params.ClusterMeta.ImmuteDomain, job.params.ClusterMeta.ClusterType)
+			if err := job.doTendisStorageSwitch4PredixyStandalone(storagePair); err != nil {
+				job.runtime.Logger.Error("redisswitch switch failed when do %d:[%+v];with err:%+v", idx, storagePair, err)
+				return err
+			}
+			if err := job.doSlaveOfNoOne4NewMaster(storagePair.SlaveInfo.IP,
+				storagePair.SlaveInfo.Port, job.params.ClusterMeta.StoragePassword); err != nil {
+				job.runtime.Logger.Error("redisswitch slaveof no one failed when do %d:[%+v];with err:%+v", idx, storagePair, err)
+				return err
+			}
 		} else if consts.IsClusterDbType(job.params.ClusterMeta.ClusterType) {
 			if err := job.doTendisStorageSwitch4Cluster(storagePair); err != nil {
 				job.runtime.Logger.Error("redisswitch switch failed when do %d:[%+v];with err:%+v", idx, storagePair, err)
@@ -373,8 +394,11 @@ func (job *RedisSwitch) disableAppendonly4NewMaster(ip string, port int, pass st
 
 func (job *RedisSwitch) doSlaveOfNoOne4NewMaster(ip string, port int, pass string) error {
 	newMasterAddr := fmt.Sprintf("%s:%d", ip, port)
-	job.runtime.Logger.Info("[%s] before exec SLAVEOF NO ONE wait 3 seconds chessing master", newMasterAddr)
-	time.Sleep(3 * time.Second)
+	job.runtime.Logger.Info("[%s] before exec SLAVEOF NO ONE wait %s chessing master",
+		newMasterAddr, slaveOfNoOneWaitDuration)
+	if slaveOfNoOneWaitDuration > 0 {
+		time.Sleep(slaveOfNoOneWaitDuration)
+	}
 	newMasterConn, err := myredis.NewRedisClientWithRetry(newMasterAddr,
 		pass, 1, job.params.ClusterMeta.ClusterType, time.Second*10)
 	if err != nil {
@@ -554,6 +578,160 @@ func (job *RedisSwitch) doTendisStorageSwitch4Twemproxy(storagePair InstanceSwit
 		storagePair.MasterInfo.IP, storagePair.MasterInfo.Port,
 		storagePair.SlaveInfo.IP, storagePair.SlaveInfo.Port)
 	return nil
+}
+
+// doTendisStorageSwitch4PredixyStandalone 刷新 Predixy StandaloneServerPool 后端 (ADMIN CHANGE)
+func (job *RedisSwitch) doTendisStorageSwitch4PredixyStandalone(storagePair InstanceSwitchParam) error {
+	if strings.TrimSpace(job.params.ClusterMeta.ProxyAdminPassword) == "" {
+		return fmt.Errorf("proxy_admin_pass is empty for cluster %s(%s)",
+			job.params.ClusterMeta.ImmuteDomain, job.params.ClusterMeta.ClusterType)
+	}
+	if len(job.params.ClusterMeta.ProxyStatusSet) < 1 {
+		return fmt.Errorf("where is proxies ??:%s", job.params.ClusterMeta.ImmuteDomain)
+	}
+	runningCount := 0
+	for _, status := range job.params.ClusterMeta.ProxyStatusSet {
+		if status == "running" {
+			runningCount++
+		}
+	}
+	if runningCount == 0 {
+		return fmt.Errorf("no running predixy proxy found for %s", job.params.ClusterMeta.ImmuteDomain)
+	}
+
+	oldMasterAddr := fmt.Sprintf("%s:%d", storagePair.MasterInfo.IP, storagePair.MasterInfo.Port)
+	newMasterAddr := fmt.Sprintf("%s:%d", storagePair.SlaveInfo.IP, storagePair.SlaveInfo.Port)
+
+	wg := &sync.WaitGroup{}
+	errCh := make(chan error, len(job.params.ClusterMeta.ProxyStatusSet))
+	for proxy, status := range job.params.ClusterMeta.ProxyStatusSet {
+		wg.Add(1)
+		go func(proxy, status string) {
+			defer wg.Done()
+			ip, port, err := parseProxyHostPort(proxy)
+			if err != nil {
+				if status == "running" {
+					errCh <- fmt.Errorf("[%s]switch predixy [%s:%s] to:%s failed:%+v",
+						oldMasterAddr, proxy, status, newMasterAddr, err)
+				} else {
+					job.runtime.Logger.Warn("[%s]skip invalid non-running predixy [%s:%s]:%+v",
+						oldMasterAddr, proxy, status, err)
+				}
+				return
+			}
+			if err := job.switchSinglePredixyBackend(ip, port, oldMasterAddr, newMasterAddr); err != nil {
+				if status == "running" {
+					errCh <- fmt.Errorf("[%s]switch predixy [%s:%s] to:%s failed:%+v",
+						oldMasterAddr, proxy, status, newMasterAddr, err)
+				} else {
+					job.runtime.Logger.Warn("[%s]non-running predixy [%s:%s] switch to:%s failed(ignored):%+v",
+						oldMasterAddr, proxy, status, newMasterAddr, err)
+				}
+				return
+			}
+			job.runtime.Logger.Info("[%s]switch predixy [%s:%s] to:%s success",
+				oldMasterAddr, proxy, status, newMasterAddr)
+		}(proxy, status)
+	}
+	wg.Wait()
+	close(errCh)
+
+	for someErr := range errCh {
+		return someErr
+	}
+	job.setSwitchRst(storagePair, true)
+	job.runtime.Logger.Info("[%s]all predixy(running) switch succ to:%s ^_^", oldMasterAddr, newMasterAddr)
+	return nil
+}
+
+func (job *RedisSwitch) switchSinglePredixyBackend(ip string, port int, oldMasterAddr, newMasterAddr string) error {
+	proxyAddr := fmt.Sprintf("%s:%d", ip, port)
+	maxRetry := predixyAdminChangeMaxRetry
+	if maxRetry <= 0 {
+		maxRetry = 1
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxRetry; attempt++ {
+		cli, connErr := myredis.NewRedisClient(proxyAddr, job.params.ClusterMeta.ProxyAdminPassword,
+			0, consts.TendisTypeRedisInstance, 10*time.Second)
+		if connErr != nil {
+			lastErr = connErr
+		} else {
+			rawRet, cmdErr := cli.DoCommand([]string{"admin", "change", oldMasterAddr, newMasterAddr}, 0)
+			reply := strings.ToUpper(strings.TrimSpace(predixyReplyString(rawRet)))
+			if cmdErr == nil && reply == "OK" {
+				job.bestEffortPredixyConfigRewrite(cli, proxyAddr, oldMasterAddr, newMasterAddr)
+				cli.Close()
+				return nil
+			}
+			if cmdErr != nil {
+				lastErr = cmdErr
+			} else {
+				lastErr = fmt.Errorf("predixy admin change response is not OK: %s", reply)
+			}
+
+			// 重试幂等判定: 若 INFO Servers 中 newMaster 已存活且 oldMaster 已不在存活列表，视为已切换成功
+			if rawInfo, infoErr := cli.InstanceClient.Info(context.TODO(), "servers").Result(); infoErr == nil {
+				if isPredixyBackendAlreadySwitched(myredis.ParsePredixyInfoServers(rawInfo), oldMasterAddr, newMasterAddr) {
+					job.runtime.Logger.Info("[%s]predixy %s already switched (%s -> %s), treat as idempotent success",
+						oldMasterAddr, proxyAddr, oldMasterAddr, newMasterAddr)
+					job.bestEffortPredixyConfigRewrite(cli, proxyAddr, oldMasterAddr, newMasterAddr)
+					cli.Close()
+					return nil
+				}
+			}
+			cli.Close()
+		}
+
+		job.runtime.Logger.Warn("[%s]predixy %s admin change to %s attempt %d/%d failed:%+v",
+			oldMasterAddr, proxyAddr, newMasterAddr, attempt, maxRetry, lastErr)
+		if attempt < maxRetry && predixyAdminChangeRetryInterval > 0 {
+			time.Sleep(predixyAdminChangeRetryInterval)
+		}
+	}
+	return lastErr
+}
+
+func (job *RedisSwitch) bestEffortPredixyConfigRewrite(
+	cli *myredis.RedisClient, proxyAddr, oldMasterAddr, newMasterAddr string) {
+	if rsp, err := cli.ConfigRewrite(); err != nil {
+		job.runtime.Logger.Warn("[%s]predixy %s config rewrite after switch to %s failed(ignored):%+v",
+			oldMasterAddr, proxyAddr, newMasterAddr, err)
+	} else {
+		job.runtime.Logger.Info("[%s]predixy %s config rewrite after switch to %s result:%s",
+			oldMasterAddr, proxyAddr, newMasterAddr, rsp)
+	}
+}
+
+func predixyReplyString(raw interface{}) string {
+	switch v := raw.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+func isPredixyBackendAlreadySwitched(servers []*myredis.PredixyInfoServer, oldMasterAddr, newMasterAddr string) bool {
+	hasLiveNew := false
+	hasLiveOld := false
+	for _, svr := range servers {
+		if svr == nil || svr.CurrentIsFail == 1 {
+			continue
+		}
+		if svr.Server == newMasterAddr {
+			hasLiveNew = true
+		}
+		if svr.Server == oldMasterAddr {
+			hasLiveOld = true
+		}
+	}
+	return hasLiveNew && !hasLiveOld
 }
 
 func (job *RedisSwitch) setSwitchRst(storagePair InstanceSwitchParam, isSucc bool) {
@@ -744,6 +922,44 @@ func (job *RedisSwitchPreCheck) GetClusterRuntimeMasters() (map[string]string, e
 			port, _ := strconv.Atoi(pinfo[1])
 			return util.GetTwemproxyBackends(pinfo[0], port)
 		}
+		// Predixy StandaloneServerPool 架构 (Tendisplus 主从版)
+	} else if job.params.ClusterMeta.ClusterType == consts.TendisTypePredixyTendisplusInstance {
+		if len(job.params.ClusterMeta.ProxyStatusSet) < 1 {
+			return runtimeMasters, fmt.Errorf("where is proxies ??:%s", job.params.ClusterMeta.ImmuteDomain)
+		}
+		var lastErr error
+		foundRunning := false
+		for proxy, status := range job.params.ClusterMeta.ProxyStatusSet {
+			if status != "running" {
+				continue
+			}
+			foundRunning = true
+			ip, port, parseErr := parseProxyHostPort(proxy)
+			if parseErr != nil {
+				lastErr = parseErr
+				continue
+			}
+			servers, err := myredis.GetPredixyInfoServersDecoded(ip, port, job.params.ClusterMeta.ProxyPassword)
+			if err != nil {
+				lastErr = fmt.Errorf("get predixy %s info servers failed:%+v", proxy, err)
+				continue
+			}
+			for _, svr := range servers {
+				if svr == nil || svr.Server == "" || svr.CurrentIsFail == 1 {
+					continue
+				}
+				slots := svr.Slots
+				if slots == "" {
+					slots = "standalone"
+				}
+				runtimeMasters[svr.Server] = slots
+			}
+			return runtimeMasters, nil
+		}
+		if !foundRunning {
+			return runtimeMasters, fmt.Errorf("no running predixy proxy found for %s", job.params.ClusterMeta.ImmuteDomain)
+		}
+		return runtimeMasters, lastErr
 		// gossip cluster模式
 	} else if consts.IsPredixyClusterType(job.params.ClusterMeta.ClusterType) {
 		rconn, err := myredis.NewRedisClientWithRetry(addr,
@@ -788,9 +1004,162 @@ func (job *RedisSwitchPreCheck) precheckForProxy() error {
 			}
 			return err
 		}
+	} else if job.params.ClusterMeta.ClusterType == consts.TendisTypePredixyTendisplusInstance {
+		if strings.TrimSpace(job.params.ClusterMeta.ProxyAdminPassword) == "" {
+			return fmt.Errorf("proxy_admin_pass is empty for cluster %s(%s)",
+				job.params.ClusterMeta.ImmuteDomain, job.params.ClusterMeta.ClusterType)
+		}
+		if len(job.params.ClusterMeta.ProxyStatusSet) < 1 {
+			return fmt.Errorf("where is proxies ??:%s", job.params.ClusterMeta.ImmuteDomain)
+		}
+		// 3.1 检查全部 running predixy 的数据密码与管理密码均可登录
+		if err := job.precheckPredixyProxyLogin(); err != nil {
+			job.runtime.Logger.Error("some [predixy login] failed :%+v", err)
+			return err
+		}
+		job.runtime.Logger.Info("all [predixy login] succ !")
+
+		// 3.2 检查全部 running predixy 后端路由摘要一致
+		if err := job.checkPredixyProxyConsistency(); err != nil {
+			if job.HasLastSwitched {
+				job.runtime.Logger.Warn("had predixy not consistent; but retry switch !:%+v", err)
+				return nil
+			}
+			return err
+		}
 	} else {
 		job.runtime.Logger.Warn("[%s] proxy check skiped !", job.params.ClusterMeta.ClusterType)
 	}
+	return nil
+}
+
+func parseProxyHostPort(proxy string) (string, int, error) {
+	host, portStr, err := net.SplitHostPort(strings.TrimSpace(proxy))
+	if err != nil {
+		return "", 0, fmt.Errorf("invalid proxy addr %s: %+v", proxy, err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return "", 0, fmt.Errorf("invalid proxy port in %s: %+v", proxy, err)
+	}
+	return host, port, nil
+}
+
+func (job *RedisSwitchPreCheck) precheckPredixyProxyLogin() error {
+	wg := &sync.WaitGroup{}
+	errCh := make(chan error, len(job.params.ClusterMeta.ProxyStatusSet)*2)
+	for proxy, status := range job.params.ClusterMeta.ProxyStatusSet {
+		wg.Add(1)
+		go func(proxy, status string) {
+			defer wg.Done()
+			if err := job.precheckLoginNoRetry(proxy, job.params.ClusterMeta.ProxyPassword); err != nil {
+				if status == "running" {
+					errCh <- fmt.Errorf("predixy data login failed addr:%s(%s),err:%+v", proxy, status, err)
+				} else {
+					job.runtime.Logger.Warn("non-running predixy data login failed addr:%s(%s),err:%+v", proxy, status, err)
+				}
+			}
+			if err := job.precheckLoginNoRetry(proxy, job.params.ClusterMeta.ProxyAdminPassword); err != nil {
+				if status == "running" {
+					errCh <- fmt.Errorf("predixy admin login failed addr:%s(%s),err:%+v", proxy, status, err)
+				} else {
+					job.runtime.Logger.Warn("non-running predixy admin login failed addr:%s(%s),err:%+v", proxy, status, err)
+				}
+			}
+		}(proxy, status)
+	}
+	wg.Wait()
+	close(errCh)
+
+	var lastErr error
+	for err := range errCh {
+		job.runtime.Logger.Error("precheck for [predixy login] got err :%+v", err)
+		lastErr = err
+	}
+	return lastErr
+}
+
+func (job *RedisSwitchPreCheck) precheckLoginNoRetry(addr, pass string) error {
+	rconn, err := myredis.NewRedisClient(addr, pass, 0, consts.TendisTypeRedisInstance, 10*time.Second)
+	if err != nil {
+		return fmt.Errorf("conn redis %s failed:%+v", addr, err)
+	}
+	defer rconn.Close()
+
+	if _, err := rconn.DoCommand([]string{"PING"}, 0); err != nil {
+		return fmt.Errorf("do cmd PING failed %s:%+v", addr, err)
+	}
+	return nil
+}
+
+func (job *RedisSwitchPreCheck) checkPredixyProxyConsistency() error {
+	type predixyDigestRes struct {
+		addr   string
+		status string
+		md5    string
+		err    error
+	}
+	wg := &sync.WaitGroup{}
+	resCh := make(chan predixyDigestRes, len(job.params.ClusterMeta.ProxyStatusSet))
+	for proxy, status := range job.params.ClusterMeta.ProxyStatusSet {
+		wg.Add(1)
+		go func(proxy, status string) {
+			defer wg.Done()
+			ip, port, err := parseProxyHostPort(proxy)
+			if err != nil {
+				resCh <- predixyDigestRes{addr: proxy, status: status, err: err}
+				return
+			}
+			servers, err := myredis.GetPredixyInfoServersDecoded(ip, port, job.params.ClusterMeta.ProxyPassword)
+			if err != nil {
+				resCh <- predixyDigestRes{addr: proxy, status: status, err: err}
+				return
+			}
+			resCh <- predixyDigestRes{
+				addr:   proxy,
+				status: status,
+				md5:    myredis.PredixyServersMD5(servers),
+			}
+		}(proxy, status)
+	}
+	wg.Wait()
+	close(resCh)
+
+	proxyRunningMd5s, proxyOtherMd5s := map[string][]string{}, map[string][]string{}
+	for res := range resCh {
+		if res.err != nil {
+			if res.status == "running" {
+				return fmt.Errorf("predixy(%s) get info servers failed:%+v", res.addr, res.err)
+			}
+			job.runtime.Logger.Warn("non-running predixy(%s:%s) get info servers failed:%+v",
+				res.addr, res.status, res.err)
+			continue
+		}
+		if res.status == "running" {
+			proxyRunningMd5s[res.md5] = append(proxyRunningMd5s[res.md5], res.addr)
+		} else {
+			proxyOtherMd5s[res.md5] = append(proxyOtherMd5s[res.md5], res.addr)
+		}
+	}
+	if len(proxyRunningMd5s) == 0 {
+		return fmt.Errorf("no running predixy proxy found for %s", job.params.ClusterMeta.ImmuteDomain)
+	}
+	if len(proxyRunningMd5s) != 1 {
+		return fmt.Errorf("err multi [predixy(running) backends md5] got [%+v]", proxyRunningMd5s)
+	}
+	if len(proxyOtherMd5s) > 0 {
+		var runningMD5 string
+		for k := range proxyRunningMd5s {
+			runningMD5 = k
+		}
+		for k, addrs := range proxyOtherMd5s {
+			if k != runningMD5 {
+				job.runtime.Logger.Warn("non-running predixy backends md5 %s(%+v) differs from running %s",
+					k, addrs, runningMD5)
+			}
+		}
+	}
+	job.runtime.Logger.Info("all [predixy backends md5] consistency [%+v]", proxyRunningMd5s)
 	return nil
 }
 
@@ -888,10 +1257,24 @@ func (job *RedisSwitchPreCheck) precheckStorageSync() error {
 					newMasterAddr, replic["role"], replic["master_link_status"])
 				job.errChan <- fmt.Errorf("[%s]new master node, bad role or link status", newMasterAddr)
 			}
+			// TendisPlus 的 master_link_status 仅在 REPL_ERR 时变 down, 全量同步或个别 store 尚未 online 时
+			// 依然是 up; 且 db1 心跳 key 只落在单个 RocksDB store 上, 必须同时校验全量同步状态和全部 store online.
+			if consts.IsTendisplusInstanceDbType(job.params.ClusterMeta.ClusterType) {
+				expectMaster := ""
+				if replic["master_host"] != "" && replic["master_port"] != "" {
+					expectMaster = net.JoinHostPort(replic["master_host"], replic["master_port"])
+				}
+				expectedStores := queryTendisplusStoreCount(newMasterConn, job.params.ClusterMeta.ClusterType, job.runtime.Logger)
+				if ok, reason := checkTendisplusStoresOnline(replic, expectMaster, expectedStores); !ok {
+					job.runtime.Logger.Error("[%s]new master tendisplus stores not online: %s", newMasterAddr, reason)
+					job.errChan <- fmt.Errorf("[%s]new master tendisplus sync not ready: %s", newMasterAddr, reason)
+				}
+			}
 
 			if consts.IsTwemproxyClusterType(job.params.ClusterMeta.ClusterType) ||
-				consts.TendisTypeRedisInstance == job.params.ClusterMeta.ClusterType {
-				// 3. 检查监控写入心跳 master:PORT:time 时间差。 【重要！！！】 Twemproxy/单实例 架构才有，其他架构没有这个
+				consts.TendisTypeRedisInstance == job.params.ClusterMeta.ClusterType ||
+				consts.TendisTypePredixyTendisplusInstance == job.params.ClusterMeta.ClusterType {
+				// 3. 检查监控写入心跳 master:PORT:time 时间差。 Twemproxy / 单实例 / PredixyTendisplusInstance 架构
 				if err := job.checkReplicationSync(newMasterConn, storagePair, replic); err != nil {
 					job.errChan <- err
 				}
@@ -1004,12 +1387,14 @@ func (job *RedisSwitchPreCheck) checkReplicationSync(newMasterConn *myredis.Redi
 		return fmt.Errorf("[%s]new master node, time2Int64 err:%+v", newMasterAddr, err)
 	}
 
-	if rst = newMasterConn.InstanceClient.Get(context.TODO(),
-		fmt.Sprintf("%s:0:dbsize", oldMasterAddr)); rst.Err() != nil {
-		return fmt.Errorf("[%s]new master node, get old master dbsize :%+v", newMasterAddr, rst)
-	}
-	if masterDbsize, err = rst.Int64(); err != nil {
-		job.runtime.Logger.Warn("[%s]new master node, get db0,dbsize2Int64 err:%+v", newMasterAddr, err)
+	if !consts.IsTendisplusInstanceDbType(job.params.ClusterMeta.ClusterType) {
+		if rst = newMasterConn.InstanceClient.Get(context.TODO(),
+			fmt.Sprintf("%s:0:dbsize", oldMasterAddr)); rst.Err() != nil {
+			return fmt.Errorf("[%s]new master node, get old master dbsize :%+v", newMasterAddr, rst)
+		}
+		if masterDbsize, err = rst.Int64(); err != nil {
+			job.runtime.Logger.Warn("[%s]new master node, get db0,dbsize2Int64 err:%+v", newMasterAddr, err)
+		}
 	}
 
 	slaveTime = time.Now().Unix() // here gcs.perl use redis-cli time
@@ -1031,6 +1416,14 @@ func (job *RedisSwitchPreCheck) checkReplicationSync(newMasterConn *myredis.Redi
 		}
 		job.runtime.Logger.Warn("slave's (%s) master_last_io_seconds_ago %d > %d ",
 			newMasterAddr, lastIOseconds, job.params.SyncCondition.MaxSlaveLastIOSecondsAgo)
+	}
+	if consts.IsTendisplusInstanceDbType(job.params.ClusterMeta.ClusterType) {
+		if ok, reason := checkTendisplusStoresLag(replic, job.params.SyncCondition.MaxSlaveMasterDiffTime); !ok {
+			if job.params.SyncCondition.IsCheckSync {
+				return fmt.Errorf("err slave's (%s) tendisplus binlog lag check failed: %s", newMasterAddr, reason)
+			}
+			job.runtime.Logger.Warn("slave's (%s) tendisplus binlog lag check failed: %s", newMasterAddr, reason)
+		}
 	}
 
 	job.runtime.Logger.Info(
