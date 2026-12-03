@@ -177,6 +177,8 @@ BK_DBM_APIGATEWAY = get_type_env(key="BK_DBM_APIGATEWAY", _type=str, default="ht
 # 其他系统访问地址
 BK_DOMAIN = get_type_env(key="BK_DOMAIN", _type=str, default=".example.com")
 BK_PAAS_URL = get_type_env(key="BK_PAAS_URL", _type=str, default="http://paas.example.com")
+# 平台共享资源地址，由 Helm values bkSharedResUrl 注入，供前端加载 title/footer/logo/favicon
+BKPAAS_SHARED_RES_URL = get_type_env(key="BKPAAS_SHARED_RES_URL", _type=str, default="")
 BK_CMDB_URL = get_type_env(key="BK_CMDB_URL", _type=str, default=BK_PAAS_URL.replace("paas", "cmdb"))
 BK_JOB_URL = get_type_env(key="BK_JOB_HOST", _type=str, default=None)
 BK_NODEMAN_URL = get_type_env(key="BK_NODEMAN_URL", _type=str, default="http://apps.example.com/bk--nodeman")

@@ -160,6 +160,7 @@ dbm:
     bkAppToken: "bk_dbm_token"
     bkSaasUrl: "https://bkdbm.example.com/"
     bkSaasBackendUrl: ""
+    bkSharedResUrl: ""
     brokerUrl: "redis://localhost:6379/0"
     # 蓝鲸数据库管理平台
     dbaAppBkBizId: "dba_biz"
