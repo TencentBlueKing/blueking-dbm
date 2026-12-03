@@ -137,6 +137,11 @@ func (m *MysqlProxyConnlog) StrictSchema() bool {
 	return true
 }
 
+// ExpireData 维护分区：补建未来分区、删除 expireDays 之前的分区
+func (m *MysqlProxyConnlog) ExpireData(w base.DSWriter, expireDays int) error {
+	return MysqlPartitionExpire(w, m.TableName(), "dteventtimestamp", expireDays)
+}
+
 func (m *MysqlProxyConnlog) Create(objs interface{}, w base.DSWriter) error {
 	if writer, ok := w.(*sinker.DorisWriter); ok {
 		return m.dorisCreate(objs, writer.GormDB())

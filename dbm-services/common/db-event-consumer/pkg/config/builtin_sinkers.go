@@ -142,6 +142,7 @@ func initDefaultSinker() {
 		FetchMinBytes:   1048576,
 		IngestThreads:   1,
 		SinkBatchSize:   10,
+		ExpireDays:      cst.Ptr(DefaultExpireDays),
 	})
 	RegisterDefaultSinker(&model.MysqlTableSize{}, SinkerConfig{
 		BkCollectorName: "mysql_db_table_size",
@@ -150,6 +151,7 @@ func initDefaultSinker() {
 		StrictSchema:    &cst.PtrTrue,
 		IngestThreads:   2,
 		SinkBatchSize:   1000,
+		ExpireDays:      cst.Ptr(DefaultExpireDays),
 	})
 	RegisterDefaultSinker(&model.MysqlProxyConnlog{}, SinkerConfig{
 		BkCollectorName: "mysql_proxy_connlog_v2",
@@ -158,6 +160,7 @@ func initDefaultSinker() {
 		StrictSchema:    &cst.PtrTrue,
 		IngestThreads:   2,
 		SinkBatchSize:   1000,
+		ExpireDays:      cst.Ptr(DefaultExpireDays),
 	})
 
 	RegisterDefaultSinker(&model.RedisBackupResultModel{}, SinkerConfig{

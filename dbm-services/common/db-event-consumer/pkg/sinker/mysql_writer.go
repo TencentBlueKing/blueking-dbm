@@ -11,7 +11,9 @@ package sinker
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"reflect"
+	"strconv"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/pkg/errors"
@@ -24,6 +26,7 @@ import (
 )
 
 type MysqlWriter struct {
+	dsn         *InstanceDsn
 	db          *gorm.DB
 	dbWithModel bool
 	writeMode   string
@@ -32,7 +35,7 @@ type MysqlWriter struct {
 
 func NewMysqlWriter(dsn *InstanceDsn, db *gorm.DB) (*MysqlWriter, error) {
 	if db != nil {
-		return &MysqlWriter{db: db}, nil
+		return &MysqlWriter{db: db, dsn: dsn}, nil
 	}
 	if dsn == nil {
 		return nil, errors.New("dsn is nil")
@@ -41,7 +44,36 @@ func NewMysqlWriter(dsn *InstanceDsn, db *gorm.DB) (*MysqlWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MysqlWriter{db: db}, nil
+	return &MysqlWriter{db: db, dsn: dsn}, nil
+}
+
+// MysqlInstanceInfo 未持有 dsn 时返回 nil
+func (w *MysqlWriter) MysqlInstanceInfo() *base.MysqlInstanceInfo {
+	return instanceInfoFromDsn(w.dsn)
+}
+
+// instanceInfoFromDsn 从 datasource dsn 解析实例连接信息，dsn 为 nil 时返回 nil
+func instanceInfoFromDsn(dsn *InstanceDsn) *base.MysqlInstanceInfo {
+	if dsn == nil {
+		return nil
+	}
+	host, portStr, err := net.SplitHostPort(dsn.Address)
+	if err != nil {
+		slog.Error("invalid mysql address", slog.Any("err", err), slog.String("address", dsn.Address))
+		return nil
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		slog.Error("invalid mysql port", slog.Any("err", err), slog.String("address", dsn.Address))
+		return nil
+	}
+	return &base.MysqlInstanceInfo{
+		Host:     host,
+		Port:     port,
+		User:     dsn.User,
+		Password: dsn.Password,
+		Database: dsn.Database,
+	}
 }
 
 func (w *MysqlWriter) Type() string {

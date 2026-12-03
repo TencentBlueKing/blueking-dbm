@@ -61,10 +61,18 @@ func (m *DBLoader) Init() error {
 
 	if SContext == nil {
 		SContext = filecontext.NewFileContext(fmt.Sprintf(
-			"/tmp/dbloader_ctx_%d_%s.json", m.TgtInstance.Port, subcmd.GBaseOptions.RootId))
+			"/tmp/mysql_dbloader_ctx_%d_%s.json", m.TgtInstance.Port, subcmd.GBaseOptions.RootId))
 	}
-	SContext.Set("untar_remove_original", false, false)
+	// 先从磁盘加载已有的上下文文件（可能包含人工修改的值，如 untar_remove_original=true）
+	// 只有 key 不存在时才写入默认值，避免每次重跑都把人工修改的值重置
+	if _, err := SContext.Get("untar_remove_original", true); err != nil {
+		SContext.Set("untar_remove_original", false, false)
+	}
+	// change_master 每次重跑都重置，避免沿用上一次失败的位点信息
 	SContext.Set("change_master", nil, false)
+	// untar_dir 每次重跑都由 initDirs 重新计算，不沿用上一次的目录
+	// 否则会嵌套在上一次的 doDr_ 目录下，且上一次残留的解压目录也不会被清理
+	SContext.Delete("untar_dir", false)
 	SContext.Save()
 
 	var err error
@@ -277,6 +285,10 @@ func (m *DBLoader) initDirs(removeOld bool) error {
 	m.taskDir = filepath.Join(m.WorkDir, untarDirSuffix)
 	// 物理备份 targetDir 直接放在数据目录所在分区
 	if untarDir2, _ := SContext.GetString("untar_dir"); untarDir2 != "" {
+		// 上下文里的 untar_dir 如果本身就是一个 doDr_ 目录，取其上层目录，避免 doDr_ 目录层层嵌套
+		if strings.HasPrefix(filepath.Base(untarDir2), "doDr_") {
+			untarDir2 = filepath.Dir(untarDir2)
+		}
 		m.untarDir = filepath.Join(untarDir2, untarDirSuffix)
 		logger.Info("use untar dir from file context %s: %s", SContext.GetContextFilePath(), untarDir2)
 	} else if m.BackupInfo.backupType == cst.BackupTypePhysical && !m.RestoreOpt.PhysicalCopyBack {

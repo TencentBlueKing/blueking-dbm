@@ -15,6 +15,11 @@ var (
 	PtrFalse = false
 )
 
+// Ptr 返回 v 的指针，用于给配置里的指针类型字段赋默认值
+func Ptr[T any](v T) *T {
+	return &v
+}
+
 const (
 	ModeInsert       = "insert"
 	ModeUpsert       = "upsert"
