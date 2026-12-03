@@ -34,7 +34,6 @@ func NewSpiderCtlCommand() *cobra.Command {
 			Commands: []*cobra.Command{
 				NewDeploySpiderCtlCommand(),
 				NewInitCLusterRoutingCommand(),
-				AddSlaveClusterRoutingCommand(),
 				NewAddSpiderRoutingCommand(),
 				NewUnInstallSpiderCtlCommand(),
 				NewClusterMigrateCutOverCommand(),

@@ -503,7 +503,6 @@ class DBActuatorActionEnum(StrStructuredEnum):
     SpiderAddTmpNode = EnumField("add-tmp-spider", _("添加spider临时节点"))
     SpiderAddSpiderRouting = EnumField("add-spider-routing", _("添加spider节点路由(中控primary本机执行)"))
     RestartSpider = EnumField("restart-spider", _("restart-spider"))
-    AddSlaveClusterRouting = EnumField("add-slave-cluster-routing", _("添加spider-slave集群的相关路由信息"))
     MySQLBackupDemand = EnumField("backup-demand", _("mysql备份请求"))
     TenDBClusterBackendSwitch = EnumField("cluster-backend-switch", _("TenDBCluster集群做后端切换"))
     TenDBClusterBackendSlaveSptSwitch = EnumField("switch-slave-router", _("spider集群 切换slave路由"))
