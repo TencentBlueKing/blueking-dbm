@@ -177,6 +177,8 @@ mysql-proxy 有一条既有规则：**没有管理端口的 endpoint 整条跳�
 
 首次部署（目标文件不存在）必须写出 admin 块。漏掉它的话，`--admin-endpoints` 传了也不落盘，下一次 `gen-config` 无值可继承，周期同步永远开不起来，运维得把同一条命令跑两遍才能拿到完整配置。写出之后首跑与次跑的输出逐字节相同。
 
+本地实例模式（旁路文件 `groups` 非空）是另一条渲染分支：`config.GenProbeYAMLWithLocal` 不调用 `buildEndpointsFromMetadata`，改由 `buildEndpointsFromLocalGroups` 直接按实例组构造 `byBlock`。合并判定复用 Admin 门控 `groupEndpointKey` / `newEndpointKey`（`dbtype.SplitByClusterOf`）；凭据一致性由 `config.ValidateLocalGroupCredentials` 供 CLI 校验，渲染层对冲突组降级为独立 endpoint 并输出 Warn。其余情况每个 `(组, 数据端口)` 一条 endpoint。周期同步复用 `configsync.RenderLocal`，因此走同一分支；Admin 模式与 `RenderKeepEndpoints` 不受影响。规则见 [gen-config 用法](gen-config-usage.md) 第 5.5 节。
+
 `client` / `admin` 这两块通过镜像结构 `probeClientYAML` / `probeAdminYAML` 渲染，把 `time.Duration` 转成 `"30s"` 这类字符串——直接渲染 `time.Duration` 会得到纳秒整数，probe 解析不回来。镜像结构全字段 `omitempty`：零值 duration 渲染成空串而 viper 拒绝空串，所以整块为零值时必须一个键都不输出。镜像结构与源结构的字段一致性由反射测试守住，漏加字段会在测试而不是在生产中暴露。
 
 ## 6. --reload：写后通知运行中的进程
