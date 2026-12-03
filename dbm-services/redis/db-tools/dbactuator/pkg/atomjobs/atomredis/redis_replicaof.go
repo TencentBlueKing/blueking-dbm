@@ -23,6 +23,7 @@ type ReplicaItem struct {
 	SlaveIP       string `json:"slave_ip" validate:"required"`
 	SlavePort     int    `json:"slave_port" validate:"required"`
 	SlavePassword string `json:"slave_password" validate:"required"`
+	IsClean       bool   `json:"is_clean"`
 }
 
 // MasterAddr masteraddr
@@ -281,6 +282,13 @@ func (task *ReplicaTask) CreateReplicaREL() {
 	}
 
 	if task.InfoReplRole == consts.RedisMasterRole {
+		if task.IsClean {
+			// 建立主从关系前先清档,避免 slave 上残留旧数据;清档失败仅记录日志,不中断主从建立
+			task.runtime.Logger.Info("slave(%s) cleanall before replicaof", task.SlaveAddr())
+			if _, err := task.SlaveCli.DoCommand([]string{consts.TendisPlusFlushAllRename}, 0); err != nil {
+				task.runtime.Logger.Warn("slave(%s) cleanall failed,err:%v,continue replicaof", task.SlaveAddr(), err)
+			}
+		}
 		if task.ClusterEnabled == "no" {
 			_, task.Err = task.SlaveCli.SlaveOf(task.MasterIP, strconv.Itoa(task.MasterPort))
 			if task.Err != nil {

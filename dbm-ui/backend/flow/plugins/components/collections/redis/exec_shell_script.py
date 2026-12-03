@@ -19,7 +19,7 @@ from pipeline.core.flow.activity import Service
 import backend.flow.utils.redis.redis_context_dataclass as flow_context
 from backend import env
 from backend.components import JobApi
-from backend.db_meta.api.cluster import nosqlcomm
+from backend.db_meta.models import ProxyInstance
 from backend.flow.models import FlowNode
 from backend.flow.plugins.components.collections.common.base_service import BaseService, BkJobService
 from backend.flow.utils.redis.redis_context_dataclass import RedisDataStructureContext
@@ -303,8 +303,17 @@ class ExecuteShellReloadMetaService(BkJobService):
         node_name = kwargs["node_name"]
         node_id = kwargs["node_id"]
 
-        cluster_meta = nosqlcomm.other.get_cluster_detail(cluster_id=kwargs["cluster"]["cluster_id"])[0]
-        exec_ips = cluster_meta["twemproxy_ips_set"]
+        # 这里只需要 proxy(predixy/twemproxy) 所在机器的 IP，直接查元数据表即可。
+        # 不复用 nosqlcomm.other.get_cluster_detail：该接口会展开集群全部节点（含存储层 slave），
+        # 在整机替换等场景下元数据里会临时存在多条 StorageInstanceTuple，
+        # 从而抛 MultipleObjectsReturned，导致本节点（刷新本地配置）被误判为失败。
+        exec_ips = sorted(
+            set(
+                ProxyInstance.objects.filter(cluster__id=kwargs["cluster"]["cluster_id"]).values_list(
+                    "machine__ip", flat=True
+                )
+            )
+        )
         if not exec_ips:
             self.log_error(_("该节点获取到执行ip信息为空，请联系系统管理员"))
             return False

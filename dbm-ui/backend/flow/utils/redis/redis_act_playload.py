@@ -1802,6 +1802,9 @@ class RedisActPayload(object):
                     "slave_port": int(pair["slave_port"]),
                     "master_auth": passwd_ret.get("redis_password"),
                     "slave_password": passwd_ret.get("redis_password"),
+                    # is_clean=True 时, actuator 在 slaveof 前先对 slave 做一次清档,
+                    # 避免新实例上残留旧数据; 未显式指定时保持原行为(不清档)
+                    "is_clean": bool(pair.get("is_clean", False)),
                 }
             )
         return {

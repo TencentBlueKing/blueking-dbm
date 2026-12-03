@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -308,23 +309,36 @@ func (r *RedisLocalDoDR) tryLoginAndShutdown(addr string, password string, idx i
 	}
 
 	time.Sleep(time.Second)
-	// check proces ps -ef|grep redis-server|grep $port.
-	cmd01 := fmt.Sprintf(`ps -ef | grep redis-server | grep %d |grep -v grep | wc -l`, instance.SlavePort)
-	pCount, err := util.RunBashCmd(cmd01, "", nil, 10*time.Second)
+	// check process: 仅匹配进程命令行中的端口,避免 PID 与端口号相同导致误判
+	psRet, err := r.redisServerProcessByPort(instance.SlavePort)
 	if err != nil {
-		r.runtime.Logger.Error("exec os cmd [%s] failed when %d:%s:%+v", cmd01, idx, addr, err)
+		r.runtime.Logger.Error("check redis-server process failed when %d:%s:%+v", idx, addr, err)
 		return err
 	}
 
-	if pCount != "0" {
-		cmd01 := fmt.Sprintf(`ps -ef | grep redis-server | grep %d |grep -v grep`, instance.SlavePort)
-		prst, _ := util.RunBashCmd(cmd01, "", nil, 10*time.Second)
-		r.runtime.Logger.Error("redis-server process is still running %s:[%s]-{%s}", addr, pCount, prst)
-		return fmt.Errorf("%s=>%s", pCount, prst)
+	if psRet != "" {
+		r.runtime.Logger.Error("redis-server process is still running %s:[%s]", addr, psRet)
+		return fmt.Errorf("%s=>still running:%s", addr, psRet)
 	}
 
-	r.runtime.Logger.Error("no [%d:%s] redis-server process running , let's continue", idx, addr)
+	r.runtime.Logger.Info("no [%d:%s] redis-server process running , let's continue", idx, addr)
 	return nil
+}
+
+// redisServerProcessByPort 返回命令行参数匹配 port 的 redis-server 进程行,无匹配时返回空串.
+// 不能用 `ps -ef|grep redis-server|grep <port>`: ps -ef 输出还包含 UID/PID/PPID/C/STIME/TIME 等列,
+// 当 redis-server 进程的 PID 恰好等于实例端口号时,grep 会匹配到 PID 列,
+// 造成"进程仍在运行"的误判,使本地重建 slave 单据失败.
+// 这里用 `ps -eo args=` 只输出命令行(不含 PID 等数字列),再用 grep -w 按整词匹配端口.
+func (r *RedisLocalDoDR) redisServerProcessByPort(port int) (string, error) {
+	psCmd := fmt.Sprintf(
+		`ps -eo args= | grep -E '(^|/)redis-server' | grep -vw grep | grep -w '%d' || true`, port)
+	r.runtime.Logger.Info("check redis-server process: %s", psCmd)
+	ret, err := util.RunBashCmd(psCmd, "", nil, 10*time.Second)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(ret), nil
 }
 
 type RedisLocalDoDRParams struct {
