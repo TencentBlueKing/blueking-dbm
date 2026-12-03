@@ -228,3 +228,86 @@ func TestReconcileNoData_UnparsableFileSkipsWrite(t *testing.T) {
 		t.Fatalf("unparsable file rewritten, changed: %v, errmsg: %v", changed, err)
 	}
 }
+
+// Local groups without a cluster id keep one endpoint per instance through periodic sync too.
+func TestReconcile_LocalGroupsWithoutClusterIDKeepPerInstanceCredentials(t *testing.T) {
+	restoreCfg(t)
+	p := syncProbe(t, "name: probe\nlocalMetadataFile: side.yaml\n")
+	writeSidecar(t, p, config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		{ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
+			IP: "127.0.0.1", Ports: []int{30000}, Password: "p1"},
+		{ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
+			IP: "127.0.0.1", Ports: []int{30001}, Password: "p2"},
+	}})
+	if _, err := reconcile(t, p, syncPayload()); err != nil {
+		t.Fatalf("reconcile failed, errmsg: %s", err)
+	}
+	cfg := parseFile(t, p.configPath)
+	redis := cfg.Harvester.Redis
+	if redis == nil || len(redis.Endpoints) != 2 {
+		t.Fatalf("periodic sync must keep one endpoint per instance: %+v", redis)
+	}
+	passwords := map[string]string{}
+	for _, ep := range redis.Endpoints {
+		if len(ep.Ports) != 1 {
+			t.Fatalf("endpoint must carry one port: %+v", ep)
+		}
+		passwords[ep.Ports[0]] = ep.Password
+	}
+	if passwords["30000"] != "p1" || passwords["30001"] != "p2" {
+		t.Fatalf("instance credentials mixed: %+v", passwords)
+	}
+}
+
+// Conflicting credentials in a sidecar must never be merged by periodic sync, and a previously
+// written merged endpoint must be corrected on the next round.
+func TestReconcile_ConflictingClusterCredentialsSelfHeal(t *testing.T) {
+	restoreCfg(t)
+	p := syncProbe(t, "name: probe\nlocalMetadataFile: side.yaml\n")
+	redisGroup := func(port int, password string) config.LocalInstanceGroup {
+		return config.LocalInstanceGroup{
+			ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
+			IP: "127.0.0.1", Ports: []int{port}, Password: password, ClusterID: 1001,
+		}
+	}
+
+	writeSidecar(t, p, config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisGroup(30000, "p1"), redisGroup(30001, "p1"), redisGroup(30002, "p1"),
+	}})
+	if _, err := reconcile(t, p, syncPayload()); err != nil {
+		t.Fatalf("first reconcile failed, errmsg: %s", err)
+	}
+	before := parseFile(t, p.configPath)
+	if before.Harvester.Redis == nil || len(before.Harvester.Redis.Endpoints) != 1 {
+		t.Fatalf("expected one merged endpoint before the conflict: %+v", before.Harvester.Redis)
+	}
+
+	writeSidecar(t, p, config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisGroup(30000, "p1"), redisGroup(30001, "p2"), redisGroup(30002, "p1"),
+	}})
+	if _, err := reconcile(t, p, syncPayload()); err != nil {
+		t.Fatalf("second reconcile failed, errmsg: %s", err)
+	}
+	cfg := parseFile(t, p.configPath)
+	redis := cfg.Harvester.Redis
+	if redis == nil || len(redis.Endpoints) != 2 {
+		t.Fatalf("conflicting credentials must not be merged: %+v", redis)
+	}
+	passwords := map[string]string{}
+	for _, ep := range redis.Endpoints {
+		if len(ep.Ports) == 0 {
+			t.Fatalf("endpoint without ports: %+v", ep)
+		}
+		for _, port := range ep.Ports {
+			passwords[port] = ep.Password
+		}
+	}
+	if passwords["30000"] != "p1" || passwords["30001"] != "p2" || passwords["30002"] != "p1" {
+		t.Fatalf("each instance must use its own password: %+v", passwords)
+	}
+
+	changed, err := reconcile(t, p, syncPayload())
+	if err != nil || changed {
+		t.Fatalf("render must be deterministic after self-heal, changed: %v, errmsg: %v", changed, err)
+	}
+}
