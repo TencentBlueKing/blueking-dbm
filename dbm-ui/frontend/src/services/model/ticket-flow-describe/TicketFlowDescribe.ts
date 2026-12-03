@@ -98,7 +98,7 @@ export default class TicketFlowDescribe {
   }
 
   get effectiveExpireTypes() {
-    return this.orderedExpireTypes.filter(
+    return this.supported_expire_types.filter(
       (item) => item.value !== 'pause' || this.editable_need_manual_confirm !== true || this.configs.need_manual_confirm,
     );
   }
@@ -132,9 +132,9 @@ export default class TicketFlowDescribe {
     return this.cluster_tags.some((item) => item.is_invalid === true);
   }
 
-  // 等待状态按流程顺序展示，能力集合完全来自接口。
-  get orderedExpireTypes() {
-    const order: ExpireType[] = [
+  // 编辑侧滑固定展示六个状态，按流程顺序排列。
+  get orderedExpireTypes(): ExpireType[] {
+    return [
       'itsm_expire',
       'pause',
       'confirm_modify',
@@ -142,7 +142,6 @@ export default class TicketFlowDescribe {
       'inner_flow_expire',
       'flow_todo_expire',
     ];
-    return [...this.supported_expire_types].sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
   }
 
   /**

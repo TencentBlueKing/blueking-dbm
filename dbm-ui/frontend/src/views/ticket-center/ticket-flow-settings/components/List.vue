@@ -341,7 +341,10 @@
     },
     {
       cell: (_h: any, { row }: { row: TableRow }) => {
-        if (row.configs.need_itsm) {
+        if (row.approvalValue === 'null') {
+          return <span>{t('逐单判定')}</span>;
+        }
+        if (row.approvalValue === 'true') {
           return <span class='approval-text'>{t('需审批')}</span>;
         }
         return <span class='no-approval-text'>{t('免审批')}</span>;
@@ -358,6 +361,7 @@
           list: [
             { label: t('需审批'), value: 'true' },
             { label: t('免审批'), value: 'false' },
+            { label: t('逐单判定'), value: 'null' },
           ],
         },
         showConfirmAndReset: true,

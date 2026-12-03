@@ -234,7 +234,7 @@
   const flowKey = computed(() => (props.mode === 'approve' ? 'need_itsm' : 'need_manual_confirm'));
   const stateOptions = computed(() => {
     const states = new Map<ExpireType, { label: string; value: ExpireType }>();
-    props.rows.forEach((row) => row.orderedExpireTypes.forEach((state) => states.set(state.value, state)));
+    props.rows.forEach((row) => row.effectiveExpireTypes.forEach((state) => states.set(state.value, state)));
     return [...states.values()];
   });
   const isValid = computed(() => {
