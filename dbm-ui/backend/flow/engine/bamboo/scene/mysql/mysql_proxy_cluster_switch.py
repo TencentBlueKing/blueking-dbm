@@ -267,17 +267,19 @@ class MySQLProxyClusterSwitchFlow(object):
                 bk_cloud_id=info["target_proxy"]["bk_cloud_id"],
             )
 
-            # 解除对主从迁移的单据互斥锁，这个阶段到下一个暂停节点，允许主从迁移单据进入执行
-            # if not disable_manual_confirm:
-            sub_pipeline.add_act(
-                act_name=_("解锁部分单据互斥锁"),
-                act_component_code=AddUnlockTicketTypeConfigComponent.code,
-                kwargs=asdict(
-                    AddUnLockTicketTypeKwargs(
-                        cluster_ids=info["cluster_ids"], unlock_ticket_type_list=[TicketType.MYSQL_MIGRATE_CLUSTER]
-                    )
-                ),
-            )
+            # 解除对主从迁移的单据互斥锁，这个阶段到下一个暂停节点，再允许主从迁移单据进入执行
+            # 如果是DB_HA 自愈复用这个流程，不需要先解锁单据互斥锁, 理论上先优先处理故障自愈单据，阻塞主从迁移单据
+            # 因为自愈单据，后面没有重新加回锁，所以这里不需要先解锁
+            if not disable_manual_confirm:
+                sub_pipeline.add_act(
+                    act_name=_("解锁部分单据互斥锁"),
+                    act_component_code=AddUnlockTicketTypeConfigComponent.code,
+                    kwargs=asdict(
+                        AddUnLockTicketTypeKwargs(
+                            cluster_ids=info["cluster_ids"], unlock_ticket_type_list=[TicketType.MYSQL_MIGRATE_CLUSTER]
+                        )
+                    ),
+                )
 
             # 初始新机器
             sub_pipeline.add_sub_pipeline(
@@ -443,6 +445,19 @@ class MySQLProxyClusterSwitchFlow(object):
                 ),
             )
 
+            # 新proxy节点替换上线之后， 可以释放backend替换单据的互斥锁
+            # DB-HA 触发的自愈单据不做处理 disable_manual_confirm = True
+            if not disable_manual_confirm:
+                sub_pipeline.add_act(
+                    act_name=_("解锁部分单据互斥锁"),
+                    act_component_code=AddUnlockTicketTypeConfigComponent.code,
+                    kwargs=asdict(
+                        AddUnLockTicketTypeKwargs(
+                            cluster_ids=info["cluster_ids"], unlock_ticket_type_list=[TicketType.MYSQL_MIGRATE_CLUSTER]
+                        )
+                    ),
+                )
+
             # 不能放在最后
             # 不然一直不点确认就不会安装监控, 有危险
             # 这里所在的循环是按 ip 来发起 subflow
@@ -466,6 +481,7 @@ class MySQLProxyClusterSwitchFlow(object):
             )
 
             # 阶段4 后续流程需要在这里加一个暂停节点，让用户在合适的时间执行下架旧实例操作
+            # DB-HA 触发的自愈单据不做处理 disable_manual_confirm = True
             if not disable_manual_confirm:
                 sub_pipeline.add_act(
                     act_name=_("人工确认，判断互斥条件"),
@@ -473,7 +489,7 @@ class MySQLProxyClusterSwitchFlow(object):
                     kwargs=asdict(
                         ReleaseUnLockTicketTypeKwargs(
                             cluster_ids=info["cluster_ids"],
-                            release_unlock_ticket_type_list=[],
+                            release_unlock_ticket_type_list=[TicketType.MYSQL_MIGRATE_CLUSTER],
                         )
                     ),
                 )
