@@ -29,9 +29,7 @@ from backend.dbm_aiagent.mcp_tools.exceptions import (
     DBMMcpClusterNotFoundException,
     DBMMcpNotSupportClusterTypeException,
     DBMMcpNotSupportMachineTypeException,
-    DBMMcpUsernameNotFoundException,
 )
-from backend.dbm_aiagent.mcp_tools.mysql.auth_parser.partition import auth_parse_partition_configs
 from backend.dbm_aiagent.mcp_tools.mysql.constants import MYSQL_MCP_DB_READ
 from backend.dbm_aiagent.mcp_tools.mysql.helpers.assert_clustertype import assert_cluster_type
 from backend.dbm_aiagent.mcp_tools.mysql.impl.cluster_runtime_variables import cluster_runtime_variables
@@ -42,7 +40,6 @@ from backend.dbm_aiagent.mcp_tools.mysql.impl.cluster_variable_diff import (
 from backend.dbm_aiagent.mcp_tools.mysql.impl.cluster_variable_diff import (
     tendbha_master_slave_variable_diff as tendbha_master_slave_variable_diff_impl,
 )
-from backend.dbm_aiagent.mcp_tools.mysql.impl.create_table_partition_conf import create_table_partition_conf_batch
 from backend.dbm_aiagent.mcp_tools.mysql.impl.explain_sql import explain_sql
 from backend.dbm_aiagent.mcp_tools.mysql.impl.get_table_partition_conf import (
     get_table_partition_conf as get_table_partition_conf_impl,
@@ -78,11 +75,6 @@ from backend.dbm_aiagent.mcp_tools.mysql.serializers.cluster_variable_diff impor
     TenDBClusterVariableDiffOutputSerializer,
     TenDBHAMasterSlaveVariableDiffInputSerializer,
     TenDBHAMasterSlaveVariableDiffOutputSerializer,
-)
-from backend.dbm_aiagent.mcp_tools.mysql.serializers.create_table_partition_conf import (
-    PARTITION_TYPE_HELP,
-    CreateTablePartitionConfBatchInputSerializer,
-    CreateTablePartitionConfBatchOutputSerializer,
 )
 from backend.dbm_aiagent.mcp_tools.mysql.serializers.explain_sql import (
     ExplainSQLInputSerializer,
@@ -139,12 +131,7 @@ from backend.dbm_aiagent.mcp_tools.mysql.serializers.show_variables import (
 )
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
-from backend.iam_app.handlers.drf_perm.mcp import (
-    McpClusterDetailPermission,
-    McpClusterOperatePermission,
-    McpDBManagePermission,
-    McpIsDbaPermission,
-)
+from backend.iam_app.handlers.drf_perm.mcp import McpClusterDetailPermission, McpDBManagePermission, McpIsDbaPermission
 
 logger = logging.getLogger("root")
 
@@ -850,34 +837,6 @@ class MySQLQueryMcpToolsViewSet(McpToolsViewSet):
                 table_name=table_name,
             )
         )
-
-    @mcp_tools_api_decorator(
-        description=str(
-            _(
-                "创建 MySQL 分区 v2 配置（tendbsingle / tendbha / tendbcluster），"
-                "写入分区服务 /partition/v2/mcp_create_conf。"
-                "configs 是完整分区配置数组，每条独立校验和写入；一条失败不影响已经成功的条目。"
-                "默认只创建配置。execute=true 时该条创建成功后立即发起执行单据："
-                "tendbsingle、tendbha 为 MYSQL_PARTITION_V2，tendbcluster 为 TENDBCLUSTER_PARTITION_V2。"
-                "tendbcluster 的 db_name 填逻辑库名，不要带分片后缀；执行时会按分片拼成 库名_分片号。"
-                "partition_column_type 可不传，不传则按实例字段 data_type 补齐；传入则必须与实例 data_type 一致。"
-                "{partition_type_help}"
-            ).format(partition_type_help=PARTITION_TYPE_HELP)
-        ),
-        request_slz=CreateTablePartitionConfBatchInputSerializer,
-        response_slz=CreateTablePartitionConfBatchOutputSerializer,
-        permission_classes=[McpClusterOperatePermission],
-        mcp_auth_parser=auth_parse_partition_configs,
-        tags=[DBMMCPTags.WRITE],
-        mcp=[DBMMcpTools.MYSQL_QUERY],
-        name_prefix="mysql_query",
-    )
-    def create_table_partition_conf(self, request, *args, **kwargs):
-        username = request.user.username
-        if not username:
-            raise DBMMcpUsernameNotFoundException()
-
-        return Response(create_table_partition_conf_batch(self.get_param("configs"), username))
 
 
 def _resolve_cluster_from_params(cluster_id, cluster_domain) -> Cluster:

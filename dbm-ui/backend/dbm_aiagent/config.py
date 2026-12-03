@@ -126,7 +126,8 @@ BK_APIGW_STAGE_MCP_SERVERS = [
     },
     {
         "name": "mysql-config",
-        "description": """query or update mysql tools's config, like backup,mysql_monitor,checksum""",
+        "description": """query or update mysql tools's config, like backup, mysql_monitor, checksum,
+        and create mysql partition v2 config""",
         # 主动授权 app_code
         "target_app_codes": [env.APP_CODE, "ai-dbm"],
         "labels": ["mysql-config"],
