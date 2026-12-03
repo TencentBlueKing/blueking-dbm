@@ -8,6 +8,7 @@ import logging
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
+from django.utils.crypto import get_random_string
 from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
@@ -15,7 +16,7 @@ from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import ClusterEntryRole, ClusterType, InstanceStatus, TenDBClusterSpiderRole
 from backend.db_meta.models import Cluster
 from backend.db_report.mysql_backup.handers import MySQLBackupHandler
-from backend.flow.consts import DBA_ROOT_USER, TDBCTL_USER, DnsOpType
+from backend.flow.consts import DBA_ROOT_USER, LONG_JOB_TIMEOUT, TDBCTL_USER, DnsOpType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.entrys_manager import BuildEntrysManageSubflow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
@@ -41,6 +42,10 @@ from backend.flow.plugins.components.collections.mysql.drop_user import DropUser
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.mysql.flow_output_summary import MysqlFlowOutputSummaryComponent
 from backend.flow.plugins.components.collections.mysql.trans_flies import TransFileComponent
+from backend.flow.plugins.components.collections.spider.add_spider_routing_by_via_dbactor import (
+    AddSpiderRoutingByViaDbactorComponent,
+)
+from backend.flow.plugins.components.collections.spider.add_spider_system_user import AddSpiderSystemUserComponent
 from backend.flow.plugins.components.collections.spider.add_system_user_in_cluster import (
     AddSystemUserInClusterComponent,
 )
@@ -62,7 +67,7 @@ from backend.flow.utils.mysql.mysql_act_dataclass import (
 )
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_context_dataclass import SystemInfoContext
-from backend.flow.utils.spider.spider_act_dataclass import DropSpiderRoutingKwargs
+from backend.flow.utils.spider.spider_act_dataclass import AddSpiderRoutingKwargs, DropSpiderRoutingKwargs
 from backend.flow.utils.spider.spider_db_meta import SpiderDBMeta
 from backend.flow.utils.spider.spider_disaster_recover import (
     build_append_deploy_style_routing_extend,
@@ -89,7 +94,7 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
     支持三种恢复场景（由 info 中 spider_master_new_ip_list / spider_slave_new_ip_list 是否非空自动判定）：
       1. 仅恢复 spider_master：spider_master_new_ip_list 非空，spider_slave_new_ip_list 为空
       2. 仅恢复 spider_slave：spider_slave_new_ip_list 非空，spider_master_new_ip_list 为空
-                              （路由连 tdbctl primary，并在该中控创建临时账号）
+                              （运行时探测 tdbctl primary，执行 spiderctl add-spider-routing 登记新 slave）
       3. 同时恢复 master + slave：两者都非空，按"安装并行 + 路由串行（master 先 / slave 后）"五阶段编排
 
     调用参数样板（与 ticket_data 同形，可直接 POST 至 /apis/v1/flow/scene/spider_layer_disaster_recover）：
@@ -437,9 +442,13 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
         drop_hosts: List[str],
     ) -> Any:
         """
-        Stage 3 - slave 路由段：（仅重建 slave：先定向清理旧 slave 路由）→ 主中控登记 slave 路由
+        Stage 3 - slave 路由段：（仅重建 slave：先定向清理旧 slave 路由）→ 新 slave 内置账号授权
+        → 主中控执行 spiderctl add-spider-routing（create node with database + flush routing）
         → slave 权限恢复 → DBMeta。
         必须在 master 路由段完成后串行执行（依赖中控可用 + master DBMeta 已写入）。
+
+        remote_dr 的 mysql_slave 路由无需在本段登记：仅重建 slave 时中控里已存在；
+        master+slave 同时重建时已由 master 路由段 SpiderDRRoutingInitComponent 登记。
 
         上下文隔离：slave 段使用 slave 专属 spider_ip_list（DBMeta 的 add_spider_nodes 读取该字段），
         避免 master+slave 同时重建时误用 master 主机列表。
@@ -465,28 +474,14 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
                 ),
             )
 
-        slave_routing_cluster = {
-            "cluster_id": cluster.id,
-            "is_init_slave_cluster": True,
-            "add_spider_slaves": new_slaves,
-        }
-        if recover_master:
-            # combined：新中控密码由安装段生成，显式透传（payload 会合并进 runtime_account）
-            slave_routing_cluster["tdbctl_user"] = TDBCTL_USER
-            slave_routing_cluster["tdbctl_pass"] = cluster_ticket["tdbctl_pass"]
-        seg.add_act(
-            act_name=_("主中控登记新 spider_slave 路由"),
-            act_component_code=ExecuteDBActuatorScriptComponent.code,
-            kwargs=asdict(
-                ExecActuatorKwargs(
-                    exec_ip=primary_ctl_ip,
-                    bk_cloud_id=cluster.bk_cloud_id,
-                    cluster_type=ClusterType.TenDBCluster.value,
-                    run_as_system_user=DBA_ROOT_USER,
-                    get_mysql_payload_func=MysqlActPayload.add_spider_slave_routing_payload.__name__,
-                    cluster=slave_routing_cluster,
-                )
-            ),
+        self._add_slave_routing_acts(
+            seg=seg,
+            cluster=cluster,
+            new_slaves=new_slaves,
+            recover_master=recover_master,
+            primary_ctl_ip=primary_ctl_ip,
+            spider_port=spider_port,
+            ctl_port=ctl_port,
         )
 
         # slave 段权限恢复：复用同一份 spider master grant 备份，按 spider_port 恢复到新 slave
@@ -507,6 +502,96 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
             kwargs=asdict(DBMetaOPKwargs(db_meta_class_func=SpiderDBMeta.add_spider_slave_nodes_apply.__name__)),
         )
         return seg.build_sub_process(sub_name=_("[{}] slave 路由段").format(cluster.immute_domain))
+
+    @staticmethod
+    def _add_slave_routing_acts(
+        *,
+        seg: SubBuilder,
+        cluster: Cluster,
+        new_slaves: List[dict],
+        recover_master: bool,
+        primary_ctl_ip: str,
+        spider_port: int,
+        ctl_port: int,
+    ) -> None:
+        """新 spider_slave 登记到中控：内置账号授权 → 下发 dbactuator → spiderctl add-spider-routing。
+
+        与 add_spider_routing_sub_flow 同一套原子，但中控 primary 的定位方式按场景区分：
+        - 仅重建 slave：运行时按 DBMeta spider_master 探测 tdbctl primary，兜底人工确认期间的中控切换；
+        - master+slave 同时重建：显式锁定新中控 primary_ctl_ip。Stage 5 之前旧 master 仍以 RUNNING
+          留在 DBMeta，运行时探测可能命中残存的旧中控，因此不能探测。
+        spider_pass 在构建期生成，节点重试时保持不变，满足 Go 侧 F1 对已登记路由的密码比对。
+        """
+        spider_pass = get_random_string(length=10)
+        ctl_primary = f"{primary_ctl_ip}{IP_PORT_DIVIDER}{ctl_port}"
+
+        user_kwargs = asdict(
+            AddSpiderRoutingKwargs(
+                cluster_id=cluster.id,
+                add_spiders=new_slaves,
+                add_spider_role=TenDBClusterSpiderRole.SPIDER_SLAVE.value,
+                user=TDBCTL_USER,
+                passwd=spider_pass,
+                ctl_primary=ctl_primary if recover_master else None,
+                spider_port=spider_port,
+            )
+        )
+        seg.add_act(
+            act_name=_("新 Spider Slave 添加内置账号"),
+            act_component_code=AddSpiderSystemUserComponent.code,
+            kwargs=user_kwargs,
+        )
+
+        if recover_master:
+            media_ips = [primary_ctl_ip]
+        else:
+            # 运行时探测到的 primary 可能与构建期不同，介质下发到所有存活中控机器
+            media_ips = sorted(
+                {
+                    p.machine.ip
+                    for p in cluster.proxyinstance_set.filter(
+                        tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER.value,
+                        status=InstanceStatus.RUNNING.value,
+                    )
+                }
+                | {primary_ctl_ip}
+            )
+        seg.add_act(
+            act_name=_("中控机器下发 db-actuator 介质"),
+            act_component_code=TransFileComponent.code,
+            kwargs=asdict(
+                DownloadMediaKwargs(
+                    bk_cloud_id=cluster.bk_cloud_id,
+                    exec_ip=media_ips,
+                    file_list=GetFileList(db_type=DBType.MySQL).get_db_actuator_package(),
+                )
+            ),
+        )
+
+        routing_component = (
+            ExecuteDBActuatorScriptComponent if recover_master else AddSpiderRoutingByViaDbactorComponent
+        )
+        seg.add_act(
+            act_name=_("主中控登记新 spider_slave 路由"),
+            act_component_code=routing_component.code,
+            kwargs=asdict(
+                ExecActuatorKwargs(
+                    exec_ip=primary_ctl_ip,
+                    bk_cloud_id=cluster.bk_cloud_id,
+                    cluster_type=ClusterType.TenDBCluster.value,
+                    component_kwargs={
+                        "cluster_id": cluster.id,
+                        "ctl_primary_port": int(ctl_port),
+                        "add_port": int(spider_port),
+                        "add_spiders": new_slaves,
+                        "add_spider_role": TenDBClusterSpiderRole.SPIDER_SLAVE.value,
+                        "spider_pwd": spider_pass,
+                    },
+                    get_mysql_payload_func=MysqlActPayload.get_add_spider_routing_payload.__name__,
+                    job_timeout=LONG_JOB_TIMEOUT,
+                )
+            ),
+        )
 
     def _build_retained_nodes_segment(
         self,

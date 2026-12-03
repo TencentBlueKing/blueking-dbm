@@ -25,7 +25,7 @@ class AddSpiderRoutingByViaDbactorService(ExecuteDBActuatorScriptService):
     添加 spider 节点路由的活动节点。
 
     设计动机：
-        db-actuator 子命令 `spider-ctl add-spider-routing` 内置 `tc_is_primary` PreCheck，
+        db-actuator 子命令 `spider-ctl add-spider-routing` 内置 PreCheck（`tdbctl get primary` 的 IS_THIS_SERVER=1），
         要求 exec_ip 必须是当前集群中控 (tdb-ctl) 的真实 primary。然而上层子流程在编排
         时往往是一次性算好 ctl_primary 并写入 ExecActuatorKwargs.exec_ip / component_kwargs；
         如果在该 act 真正执行前发生中控切换 (TDBCTL ENABLE/DISABLE PRIMARY 等)，编排

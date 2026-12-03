@@ -93,7 +93,7 @@ def add_spider_routing_sub_flow(
       1) 添加 spider 内置账号 (走 dbm-ui 中央 DBPrivManagerApi, 无法下沉);
       2) 下发 dbactuator 到中控 primary 节点;
       3) 在中控 primary 本机执行 spiderctl add-spider-routing 子命令完成
-         create node + flush routing (子命令内部带 tc_is_primary PreCheck)。
+         create node + flush routing (子命令内部用 tdbctl get primary 的 IS_THIS_SERVER 做 PreCheck)。
 
     @param root_id: 上层流程的 root_id
     @param parent_global_data: 上层流程的全局只读上下文
@@ -230,7 +230,7 @@ def add_spider_slaves_sub_flow(
     @param new_db_module_id 如果是做升级部署，需要传新的DB模块ID，默认为0，表示不升级部署
     @param is_rebuild: 是否是重建场景，默认是False，代表非重建场景，如果是True，代表是重建场景
     @param cold_disaster_recover: 接入层全毁冷启动；需 parent_global_data 含 spider_port；强制 is_clone_user=False；
-                                  跳过 add_spider_slave_routing 节点（路由由上层统一登记）；
+                                  跳过 add_spider_routing_sub_flow（内置账号与路由由上层 slave 路由段统一登记）；
                                   跳过 BuildEntrysManageSubflow / slave_domain（DNS 由上层处理）
     @param is_autofix: 是否自动修复场景，默认是False，代表非自动修复场景，如果是True，代表是自动修复场景
     """
@@ -367,7 +367,7 @@ def add_spider_slaves_sub_flow(
     sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
     # 阶段5 添加 spider 内置账号 + 路由 (封装为公共子流程, 见 add_spider_routing_sub_flow)
-    # 冷恢复场景：路由由上层统一在主中控登记（add_spider_slave_routing_payload, is_init_slave_cluster=True），此处跳过
+    # 冷恢复场景：内置账号与路由由上层 slave 路由段统一登记（spiderctl add-spider-routing），此处跳过
     if not cold_disaster_recover:
         sub_pipeline.add_sub_pipeline(
             sub_flow=add_spider_routing_sub_flow(

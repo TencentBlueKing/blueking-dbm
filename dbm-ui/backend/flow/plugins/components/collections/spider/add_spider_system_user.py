@@ -44,6 +44,14 @@ class AddSpiderSystemUserService(BaseService):
                                  add_spider_role == spider_master. If
                                  not provided, will be read from current
                                  ctl-primary's mysql.servers as fallback.
+        ctl_primary       (str): "ip:port" of tdbctl primary. When given,
+                                 it is used as-is instead of probing DBMeta
+                                 spider masters (spider layer DR rebuilding
+                                 masters + slaves: old masters are still
+                                 RUNNING in DBMeta before reduce stage).
+        spider_port       (int): spider business port of the to-be-joined
+                                 nodes. Defaults to the cluster's first
+                                 proxy instance port.
 
     Required global_data:
         created_by        (str): the requester username, used as operator
@@ -110,9 +118,9 @@ class AddSpiderSystemUserService(BaseService):
         global_data = data.get_one_of_inputs("global_data")
 
         cluster = Cluster.objects.get(id=kwargs["cluster_id"])
-        ctl_master = cluster.tendbcluster_ctl_primary_address()
+        ctl_master = kwargs.get("ctl_primary") or cluster.tendbcluster_ctl_primary_address()
         ctl_master_ip = ctl_master.split(":")[0]
-        spider_port = cluster.proxyinstance_set.first().port
+        spider_port = int(kwargs.get("spider_port") or cluster.proxyinstance_set.first().port)
         admin_port = cluster.proxyinstance_set.first().admin_port
 
         add_spiders = kwargs["add_spiders"]

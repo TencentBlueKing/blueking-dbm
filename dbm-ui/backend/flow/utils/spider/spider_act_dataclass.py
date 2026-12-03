@@ -31,7 +31,13 @@ class ShardInfo:
 @dataclass
 class AddSpiderRoutingKwargs:
     """
-    定义添加spider节点路由的私有变量结构体
+    定义添加spider节点路由的私有变量结构体。
+
+    后两个字段供 AddSpiderSystemUserComponent 覆盖默认的中控/端口解析:
+      - ctl_primary: "ip:port" 形式的中控 primary; 不传时由组件按 DBMeta 实时探测
+        (接入层灾难恢复同时重建 master+slave 时, 旧 master 仍在 DBMeta 中 RUNNING,
+        必须显式锁定新中控, 不能探测)
+      - spider_port: 待加入节点的 spider 业务端口; 不传时取集群第一台 proxy 实例端口
     """
 
     cluster_id: int
@@ -39,6 +45,8 @@ class AddSpiderRoutingKwargs:
     add_spider_role: Union[str, TenDBClusterSpiderRole]
     user: str
     passwd: str
+    ctl_primary: Optional[str] = None
+    spider_port: Optional[int] = None
 
 
 @dataclass
