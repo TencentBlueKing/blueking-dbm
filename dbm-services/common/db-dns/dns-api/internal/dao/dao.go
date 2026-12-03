@@ -27,8 +27,10 @@ func InitDnsDB() error {
 	if err != nil {
 		return errors.Wrap(err, "init config db failed")
 	}
-	// 开启SQL,便于排查
-	db.LogMode(viper.GetBool("debug"))
+	// 所有实际执行的 SQL 都打印到应用日志，便于排查慢查询。
+	// gorm 只有 LogMode 为 detailed 时才会回调 logger，输出格式由 NewSQLLogger 决定
+	db.LogMode(true)
+	db.SetLogger(NewSQLLogger())
 
 	// 自动建表
 	if viper.GetBool("db.auto_migration") {
