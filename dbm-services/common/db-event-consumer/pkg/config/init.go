@@ -253,6 +253,15 @@ func finalizeSinkers(sinkers []*SinkerConfig) error {
 		if s.Topic == "" && s.BkDataId == 0 && s.BkCollectorName == "" {
 			return errors.Errorf("sinker [%s]: topic or bk_data_id or bk_collector_name must be set", s.Key())
 		}
+		// 只有支持数据过期清理的 model 才补 expire_days 默认值
+		if s.ExpireDays == nil {
+			if _, ok := sinker.ModelSinkerRegistered[s.ModelTable].(base.DataExpirer); ok {
+				s.ExpireDays = cst.Ptr(DefaultExpireDays)
+			}
+		}
+		if s.ExpireDays != nil && *s.ExpireDays < 0 {
+			return errors.Errorf("sinker [%s]: expire_days can not be negative", s.Key())
+		}
 	}
 	return nil
 }

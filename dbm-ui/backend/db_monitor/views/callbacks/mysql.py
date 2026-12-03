@@ -21,6 +21,7 @@ from backend import env
 from backend.configuration.constants import DBType
 from backend.core.notify.handlers import NotifyAdapter
 from backend.db_meta.enums import ClusterType, InstanceRole, TenDBClusterSpiderRole
+from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.models import Cluster
 from backend.db_monitor.views.callbacks.base import AlarmCallback
 from backend.db_report.portrait import MysqlPortraitDimensionCode, ingest_summary
@@ -229,7 +230,10 @@ class MySQLAlarm(AlarmCallback):
 
     @classmethod
     def callback(cls, callback_data: dict):
-        """根据策略名、告警级别、集群类型分发到对应的异步处理任务"""
+        """
+        根据策略名、告警级别、集群类型分发到对应的异步处理任务
+        调用源 policy.py alarm_callback
+        """
         callback_message = callback_data.get("callback_message", {})
         strategy_name = callback_message.get("strategy", {}).get("name", "")
         event_level = callback_message.get("event", {}).get("level")
@@ -247,6 +251,16 @@ class MySQLAlarm(AlarmCallback):
             cluster = Cluster.objects.filter(immute_domain=cluster_domain).first()
             cluster_type = cluster.cluster_type if cluster else None
             bk_biz_id = cluster.bk_biz_id
+
+        # 恢复演练的临时集群不触发回调处理
+        if (
+            cluster_domain
+            and Cluster.objects.filter(immute_domain=cluster_domain)
+            .filter_builtin_cluster_tags(tag_keys=(SystemTagEnum.EXERCISE.value,))
+            .exists()
+        ):
+            logger.info(_("[MySQLAlarm] 集群 '{}' 为演练临时集群，跳过回调处理").format(cluster_domain))
+            return
 
         alarm_base_info = {
             "bk_biz_id": bk_biz_id,

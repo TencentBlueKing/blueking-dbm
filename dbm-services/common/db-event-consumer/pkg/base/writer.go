@@ -30,6 +30,21 @@ type GormMigrator interface {
 	CloseGormDB() error
 }
 
+// MysqlInstanceInfo 建立独立 mysql 连接所需的实例信息。
+// 写入用的连接池带有会话变量(如 time_zone)，需要独立会话的 model 能力(如分区维护)用它另建连接
+type MysqlInstanceInfo struct {
+	Host     string
+	Port     int
+	User     string
+	Password string
+	Database string
+}
+
+// MysqlInstanceInfoProvider 能提供实例连接信息的 DSWriter
+type MysqlInstanceInfoProvider interface {
+	MysqlInstanceInfo() *MysqlInstanceInfo
+}
+
 type DbExec interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	Exec(query string, args ...any) (sql.Result, error)
