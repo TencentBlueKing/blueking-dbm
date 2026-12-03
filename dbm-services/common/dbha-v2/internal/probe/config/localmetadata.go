@@ -265,6 +265,50 @@ func groupEndpointKey(g LocalInstanceGroup) endpointKey {
 	})
 }
 
+// LocalGroupMergedByCluster reports whether a local group is a merge candidate: its DbType must
+// split endpoints by cluster id, and the group must carry a positive cluster id.
+func LocalGroupMergedByCluster(g LocalInstanceGroup) bool {
+	return groupEndpointKey(g).clusterID > 0
+}
+
+// groupCredentials are the fields that must match within a merged endpoint.
+type groupCredentials struct {
+	user, password           string
+	adminUser, adminPassword string
+}
+
+func groupCredentialsOf(g LocalInstanceGroup) groupCredentials {
+	return groupCredentials{
+		user: g.User, password: g.Password,
+		adminUser: g.AdminUser, adminPassword: g.AdminPassword,
+	}
+}
+
+// ValidateLocalGroupCredentials rejects merge candidates with conflicting credentials.
+func ValidateLocalGroupCredentials(groups []LocalInstanceGroup) error {
+	type entry struct {
+		cred     groupCredentials
+		groupNum int
+	}
+	keys := make(map[string]entry)
+	for i, g := range groups {
+		if !LocalGroupMergedByCluster(g) {
+			continue
+		}
+		gn := i + 1
+		k := GroupEndpointKey(g)
+		cred := groupCredentialsOf(g)
+		if prev, ok := keys[k]; ok {
+			if prev.cred != cred {
+				return fmt.Errorf(
+					"group %d endpoint key credentials differ from group %d", gn, prev.groupNum)
+			}
+		}
+		keys[k] = entry{cred: cred, groupNum: gn}
+	}
+	return nil
+}
+
 // maskedPassword reports only whether a password is set, never its content.
 func maskedPassword(password string) string {
 	if password == "" {
@@ -285,9 +329,8 @@ func deriveAccessLayer(machineType string) haprobe.DbmMetadataAccessLayerType {
 	}
 }
 
-// expandGroupToMetadata turns one LocalInstanceGroup into ProbeMetadataItem entries: one per
-// data port and one per admin port. They share the same endpointKey so groupMetadataByEndpointKey
-// folds them back into one DbEndpointConfig.
+// expandGroupToMetadata expands a group into one item per data and admin port. These items only
+// keep payload.Metadata non-empty for the render-time warning; local endpoints ignore them.
 func expandGroupToMetadata(g LocalInstanceGroup) []probeconfig.ProbeMetadataItem {
 	role := g.InstanceRole
 	if role == "" {
@@ -330,8 +373,10 @@ func expandGroupToMetadata(g LocalInstanceGroup) []probeconfig.ProbeMetadataItem
 // OverridePayloadWithLocal applies local metadata overrides to the payload before rendering.
 //
 // Groups non-empty: payload.Metadata is replaced entirely with the locally expanded items;
-// remote instances are discarded. Only GSE and Health are overlaid field-by-field: empty sidecar
-// fields mean "do not override", preserving admin or PayloadFromConfiguration values.
+// remote instances are discarded.
+// Local rendering builds endpoints from groups; payload.Metadata is only used for render-time warnings.
+// Only GSE and Health are overlaid field-by-field: empty sidecar fields mean "do not override",
+// preserving admin or PayloadFromConfiguration values.
 //
 // Instance metadata and endpoint credentials are strictly local: a field set empty or never set
 // on the command line stays empty and is never filled from a remote item, including the per-
@@ -516,41 +561,15 @@ func applyIntervalOverride(
 	}
 }
 
-// applyLocalProxyAdminCredentials sets the credentials of mysql-proxy admin-port endpoints from
-// their local group. The data and admin ports of a group fold into one endpoint carrying the
-// group's data credentials, and routing copies it into both blocks, so the admin side must be
-// corrected after routing. A group with admin_user uses admin_user / admin_passwd; otherwise the
-// endpoint credentials are cleared so the harvester falls back to the ProxyAdmin block.
-func applyLocalProxyAdminCredentials(
-	endpoints []DbEndpointConfig, spec LocalMetadataSpec, block *probeconfig.ProbeProxyAdminConfig,
+// warnLocalProxyAdminWithoutCredentials reports admin endpoints without usable credentials.
+func warnLocalProxyAdminWithoutCredentials(
+	endpoints []DbEndpointConfig, block *probeconfig.ProbeProxyAdminConfig,
 ) {
-	if len(endpoints) == 0 {
+	if block != nil && block.User != "" {
 		return
 	}
-	byKey := make(map[endpointKey]LocalInstanceGroup)
-	for _, g := range spec.Groups {
-		if !g.IsMySQLProxy() {
-			continue
-		}
-		k := groupEndpointKey(g)
-		k.clusterID = 0
-		byKey[k] = g
-	}
-
-	blockHasUser := block != nil && block.User != ""
-	for i := range endpoints {
-		ep := &endpoints[i]
-		g, ok := byKey[endpointIdentity(*ep)]
-		if !ok {
-			continue
-		}
-		ep.User = g.AdminUser
-		ep.Password = ""
-		if g.AdminUser != "" {
-			ep.Password = g.AdminPassword
-			continue
-		}
-		if !blockHasUser {
+	for _, ep := range endpoints {
+		if ep.User == "" {
 			logger.Warn("mysql-proxy admin port has no credentials, ip: %s, admin_ports: %v",
 				ep.Ip, ep.AdminPorts)
 		}
