@@ -10,6 +10,7 @@
 
 ## A 类：命中即修
 
+- [model getter 不能调用依赖 Vue setup 上下文的 API](doc/model-getter-no-setup-api.md) —— 新增或修改 `src/services/model/**`、`src/services/source/**` 的 `.ts`，并写 `useI18n` / `inject` / `getCurrentInstance` / `useRouter` / `useRoute` / `useStore`
 - [实例导出使用主机 ID，不是实例 ID](doc/instance-export-host-ids.md) —— 新增或修改 `DropdownExportExcel` 的
   `export-type="instance"`，且 `:ids` 来自取 `item.id` 的 `selectedIdList`；应使用公共选择 hook 的 `selectedHostIdList`
 - [单据详情与提单入口对齐并复用同族展示](doc/ticket-detail-entry-alignment.md) —— 新增或修改

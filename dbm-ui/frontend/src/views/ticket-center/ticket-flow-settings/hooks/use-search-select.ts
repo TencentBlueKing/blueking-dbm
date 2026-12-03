@@ -61,6 +61,7 @@ export const useSearchSelect = () => {
       list: [
         { label: t('需审批'), value: 'true' },
         { label: t('免审批'), value: 'false' },
+        { label: t('逐单判定'), value: 'null' },
       ],
       name: t('是否审批'),
       type: 'multiple',

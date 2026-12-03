@@ -16,11 +16,7 @@
     <BkAlert
       class="mb-16"
       closable>
-      {{
-        t(
-          '审批、确认执行各自按步骤控制来源展示：平台设置可编辑；单据预设、逐单判定的值后加锁，本页不可修改。待审批、待执行超时按对应步骤的控制来源提供。',
-        )
-      }}
+      {{ t('配置各单据类型的审批、确认执行及超时自动终止规则。') }}
     </BkAlert>
     <div class="top-operation">
       <span
@@ -108,7 +104,7 @@
           :min-width="120"
           :title="field.label">
           <template #default="{ row: data }: { row: TicketFlowDescribeModel }">
-            {{ flowValueText(data, field.key) }}
+            <span :class="flowValueClass(data, field.key)">{{ flowValueText(data, field.key) }}</span>
             <DbIcon
               v-if="data[`editable_${field.key}`] !== true"
               v-bk-tooltips="flowLockedHint(data, field.key)"
@@ -257,6 +253,8 @@
         ? t('需确认')
         : t('免确认');
   };
+  const flowValueClass = (row: TicketFlowDescribeModel, key: FlowKey) =>
+    row[`editable_${key}`] === null ? '' : row.configs[key] ? 'approval-text' : 'no-approval-text';
   const flowLockedHint = (row: TicketFlowDescribeModel, key: FlowKey) =>
     row[`editable_${key}`] === null
       ? t('取值不固定；由该单据在提交时按提单内容判定，本页不可修改')
@@ -363,6 +361,15 @@
     padding: 16px 24px;
     overflow: hidden;
     flex-direction: column;
+
+    // 审批、确认执行列与业务配置页保持一致：需 xx 橙色，免 xx 绿色，逐单判定用普通字体色
+    .approval-text {
+      color: #f59500;
+    }
+
+    .no-approval-text {
+      color: #2caf5e;
+    }
 
     > .bk-alert {
       flex-shrink: 0;

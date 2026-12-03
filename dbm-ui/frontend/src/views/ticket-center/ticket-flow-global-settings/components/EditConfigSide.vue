@@ -62,20 +62,35 @@
         {{ t('超时自动终止') }}
         <span class="config-hint ml-8">{{ t('各状态分别设置 · 自定义范围 1～2160 小时') }}</span>
       </h3>
-      <div
-        v-if="visibleStates.length"
-        class="global-timeout-list">
+      <div class="global-timeout-list">
         <div
-          v-for="state in visibleStates"
+          v-for="state in timeoutStates"
           :key="state.value"
-          class="global-timeout-row">
-          <span class="global-timeout-label">{{ state.label }}</span>
-          <TimeoutConfig
-            v-model="formData.expire_config[state.value]"
-            @change="handleTimeoutChange(state.value)" />
+          class="global-timeout-row"
+          :class="{ 'is-disabled': state.disabled }">
+          <div class="global-timeout-content">
+            <div class="global-timeout-main">
+              <span class="global-timeout-label">
+                {{ state.label }}
+                <DbIcon
+                  v-if="state.disabled"
+                  v-bk-tooltips="state.reason"
+                  class="ml-4"
+                  type="help" />
+              </span>
+              <TimeoutConfig
+                v-model="formData.expire_config[state.value]"
+                :disabled="state.disabled"
+                @change="handleTimeoutChange(state.value)" />
+            </div>
+            <div
+              v-if="state.value === 'itsm_expire' && !state.disabled && showApprovalHelper"
+              class="config-hint global-timeout-helper">
+              {{ t('当业务下配置为「需审批」时，进入「待审批」的单据适用此超时设置。') }}
+            </div>
+          </div>
         </div>
       </div>
-      <div v-else>--</div>
     </DbForm>
     <template #footer>
       <BkButton
@@ -151,26 +166,43 @@
 
   const flowValueText = (key: FlowKey) =>
     key === 'need_itsm' ? (formData[key] ? t('需审批') : t('免审批')) : formData[key] ? t('需确认') : t('免确认');
-  const visibleStates = computed(() => {
-    const states = props.data.orderedExpireTypes.filter(
-      (state) =>
-        state.value !== 'pause' || props.data.editable_need_manual_confirm !== true || formData.need_manual_confirm,
-    );
-    // 开启确认执行后立即补出待确认，不依赖保存前的接口状态集合。
-    if (
-      props.data.editable_need_manual_confirm === true &&
-      formData.need_manual_confirm &&
-      !states.some((state) => state.value === 'pause')
-    ) {
-      states.splice(states.findIndex((state) => state.value === 'itsm_expire') + 1, 0, {
-        label: t('待确认'),
-        value: 'pause',
-      });
-    }
-    return states;
-  });
+  const supportedExpireValues = computed(() => props.data.supported_expire_types.map((state) => state.value));
+  const expireTypeLabels: Record<ExpireType, string> = {
+    confirm_modify: t('待确认修改'),
+    flow_todo_expire: t('待继续'),
+    inner_flow_expire: t('已失败'),
+    itsm_expire: t('待审批'),
+    pause: t('待确认'),
+    resource_replenish: t('待补货'),
+  };
+  const timeoutStates = computed(() =>
+    props.data.orderedExpireTypes.map((value) => {
+      // 平台设置免审批仍可能由业务策略进入待审批，仅单据预设免审批禁用待审批。
+      const isApprovalPreset = props.data.editable_need_itsm === false && !props.data.configs.need_itsm;
+      const isConfirmDisabled = props.data.editable_need_manual_confirm === true && !formData.need_manual_confirm;
+      const isSupported = supportedExpireValues.value.includes(value);
+      const reason =
+        value === 'itsm_expire' && isApprovalPreset
+          ? t('该单据无需审批')
+          : value === 'pause' && isConfirmDisabled
+            ? t('该单据无需确认执行')
+            : value === 'resource_replenish' && !isSupported
+              ? t('该单据不涉及资源申请')
+              : !isSupported && value !== 'itsm_expire' && value !== 'pause'
+                ? t('当前不适用')
+                : '';
+      return {
+        disabled: Boolean(reason),
+        label: props.data.supported_expire_types.find((item) => item.value === value)?.label || expireTypeLabels[value],
+        reason,
+        value,
+      };
+    }),
+  );
+  const showApprovalHelper = computed(() => props.data.editable_need_itsm === true && !formData.need_itsm);
   const isValid = computed(() =>
-    visibleStates.value.every((state) => {
+    timeoutStates.value.every((state) => {
+      if (state.disabled) return true;
       const value = formData.expire_config[state.value];
       return value === -1 || (value !== undefined && Number.isInteger(value) && value >= 1 && value <= 2160);
     }),
@@ -184,14 +216,11 @@
       formData.need_itsm = props.data.configs.need_itsm;
       formData.need_manual_confirm = props.data.configs.need_manual_confirm;
       formData.expire_config = Object.fromEntries(
-        props.data.supported_expire_types.map((state) => [
-          state.value,
-          props.data.configs.expire_config?.[state.value] ?? -1,
+        props.data.orderedExpireTypes.map((value) => [
+          value,
+          props.data.configs.expire_config?.[value] ?? -1,
         ]),
       );
-      if (props.data.editable_need_manual_confirm === true) {
-        formData.expire_config.pause ??= props.data.configs.expire_config?.pause ?? -1;
-      }
     } else {
       releaseSourceChanged(changeSource);
     }
@@ -219,8 +248,8 @@
     });
     // 仅提交操作过且当前生效的状态，免确认时保留后端原有待执行配置。
     const expireConfig: NonNullable<typeof configs.expire_config> = {};
-    visibleStates.value.forEach((state) => {
-      if (changedTimeoutKeys.has(state.value)) {
+    timeoutStates.value.forEach((state) => {
+      if (!state.disabled && changedTimeoutKeys.has(state.value)) {
         expireConfig[state.value] = formData.expire_config[state.value];
       }
     });
@@ -296,19 +325,37 @@
     }
 
     .global-timeout-row {
-      display: flex;
       min-height: 52px;
       padding: 8px 16px;
-      align-items: center;
       border-bottom: 1px solid #f0f1f5;
 
       &:last-child {
         border-bottom: 0;
       }
+
+      &.is-disabled {
+        .global-timeout-label {
+          color: #979ba5;
+        }
+
+        .timeout-config-input {
+          opacity: 50%;
+        }
+      }
+    }
+
+    .global-timeout-main {
+      display: flex;
+      min-height: 36px;
+      align-items: center;
+    }
+
+    .global-timeout-helper {
+      margin-top: 4px;
     }
 
     .global-timeout-label {
-      width: 100px;
+      width: 110px;
       flex-shrink: 0;
     }
   }

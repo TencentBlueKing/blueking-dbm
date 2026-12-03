@@ -20,6 +20,8 @@ import { transfromDataToQuery } from '@utils';
 import { usePagination } from './use-pagination';
 
 export interface TableRow {
+  /** 审批显示值：true / false / null（逐单判定） */
+  approvalValue: string;
   children?: TableRow[];
   cluster_tags: ClusterTagItem[];
   clusters: Array<{
@@ -114,6 +116,7 @@ export const useFetchData = () => {
 
     results.forEach((item) => {
       const tableRow: TableRow = {
+        approvalValue: item.editable_need_itsm === null ? 'null' : String(item.configs.need_itsm),
         cluster_tags: item.cluster_tags,
         clusters: item.clusters,
         configs: item.configs,
@@ -206,7 +209,7 @@ export const useFetchData = () => {
     // 是否审批：多选值取 OR 逻辑（任一命中即通过）
     if (searchMap.need_itsm) {
       const values = splitMultiValue(searchMap.need_itsm);
-      if (!values.some((value) => String(node.configs.need_itsm) === value)) return false;
+      if (!values.includes(node.approvalValue)) return false;
     }
 
     // 更新人：模糊匹配
