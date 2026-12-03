@@ -7492,4 +7492,4 @@ cffi = ["cffi (>=1.17,<2.0)", "cffi (>=2.0.0b)"]
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.11.10,<3.12"
-content-hash = "1c408cde68c57bd5af179408ddffe406bef673d5367afeb73ef3629fa8de11de"
+content-hash = "0bf792c6f0d1e96e82f534b43a734532f27ab692ac2e88a2e934fd09be09b767"
