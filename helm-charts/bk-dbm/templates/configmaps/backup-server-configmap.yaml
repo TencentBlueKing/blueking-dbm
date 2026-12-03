@@ -41,12 +41,18 @@ data:
         {{- if eq $replicaCount 1 }}
         standalone: true
         {{- end }}
-        package_bkrepo_project: "{{ index .Values "backup-server" "package" "bkrepo_project" }}"
-        package_bkrepo_public_bucket: "{{ index .Values "backup-server" "package" "bkrepo_public_bucket" }}"
+        package_bkrepo_project: "{{ .Values.bk.bkRepoProject }}"
+        package_bkrepo_public_bucket: "{{ .Values.bk.bkRepoPublicBucket }}"
         package_bkrepo_dir: "{{ index .Values "backup-server" "package" "bkrepo_dir" }}"
         package_bkrepo_sub_dir: "{{ index .Values "backup-server" "package" "bkrepo_sub_dir" }}"
         backupclient_default_dns: "{{ index .Values "backup-server" "backup_client" "cos_default_dns" }}"
         backupclient_default_storage: "{{ index .Values "backup-server" "backup_client" "default_storage" }}"
+        # allowed endpoint hostnames (exact match), bypass SSRF internal-ip check
+        allowed_endpoints:
+        {{- if .Values.bk.bkRepoUrl }}
+          - "{{ .Values.bk.bkRepoUrl }}"
+        {{- else }} []
+        {{- end }}
       gse:
         {{- if .Values.bk.bkJobApiUrl }}
         address: "{{ .Values.bk.bkJobApiUrl }}"
