@@ -382,3 +382,66 @@ func TestPayloadFromConfiguration(t *testing.T) {
 		t.Fatal("gseOK should be false without reporter")
 	}
 }
+
+func TestLocalGroupMergedByCluster(t *testing.T) {
+	cases := []struct {
+		name  string
+		group LocalInstanceGroup
+		want  bool
+	}{
+		{"redis with cluster id", LocalInstanceGroup{ClusterType: "RedisInstance", ClusterID: 1001}, true},
+		{"redis without cluster id", LocalInstanceGroup{ClusterType: "RedisInstance"}, false},
+		{"mysql with cluster id", LocalInstanceGroup{ClusterType: "tendbha", ClusterID: 1001}, false},
+		{"unknown cluster type", LocalInstanceGroup{ClusterType: "unknown", ClusterID: 1001}, false},
+	}
+	for _, c := range cases {
+		if got := LocalGroupMergedByCluster(c.group); got != c.want {
+			t.Fatalf("%s: got: %v, want: %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestValidateLocalGroupCredentials(t *testing.T) {
+	group := func(port int, password, adminUser string, clusterID int) LocalInstanceGroup {
+		return LocalInstanceGroup{
+			ClusterType: "RedisInstance", MachineType: "tendiscache", IP: "127.0.0.1",
+			Ports: []int{port}, Password: password, AdminUser: adminUser, ClusterID: clusterID,
+		}
+	}
+	cases := []struct {
+		name    string
+		groups  []LocalInstanceGroup
+		wantErr bool
+	}{
+		{"same credentials", []LocalInstanceGroup{
+			group(30000, "p1", "", 1001), group(30001, "p1", "", 1001),
+		}, false},
+		{"different password", []LocalInstanceGroup{
+			group(30000, "p1", "", 1001), group(30001, "p2", "", 1001),
+		}, true},
+		{"different admin user", []LocalInstanceGroup{
+			group(30000, "p1", "a", 1001), group(30001, "p1", "b", 1001),
+		}, true},
+		{"different cluster id", []LocalInstanceGroup{
+			group(30000, "p1", "", 1001), group(30001, "p2", "", 1002),
+		}, false},
+		{"no cluster id", []LocalInstanceGroup{
+			group(30000, "p1", "", 0), group(30001, "p2", "", 0),
+		}, false},
+		{"mysql with cluster id", []LocalInstanceGroup{
+			{ClusterType: "tendbha", MachineType: "backend", IP: "127.0.0.1",
+				Ports: []int{3306}, User: "u", Password: "p1", ClusterID: 1001},
+			{ClusterType: "tendbha", MachineType: "backend", IP: "127.0.0.1",
+				Ports: []int{3307}, User: "u", Password: "p2", ClusterID: 1001},
+		}, false},
+	}
+	for _, c := range cases {
+		err := ValidateLocalGroupCredentials(c.groups)
+		if (err != nil) != c.wantErr {
+			t.Fatalf("%s: got: %v, wantErr: %v", c.name, err, c.wantErr)
+		}
+		if c.wantErr && !strings.Contains(err.Error(), "endpoint key credentials differ") {
+			t.Fatalf("%s: unexpected error: %v", c.name, err)
+		}
+	}
+}

@@ -490,9 +490,9 @@ MySQL 类集群（如 `tendbha`、`tendbcluster`）的实例组必须指定用�
 
 | 配置部分 | 生效来源与优先级 |
 | --- | --- |
-| `harvester.*.endpoints` 实例清单（IP、端口、集群/机器类型、角色、接入层） | 旁路文件中存在 `groups` 时，由本地实例组**整体替换**，Admin 返回的实例清单全部丢弃；旁路文件中没有 `groups` 时，在线拉取使用 Admin 返回的实例清单，Admin 返回本机无数据时保留已有实例（见 7.2 节），离线生成报错 |
+| `harvester.*.endpoints` 实例清单（IP、端口、集群/机器类型、角色、接入层） | 旁路文件中存在 `groups` 时，由本地实例组**整体替换**，Admin 返回的实例清单全部丢弃，并按 5.5 节的规则构造 endpoint；旁路文件中没有 `groups` 时，在线拉取使用 Admin 返回的实例清单（按 Admin 元数据的合并规则），Admin 返回本机无数据时保留已有实例（见 7.2 节），离线生成报错 |
 | endpoint 账号密码（数据端口、Spider 管理端口） | 旁路文件中存在 `groups` 时取本地实例组的值，未指定或传空串均按空处理，不从 Admin 补齐；旁路文件中没有 `groups` 时随 Admin 实例清单下发 |
-| mysql-proxy 管理端口 endpoint 账号密码 | 实例组指定了 `admin_user` 时取本地的 `admin_user`、`admin_passwd`；未指定 `admin_user` 时清空 endpoint 账号，回退使用 `harvester.mysqlProxyAdmin` 的块级账号 |
+| mysql-proxy 管理端口 endpoint 账号密码 | 实例组指定了 `admin_user` 时取本地的 `admin_user`、`admin_passwd`；未指定 `admin_user` 时清空 endpoint 账号，回退使用 `harvester.mysqlProxyAdmin` 的块级账号；该块级账号取自 Admin 下发的 proxy-admin 配置，Admin 未下发时块级账号也为空，此时只输出告警，采集很可能认证失败 |
 | `harvester.*` 块级账号 | 取自 Admin 下发配置（离线生成时沿用已有 `probe.yaml`）；Admin 未下发对应采集块时由本地补空块，保证本地 endpoint 能正常渲染输出；Admin 返回本机无数据而保留已有实例时，缺少的采集块沿用已有 `probe.yaml` 中的账号和间隔（见 7.2 节） |
 | `harvester.*` 的 `interval`、`timeout` | 仅在存在本地实例组，或 Admin 返回本机无数据而保留已有实例时写入 `probe.yaml`：本地非空值覆盖 Admin；本地为空时沿用 Admin（离线沿用已有 `probe.yaml`）；两处都为空时取默认值 `10s`、`5s` |
 | `reporter` 的 GSE 配置、`health.diskWriteDirs` | 本地非空值逐项覆盖 Admin；本地未传或传空时沿用 Admin（离线沿用已有 `probe.yaml`） |
@@ -522,7 +522,16 @@ Spider 的数据端口和管理端口共用同一套账号，不使用 `admin_us
 
 ### 5.5 实例组合并
 
-IP、集群类型、机器类型、角色和接入层都相同的多个实例组，渲染时会合并成同一条 endpoint，各组的账号密码必须一致。`instance_role` 为空时，角色取 `spider_role`。Redis 还会按集群 ID 区分，不同 `cluster_id` 不会合并；其他集群类型不按集群 ID 区分。
+本地实例模式（`--instance` 或其他实例组参数）按 `cluster_id` 与实例组凭据构造 endpoint：
+
+- 仅当集群类型属于「按集群解析凭据」的数据库类型（当前为 Redis）且 `cluster_id > 0`、同键各组的 `user` / `passwd` / `admin_user` / `admin_passwd` 完全一致时，才合并为一条 endpoint（端口合并、写入 `clusterID`）。
+- `gen-config` 传参在参数校验阶段就拒绝同集群多份凭据（`endpoint key credentials differ`），不写文件；因此下述降级只对周期同步读取异常旁路文件时可达。
+- 周期同步遇到凭据冲突时不合并、不丢弃实例：与首组凭据相同的组并入首组单元，其余组按 `(实例组, 数据端口)` 独立成 endpoint（仍带 `clusterID`）并输出 Warn；冲突组之间不互相合并。
+- 其它所有情况（`cluster_id` 未传、为 `0`，或类型不按集群分组）一律每个 `(实例组, 数据端口)` 一条 endpoint，不写 `clusterID`。
+- `instance_role` 为空取 `spider_role`；`access_layer` 为空按 `machine_type` 推导。
+- 管理端口按既有路由拆到 `harvester.mysql` 与 `harvester.mysqlProxyAdmin`，同一组只产出一条管理端点。
+
+Admin 模式仍按原有规则合并。
 
 ### 5.6 参数组合限制
 

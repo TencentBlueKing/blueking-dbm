@@ -208,3 +208,241 @@ func TestLocalSpec_AdminCredentialsRoundTrip(t *testing.T) {
 		t.Fatalf("empty admin credentials must be omitted: %s", raw)
 	}
 }
+
+func redisLocalGroup(port int, password string, clusterID int) config.LocalInstanceGroup {
+	return config.LocalInstanceGroup{
+		ClusterType: "RedisInstance", MachineType: "tendiscache", AccessLayer: "storage",
+		IP: "127.0.0.1", Ports: []int{port}, Password: password, ClusterID: clusterID,
+	}
+}
+
+func TestGenProbeYAMLWithLocal_NoClusterIDKeepsOneEndpointPerPort(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisLocalGroup(30000, "p1", 0),
+		redisLocalGroup(30001, "p2", 0),
+		redisLocalGroup(30002, "p3", 0),
+	}}
+	cfg := renderLocal(t, basePayload(), spec)
+	redis := cfg.Harvester.Redis
+	if redis == nil || len(redis.Endpoints) != 3 {
+		t.Fatalf("one endpoint per instance expected, got: %+v", redis)
+	}
+	want := map[string]string{"30000": "p1", "30001": "p2", "30002": "p3"}
+	for _, ep := range redis.Endpoints {
+		if len(ep.Ports) != 1 || ep.ClusterID != 0 {
+			t.Fatalf("endpoint must carry one port and no cluster id: %+v", ep)
+		}
+		if got := want[ep.Ports[0]]; got != ep.Password {
+			t.Fatalf("port %s password: %s, want: %s", ep.Ports[0], ep.Password, got)
+		}
+	}
+}
+
+func TestGenProbeYAMLWithLocal_ClusterIDMergesPorts(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisLocalGroup(30000, "p1", 1001),
+		redisLocalGroup(30001, "p1", 1001),
+		redisLocalGroup(30002, "p2", 1002),
+	}}
+	cfg := renderLocal(t, basePayload(), spec)
+	redis := cfg.Harvester.Redis
+	if redis == nil || len(redis.Endpoints) != 2 {
+		t.Fatalf("one endpoint per cluster expected, got: %+v", redis)
+	}
+	byCluster := map[int]config.DbEndpointConfig{}
+	for _, ep := range redis.Endpoints {
+		byCluster[ep.ClusterID] = ep
+	}
+	first := byCluster[1001]
+	if len(first.Ports) != 2 || first.Password != "p1" {
+		t.Fatalf("cluster 1001 endpoint: %+v", first)
+	}
+	second := byCluster[1002]
+	if len(second.Ports) != 1 || second.Ports[0] != "30002" || second.Password != "p2" {
+		t.Fatalf("cluster 1002 endpoint: %+v", second)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_MysqlClusterIDDoesNotMerge(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		{ClusterType: "tendbha", MachineType: "backend", AccessLayer: "storage",
+			IP: "127.0.0.1", Ports: []int{3306}, User: "u", Password: "p1", ClusterID: 1001},
+		{ClusterType: "tendbha", MachineType: "backend", AccessLayer: "storage",
+			IP: "127.0.0.1", Ports: []int{3307}, User: "u", Password: "p2", ClusterID: 1002},
+	}}
+	cfg := renderLocal(t, basePayload(), spec)
+	mysql := cfg.Harvester.MySql
+	if mysql == nil || len(mysql.Endpoints) != 2 {
+		t.Fatalf("mysql groups must keep one endpoint per port: %+v", mysql)
+	}
+	passwords := map[string]string{}
+	for _, ep := range mysql.Endpoints {
+		if len(ep.Ports) != 1 || ep.ClusterID != 0 {
+			t.Fatalf("mysql endpoint must not carry a cluster id: %+v", ep)
+		}
+		passwords[ep.Ports[0]] = ep.Password
+	}
+	if passwords["3306"] != "p1" || passwords["3307"] != "p2" {
+		t.Fatalf("mysql credentials must stay per endpoint: %+v", passwords)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_NoClusterIDSingleGroupMultiplePorts(t *testing.T) {
+	g := redisLocalGroup(30000, "p1", 0)
+	g.Ports = []int{30000, 30001}
+	cfg := renderLocal(t, basePayload(), config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{g}})
+	if cfg.Harvester.Redis == nil || len(cfg.Harvester.Redis.Endpoints) != 2 {
+		t.Fatalf("multiple ports of one group must not merge: %+v", cfg.Harvester.Redis)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_MysqlProxyAdminPortRenderedOnce(t *testing.T) {
+	g := proxyGroup()
+	g.Ports = []int{4000, 4001}
+	g.AdminUser, g.AdminPassword = "admin-user", "admin-pass"
+	payload := basePayload()
+	payload.ProxyAdmin = proxyAdminBlock()
+	cfg := renderLocal(t, payload, config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{g}})
+	if cfg.Harvester.MySql == nil || len(cfg.Harvester.MySql.Endpoints) != 2 {
+		t.Fatalf("mysql data endpoints: %+v", cfg.Harvester.MySql)
+	}
+	admin := cfg.Harvester.MySqlProxyAdmin
+	if admin == nil || len(admin.Endpoints) != 1 {
+		t.Fatalf("proxy admin endpoints: %+v", admin)
+	}
+	ep := admin.Endpoints[0]
+	if ep.User != "admin-user" || ep.Password != "admin-pass" || len(ep.AdminPorts) != 1 {
+		t.Fatalf("admin endpoint credentials: %+v", ep)
+	}
+}
+
+func renderLocalYAML(t *testing.T, spec config.LocalMetadataSpec) string {
+	t.Helper()
+	payload := basePayload()
+	config.OverridePayloadWithLocal(&payload, spec)
+	out, err := config.GenProbeYAMLWithLocal(payload, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestGenProbeYAMLWithLocal_DeterministicWithoutClusterID(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisLocalGroup(30000, "p1", 0),
+		redisLocalGroup(30001, "p2", 0),
+		redisLocalGroup(30002, "p3", 0),
+	}}
+	first := renderLocalYAML(t, spec)
+	for i := 0; i < 10; i++ {
+		if out := renderLocalYAML(t, spec); out != first {
+			t.Fatalf("render is not deterministic on iter %d", i)
+		}
+	}
+}
+
+func TestGenProbeYAMLWithLocal_GroupOrderDoesNotChangeOutput(t *testing.T) {
+	groups := []config.LocalInstanceGroup{
+		redisLocalGroup(30000, "p1", 0),
+		redisLocalGroup(30001, "p2", 0),
+		redisLocalGroup(30002, "p3", 0),
+	}
+	first := renderLocalYAML(t, config.LocalMetadataSpec{Groups: groups})
+	reordered := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		groups[2], groups[0], groups[1],
+	}}
+	if out := renderLocalYAML(t, reordered); out != first {
+		t.Fatal("rendered yaml must not depend on the order of local groups")
+	}
+}
+
+func TestGenProbeYAMLWithLocal_AdminOnlyMysqlProxyGroup(t *testing.T) {
+	g := config.LocalInstanceGroup{
+		ClusterType: "tendbha", MachineType: "proxy", IP: "127.0.0.1",
+		AdminPorts: []int{5000}, AdminUser: "admin-user", AdminPassword: "admin-pass",
+	}
+	cfg := renderLocal(t, basePayload(), config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{g}})
+	admin := cfg.Harvester.MySqlProxyAdmin
+	if admin == nil || len(admin.Endpoints) != 1 {
+		t.Fatalf("admin-only group must produce one admin endpoint: %+v", admin)
+	}
+	ep := admin.Endpoints[0]
+	if len(ep.AdminPorts) != 1 || ep.AdminPorts[0] != "5000" {
+		t.Fatalf("admin endpoint ports: %+v", ep)
+	}
+	if ep.User != "admin-user" || ep.Password != "admin-pass" {
+		t.Fatalf("admin endpoint credentials: %+v", ep)
+	}
+	if cfg.Harvester.MySql != nil && len(cfg.Harvester.MySql.Endpoints) != 0 {
+		t.Fatalf("admin-only group must not produce mysql data endpoints: %+v", cfg.Harvester.MySql)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_AdminOnlyMatchesClusterBranch(t *testing.T) {
+	adminOnly := func(clusterID int) config.LocalInstanceGroup {
+		return config.LocalInstanceGroup{
+			ClusterType: "RedisInstance", MachineType: "tendiscache", IP: "127.0.0.1",
+			AdminPorts: []int{5000}, Password: "p1", ClusterID: clusterID,
+		}
+	}
+	without := renderLocal(t, basePayload(), config.LocalMetadataSpec{
+		Groups: []config.LocalInstanceGroup{adminOnly(0)},
+	})
+	with := renderLocal(t, basePayload(), config.LocalMetadataSpec{
+		Groups: []config.LocalInstanceGroup{adminOnly(1001)},
+	})
+	if without.Harvester.Redis == nil || with.Harvester.Redis == nil {
+		t.Fatalf("both branches must render a redis block: %+v / %+v",
+			without.Harvester.Redis, with.Harvester.Redis)
+	}
+	if len(without.Harvester.Redis.Endpoints) != 1 || len(with.Harvester.Redis.Endpoints) != 1 {
+		t.Fatalf("both branches must produce one endpoint: %+v / %+v",
+			without.Harvester.Redis.Endpoints, with.Harvester.Redis.Endpoints)
+	}
+	a, b := without.Harvester.Redis.Endpoints[0], with.Harvester.Redis.Endpoints[0]
+	if !reflect.DeepEqual(a.AdminPorts, b.AdminPorts) || a.Password != b.Password {
+		t.Fatalf("branches disagree on admin ports or credentials: %+v / %+v", a, b)
+	}
+	if a.ClusterID != 0 || b.ClusterID != 1001 {
+		t.Fatalf("unexpected cluster ids: %d / %d", a.ClusterID, b.ClusterID)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_EmptyGroupProducesNoEndpoints(t *testing.T) {
+	g := config.LocalInstanceGroup{
+		ClusterType: "RedisInstance", MachineType: "tendiscache", IP: "127.0.0.1",
+	}
+	cfg := renderLocal(t, basePayload(), config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{g}})
+	if cfg.Harvester.AnyEndpoints() {
+		t.Fatalf("group without ports must not render endpoints: %+v", cfg.Harvester)
+	}
+}
+
+func TestGenProbeYAMLWithLocal_ConflictingClusterCredentialsNotMerged(t *testing.T) {
+	spec := config.LocalMetadataSpec{Groups: []config.LocalInstanceGroup{
+		redisLocalGroup(30000, "p1", 1001),
+		redisLocalGroup(30001, "p2", 1001),
+		redisLocalGroup(30002, "p1", 1001),
+	}}
+	cfg := renderLocal(t, basePayload(), spec)
+	redis := cfg.Harvester.Redis
+	if redis == nil || len(redis.Endpoints) != 2 {
+		t.Fatalf("conflicting credentials must not merge: %+v", redis)
+	}
+	byPassword := map[string]config.DbEndpointConfig{}
+	for _, ep := range redis.Endpoints {
+		if ep.ClusterID != 1001 {
+			t.Fatalf("endpoint must keep its cluster id: %+v", ep)
+		}
+		byPassword[ep.Password] = ep
+	}
+	if len(byPassword) != 2 {
+		t.Fatalf("expected two credential groups: %+v", byPassword)
+	}
+	if got := byPassword["p1"].Ports; !reflect.DeepEqual(got, []string{"30000", "30002"}) {
+		t.Fatalf("matching groups must still merge: %+v", got)
+	}
+	if got := byPassword["p2"].Ports; !reflect.DeepEqual(got, []string{"30001"}) {
+		t.Fatalf("conflicting group must keep its own endpoint: %+v", got)
+	}
+}

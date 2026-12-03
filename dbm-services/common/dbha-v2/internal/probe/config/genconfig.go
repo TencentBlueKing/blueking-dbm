@@ -69,6 +69,9 @@ func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (st
 func GenProbeYAMLWithLocal(
 	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
 ) (string, error) {
+	if len(spec.Groups) > 0 {
+		return genProbeYAMLCore(payload, spec, buildEndpointsFromLocalGroups(spec.Groups), opts...)
+	}
 	return genProbeYAMLCore(payload, spec, buildEndpointsFromMetadata(payload.Metadata), opts...)
 }
 
@@ -92,7 +95,7 @@ func genProbeYAMLCore(
 	if len(spec.Groups) > 0 {
 		backfillLocalCredentials(&payload, spec,
 			mysqlEndpoints, mysqlProxyAdminEndpoints, redisEndpoints, extraEndpoints)
-		applyLocalProxyAdminCredentials(mysqlProxyAdminEndpoints, spec, payload.ProxyAdmin)
+		warnLocalProxyAdminWithoutCredentials(mysqlProxyAdminEndpoints, payload.ProxyAdmin)
 	}
 
 	if payload.ProxyAdmin == nil && len(mysqlProxyAdminEndpoints) > 0 {
