@@ -37,14 +37,14 @@ func keptHarvester() config.HarvesterConfig {
 		MySql: &config.RawHarvesterConfig{
 			User: "old-user", Interval: 20 * time.Second, Timeout: 5 * time.Second,
 			Endpoints: []config.DbEndpointConfig{{
-				Proto: "tcp", Ip: "127.0.0.1", Ports: []string{"3306"},
+				Proto: config.DefaultEndpointProto, Ip: "127.0.0.1", Ports: []string{"3306"},
 				ClusterType: "tendbha", MachineType: "backend", AccessLayer: "storage",
 			}},
 		},
 		MySqlProxyAdmin: &config.RawHarvesterConfig{
 			User: "proxy-admin", Interval: 20 * time.Second, Timeout: 5 * time.Second,
 			Endpoints: []config.DbEndpointConfig{{
-				Proto: "tcp", Ip: "127.0.0.1", AdminPorts: []string{"11000"},
+				Proto: config.DefaultEndpointProto, Ip: "127.0.0.1", AdminPorts: []string{"11000"},
 				ClusterType: "tendbha", MachineType: "proxy", AccessLayer: "proxy",
 			}},
 		},

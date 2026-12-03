@@ -42,6 +42,9 @@ import (
 // when the payload does not carry a specific version.
 const defaultProbeConfigVersion = "v2.0.0"
 
+// DefaultEndpointProto is the protocol written on every harvester endpoint.
+const DefaultEndpointProto = "tcp"
+
 // GenProbeYAML builds the full probe config YAML from the payload returned by admin
 // (gse reporter defaults, harvester credentials/timing, and per-cluster metadata).
 //
@@ -66,6 +69,9 @@ func GenProbeYAML(payload probeconfig.ProbeConfigPayload, opts ...GenOption) (st
 func GenProbeYAMLWithLocal(
 	payload probeconfig.ProbeConfigPayload, spec LocalMetadataSpec, opts ...GenOption,
 ) (string, error) {
+	if len(spec.Groups) > 0 {
+		return genProbeYAMLCore(payload, spec, buildEndpointsFromLocalGroups(spec.Groups), opts...)
+	}
 	return genProbeYAMLCore(payload, spec, buildEndpointsFromMetadata(payload.Metadata), opts...)
 }
 
@@ -89,7 +95,7 @@ func genProbeYAMLCore(
 	if len(spec.Groups) > 0 {
 		backfillLocalCredentials(&payload, spec,
 			mysqlEndpoints, mysqlProxyAdminEndpoints, redisEndpoints, extraEndpoints)
-		applyLocalProxyAdminCredentials(mysqlProxyAdminEndpoints, spec, payload.ProxyAdmin)
+		warnLocalProxyAdminWithoutCredentials(mysqlProxyAdminEndpoints, payload.ProxyAdmin)
 	}
 
 	if payload.ProxyAdmin == nil && len(mysqlProxyAdminEndpoints) > 0 {
@@ -451,7 +457,7 @@ func buildEndpointsFromMetadata(list []probeconfig.ProbeMetadataItem) map[string
 		// empty for DbTypes without a dynamic credential provider.
 		first := firstByKey[k]
 		base := DbEndpointConfig{
-			Proto:        "tcp",
+			Proto:        DefaultEndpointProto,
 			ClusterType:  attrs.ClusterType,
 			MachineType:  attrs.MachineType,
 			InstanceRole: attrs.InstanceRole,
@@ -473,6 +479,160 @@ func buildEndpointsFromMetadata(list []probeconfig.ProbeMetadataItem) map[string
 
 	for _, name := range sortedExtraBlockNames(out) {
 		sortEndpoints(out[name])
+	}
+	return out
+}
+
+// localEndpointUnit is one candidate endpoint built from a local group. groupAdminPorts keeps
+// every admin port of the group so a mysql-proxy router still accepts data-only units.
+type localEndpointUnit struct {
+	base            DbEndpointConfig
+	ports           []int
+	adminPorts      []int
+	groupAdminPorts []int
+	adminUser       string
+	adminPassword   string
+}
+
+// buildEndpointsFromLocalGroups renders local groups into harvester blocks. Endpoint boundaries
+// come from localEndpointUnits; dbtype.RouteEndpoint splits data/admin ports into blocks.
+func buildEndpointsFromLocalGroups(groups []LocalInstanceGroup) map[string][]DbEndpointConfig {
+	out := make(map[string][]DbEndpointConfig)
+	for _, unit := range localEndpointUnits(groups) {
+		ports := localPortStrings(unit.ports)
+		adminPorts := localPortStrings(unit.adminPorts)
+		if len(ports) == 0 && len(adminPorts) == 0 {
+			continue
+		}
+		dt := dbtype.DbTypeOf(unit.base.ClusterType)
+		if dt == haprobe.DbTypeNone {
+			continue
+		}
+		attrs := dbtype.EndpointAttrs{
+			ClusterType:  unit.base.ClusterType,
+			MachineType:  unit.base.MachineType,
+			InstanceRole: unit.base.InstanceRole,
+			AccessLayer:  unit.base.AccessLayer,
+			Ip:           unit.base.Ip,
+			Ports:        ports,
+			AdminPorts:   localPortStrings(unit.groupAdminPorts),
+		}
+		for _, route := range dbtype.RouteEndpoint(dt, attrs) {
+			ep, ok := endpointForPortKind(unit.base, ports, adminPorts, route.Ports)
+			if !ok {
+				continue
+			}
+			if route.BlockName == HarvesterBlockMySQLProxyAdmin {
+				ep.User = unit.adminUser
+				ep.Password = ""
+				if unit.adminUser != "" {
+					ep.Password = unit.adminPassword
+				}
+			}
+			out[route.BlockName] = append(out[route.BlockName], ep)
+		}
+	}
+	for name := range out {
+		sortEndpoints(out[name])
+	}
+	return out
+}
+
+// localEndpointUnits expands groups into endpoints. Each endpoint key keeps its first group as
+// the merge seed; credential conflicts produce standalone per-port endpoints.
+func localEndpointUnits(groups []LocalInstanceGroup) []localEndpointUnit {
+	merged := make(map[string]int) // GroupEndpointKey(g) -> unit index
+	var units []localEndpointUnit
+	for _, g := range groups {
+		k := GroupEndpointKey(g)
+		clusterID := groupEndpointKey(g).clusterID
+		if LocalGroupMergedByCluster(g) {
+			if idx, ok := merged[k]; ok {
+				if localUnitCredentialsMatch(&units[idx], g) {
+					appendMergedLocalGroup(&units[idx], g)
+					continue
+				}
+				logger.Warn("local groups with different credentials are not merged, ip: %s, cluster_id: %d",
+					g.IP, g.ClusterID)
+			} else {
+				merged[k] = len(units)
+				units = append(units, newLocalEndpointUnit(g, g.Ports, g.AdminPorts, g.AdminPorts, clusterID))
+				continue
+			}
+		}
+		if len(g.Ports) == 0 {
+			if len(g.AdminPorts) > 0 {
+				units = append(units, newLocalEndpointUnit(g, nil, g.AdminPorts, g.AdminPorts, clusterID))
+			}
+			continue
+		}
+		for i, port := range g.Ports {
+			adminPorts := []int(nil)
+			if i == 0 {
+				adminPorts = g.AdminPorts
+			}
+			units = append(units, newLocalEndpointUnit(g, []int{port}, adminPorts, g.AdminPorts, clusterID))
+		}
+	}
+	return units
+}
+
+func localUnitCredentialsMatch(u *localEndpointUnit, g LocalInstanceGroup) bool {
+	cred := groupCredentials{
+		user: u.base.User, password: u.base.Password,
+		adminUser: u.adminUser, adminPassword: u.adminPassword,
+	}
+	return cred == groupCredentialsOf(g)
+}
+
+// appendMergedLocalGroup adds a group's ports to an existing merge unit.
+func appendMergedLocalGroup(unit *localEndpointUnit, g LocalInstanceGroup) {
+	unit.ports = append(unit.ports, g.Ports...)
+	unit.adminPorts = append(unit.adminPorts, g.AdminPorts...)
+	unit.groupAdminPorts = append(unit.groupAdminPorts, g.AdminPorts...)
+}
+
+// newLocalEndpointUnit builds one endpoint candidate; clusterID is supplied by the caller.
+func newLocalEndpointUnit(
+	g LocalInstanceGroup, ports, adminPorts, groupAdminPorts []int, clusterID int,
+) localEndpointUnit {
+	role := g.InstanceRole
+	if role == "" {
+		role = g.SpiderRole
+	}
+	layer := g.AccessLayer
+	if layer == "" {
+		layer = DeriveAccessLayer(g.MachineType)
+	}
+	return localEndpointUnit{
+		base: DbEndpointConfig{
+			Proto:        DefaultEndpointProto,
+			ClusterType:  haprobe.DbmMetadataClusterType(g.ClusterType),
+			MachineType:  haprobe.DbmMetadataMachineType(g.MachineType),
+			InstanceRole: haprobe.DbmMetadataInstanceRole(role),
+			AccessLayer:  haprobe.DbmMetadataAccessLayerType(layer),
+			Ip:           g.IP,
+			ClusterID:    clusterID,
+			User:         g.User,
+			Password:     g.Password,
+		},
+		ports:           append([]int(nil), ports...),
+		adminPorts:      append([]int(nil), adminPorts...),
+		groupAdminPorts: append([]int(nil), groupAdminPorts...),
+		adminUser:       g.AdminUser,
+		adminPassword:   g.AdminPassword,
+	}
+}
+
+// localPortStrings sorts ports numerically and renders them as the strings the YAML expects.
+func localPortStrings(ports []int) []string {
+	copied := append([]int(nil), ports...)
+	sort.Ints(copied)
+	out := make([]string, 0, len(copied))
+	for _, p := range copied {
+		if p > 0 {
+			out = append(out, strconv.Itoa(p))
+		}
 	}
 	return out
 }
