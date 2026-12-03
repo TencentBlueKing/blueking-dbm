@@ -603,33 +603,9 @@ func validateGroupCredentials(g config.LocalInstanceGroup, gn int, dt haprobe.Db
 	return nil
 }
 
-// validateEndpointKeyCredentials ensures groups sharing the same endpoint key
-// (ip, cluster_type, machine_type, instance_role, access_layer) have identical credentials.
+// validateEndpointKeyCredentials delegates to the shared config validator.
 func validateEndpointKeyCredentials(groups []config.LocalInstanceGroup) error {
-	type keyCred struct {
-		user, password           string
-		adminUser, adminPassword string
-	}
-	type keyEntry struct {
-		cred     keyCred
-		groupNum int
-	}
-	keys := make(map[string]keyEntry)
-	for i, g := range groups {
-		gn := i + 1
-		k := config.GroupEndpointKey(g)
-		cred := keyCred{
-			user: g.User, password: g.Password, adminUser: g.AdminUser, adminPassword: g.AdminPassword,
-		}
-		if prev, ok := keys[k]; ok {
-			if prev.cred != cred {
-				return fmt.Errorf(
-					"group %d endpoint key credentials differ from group %d", gn, prev.groupNum)
-			}
-		}
-		keys[k] = keyEntry{cred: cred, groupNum: gn}
-	}
-	return nil
+	return config.ValidateLocalGroupCredentials(groups)
 }
 
 // resolveLocalSpec merges the existing sidecar spec with the current CLI input.
