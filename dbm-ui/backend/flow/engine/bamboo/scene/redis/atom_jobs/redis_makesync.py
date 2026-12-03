@@ -27,8 +27,22 @@ from backend.flow.plugins.components.collections.redis.redis_trans_files import 
 from backend.flow.plugins.components.collections.redis.trans_flies import TransFileComponent
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs
+from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("flow")
+
+
+def _need_clean_before_replicate(act_kwargs: ActKwargs, ticket_data: Dict) -> bool:
+    """是否需要在建立主从关系前先对 slave 清档
+
+    仅 tendisplus 标准版(TendisPredixyTendisplusInstance) 的整机替换单据需要:
+    该架构下新实例以 master 角色启动, 若机器为复用机或残留过旧数据,
+    直接 slaveof 可能因 slave 侧已有数据而同步异常, 故先清档再建同步。
+    其余架构/单据保持原行为, 不下发 is_clean。
+    """
+    if act_kwargs.cluster.get("cluster_type") != ClusterType.TendisPredixyTendisplusInstance.value:
+        return False
+    return ticket_data.get("ticket_type") == TicketType.REDIS_CLUSTER_CUTOFF.value
 
 
 def RedisMakeSyncAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, params: Dict) -> SubBuilder:
@@ -118,10 +132,13 @@ def RedisMakeSyncAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, params: Di
         "server_shards",
         "cache_backup_mode",
     )
+    # tendisplus标准版整机替换: 建立主从关系前需要先清档, 通过 is_clean 下发给 actuator
+    need_clean = _need_clean_before_replicate(act_kwargs, ticket_data)
     for split_params in sync_params_split:
         for _k in _fallback_keys:
             if _k not in split_params and _k in params:
                 split_params[_k] = params[_k]
+        split_params.setdefault("is_clean", need_clean)
         # sync_type 是下游必需字段，仍做一次显式校验，及早暴露问题
         if "sync_type" not in split_params:
             raise Exception(
@@ -215,6 +232,7 @@ def RedisCacheMakeSyncAtomJob(sub_pipeline: SubBuilder, act_kwargs: ActKwargs, p
     act_kwargs.cluster["ms_link"] = []
     data_to = params["sync_dst1"]
     data_from = "origin_1"  # 重建热备
+    is_clean = bool(params.get("is_clean", False))
     if params["sync_type"] == SyncType.SYNC_SMS.value:
         data_from = "origin_2"  # 替换Master
     for sync_direct in params["ins_link"]:
@@ -224,6 +242,7 @@ def RedisCacheMakeSyncAtomJob(sub_pipeline: SubBuilder, act_kwargs: ActKwargs, p
                 "master_port": sync_direct[data_from],
                 "slave_ip": data_to,
                 "slave_port": sync_direct["sync_dst1"],
+                "is_clean": is_clean,
             }
         )
     act_kwargs.exec_ip = data_to
@@ -244,6 +263,7 @@ def RedisCacheMakeSyncAtomJob(sub_pipeline: SubBuilder, act_kwargs: ActKwargs, p
                     "master_port": sync_direct["sync_dst1"],
                     "slave_ip": data_to,
                     "slave_port": sync_direct["sync_dst2"],
+                    "is_clean": is_clean,
                 }
             )
         act_kwargs.exec_ip = data_to
