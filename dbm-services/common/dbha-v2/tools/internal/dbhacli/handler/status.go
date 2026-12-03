@@ -36,16 +36,6 @@ import (
 	"dbm-services/common/dbha-v2/tools/internal/dbhacli/storage"
 )
 
-// StatusOptions are the status command options.
-type StatusOptions struct {
-	BkCloudID   int
-	IP          string
-	Port        int
-	HarvestType string
-	Raw         bool
-	Output      string
-}
-
 // StatusView is the rendered form of one status row.
 type StatusView struct {
 	storage.StatusRow
@@ -71,6 +61,16 @@ var statusTable = Table[StatusView]{
 			strconv.Itoa(len(v.Events)), v.UpdatedAt,
 		}
 	},
+}
+
+// StatusOptions are the status command options.
+type StatusOptions struct {
+	BkCloudID   int
+	IP          string
+	Port        int
+	HarvestType string
+	Raw         bool
+	Output      string
 }
 
 // Validate checks the status options.

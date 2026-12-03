@@ -73,12 +73,6 @@ type StorageConfig struct {
 	Timeout  time.Duration `yaml:"timeout"`
 }
 
-// Config is the dbha-cli configuration.
-type Config struct {
-	Admin   AdminConfig   `yaml:"admin"`
-	Storage StorageConfig `yaml:"storage"`
-}
-
 // Overrides holds command line values; empty fields leave the loaded value untouched.
 type Overrides struct {
 	AdminEndpoint   string
@@ -87,6 +81,12 @@ type Overrides struct {
 	StorageUser     string
 	StoragePassword string
 	StorageTimeout  string
+}
+
+// Config is the dbha-cli configuration.
+type Config struct {
+	Admin   AdminConfig   `yaml:"admin"`
+	Storage StorageConfig `yaml:"storage"`
 }
 
 // Load reads path when it exists, then applies environment variables and overrides.

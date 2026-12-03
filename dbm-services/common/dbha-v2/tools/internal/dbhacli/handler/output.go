@@ -55,24 +55,8 @@ const (
 
 var displayLocation = loadDisplayLocation()
 
-func loadDisplayLocation() *time.Location {
-	loc, err := time.LoadLocation(shanghaiLocationName)
-	if err != nil {
-		return time.FixedZone(shanghaiFallbackZone, shanghaiFallbackOffset)
-	}
-
-	return loc
-}
-
-// ValidateOutput checks the --output value.
-func ValidateOutput(output string) error {
-	switch output {
-	case OutputTable, OutputJSON:
-		return nil
-	default:
-		return fmt.Errorf("output must be '%s' or '%s', got: %s", OutputTable, OutputJSON, output)
-	}
-}
+// Fetch loads one page starting at cursor.
+type Fetch[T any] func(ctx context.Context, cursor string, limit int) (page.Result[T], error)
 
 // PageOptions are the pagination flags of a paginated command.
 type PageOptions struct {
@@ -95,8 +79,15 @@ type Table[T any] struct {
 	Row    func(T) []string
 }
 
-// Fetch loads one page starting at cursor.
-type Fetch[T any] func(ctx context.Context, cursor string, limit int) (page.Result[T], error)
+// ValidateOutput checks the --output value.
+func ValidateOutput(output string) error {
+	switch output {
+	case OutputTable, OutputJSON:
+		return nil
+	default:
+		return fmt.Errorf("output must be '%s' or '%s', got: %s", OutputTable, OutputJSON, output)
+	}
+}
 
 // WriteTable writes items as an aligned table, optionally with the header.
 func WriteTable[T any](w io.Writer, t Table[T], items []T, header bool) error {
@@ -155,6 +146,45 @@ func RunPaged[T any](ctx context.Context, out, errOut io.Writer, opts PageOption
 	}
 
 	return runAll(ctx, out, errOut, opts, t, fetch)
+}
+
+// FormatTime formats t in the display time zone; the zero time renders empty.
+func FormatTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+
+	return t.In(displayLocation).Format(TimeFormat)
+}
+
+// FormatUnix formats unix seconds in the display time zone; 0 renders empty.
+func FormatUnix(sec uint64) string {
+	if sec == 0 {
+		return ""
+	}
+
+	return FormatTime(time.Unix(int64(sec), 0))
+}
+
+// Cell flattens newlines and truncates long text for table output.
+func Cell(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+
+	r := []rune(s)
+	if len(r) <= tableCellMaxRunes {
+		return s
+	}
+
+	return string(r[:tableCellMaxRunes-3]) + "..."
+}
+
+func loadDisplayLocation() *time.Location {
+	loc, err := time.LoadLocation(shanghaiLocationName)
+	if err != nil {
+		return time.FixedZone(shanghaiFallbackZone, shanghaiFallbackOffset)
+	}
+
+	return loc
 }
 
 func writePage[T any](out io.Writer, output string, t Table[T], res page.Result[T]) error {
@@ -234,36 +264,6 @@ func writeStreamPage[T any](out io.Writer, output string, t Table[T], items []T,
 	}
 
 	return nil
-}
-
-// FormatTime formats t in the display time zone; the zero time renders empty.
-func FormatTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-
-	return t.In(displayLocation).Format(TimeFormat)
-}
-
-// FormatUnix formats unix seconds in the display time zone; 0 renders empty.
-func FormatUnix(sec uint64) string {
-	if sec == 0 {
-		return ""
-	}
-
-	return FormatTime(time.Unix(int64(sec), 0))
-}
-
-// Cell flattens newlines and truncates long text for table output.
-func Cell(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-
-	r := []rune(s)
-	if len(r) <= tableCellMaxRunes {
-		return s
-	}
-
-	return string(r[:tableCellMaxRunes-3]) + "..."
 }
 
 func writeErr(err error) error {

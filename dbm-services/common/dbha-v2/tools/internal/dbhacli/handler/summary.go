@@ -41,13 +41,6 @@ import (
 // haServerRoles mirrors discovery.HaServerRoles without linking the etcd client into the CLI.
 var haServerRoles = []string{"admin", "analysis", "receiver"}
 
-// SummaryOptions are the summary command options.
-type SummaryOptions struct {
-	ActiveWithin time.Duration
-	SwitchWithin time.Duration
-	Output       string
-}
-
 // RoleStat counts the live servers of one HA role.
 type RoleStat struct {
 	Role  string   `json:"role"`
@@ -87,6 +80,13 @@ var switchStatTable = Table[storage.SwitchStat]{
 	Row: func(s storage.SwitchStat) []string {
 		return []string{s.Status, strconv.FormatInt(s.Count, 10)}
 	},
+}
+
+// SummaryOptions are the summary command options.
+type SummaryOptions struct {
+	ActiveWithin time.Duration
+	SwitchWithin time.Duration
+	Output       string
 }
 
 // Validate checks the summary options.
@@ -150,27 +150,6 @@ func Summary(ctx context.Context, sess *session.Session, out io.Writer, opts Sum
 	return nil
 }
 
-func listServers(ctx context.Context, sess *session.Session) (*adminclient.HaServerList, error) {
-	client, err := sess.Admin()
-	if err != nil {
-		return nil, err
-	}
-
-	return client.ListHaServers(ctx)
-}
-
-func storageSummary(ctx context.Context, sess *session.Session, opts SummaryOptions,
-	now time.Time) (*storage.SummaryStats, error) {
-	store, err := sess.Store(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return store.Summary(ctx, storage.SummaryFilter{
-		ActiveWithin: opts.ActiveWithin, SwitchWithin: opts.SwitchWithin, Now: now,
-	})
-}
-
 // RoleStats groups servers by role in admin, analysis, receiver order; roles with no
 // live server are kept with a zero count.
 func RoleStats(list *adminclient.HaServerList) []RoleStat {
@@ -196,6 +175,27 @@ func RoleStats(list *adminclient.HaServerList) []RoleStat {
 	}
 
 	return stats
+}
+
+func storageSummary(ctx context.Context, sess *session.Session, opts SummaryOptions,
+	now time.Time) (*storage.SummaryStats, error) {
+	store, err := sess.Store(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return store.Summary(ctx, storage.SummaryFilter{
+		ActiveWithin: opts.ActiveWithin, SwitchWithin: opts.SwitchWithin, Now: now,
+	})
+}
+
+func listServers(ctx context.Context, sess *session.Session) (*adminclient.HaServerList, error) {
+	client, err := sess.Admin()
+	if err != nil {
+		return nil, err
+	}
+
+	return client.ListHaServers(ctx)
 }
 
 func writeSummaryTable(out io.Writer, v SummaryView) error {

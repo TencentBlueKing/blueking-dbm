@@ -43,6 +43,8 @@ const (
 	adminModeOK          = "ok"
 	adminModeHTTP500     = "http_500"
 	adminModeBizCodeFail = "biz_code_fail"
+
+	maxAdminRequestBytes = 1 << 20
 )
 
 type adminState struct {
@@ -218,9 +220,7 @@ func timeAtOrBefore(value, bound string) bool {
 }
 
 func decodeJSON(r io.Reader, v any) error {
-	defer io.Copy(io.Discard, r) //nolint:errcheck
-	dec := json.NewDecoder(r)
-	return dec.Decode(v)
+	return json.NewDecoder(io.LimitReader(r, maxAdminRequestBytes)).Decode(v)
 }
 
 func writeV1JSON(w http.ResponseWriter, data any) {

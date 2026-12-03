@@ -41,6 +41,12 @@ const cmdSwitchLog = "switch-log"
 // SwitchLogSource tells which backend served a switch-log invocation.
 type SwitchLogSource string
 
+// SwitchLogQuerier is the storage query used by the switch-log command.
+type SwitchLogQuerier interface {
+	SwitchLogs(ctx context.Context, f storage.SwitchLogFilter, beforeID int64, limit int) ([]storage.SwitchLogRow,
+		error)
+}
+
 const (
 	// SwitchLogSourceAPI means the Admin switchlogs API (sw_id given).
 	SwitchLogSourceAPI SwitchLogSource = "api"
@@ -124,36 +130,6 @@ func SwitchLog(ctx context.Context, sess *session.Session, out, errOut io.Writer
 	return RunPaged(ctx, out, errOut, opts.Page, storageSwitchLogTable, SwitchLogFetcher(store, opts))
 }
 
-func switchLogFromAPI(ctx context.Context, sess *session.Session, out io.Writer, opts SwitchLogOptions) error {
-	client, err := sess.Admin()
-	if err != nil {
-		return err
-	}
-
-	items, err := client.ListSwitchLogs(ctx, adminclient.SwitchLogRequest{
-		QueryArgs: adminclient.QueryArgs{SwID: opts.SwID, IP: opts.IP, Port: opts.Port},
-	})
-	if err != nil {
-		return err
-	}
-
-	if items == nil {
-		items = []adminclient.SwitchLogItem{}
-	}
-
-	if opts.Page.Output == OutputJSON {
-		return WriteJSON(out, items)
-	}
-
-	return WriteTable(out, apiSwitchLogTable, items, true)
-}
-
-// SwitchLogQuerier is the storage query used by the switch-log command.
-type SwitchLogQuerier interface {
-	SwitchLogs(ctx context.Context, f storage.SwitchLogFilter, beforeID int64, limit int) ([]storage.SwitchLogRow,
-		error)
-}
-
 // SwitchLogFetcher pages through t_db_switching_log by descending id.
 func SwitchLogFetcher(q SwitchLogQuerier, opts SwitchLogOptions) Fetch[storage.SwitchLogRow] {
 	cloud := ""
@@ -185,4 +161,28 @@ func SwitchLogFetcher(q SwitchLogQuerier, opts SwitchLogOptions) Fetch[storage.S
 
 		return res, nil
 	}
+}
+
+func switchLogFromAPI(ctx context.Context, sess *session.Session, out io.Writer, opts SwitchLogOptions) error {
+	client, err := sess.Admin()
+	if err != nil {
+		return err
+	}
+
+	items, err := client.ListSwitchLogs(ctx, adminclient.SwitchLogRequest{
+		QueryArgs: adminclient.QueryArgs{SwID: opts.SwID, IP: opts.IP, Port: opts.Port},
+	})
+	if err != nil {
+		return err
+	}
+
+	if items == nil {
+		items = []adminclient.SwitchLogItem{}
+	}
+
+	if opts.Page.Output == OutputJSON {
+		return WriteJSON(out, items)
+	}
+
+	return WriteTable(out, apiSwitchLogTable, items, true)
 }

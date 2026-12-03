@@ -46,30 +46,6 @@ const (
 	maxErrorBodyBytes = 1024
 )
 
-// Client is an Admin Web HTTP client.
-type Client struct {
-	baseURL    string
-	httpClient *http.Client
-}
-
-// New creates a client. endpoint may omit the scheme, in which case http is assumed.
-func New(endpoint string, timeout time.Duration) *Client {
-	return &Client{
-		baseURL:    NormalizeEndpoint(endpoint),
-		httpClient: &http.Client{Timeout: timeout},
-	}
-}
-
-// NormalizeEndpoint adds the http scheme when missing and drops trailing slashes.
-func NormalizeEndpoint(endpoint string) string {
-	e := strings.TrimSpace(endpoint)
-	if !strings.Contains(e, "://") {
-		e = "http://" + e
-	}
-
-	return strings.TrimRight(e, "/")
-}
-
 // HaServer is one live HA server instance.
 type HaServer struct {
 	Role      string   `json:"role"`
@@ -147,6 +123,20 @@ type v1Response struct {
 	Data    json.RawMessage `json:"data"`
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
+}
+
+// Client is an Admin Web HTTP client.
+type Client struct {
+	baseURL    string
+	httpClient *http.Client
+}
+
+// New creates a client. endpoint may omit the scheme, in which case http is assumed.
+func New(endpoint string, timeout time.Duration) *Client {
+	return &Client{
+		baseURL:    NormalizeEndpoint(endpoint),
+		httpClient: &http.Client{Timeout: timeout},
+	}
 }
 
 // ListHaServers lists live admin, analysis and receiver instances.
@@ -236,6 +226,16 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	}
 
 	return nil
+}
+
+// NormalizeEndpoint adds the http scheme when missing and drops trailing slashes.
+func NormalizeEndpoint(endpoint string) string {
+	e := strings.TrimSpace(endpoint)
+	if !strings.Contains(e, "://") {
+		e = "http://" + e
+	}
+
+	return strings.TrimRight(e, "/")
 }
 
 func truncate(s string, n int) string {

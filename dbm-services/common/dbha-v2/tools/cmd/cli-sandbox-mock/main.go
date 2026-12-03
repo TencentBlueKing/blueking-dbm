@@ -33,6 +33,13 @@ import (
 	"syscall"
 )
 
+type mockConfig struct {
+	adminHTTPAddr string
+	mysqlAddr     string
+	mysqlUser     string
+	mysqlPassword string
+}
+
 func main() {
 	cfg := parseFlags()
 	if err := run(cfg); err != nil {
@@ -46,9 +53,10 @@ func parseFlags() mockConfig {
 	flag.StringVar(&cfg.adminHTTPAddr, "admin-http-addr", defaultAdminHTTPAddr,
 		"Admin HTTP and control listen address")
 	flag.StringVar(&cfg.mysqlAddr, "mysql-addr", defaultMySQLAddr, "MySQL protocol listen address")
-	flag.StringVar(&cfg.mysqlUser, "mysql-user", defaultMySQLUser, "MySQL user accepted by the mock")
+	flag.StringVar(&cfg.mysqlUser, "mysql-user", defaultMySQLUser,
+		"MySQL user label echoed by /health (the mock accepts any user; auth is not validated)")
 	flag.StringVar(&cfg.mysqlPassword, "mysql-password", defaultMySQLPassword,
-		"MySQL password (accepted when auth is disabled; never logged)")
+		"MySQL password label (the mock accepts any password; never logged, test only)")
 	flag.Parse()
 	return cfg
 }
@@ -64,18 +72,12 @@ func run(cfg mockConfig) error {
 		return err
 	}
 
-	log.Printf("cli sandbox mock ready, admin_http: %s, mysql: %s", cfg.adminHTTPAddr, cfg.mysqlAddr)
+	log.Printf("cli sandbox mock ready, admin_http: %s, mysql: %s, mysql_user: %s",
+		cfg.adminHTTPAddr, cfg.mysqlAddr, cfg.mysqlUser)
 
 	sigC := make(chan os.Signal, 1)
 	signal.Notify(sigC, syscall.SIGINT, syscall.SIGTERM)
 	<-sigC
 	log.Printf("cli sandbox mock shutting down")
 	return nil
-}
-
-type mockConfig struct {
-	adminHTTPAddr string
-	mysqlAddr     string
-	mysqlUser     string
-	mysqlPassword string
 }

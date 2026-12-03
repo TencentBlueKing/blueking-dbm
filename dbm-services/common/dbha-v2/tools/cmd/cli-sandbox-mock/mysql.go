@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"sync"
 
 	sqle "github.com/dolthub/go-mysql-server"
@@ -62,9 +63,16 @@ func (m *mysqlSandbox) start() error {
 		return nil
 	}
 
-	cfg := server.Config{Protocol: "tcp", Address: m.addr}
+	// Bind synchronously so a taken port fails start() instead of only logging in the goroutine.
+	listener, err := net.Listen("tcp", m.addr)
+	if err != nil {
+		return fmt.Errorf("listen mysql mock failed, addr: %s, errmsg: %s", m.addr, err)
+	}
+
+	cfg := server.Config{Protocol: "tcp", Address: m.addr, Listener: listener}
 	srv, err := server.NewServer(cfg, m.engine, gsql.NewContext, memory.NewSessionBuilder(m.pro), nil)
 	if err != nil {
+		_ = listener.Close()
 		return fmt.Errorf("create mysql server failed, errmsg: %s", err)
 	}
 	m.srv = srv
@@ -154,8 +162,8 @@ func createStatusTable(ctx *gsql.Context, db *memory.Database, fx *fixtureBundle
 
 	for _, row := range fx.statusRows {
 		var probe any
-		if row.probeJSON != nil {
-			probe = types.MustJSON(row.probeJSON.(string))
+		if row.probeJSON != "" {
+			probe = types.MustJSON(row.probeJSON)
 		}
 		host := types.MustJSON(row.hostJSON)
 		data := types.MustJSON(row.dataJSON)

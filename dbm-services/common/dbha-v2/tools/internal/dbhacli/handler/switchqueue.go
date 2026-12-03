@@ -60,6 +60,12 @@ type SwitchQueueOptions struct {
 	Page  PageOptions
 }
 
+type switchQueuePager struct {
+	client SwitchQueueLister
+	opts   SwitchQueueOptions
+	scope  string
+}
+
 var switchQueueTable = Table[adminclient.SwitchQueueItem]{
 	Header: []string{"UID", "APP", "CLUSTER", "IP", "PORT", "ROLE", "STATUS", "START_TIME", "FINISHED_TIME",
 		"SWITCH_RESULT"},
@@ -108,94 +114,114 @@ func SwitchQueue(ctx context.Context, sess *session.Session, out, errOut io.Writ
 // SwitchQueueFetcher pages through the switch queue. The cursor stores the Admin offset,
 // counted in switch records (snapshots), not in the instance rows they expand to.
 func SwitchQueueFetcher(client SwitchQueueLister, opts SwitchQueueOptions) Fetch[adminclient.SwitchQueueItem] {
-	scope := page.Scope(cmdSwitchQueue, strconv.Itoa(opts.App), opts.IP, strconv.Itoa(opts.Port), opts.Start,
-		opts.End)
+	pager := &switchQueuePager{
+		client: client,
+		opts:   opts,
+		scope: page.Scope(cmdSwitchQueue, strconv.Itoa(opts.App), opts.IP, strconv.Itoa(opts.Port), opts.Start,
+			opts.End),
+	}
 
-	return func(ctx context.Context, token string, limit int) (page.Result[adminclient.SwitchQueueItem], error) {
-		var res page.Result[adminclient.SwitchQueueItem]
+	return pager.fetch
+}
 
-		cur, err := page.Decode(token, cmdSwitchQueue, scope)
+func (p *switchQueuePager) fetch(ctx context.Context, token string, limit int) (
+	page.Result[adminclient.SwitchQueueItem], error) {
+	var res page.Result[adminclient.SwitchQueueItem]
+
+	cur, err := page.Decode(token, cmdSwitchQueue, p.scope)
+	if err != nil {
+		return res, err
+	}
+
+	if p.opts.IP == "" && p.opts.Port == 0 {
+		return p.fetchUnfiltered(ctx, cur.Offset, limit)
+	}
+
+	return p.fetchFiltered(ctx, cur.Offset, limit)
+}
+
+func (p *switchQueuePager) request(ctx context.Context, offset, size int) (
+	[][]adminclient.SwitchQueueItem, error) {
+	rows, err := p.client.ListSwitchQueue(ctx, adminclient.SwitchLogRequest{
+		QueryArgs: adminclient.QueryArgs{
+			App:                strconv.Itoa(p.opts.App),
+			SwitchStartTime:    p.opts.Start,
+			SwitchFinishedTime: p.opts.End,
+		},
+		PageArgs: adminclient.PageArgs{Limit: size, Offset: offset},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return groupByUID(rows), nil
+}
+
+func (p *switchQueuePager) next(offset int) string {
+	return page.Encode(page.Cursor{Command: cmdSwitchQueue, Scope: p.scope, Offset: offset})
+}
+
+func (p *switchQueuePager) fetchUnfiltered(ctx context.Context, offset, limit int) (
+	page.Result[adminclient.SwitchQueueItem], error) {
+	var res page.Result[adminclient.SwitchQueueItem]
+
+	groups, err := p.request(ctx, offset, limit+1)
+	if err != nil {
+		return res, err
+	}
+
+	groups, res.HasMore = page.Trim(groups, limit)
+	res.Items = flatten(groups)
+	if res.HasMore {
+		res.NextCursor = p.next(offset + len(groups))
+	}
+
+	return res, nil
+}
+
+func (p *switchQueuePager) fetchFiltered(ctx context.Context, offset, limit int) (
+	page.Result[adminclient.SwitchQueueItem], error) {
+	var res page.Result[adminclient.SwitchQueueItem]
+
+	// Snapshots without instances are dropped by Admin, so the offset can only be
+	// advanced by the records actually returned.
+	for range QueueMaxServerPages {
+		groups, err := p.request(ctx, offset, QueueServerPageSize)
 		if err != nil {
 			return res, err
 		}
 
-		request := func(offset, size int) ([][]adminclient.SwitchQueueItem, error) {
-			rows, err := client.ListSwitchQueue(ctx, adminclient.SwitchLogRequest{
-				QueryArgs: adminclient.QueryArgs{
-					App:                strconv.Itoa(opts.App),
-					SwitchStartTime:    opts.Start,
-					SwitchFinishedTime: opts.End,
-				},
-				PageArgs: adminclient.PageArgs{Limit: size, Offset: offset},
-			})
-			if err != nil {
-				return nil, err
-			}
-
-			return groupByUID(rows), nil
-		}
-
-		next := func(offset int) string {
-			return page.Encode(page.Cursor{Command: cmdSwitchQueue, Scope: scope, Offset: offset})
-		}
-
-		offset := cur.Offset
-
-		if opts.IP == "" && opts.Port == 0 {
-			groups, err := request(offset, limit+1)
-			if err != nil {
-				return res, err
-			}
-
-			groups, res.HasMore = page.Trim(groups, limit)
-			res.Items = flatten(groups)
-			if res.HasMore {
-				res.NextCursor = next(offset + len(groups))
-			}
-
-			return res, nil
-		}
-
-		// Snapshots without instances are dropped by Admin, so the offset can only be
-		// advanced by the records actually returned.
-		for range QueueMaxServerPages {
-			groups, err := request(offset, QueueServerPageSize)
-			if err != nil {
-				return res, err
-			}
-
-			for i, g := range groups {
-				matched := matchInstance(g, opts.IP, opts.Port)
-				if len(matched) == 0 {
-					continue
-				}
-
-				if len(res.Items) >= limit {
-					res.HasMore = true
-					res.NextCursor = next(offset + i)
-
-					return res, nil
-				}
-
-				res.Items = append(res.Items, matched...)
-			}
-
-			offset += len(groups)
-
-			if len(groups) < QueueServerPageSize {
-				return res, nil
+		for i, g := range groups {
+			matched := matchInstance(g, p.opts.IP, p.opts.Port)
+			if len(matched) == 0 {
+				continue
 			}
 
 			if len(res.Items) >= limit {
-				break
+				res.HasMore = true
+				res.NextCursor = p.next(offset + i)
+
+				return res, nil
 			}
+
+			res.Items = append(res.Items, matched...)
 		}
 
-		res.HasMore = true
-		res.NextCursor = next(offset)
+		offset += len(groups)
 
-		return res, nil
+		if len(groups) < QueueServerPageSize {
+			return res, nil
+		}
+
+		if len(res.Items) >= limit {
+			break
+		}
 	}
+
+	res.HasMore = true
+	res.NextCursor = p.next(offset)
+
+	return res, nil
 }
 
 func groupByUID(rows []adminclient.SwitchQueueItem) [][]adminclient.SwitchQueueItem {

@@ -26,7 +26,9 @@
 | Admin HTTP + control | `127.0.0.1:15060` |
 | MySQL | `127.0.0.1:23406` |
 
-默认存储账号：`sandbox` / `sandbox-secret`（日志不得打印明文口令）。
+存储账号不做校验：mock 接受任意 user/password 完成握手（仅环回测试用，不要当作鉴权）。
+沙箱脚本使用 `sandbox` / `sandbox-secret` 作为 CLI 侧配置值；`sandbox-secret` 仅为测试口令，
+日志不得打印明文口令。
 
 ## 构建
 

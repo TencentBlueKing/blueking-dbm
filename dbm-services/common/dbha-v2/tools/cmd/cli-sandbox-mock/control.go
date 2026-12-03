@@ -74,6 +74,7 @@ func newSandbox(cfg mockConfig) (*sandbox, error) {
 	return s, nil
 }
 
+// Start starts the MySQL mock and the Admin HTTP server in the background.
 func (s *sandbox) Start() error {
 	if err := s.mysql.start(); err != nil {
 		return err
@@ -86,6 +87,7 @@ func (s *sandbox) Start() error {
 	return nil
 }
 
+// Close stops the MySQL mock and the Admin HTTP server.
 func (s *sandbox) Close() {
 	_ = s.mysql.stop()
 	_ = s.http.Close()

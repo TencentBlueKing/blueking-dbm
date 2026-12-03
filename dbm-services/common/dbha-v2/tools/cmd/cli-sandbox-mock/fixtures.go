@@ -58,17 +58,6 @@ const (
 	dbName = "dbha_data"
 )
 
-// fixtureBundle holds Admin JSON fixtures and the timestamps shared with MySQL seed.
-type fixtureBundle struct {
-	servers    adminclient.HaServerList
-	queue      []adminclient.SwitchQueueItem
-	logs       []adminclient.SwitchLogItem
-	now        time.Time
-	statusRows []statusSeed
-	switchLogs []switchLogSeed
-	snapshots  []snapshotSeed
-}
-
 type statusSeed struct {
 	machineID   string
 	bkCloudID   int
@@ -77,7 +66,7 @@ type statusSeed struct {
 	harvestType string
 	dbTypeName  string
 	role        string
-	probeJSON   any // string JSON or nil
+	probeJSON   string // JSON text; empty means NULL probe column
 	hostJSON    string
 	dataJSON    string
 	reportTS    uint64
@@ -106,6 +95,17 @@ type snapshotSeed struct {
 	bkBizID      int
 	startTime    time.Time
 	finishedTime *time.Time
+}
+
+// fixtureBundle holds Admin JSON fixtures and the timestamps shared with MySQL seed.
+type fixtureBundle struct {
+	servers    adminclient.HaServerList
+	queue      []adminclient.SwitchQueueItem
+	logs       []adminclient.SwitchLogItem
+	now        time.Time
+	statusRows []statusSeed
+	switchLogs []switchLogSeed
+	snapshots  []snapshotSeed
 }
 
 func newFixtures(now time.Time) *fixtureBundle {

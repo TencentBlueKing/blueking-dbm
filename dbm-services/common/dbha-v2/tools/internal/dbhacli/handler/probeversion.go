@@ -38,6 +38,12 @@ import (
 
 const cmdProbeVersion = "probe-version"
 
+// ProbeMachineQuerier is the storage query used by probe-version --list.
+type ProbeMachineQuerier interface {
+	ProbeMachines(ctx context.Context, f storage.ProbeVersionFilter, afterMachineID string,
+		limit int) ([]storage.ProbeMachine, error)
+}
+
 // ProbeVersionOptions are the probe-version command options.
 type ProbeVersionOptions struct {
 	BkCloudID    *int
@@ -115,12 +121,6 @@ func ProbeVersion(ctx context.Context, sess *session.Session, out, errOut io.Wri
 	}
 
 	return PageMeta{}, WriteTable(out, probeVersionTable, stats, true)
-}
-
-// ProbeMachineQuerier is the storage query used by probe-version --list.
-type ProbeMachineQuerier interface {
-	ProbeMachines(ctx context.Context, f storage.ProbeVersionFilter, afterMachineID string,
-		limit int) ([]storage.ProbeMachine, error)
 }
 
 // ProbeMachineFetcher pages through probes by ascending machine_id.
