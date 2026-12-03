@@ -58,6 +58,8 @@ var rootCmd = &cobra.Command{
 		}
 
 		wg := &sync.WaitGroup{}
+		// 同一张表可能被多个 sinker 引用(group_id_suffix 不同)，过期清理只调度一次
+		expireScheduled := make(map[string]bool)
 		for _, sink := range config.SinkerConfigs {
 			ds, ok := sinkerPkg.DatasourceMap[sink.Datasource]
 			if !ok {
@@ -84,6 +86,10 @@ var rootCmd = &cobra.Command{
 				continue
 			}
 			startSinkerConsumer(sink, dsWriter, collectorsMap, wg)
+			if !expireScheduled[sink.ModelTable] {
+				expireScheduled[sink.ModelTable] = true
+				startExpireScheduler(sink, dsWriter, wg)
+			}
 		}
 		wg.Wait()
 		return nil

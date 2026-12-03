@@ -18,6 +18,12 @@ type CustomMigrator interface {
 	MigrateSchema(w DSWriter) error
 }
 
+// DataExpirer 数据过期清理。不是所有 sinker 都需要，model 按需实现。
+// expireDays 是保留天数，由 sinker 配置 expire_days 决定，默认 config.DefaultExpireDays
+type DataExpirer interface {
+	ExpireData(w DSWriter, expireDays int) error
+}
+
 type ModelSinker interface {
 	TableName() string
 	StrictSchema() bool

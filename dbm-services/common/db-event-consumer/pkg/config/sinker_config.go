@@ -47,7 +47,13 @@ type SinkerConfig struct {
 	IngestThreads int `yaml:"ingest_threads,omitempty"`
 	// Enable 是否启用。默认是启用 true
 	Enable *bool `yaml:"enable"`
+	// ExpireDays 数据保留天数，只对实现了 base.DataExpirer 的 model_table 生效(目前是按天分区的表)。
+	// 不配置默认 30 天(config 加载时填充)；配置为 0 表示关闭过期清理
+	ExpireDays *int `yaml:"expire_days,omitempty"`
 }
+
+// DefaultExpireDays 默认数据保留天数
+const DefaultExpireDays = 30
 
 // Key 入库项的唯一标识，用于 data.xxx.yaml 覆盖 data.defaults.yaml 里的同名项。
 // 不用 topic/bk_collector_name 是因为它们在不同环境可能不一样(比如采集项改名)，

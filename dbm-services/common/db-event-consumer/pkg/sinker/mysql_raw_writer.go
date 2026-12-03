@@ -40,10 +40,11 @@ func NewMysqlRawWriter(dsn *InstanceDsn) (*MysqlRawWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MysqlRawWriter{db: db, dbGorm: dbForMigrate}, nil
+	return &MysqlRawWriter{db: db, dbGorm: dbForMigrate, dsn: dsn}, nil
 }
 
 type MysqlRawWriter struct {
+	dsn         *InstanceDsn
 	dbGorm      *gorm.DB // for migrate
 	db          gdb.DB
 	session     *gdb.Model
@@ -54,6 +55,11 @@ type MysqlRawWriter struct {
 
 func (w *MysqlRawWriter) Type() string {
 	return "mysql_raw"
+}
+
+// MysqlInstanceInfo 未持有 dsn 时返回 nil
+func (w *MysqlRawWriter) MysqlInstanceInfo() *base.MysqlInstanceInfo {
+	return instanceInfoFromDsn(w.dsn)
 }
 func (w *MysqlRawWriter) AutoMigrate(m interface{}) error {
 	slog.Info("MysqlRawWriter run common migrate for", slog.Any("model", m))
