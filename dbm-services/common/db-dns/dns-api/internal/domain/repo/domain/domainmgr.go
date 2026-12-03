@@ -51,8 +51,11 @@ type DomainSearchResult struct {
 
 // DomainSearchQuery 域名检索条件
 type DomainSearchQuery struct {
-	// DomainName 域名，模糊匹配
+	// DomainName 域名，默认模糊匹配
 	DomainName string
+	// DomainExact 为 true 时 DomainName 精确匹配，否则模糊匹配。
+	// 精确匹配能走 domain_name 索引，大表上比模糊匹配快很多
+	DomainExact bool
 	// DomainType 维护方式，nil表示不过滤。0:集群托管 1:自主维护
 	DomainType *int64
 	// Manager 负责人，精确匹配
@@ -404,6 +407,18 @@ func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// domainNameCond 构建域名过滤条件，col 为带表别名的列名。
+// 精确匹配用 =，可走 domain_name 索引；模糊匹配用 like '%x%'。域名为空时返回空条件
+func domainNameCond(col string, q DomainSearchQuery) (cond string, args []interface{}) {
+	if q.DomainName == "" {
+		return "", nil
+	}
+	if q.DomainExact {
+		return " and " + col + " = ?", []interface{}{q.DomainName}
+	}
+	return " and " + col + " like ?", []interface{}{"%" + escapeLike(q.DomainName) + "%"}
+}
+
 // attachInstances 把实例记录按域名挂到检索结果上，实例按 ip、port 排序；没有记录的域名返回空数组
 func attachInstances(rs []DomainSearchResult, records []entity.TbDnsBase) {
 	byDomain := make(map[string][]entity.TbDnsBase, len(rs))
@@ -430,13 +445,18 @@ func attachInstances(rs []DomainSearchResult, records []entity.TbDnsBase) {
 // 负责人过滤作用于生效的 manager（有 tb_dns_domain_info 记录取该表，否则取 tb_dns_base 中的管理人），
 // 多个管理人以逗号分隔，命中任意一个即可。
 // 维护方式过滤作用于该域名的 domain_type；同一域名下记录的维护方式不一致时取最大值
+// 只传域名时走 searchByDomainName：分页只扫 domain_name 索引，不 join、不建临时表
 func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult, total int64, err error) {
+	logger.Info(fmt.Sprintf("search domain. params[%+v]", q))
+	if q.Manager == "" && q.DomainType == nil {
+		return m.searchByDomainName(q)
+	}
 	rs = []DomainSearchResult{}
 	where, having := "1 = 1", "1 = 1"
 	var whereArgs, havingArgs []interface{}
-	if q.DomainName != "" {
-		where += " and b.domain_name like ?"
-		whereArgs = append(whereArgs, "%"+escapeLike(q.DomainName)+"%")
+	if cond, args := domainNameCond("b.domain_name", q); cond != "" {
+		where += cond
+		whereArgs = append(whereArgs, args...)
 	}
 	if q.DomainType != nil {
 		having += " and max(b.domain_type) = ?"
@@ -446,7 +466,6 @@ func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult,
 		having += " and find_in_set(?, coalesce(i.manager, min(b.manager))) > 0"
 		havingArgs = append(havingArgs, q.Manager)
 	}
-	logger.Info(fmt.Sprintf("search domain. params[%+v]", q))
 
 	from := "from tb_dns_base b left join tb_dns_domain_info i on i.domain_name = b.domain_name " +
 		"where " + where + " group by b.domain_name, i.manager, i.remark, i.updater, i.update_time having " + having
@@ -472,15 +491,121 @@ func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult,
 	if len(rs) == 0 {
 		return rs, total, nil
 	}
+	return rs, total, attachRecords(rs)
+}
 
+// domainAggRow 域名维度的聚合结果，取自 tb_dns_base
+type domainAggRow struct {
+	DomainName     string    `gorm:"column:domain_name"`
+	DomainType     int64     `gorm:"column:domain_type"`
+	App            string    `gorm:"column:app"`
+	BkCloudId      int64     `gorm:"column:bk_cloud_id"`
+	LastChangeTime time.Time `gorm:"column:last_change_time"`
+	Manager        string    `gorm:"column:manager"`
+}
+
+// domainNameRow 只查域名一列时的结果行
+type domainNameRow struct {
+	DomainName string `gorm:"column:domain_name"`
+}
+
+// searchByDomainName 只按域名检索：先用 domain_name 索引分页取出域名，再补域名信息和实例。
+// 不做 join、不按多列 group by，避免大表上的临时表与 filesort
+func (m *DnsDomainMgrImpl) searchByDomainName(q DomainSearchQuery) (rs []DomainSearchResult,
+	total int64, err error) {
+	rs = []DomainSearchResult{}
+	where, whereArgs := "1 = 1", []interface{}{}
+	if cond, args := domainNameCond("domain_name", q); cond != "" {
+		where += cond
+		whereArgs = append(whereArgs, args...)
+	}
+
+	if err = dao.DnsDB.Raw("select count(distinct domain_name) from tb_dns_base where "+where, whereArgs...).
+		Row().Scan(&total); err != nil {
+		return rs, 0, err
+	}
+	if total == 0 {
+		return rs, 0, nil
+	}
+
+	// distinct + order by 同一列，可以只扫 domain_name 索引，不回表
+	var page []domainNameRow
+	pageArgs := append(append([]interface{}{}, whereArgs...), q.Limit, q.Offset)
+	if err = dao.DnsDB.Raw("select distinct domain_name from tb_dns_base where "+where+
+		" order by domain_name asc limit ? offset ?", pageArgs...).Scan(&page).Error; err != nil {
+		return []DomainSearchResult{}, 0, err
+	}
+	if len(page) == 0 {
+		return rs, total, nil
+	}
+	names := make([]string, 0, len(page))
+	for _, p := range page {
+		names = append(names, p.DomainName)
+	}
+
+	var aggs []domainAggRow
+	if err = dao.DnsDB.Raw("select domain_name, max(domain_type) as domain_type, min(app) as app, "+
+		"min(bk_cloud_id) as bk_cloud_id, max(last_change_time) as last_change_time, min(manager) as manager "+
+		"from tb_dns_base where domain_name in (?) group by domain_name", names).Scan(&aggs).Error; err != nil {
+		return []DomainSearchResult{}, 0, err
+	}
+	var infos []entity.TbDnsDomainInfo
+	if err = dao.DnsDB.Where("domain_name in (?)", names).Find(&infos).Error; err != nil {
+		return []DomainSearchResult{}, 0, err
+	}
+	rs = mergeDomainResults(names, aggs, infos)
+	if err = attachRecords(rs); err != nil {
+		return []DomainSearchResult{}, 0, err
+	}
+	return rs, total, nil
+}
+
+// mergeDomainResults 按 names 顺序组装检索结果：域名信息优先取 tb_dns_domain_info，
+// 没有记录时 manager 取 tb_dns_base、update_time 取 last_change_time，updater/remark 为空
+func mergeDomainResults(names []string, aggs []domainAggRow, infos []entity.TbDnsDomainInfo) []DomainSearchResult {
+	aggByDomain := make(map[string]domainAggRow, len(aggs))
+	for _, a := range aggs {
+		aggByDomain[a.DomainName] = a
+	}
+	infoByDomain := make(map[string]entity.TbDnsDomainInfo, len(infos))
+	for _, i := range infos {
+		infoByDomain[i.DomainName] = i
+	}
+	rs := make([]DomainSearchResult, 0, len(names))
+	for _, n := range names {
+		a := aggByDomain[n]
+		r := DomainSearchResult{
+			DomainName: n,
+			DomainType: a.DomainType,
+			Manager:    a.Manager,
+			UpdateTime: a.LastChangeTime,
+			App:        a.App,
+			BkCloudId:  a.BkCloudId,
+		}
+		if info, ok := infoByDomain[n]; ok {
+			r.Manager = info.Manager
+			r.Updater = info.Updater
+			r.UpdateTime = info.UpdateTime
+			r.Remark = info.Remark
+		}
+		rs = append(rs, r)
+	}
+	return rs
+}
+
+// attachRecords 查询结果中各域名的实例记录并挂到结果上
+func attachRecords(rs []DomainSearchResult) error {
+	if len(rs) == 0 {
+		return nil
+	}
 	names := make([]string, 0, len(rs))
 	for _, r := range rs {
 		names = append(names, r.DomainName)
 	}
 	var records []entity.TbDnsBase
-	if err = dao.DnsDB.Where("domain_name in (?)", names).Find(&records).Error; err != nil {
-		return []DomainSearchResult{}, 0, err
+	if err := dao.DnsDB.Where("domain_name in (?)", names).Find(&records).Error; err != nil {
+		return err
 	}
 	attachInstances(rs, records)
-	return rs, total, nil
+	return nil
 }
