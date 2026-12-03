@@ -124,6 +124,7 @@ class SystemSettingsViewSet(viewsets.SystemViewSet):
             "APP_VERSION": env.APP_VERSION,
             "BK_DOMAIN": env.BK_DOMAIN,
             "BK_HELPER_URL": env.BK_HELPER_URL,
+            "BKPAAS_SHARED_RES_URL": env.BKPAAS_SHARED_RES_URL,
             "BK_DBM_URL": env.BK_SAAS_HOST,
             "DBA_APP_BK_BIZ_ID": env.DBA_APP_BK_BIZ_ID,
             "DBA_APP_BK_BIZ_NAME": AppCache.get_biz_name(env.DBA_APP_BK_BIZ_ID),
