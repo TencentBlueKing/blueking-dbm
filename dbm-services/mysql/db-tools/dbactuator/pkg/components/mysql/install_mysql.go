@@ -324,6 +324,7 @@ func replenishTokudbCnf(cfg *util.CnfFile, size uint64, datadir string) (err err
 
 // PreCheck do precheck
 func (i *InstallMySQLComp) PreCheck() error {
+	i.Checkfunc = append([]func() error{i.precheckMysqlServerIDCapacity}, i.Checkfunc...)
 	// 时区校验：若显式传入了期望的机器时区，则校验系统时区与期望值是否一致；
 	// 若为空（未传），则校验实例 my.cnf 配置时区与系统时区是否一致
 	if i.Params.ExpectedSysTimeZone != "" {
@@ -351,6 +352,11 @@ func (i *InstallMySQLComp) PreCheck() error {
 		}
 	}
 	return nil
+}
+
+// precheckMysqlServerIDCapacity 校验单机实例数及端口槽是否会导致 server_id 冲突
+func (i *InstallMySQLComp) precheckMysqlServerIDCapacity() error {
+	return mysqlutil.CheckMysqlServerIDPorts(i.InsPorts)
 }
 
 // precheckMysqlDir check mysql dir
