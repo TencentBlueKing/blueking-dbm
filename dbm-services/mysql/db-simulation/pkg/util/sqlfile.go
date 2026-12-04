@@ -17,6 +17,21 @@ func ValidateSQLFileName(name string) error {
 	return nil
 }
 
+// ValidateBkRepoPath accepts a bkrepo directory path, not a local filesystem path.
+// It rejects traversal segments, backslashes, control characters and invalid UTF-8.
+func ValidateBkRepoPath(repoPath string) error {
+	if repoPath == "" || !utf8.ValidString(repoPath) || strings.ContainsAny(repoPath, `\`) ||
+		strings.IndexFunc(repoPath, unicode.IsControl) >= 0 {
+		return fmt.Errorf("invalid bkrepo path %q: expected a non-empty UTF-8 path without control characters", repoPath)
+	}
+	for _, segment := range strings.Split(repoPath, "/") {
+		if segment == ".." {
+			return fmt.Errorf("invalid bkrepo path %q: traversal segment is forbidden", repoPath)
+		}
+	}
+	return nil
+}
+
 // SQLFilePath resolves a filename inside a non-empty working directory.
 func SQLFilePath(dir, name string) (string, error) {
 	if err := ValidateSQLFileName(name); err != nil {
