@@ -186,7 +186,11 @@
 
   // 「我负责的」随列表请求写进 URL，刷新时恢复
   const isMine = ref(route.query.mine === 'true');
-  const searchValue = ref<Record<string, string>>({});
+  // 维护方式默认只看自主维护；清空搜索后也回到这个默认态
+  const DEFAULT_SEARCH_VALUE: Record<string, string> = {
+    maintain_type: 'self',
+  };
+  const searchValue = ref<Record<string, string>>({ ...DEFAULT_SEARCH_VALUE });
   const canCreate = ref(false);
   const isShowCreate = ref(false);
 
@@ -272,7 +276,7 @@
   };
 
   const handleClearSearch = () => {
-    searchValue.value = {};
+    searchValue.value = { ...DEFAULT_SEARCH_VALUE };
     isMine.value = false;
     fetchData();
   };
