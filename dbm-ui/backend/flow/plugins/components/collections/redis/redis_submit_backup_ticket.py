@@ -174,14 +174,14 @@ class RedisSubmitBackupTicketService(BaseService):
         )
         self.log_info(_("Redis 备份子单据创建成功，ticket_id={}").format(child_ticket.id))
 
-        # 2) 关联到父单据（若存在）
+        # 2) 关联到父单据（若存在）。父单据内置流程仍在运行，关联节点需为 PENDING，待主流程结束后再流转
         if parent_ticket_id:
             try:
                 parent_ticket = Ticket.objects.get(id=parent_ticket_id)
                 parent_ticket.add_related_ticket(
                     related_ticket=child_ticket,
                     desc=_("自动发起 Redis 备份单据"),
-                    done=True,
+                    done=False,
                 )
             except Ticket.DoesNotExist:
                 self.log_warning(_("父单据 {} 不存在，跳过关联").format(parent_ticket_id))

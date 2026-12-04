@@ -327,7 +327,7 @@ class Ticket(AuditedModel):
         将一个单据关联另一个单据
         :param related_ticket: 关联单据
         :param desc: 流程描述
-        :param done: 当前单据是否完成
+        :param done: 当前单据是否完成。若单据仍有运行中/失败的流程，会强制按未完成处理
         """
         # 将关联单据的ID转换为Ticket对象
         if isinstance(related_ticket, (str, int)):
@@ -336,7 +336,11 @@ class Ticket(AuditedModel):
             raise TypeError(_("关联单据类型错误，请保证类型为int,str或Ticket"))
         # 对原单据动态插入一个描述flow，关联这个回收单
         desc = desc or TicketType.get_choice_label(related_ticket.ticket_type)
-        # 如果当前单据未完成，则新建的flow状态需要时pending，否则会影响current_flow方法的判断
+        # 如果当前单据未完成，则新建的flow状态需要时pending，否则会影响current_flow方法的判断：
+        # 流程结束回调会把这个已完成的flow当作当前流程，导致主流程状态无法推进
+        if done and self.flows.filter(status__in=[TicketFlowStatus.RUNNING, TicketFlowStatus.FAILED]).exists():
+            logger.warning(_("单据{}仍有未结束的流程，关联单据{}的流程按未完成插入").format(self.id, related_ticket.id))
+            done = False
         flow_status = TicketFlowStatus.PENDING if not done else TicketFlowStatus.SUCCEEDED
         Flow.objects.create(
             ticket=self,

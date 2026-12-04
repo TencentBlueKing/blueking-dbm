@@ -573,6 +573,36 @@ class TestTicket:
         delivery_flow.delete()
         related_ticket.delete()
 
+    @pytest.mark.parametrize("inner_status", [TicketFlowStatus.RUNNING, TicketFlowStatus.FAILED])
+    def test_add_related_ticket_done_while_flow_unfinished(self, base_ticket, inner_status):
+        """测试关联单据 - 单据仍有未结束流程时 done=True 降级为 PENDING，不劫持 current_flow"""
+        inner_flow = Flow.objects.create(
+            ticket=base_ticket,
+            flow_type=FlowType.INNER_FLOW,
+            status=inner_status,
+            details={},
+        )
+        related_ticket = Ticket.objects.create(
+            bk_biz_id=constant.BK_BIZ_ID,
+            ticket_type=TicketType.MYSQL_HA_APPLY,
+            status=TicketStatus.PENDING,
+            creator="admin",
+            updater="admin",
+            remark="关联单据",
+            details={},
+            group=DBType.MySQL.value,
+        )
+
+        base_ticket.add_related_ticket(related_ticket, done=True)
+
+        delivery_flow = Flow.objects.filter(ticket=base_ticket, flow_type=FlowType.DELIVERY).first()
+        assert delivery_flow.status == TicketFlowStatus.PENDING
+        assert base_ticket.current_flow().id == inner_flow.id
+        assert base_ticket.next_flow().id == delivery_flow.id
+        delivery_flow.delete()
+        inner_flow.delete()
+        related_ticket.delete()
+
     def test_add_related_ticket_invalid_type(self, base_ticket):
         """测试关联单据 - 传入无效类型抛出 TypeError"""
         with pytest.raises(TypeError):
