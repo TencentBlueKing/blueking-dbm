@@ -26,6 +26,7 @@ from backend.flow.consts import (
 )
 from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import ProxyBatchInstallAtomJob, RedisBatchInstallAtomJob
+from backend.flow.plugins.components.collections.common.bind_cluster_tags import BindClusterTagsComponent
 from backend.flow.plugins.components.collections.redis.dns_manage import RedisDnsManageComponent
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.redis.get_redis_payload import GetRedisActPayloadComponent
@@ -259,6 +260,17 @@ class PredixyTendisPlusInsApplyFlow(object):
         redis_pipeline.add_act(
             act_name=_("建立集群 元数据"), act_component_code=RedisDBMetaComponent.code, kwargs=asdict(act_kwargs)
         )
+
+        # 绑定集群标签（独立节点，复用 add_cluster_tag_keys，与集群详情-批量增加标签行为一致）
+        if self.data.get("tags"):
+            act_kwargs.cluster = {
+                "bk_biz_id": int(self.data["bk_biz_id"]),
+                "immute_domain": self.data["domain_name"],
+                "tags": self.data["tags"],
+            }
+            redis_pipeline.add_act(
+                act_name=_("绑定集群标签"), act_component_code=BindClusterTagsComponent.code, kwargs=asdict(act_kwargs)
+            )
 
         # 集群部署成功后，根据单据传参决定是否给集群构建创建clb / 北极星的子流程，与后面的注册域名等节点并行执行
         clb_polaris_subs = build_clb_polaris_apply_subs(
