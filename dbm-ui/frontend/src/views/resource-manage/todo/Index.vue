@@ -62,12 +62,18 @@
     <DbTable
       ref="tableRef"
       :data-source="dataSource"
+      :disable-select-method="disableSelectMethod"
       :filter-value="quickSearchValue"
       releate-url-query
       row-key="bk_host_id"
       selectable
       @filter-change="handleFilterChange"
       @selection="handleSelection">
+      <template #disableSelectTip="{ row }: { row: FaultOrRecycleMachineModel }">
+        <ImportingHostTip
+          v-if="row.importing_ticket_ids?.length"
+          :ticket-ids="row.importing_ticket_ids || []" />
+      </template>
       <TableColumn
         col-key="ips"
         :filter="columnFilter?.ips"
@@ -213,6 +219,7 @@
   import DbTable from '@components/db-table/IndexNew.vue';
 
   import BatchImportResourcePool from '@views/resource-manage/common/components/fault-pool-batch-import/Index.vue';
+  import ImportingHostTip from '@views/resource-manage/common/components/importing-host-tip/Index.vue';
   import OperationDetail from '@views/resource-manage/common/components/operation-detail/Index.vue';
   import ReviewDataDialog from '@views/resource-manage/common/components/review-data-dialog/Index.vue';
   import { useRecycleRefresh } from '@views/resource-manage/common/hooks/useRecycleRefresh';
@@ -268,6 +275,9 @@
   const handleFilterChange = (filterValue: Record<string, any>) => {
     quickSearchValue.value = filterValue;
   };
+
+  const disableSelectMethod = (data: FaultOrRecycleMachineModel) =>
+    data.importing_ticket_ids?.length ? t('主机正在导入中') : false;
 
   const handleSelection = (_key: string[], list: FaultOrRecycleMachineModel[]) => {
     selected.value = list;
