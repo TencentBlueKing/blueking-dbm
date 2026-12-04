@@ -67,8 +67,9 @@ class TodoActor:
         if username == DEFAULT_SYSTEM_USER:
             self._process(username, action, params)
             return
-        # 允许超级用户和操作人确认
-        is_superuser = self.allow_superuser_process and User.objects.get(username=username).is_superuser
+        # 终止单据允许超管处理，其他动作沿用待办原有规则。
+        allow_superuser = action == TodoActionType.TERMINATE or self.allow_superuser_process
+        is_superuser = allow_superuser and User.objects.get(username=username).is_superuser
         if not is_superuser and username not in self.todo.operators + self.todo.helpers:
             raise TodoWrongOperatorException(_("{}不在处理人: {}中，无法处理").format(username, self.todo.operators))
 
