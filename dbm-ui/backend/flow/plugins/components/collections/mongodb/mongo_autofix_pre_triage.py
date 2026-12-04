@@ -460,13 +460,14 @@ def _revert_instances_operating_to_unavailable(ip: str, ports: List[int], bk_hos
 def _link_pre_related_ticket(pre_ticket_id, followup_ticket: Optional[Ticket], log_fn=None) -> None:
     """
     将后续替换/重启/状态修复单挂到 PRE 确认单上（Delivery Flow + related_ticket）。
-    done=True：PRE 即将结束，避免插入 PENDING Flow 干扰 current_flow。
+    done=False：此时 PRE 的内置流程仍在运行，插入已完成的 Flow 会被 current_flow 误认为当前流程，
+    导致 PRE 流程结束后单据状态无法推进；PENDING 节点会在 PRE 内置流程结束后自动流转为完成。
     """
     if not pre_ticket_id or not followup_ticket:
         return
     try:
         pre_ticket = Ticket.objects.get(id=pre_ticket_id)
-        pre_ticket.add_related_ticket(followup_ticket, done=True)
+        pre_ticket.add_related_ticket(followup_ticket, done=False)
         msg = f"mongo autofix pre linked related_ticket={followup_ticket.id} to pre={pre_ticket_id}"
         logger.info(msg)
         if log_fn:
