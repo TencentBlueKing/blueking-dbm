@@ -12,12 +12,18 @@ specific language governing permissions and limitations under the License.
 import logging.config
 from typing import List
 
+from django.db.transaction import atomic
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service, StaticIntervalGenerator
 
 import backend.flow.utils.k8s_db.qdrant.qdrant_context_dataclass as flow_context
 from backend.components import KubernetesApi
+from backend.configuration.constants import DBType
+from backend.db_meta.models import Cluster
+from backend.db_proxy.constants import ClusterServiceType
+from backend.db_proxy.models import ClusterExtension
 from backend.exceptions import ApiResultError
+from backend.flow.consts import DEFAULT_QDRANT_PORT
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
 
@@ -62,7 +68,7 @@ class ExposeK8sQdrantServiceService(BaseService):
                 "name": "qdrant-clb",
                 "serviceType": "LoadBalancer",
                 "annotations": {"service.kubernetes.io/tke-existed-lbid": clb_id},
-                "ports": [6333, 6334],
+                "ports": [DEFAULT_QDRANT_PORT, 6334],
             },
             "async_to_dbm": False,
             "bk_username": global_data["creator"],
@@ -75,6 +81,26 @@ class ExposeK8sQdrantServiceService(BaseService):
             data.outputs["last_error"] = str(e)
 
         if resp:
+            # 记录 CLB VIP，供云区域 nginx 生成 Qdrant Web UI 代理配置。
+            vip = (trans_data.clb_detail or {}).get("LoadBalancerVips")
+            if isinstance(vip, list):
+                vip = next((ip for ip in vip if ip), None)
+            if vip:
+                with atomic():
+                    cluster = Cluster.objects.select_for_update().get(id=trans_data.cluster_id)
+                    ClusterExtension.objects.update_or_create(
+                        bk_biz_id=cluster.bk_biz_id,
+                        db_type=DBType.K8sQdrant,
+                        cluster_name=cluster.name,
+                        service_type=ClusterServiceType.QDRANT_WEB_UI,
+                        is_deleted=False,
+                        defaults={
+                            "bk_cloud_id": global_data["bk_cloud_id"],
+                            "ip": vip,
+                            "port": str(DEFAULT_QDRANT_PORT),
+                            "is_flush": False,
+                        },
+                    )
             self.finish_schedule()
             return True
 

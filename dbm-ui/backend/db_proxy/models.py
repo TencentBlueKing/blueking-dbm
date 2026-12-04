@@ -21,12 +21,14 @@ from backend.bk_web.constants import LEN_LONG, LEN_NORMAL, LEN_SHORT
 from backend.bk_web.models import AuditedModel
 from backend.configuration.constants import DBType, SystemSettingsEnum
 from backend.configuration.models.system import SystemSettings
+from backend.db_meta.enums import ClusterType
 from backend.db_proxy.constants import (
     CLUSTER__SERVICE_MAP,
+    CLUSTER_SERVICE_DB_TYPE_ALIAS,
+    CLUSTER_SERVICE_URL_SUFFIX,
     DB_CLOUD_PROXY_EXPIRE_TIME,
     DB_EXTENSION_LOCAL_CACHE_MAXSIZE,
     DB_EXTENSION_LOCAL_CACHE_TTL,
-    ClusterServiceType,
     ExtensionServiceStatus,
     ExtensionType,
 )
@@ -238,6 +240,11 @@ class ClusterExtension(AuditedModel):
         flush_extension = cls.objects.filter(is_flush=is_flush, is_deleted=is_deleted)
         return flush_extension
 
+    @property
+    def service_path(self):
+        route_db_type = CLUSTER_SERVICE_DB_TYPE_ALIAS.get(self.db_type, self.db_type)
+        return f"/{self.bk_biz_id}/{route_db_type}/{self.cluster_name}/{self.service_type}"
+
     def save_access_url(self, nginx_url):
         dbm_manage_address = SystemSettings.get_setting_value(key=SystemSettingsEnum.DBM_MANAGE_ADDRESS, default={})
         domain = dbm_manage_address.get(str(self.bk_cloud_id), "")
@@ -246,25 +253,25 @@ class ClusterExtension(AuditedModel):
                 nginx_url = domain + ":" + nginx_url.split(":")[-1]
             else:
                 nginx_url = domain
-        slash = (
-            "" if self.service_type in [ClusterServiceType.KAFKA_MANAGER, ClusterServiceType.PULSAR_MANAGER] else "/"
-        )
-        self.access_url = (
-            f"http://{nginx_url}/{self.bk_biz_id}/{self.db_type}/{self.cluster_name}/{self.service_type}{slash}"
-        )
+        url_suffix = CLUSTER_SERVICE_URL_SUFFIX.get(self.service_type, "/")
+        self.access_url = f"http://{nginx_url}{self.service_path}{url_suffix}"
         self.save()
 
     @classmethod
     def get_cluster_service_url(cls, cluster):
         # 如果当前服务类型不支持，则直接返回空
-        service_type = CLUSTER__SERVICE_MAP.get(cluster.cluster_type)
+        try:
+            db_type = ClusterType.cluster_type_to_db_type(cluster.cluster_type)
+        except ValueError:
+            return ""
+        service_type = CLUSTER__SERVICE_MAP.get(db_type)
         if not service_type:
             return ""
 
         try:
             access_url = cls.objects.get(
                 bk_biz_id=cluster.bk_biz_id,
-                db_type=cluster.cluster_type,
+                db_type=db_type,
                 cluster_name=cluster.name,
                 service_type=service_type,
                 is_deleted=False,

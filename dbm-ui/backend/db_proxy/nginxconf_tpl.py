@@ -14,6 +14,10 @@ from backend.db_proxy.models import ClusterExtension
 from backend.utils.string import base64_encode
 
 
+def get_nginx_conf_file_name(extension: ClusterExtension):
+    return f"{extension.bk_biz_id}_{extension.db_type}_{extension.cluster_name}_nginx.conf"
+
+
 def render_nginx_tpl(extension: ClusterExtension, template: Template = None, conf_tpl: str = None, encode=True):
     """渲染nginx子配置模板文件"""
     if not template:
@@ -26,9 +30,10 @@ def render_nginx_tpl(extension: ClusterExtension, template: Template = None, con
         "db_type": extension.db_type,
         "cluster_name": extension.cluster_name,
         "service_type": extension.service_type,
+        "service_path": extension.service_path,
         "service_url": f"http://{extension.ip}:{extension.port}",
     }
-    file_name = f"{extension.bk_biz_id}_{extension.db_type}_{extension.cluster_name}_nginx.conf"
+    file_name = get_nginx_conf_file_name(extension)
     file_content = template.render(conf_payload)
 
     if encode:
@@ -64,6 +69,38 @@ location /{{bk_biz_id}}/{{db_type}}/{{cluster_name}}/{{service_type}} {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_pass {{service_url}};
     proxy_cookie_path / /{{bk_biz_id}}/{{db_type}}/{{cluster_name}}/{{service_type}};
+    client_max_body_size 100m;
+    proxy_connect_timeout 120;
+    proxy_send_timeout 120;
+    proxy_read_timeout 120;
+    proxy_buffer_size 4k;
+    proxy_buffers 32 4k;
+    proxy_busy_buffers_size 64k;
+}
+"""
+
+k8s_qdrant_conf_tpl = """
+location = {{service_path}} {
+    absolute_redirect off;
+    return 302 {{service_path}}/dashboard;
+}
+
+location ^~ {{service_path}}/ {
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Accept-Encoding "";
+    proxy_pass {{service_url}}/;
+    proxy_cookie_path / {{service_path}}/;
+    proxy_redirect default;
+    proxy_redirect / {{service_path}}/;
+    sub_filter_once off;
+    sub_filter_types application/javascript text/javascript text/css;
+    sub_filter '/dashboard/' '{{service_path}}/dashboard/';
+    sub_filter 'path("/' 'path("{{service_path}}/';
+    sub_filter 'new URL(`/collections/' 'new URL(`{{service_path}}/collections/';
     client_max_body_size 100m;
     proxy_connect_timeout 120;
     proxy_send_timeout 120;

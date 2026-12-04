@@ -13,7 +13,11 @@ import logging
 from django.db.transaction import atomic
 from django.utils.translation import gettext as _
 
+from backend.configuration.constants import DBType
 from backend.db_meta import api
+from backend.db_meta.models import Cluster
+from backend.db_proxy.constants import ClusterServiceType
+from backend.db_proxy.models import ClusterExtension
 
 logger = logging.getLogger("flow")
 
@@ -37,9 +41,19 @@ class QdrantDBMeta(object):
         api.cluster.qdrantha.enable(self.ticket_data["cluster_id"])
         return {"id": self.ticket_data["cluster_id"]}
 
+    @atomic
     def k8s_qdrant_delete(self) -> dict:
-        api.cluster.qdrantha.delete(self.ticket_data["cluster_id"])
-        return {"id": self.ticket_data["cluster_id"]}
+        cluster_id = self.ticket_data["cluster_id"]
+        cluster = Cluster.objects.select_for_update().get(id=cluster_id)
+        api.cluster.qdrantha.delete(cluster_id)
+        ClusterExtension.objects.filter(
+            bk_biz_id=cluster.bk_biz_id,
+            db_type=DBType.K8sQdrant,
+            cluster_name=cluster.name,
+            service_type=ClusterServiceType.QDRANT_WEB_UI,
+            is_deleted=False,
+        ).update(is_deleted=True, is_flush=False)
+        return {"id": cluster_id}
 
     def k8s_qdrant_disable(self) -> dict:
         api.cluster.qdrantha.disable(self.ticket_data["cluster_id"])
