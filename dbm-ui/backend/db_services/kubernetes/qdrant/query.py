@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 from backend.db_meta.api.cluster.qdrantha.detail import scan_cluster
 from backend.db_meta.enums import ClusterType, InstanceRole
 from backend.db_meta.models.cluster import Cluster
+from backend.db_proxy.models import ClusterExtension
 from backend.db_services.dbbase.resources.register import register_resource_decorator
 from backend.db_services.kubernetes.resources.query import KubernetesBaseListRetrieveResource
 
@@ -22,6 +23,12 @@ class QdrantHaListRetrieveResource(KubernetesBaseListRetrieveResource):
     fields = [
         *KubernetesBaseListRetrieveResource.fields,
     ]
+
+    @classmethod
+    def _to_cluster_representation(cls, cluster: Cluster, *args, **kwargs) -> dict:
+        cluster_info = super()._to_cluster_representation(cluster, *args, **kwargs)
+        cluster_info["access_url"] = ClusterExtension.get_cluster_service_url(cluster)
+        return cluster_info
 
     @classmethod
     def get_topo_graph(
