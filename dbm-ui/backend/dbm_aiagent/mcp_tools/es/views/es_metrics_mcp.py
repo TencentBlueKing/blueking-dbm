@@ -134,16 +134,16 @@ class EsMetricsMcpToolsViewSet(McpToolsViewSet):
     @mcp_tools_api_decorator(
         description=str(
             _(
-                "查询ES维度明细指标TopN排行。支持按index/node/disk/thread_pool维度查询。"
-                "索引维度: index_docs_topn(文档数), index_store_size_topn(存储大小), "
-                "index_indexing_rate_topn(写入速率), index_search_rate_topn(检索速率); "
-                "节点维度: hot/cold/master/client_node_cpu_usage, "
-                "node_jvm_heap_usage(按节点名聚合，instance 可能为空); "
-                "磁盘维度: hot_disk_usage_detail, cold_disk_usage_detail(按挂载点); "
-                "线程池维度: thread_pool_rejected_topn(按pool类型统计5分钟窗口拒绝增量), "
-                "thread_pool_queue_topn(按pool类型如write/search/get的队列长度)。"
-                "返回各维度条目的label/instance/latest_value和统计信息，仅对尾点非空的series按最新值降序排列后统一截取TopN。"
-                "total_series_count 表示尾点非空、参与当前TopN排序的series数量（截断前）。"
+                "查询ES维度明细指标TopN排行，按 index/node/disk/thread_pool 四个维度分组。"
+                "磁盘维度按 instance + mount_point 双维度返回，label 为 instance:mount_point；"
+                "master/client 仅统计 /data 开头挂载点。"
+                "TopN 以 series 为单位、按查询结束时刻的最新值排序，不按实例聚合："
+                "同一实例有多个挂载点时会各占一条名额；随后回查这些 series 在时间范围内的完整曲线生成统计信息。"
+                "range 无数据时 min/max/avg 为 null。"
+                "total_series_count 表示查询结束时刻参与同口径排行的原始series总数，由监控侧 count 即时计算；"
+                "无匹配series时该字段为 0；集群整体无采集或取数失败时为 null，并附 total_series_count_error 说明原因。"
+                "返回中会回显实际生效的 start_time/end_time，TopN 的排序时刻即 end_time。"
+                "时间范围最长支持 7 天，且 start_time 必须早于 end_time。"
                 "前置校验失败或查询异常时通过 error 字段返回，HTTP 状态仍为 200。"
             )
         ),
