@@ -32,4 +32,4 @@ def build_hetero_schema_sql(bk_biz_id: int, data: dict, created_by: str = "") ->
     }
     mysql_dts_export_schema_flow = MysqlDtsExportSchemaFlow(root_id, flow_data)
     mysql_dts_export_schema_flow.run_flow()
-    return {"root_id": root_id}
+    return {"root_id": root_id, "file_path": f"/mysql/dts_schema/{bk_biz_id}/{root_id}_schema.sql"}
