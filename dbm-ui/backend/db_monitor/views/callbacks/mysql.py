@@ -640,6 +640,7 @@ def call_slowlog_ai_analysis(callback_data: dict, alarm_base_info: dict):
 分析的时间窗口：'{time_window_start}' - '{time_window_end}'
 最大查询条数：{limit}
 instance_role: {instance_role}
+慢查询报告使用 markdown格式.
 
 返回格式严格是一个 json, 内容包裹在 <output></output> 中. 示例:
 <output>
