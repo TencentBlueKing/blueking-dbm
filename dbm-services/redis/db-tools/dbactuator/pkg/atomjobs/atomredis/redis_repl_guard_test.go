@@ -280,3 +280,97 @@ func TestCaptureAndAssertClusterNodeID(t *testing.T) {
 		t.Errorf("err = %v, want identity loss caught", err)
 	}
 }
+
+func TestParseInfoKVFields_StopsAtError(t *testing.T) {
+	got := parseInfoKVFields("ip=1.1.1.1,port=30000,state=error,lag=0,error=sync failed,state=online,lag=99")
+	if got["state"] != "error" || got["lag"] != "0" || got["error"] != "" {
+		t.Fatalf("unexpected parsed fields: %+v", got)
+	}
+}
+
+func TestCheckTendisplusStoresOnlineAndLag(t *testing.T) {
+	const master = "1.1.1.1:30000"
+	onlineTests := []struct {
+		name        string
+		repls       map[string]string
+		expectCount int
+		wantSubstr  string
+	}{
+		{
+			name:       "sync_in_progress_rejected",
+			repls:      map[string]string{"master_sync_in_progress": "1", "rocksdb0_master": "ip=1.1.1.1,port=30000,state=online"},
+			wantSubstr: "master_sync_in_progress=1",
+		},
+		{
+			name:       "missing_rocksdb_rejected",
+			repls:      map[string]string{"master_sync_in_progress": "0"},
+			wantSubstr: "missing rocksdb<N>_master",
+		},
+		{
+			name:        "partial_stores_against_kvstorecount_rejected",
+			repls:       map[string]string{"master_sync_in_progress": "0", "rocksdb0_master": "ip=1.1.1.1,port=30000,state=online"},
+			expectCount: 2,
+			wantSubstr:  "missing rocksdb1_master",
+		},
+		{
+			name:       "store_send_bulk_rejected",
+			repls:      map[string]string{"rocksdb0_master": "ip=1.1.1.1,port=30000,state=online", "rocksdb1_master": "ip=1.1.1.1,port=30000,state=send_bulk"},
+			wantSubstr: "rocksdb1_master state=send_bulk",
+		},
+		{
+			name:       "store_wrong_master_rejected",
+			repls:      map[string]string{"rocksdb0_master": "ip=2.2.2.2,port=30000,state=online"},
+			wantSubstr: "rocksdb0_master master=2.2.2.2:30000",
+		},
+		{
+			name:        "all_online_passes",
+			repls:       map[string]string{"rocksdb0_master": "ip=1.1.1.1,port=30000,state=online", "rocksdb1_master": "ip=1.1.1.1,port=30000,state=online"},
+			expectCount: 2,
+		},
+	}
+	for _, tc := range onlineTests {
+		t.Run("online/"+tc.name, func(t *testing.T) {
+			ok, reason := checkTendisplusStoresOnline(tc.repls, master, tc.expectCount)
+			if tc.wantSubstr == "" {
+				if !ok {
+					t.Fatalf("want ok, got %q", reason)
+				}
+			} else if ok || !strings.Contains(reason, tc.wantSubstr) {
+				t.Fatalf("got ok=%v reason=%q, want substr %q", ok, reason, tc.wantSubstr)
+			}
+		})
+	}
+
+	lagTests := []struct {
+		name       string
+		repls      map[string]string
+		wantSubstr string
+	}{
+		{
+			name:       "aggregate_lag_exceeded",
+			repls:      map[string]string{"master_last_binlog_seconds_ago": "25", "rocksdb0_master": "state=online,lag=0"},
+			wantSubstr: "master_last_binlog_seconds_ago=25",
+		},
+		{
+			name:       "per_store_lag_catches_zero_aggregate_bug",
+			repls:      map[string]string{"master_last_binlog_seconds_ago": "0", "rocksdb0_master": "state=online,lag=1770000000", "rocksdb1_master": "state=online,lag=0"},
+			wantSubstr: "rocksdb0_master lag=1770000000",
+		},
+		{
+			name:  "low_lag_passes",
+			repls: map[string]string{"master_last_binlog_seconds_ago": "3", "rocksdb0_master": "state=online,lag=0", "rocksdb1_master": "state=online,lag=1"},
+		},
+	}
+	for _, tc := range lagTests {
+		t.Run("lag/"+tc.name, func(t *testing.T) {
+			ok, reason := checkTendisplusStoresLag(tc.repls, 10)
+			if tc.wantSubstr == "" {
+				if !ok {
+					t.Fatalf("want ok, got %q", reason)
+				}
+			} else if ok || !strings.Contains(reason, tc.wantSubstr) {
+				t.Fatalf("got ok=%v reason=%q, want substr %q", ok, reason, tc.wantSubstr)
+			}
+		})
+	}
+}
