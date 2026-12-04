@@ -41,6 +41,10 @@ func RegisterRouter(engine *gin.Engine) {
 	sqlserverSyntaxHandler := handler.SqlServerSyntaxHandler{}
 	sqlserverSyntaxHandler.RegisterRouter(engine)
 
+	// sql rewrite
+	sqlRewriteHandler := handler.SQLRewriteHandler{}
+	sqlRewriteHandler.RegisterRouter(engine)
+
 }
 
 // TurnOnDebug turn on debug,not del simulation pod
