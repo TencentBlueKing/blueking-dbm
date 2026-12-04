@@ -37,6 +37,7 @@ export default class FaultOrRecycleMachine {
   create_at: string;
   creator: string;
   device_class: string;
+  importing_ticket_ids?: number[];
   ip: string;
   latest_event: {
     bk_biz_id: number;
@@ -72,6 +73,7 @@ export default class FaultOrRecycleMachine {
     this.creator = payload.creator;
     this.device_class = payload.device_class || '--';
     this.ip = payload.ip;
+    this.importing_ticket_ids = payload.importing_ticket_ids || [];
     this.os_name = payload.os_name;
     this.pool = payload.pool;
     this.rack_id = payload.rack_id || '--';

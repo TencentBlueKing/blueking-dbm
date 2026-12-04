@@ -128,8 +128,12 @@
       isErrorMessageShow.value = true;
     },
     onSuccess({ ticket_ids: ticketIds }) {
+      const hostCount = hostList.value.length;
+      hostList.value = [];
       handleCancel();
-      ticketMessage(ticketIds);
+      ticketMessage(ticketIds, {
+        messageText: t('已提交 {n} 台主机，正在导入', { n: hostCount }),
+      });
     },
   });
 

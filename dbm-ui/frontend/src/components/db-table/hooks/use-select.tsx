@@ -13,7 +13,17 @@
 
 import { Popover } from 'bkui-vue';
 import _ from 'lodash';
-import { defineComponent, getCurrentInstance, type Reactive, type Ref, ref, shallowRef, type UnwrapRef } from 'vue';
+import {
+  Comment,
+  defineComponent,
+  getCurrentInstance,
+  type Reactive,
+  type Ref,
+  ref,
+  shallowRef,
+  type UnwrapRef,
+  useSlots,
+} from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import DbIcon from '@components/db-icon/index';
@@ -33,6 +43,7 @@ export const useSelect = (
 ) => {
   const { t } = useI18n();
   const currentInstance = getCurrentInstance();
+  const slots = useSlots();
 
   const selectedRowMap = shallowRef<Record<string | number, Record<any, any>>>({});
   const isWholeChecked = ref(false);
@@ -133,30 +144,54 @@ export const useSelect = (
           {{
             default: ({ row }: { row: any }) => {
               const selectDisabled = props.disableSelectMethod ? props.disableSelectMethod(row) : false;
+              const slotNodes = selectDisabled && slots.disableSelectTip ? slots.disableSelectTip({ row }) : undefined;
+              const validTipNodes = Array.isArray(slotNodes)
+                ? slotNodes.filter((node) => node && node.type !== Comment)
+                : slotNodes;
+              const hasCustomTip = Array.isArray(validTipNodes) ? validTipNodes.length > 0 : Boolean(validTipNodes);
+              // 开启行点击选中时，勾选框自身的点击不能再冒泡到行，否则两次切换互相抵消
+              const stopRowClick = props.rowClickSelectable ? (e: Event) => e.stopPropagation() : undefined;
+              const selectControl = props.selectSingle ? (
+                <Radio
+                  disabled={Boolean(selectDisabled)}
+                  label={() => true}
+                  modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
+                  style='width: 16px; height: 16px;line-height: 0;display: block;'
+                  onChange={() => handleSelect(row)}
+                />
+              ) : (
+                <Checkbox
+                  disabled={Boolean(selectDisabled)}
+                  modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
+                  style='width: 16px; height: 16px;'
+                  onChange={() => handleSelect(row)}
+                />
+              );
+
+              if (hasCustomTip) {
+                return (
+                  <Popover
+                    v-slots={{
+                      content: () => validTipNodes,
+                      default: () => <span onClick={stopRowClick}>{selectControl}</span>,
+                    }}
+                    offset={8}
+                    placement='top'
+                    popover-delay={[300, 100]}
+                    theme='dark db-table-disable-select-tip'
+                    trigger='hover'
+                  />
+                );
+              }
+
               return (
                 <span
                   v-bk-tooltips={{
                     content: _.isString(selectDisabled) ? selectDisabled : t('禁止选择'),
                     disabled: !selectDisabled,
                   }}
-                  // 开启行点击选中时，勾选框自身的点击不能再冒泡到行，否则两次切换互相抵消
-                  onClick={props.rowClickSelectable ? (e: Event) => e.stopPropagation() : undefined}>
-                  {props.selectSingle ? (
-                    <Radio
-                      disabled={Boolean(selectDisabled)}
-                      label={() => true}
-                      modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
-                      style='width: 16px; height: 16px;line-height: 0;display: block;'
-                      onChange={() => handleSelect(row)}
-                    />
-                  ) : (
-                    <Checkbox
-                      disabled={Boolean(selectDisabled)}
-                      modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
-                      style='width: 16px; height: 16px;'
-                      onChange={() => handleSelect(row)}
-                    />
-                  )}
+                  onClick={stopRowClick}>
+                  {selectControl}
                 </span>
               );
             },

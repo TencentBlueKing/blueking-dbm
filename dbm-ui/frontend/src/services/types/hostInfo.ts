@@ -41,6 +41,7 @@ export interface HostInfo {
   cloud_vendor: string;
   host_id: number;
   host_name: string;
+  importing_ticket_ids?: number[];
   ip: string;
   ipv6: string;
   meta: {

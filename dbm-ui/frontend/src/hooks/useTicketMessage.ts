@@ -30,7 +30,7 @@ export const useTicketMessage = (
   const router = useRouter();
   const systemEnvironStore = useSystemEnviron();
 
-  return (ticketIds: number | number[]) => {
+  return (ticketIds: number | number[], options: { messageText?: string } = {}) => {
     const ticketRoute = {
       name: 'bizTicketManage',
     };
@@ -57,7 +57,8 @@ export const useTicketMessage = (
       ? routeInfo.href
       : getBusinessHref(routeInfo.href, systemEnvironStore.urls.RESOURCE_INDEPENDENT_BIZ);
 
-    const messageText = count === 1 ? t('操作提交成功') : t('操作提交成功，已生成 {n} 个单据', { n: count });
+    const messageText =
+      options.messageText ?? (count === 1 ? t('操作提交成功') : t('操作提交成功，已生成 {n} 个单据', { n: count }));
 
     Message({
       delay: 6000,

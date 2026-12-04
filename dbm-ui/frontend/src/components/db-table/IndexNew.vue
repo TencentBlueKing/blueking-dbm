@@ -147,6 +147,7 @@
   export interface Slots {
     bkUiAppearanceSettings: () => VNode;
     default: () => VNode;
+    disableSelectTip: (props: { row: any }) => VNode;
     empty: () => VNode;
   }
 
@@ -634,5 +635,14 @@
         }
       }
     }
+  }
+
+  // 与 v-bk-tooltips 默认黑色样式保持一致
+  .bk-popover.bk-pop2-content[data-theme~='db-table-disable-select-tip'] {
+    padding: 7px 14px;
+    color: #fff;
+    background-color: #333;
+    border: 1px solid #333;
+    border-radius: 4px;
   }
 </style>

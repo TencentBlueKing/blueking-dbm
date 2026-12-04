@@ -53,11 +53,21 @@
       :selected="modelValue"
       @clear-search="handleClearSearch"
       @selection="handleSelection">
+      <template #disableSelectTip="{ row }: { row: HostInfo }">
+        <ImportingHostTip
+          v-if="row.importing_ticket_ids?.length"
+          :is-current-biz="isBusiness"
+          :ticket-ids="row.importing_ticket_ids || []" />
+      </template>
       <TableColumn
         col-key="ip"
         fixed="left"
         title="IP"
-        :width="150" />
+        :width="150">
+        <template #default="{ row }: { row: HostInfo }">
+          {{ row.ip || '--' }}
+        </template>
+      </TableColumn>
       <TableColumn
         col-key="cloud_area.name"
         :title="t('管控区域')" />
@@ -156,6 +166,7 @@
   import DbStatus from '@components/db-status/index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
 
+  import ImportingHostTip from '@views/resource-manage/common/components/importing-host-tip/Index.vue';
   import IpSearch from '@views/resource-manage/common/components/ip-search/Index.vue';
 
   import HostEmpty from './components/HostEmpty.vue';
@@ -225,6 +236,9 @@
   const disableSelectMethod = (data: HostInfo) => {
     if (data.alive !== 1) {
       return t('异常主机不可用');
+    }
+    if (data.importing_ticket_ids?.length) {
+      return t('主机正在导入中');
     }
     if (data.occupancy) {
       return t('主机已被导入');
