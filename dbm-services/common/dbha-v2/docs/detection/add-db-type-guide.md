@@ -103,9 +103,10 @@ Probe `genconfig` 经 `dbtype.RouteEndpoint` 分派端点：
 - 上报数据必须设置 `HarvestBaseData.HarvestType`：只有一档采集的 DB 填 `haprobe.HarvestTypeDefault`；`harvest_type` 是 `t_dbha_status` 主键的一部分，缺失时 receiver 会静默兜底为 `default`。
 - `heartbeatInterval` / `replDelayInterval` 是 MySQL 家族专属，通用凭证块（`probeHarvesters` / `RawHarvesterConfig` 的对应字段）留空即可，新 DB 只用 `interval`。
 
-## 切换与解析
+## 切换、解析与扫描准入
 
 - 在 `provider/<db>/switch` 的 `init()` 中调用 `switcher.Register` 与 `dbtype.RegisterSwitchAlarmEvents`（顺序：先 Register switcher 再注册告警亦可；启动期 `switcher.Validate()` 会校验告警事件已注册）。
+- 业务扫描按 `switcher.RegisteredDbTypes()` 放行 DbType。新增类型实现 `switch` 能力后自动进入扫描，未注册 switcher 的实例在扫描前被过滤。
 - 在 `provider/<db>/parse` 的 `init()` 中调用 `parser.Register(dbType, processer)`。
 - 未注册的 `DbType` 在 `TriggerSwitching` 中记录 warn 日志后跳过，不发切换告警（行为不变）。
 - 新主信息经 `switchcore.NewMasterInfo` 返回；各 DB 可实现 `switchcore.InstanceNewMasterProvider` / `ClusterNewMasterProvider` 写入 `switcher.Response`。
@@ -173,4 +174,5 @@ func init() {
 - [ ] 若需双产：已用 `RegisterEndpointRouter`，未依赖 Match 首命中
 - [ ] 若有多块（无 Router）：Match 谓词与至多一个兜底块已验证
 - [ ] 若有切换：switcher + 告警事件名已注册；启动自检通过
+- [ ] 若需进入业务扫描：`switcher.Register` 已调用且启动日志 `switcher_db_types` 包含该类型
 - [ ] 若有解析：`parser.Register` 已调用；analysis 启动日志 `parser_db_types` 非空
