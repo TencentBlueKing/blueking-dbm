@@ -199,6 +199,7 @@ os_sysctl_init = """
 #  但旧内核不能同时设置 tcp_timestamps=1,tcp_tw_recycle=1, 对 NAT 网络环境会连接不稳定
 # 目标值由 python 侧 calc_tcp_sysctl_targets 计算, shell 只负责判断新机器内核版本并设置
 # 值为空表示不设置该参数
+# net.ipv4.tcp_wan_timestamps 为定制内核参数, 与老机器和内核版本无关, 只要存在就设置为 1, 不存在由 shell 跳过
 tcp_sysctl_init = """
     set_sysctl_param() {
         key=$1
@@ -216,6 +217,7 @@ tcp_sysctl_init = """
         echo "${key}=${val}" >> /etc/sysctl.conf
         /sbin/sysctl -w "${key}=${val}"
     }
+    set_sysctl_param net.ipv4.tcp_wan_timestamps "{{tcp_wan_timestamps}}"
     kernel_release=$(uname -r)
     kernel_major=$(echo "$kernel_release" | cut -d'.' -f1)
     kernel_minor=$(echo "$kernel_release" | cut -d'.' -f2 | grep -oE '^[0-9]+')
@@ -251,6 +253,7 @@ def calc_tcp_sysctl_targets(old_tcp_timestamps: str, old_tcp_tw_recycle: str) ->
     2. 新机器内核 < 4.12: 与老机器保持一致, 允许 ts=0,rc=1, 但不允许 tcp_timestamps=1 且 tcp_tw_recycle=1
        - 老机器 tcp_timestamps=1 时强制 tcp_tw_recycle=0 (含老机器内核 >= 4.12, tcp_tw_recycle 不存在的情况)
        - 老机器 tcp_timestamps 未知(未采集到)时均不设置, 由 shell 兜底检查新机器当前值
+    3. tcp_wan_timestamps: 定制内核参数, 与老机器和内核版本无关, 存在即设置为 1 (不存在时由 shell 跳过)
     @param old_tcp_timestamps: 老机器 net.ipv4.tcp_timestamps, 纯数字字符串或空
     @param old_tcp_tw_recycle: 老机器 net.ipv4.tcp_tw_recycle, 纯数字字符串或空
     """
@@ -266,6 +269,7 @@ def calc_tcp_sysctl_targets(old_tcp_timestamps: str, old_tcp_tw_recycle: str) ->
         "ge_412_tcp_tw_recycle": "",
         "lt_412_tcp_timestamps": lt_412_tcp_timestamps,
         "lt_412_tcp_tw_recycle": lt_412_tcp_tw_recycle,
+        "tcp_wan_timestamps": "1",  # 5.4 以上内核，默认是 1 了
     }
 
 

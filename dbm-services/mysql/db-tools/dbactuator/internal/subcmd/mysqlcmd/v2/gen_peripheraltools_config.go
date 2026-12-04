@@ -1,11 +1,12 @@
 package mysqlcmd
 
 import (
+	"fmt"
+
 	"dbm-services/common/go-pubpkg/logger"
 	"dbm-services/mysql/db-tools/dbactuator/internal/subcmd"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components/peripheraltools/v2"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util"
-	"fmt"
 
 	"github.com/spf13/cobra"
 )
@@ -46,7 +47,7 @@ func (c *GenPeripheralToolsConfigAct) Init() error {
 		return err
 	}
 	//c.Service.GeneralParam = subcmd.GeneralRuntimeParam
-	logger.Info("extend params: %s", c.Service.Param)
+	logger.Info("extend params: %v", c.Service.Param)
 	return nil
 }
 
