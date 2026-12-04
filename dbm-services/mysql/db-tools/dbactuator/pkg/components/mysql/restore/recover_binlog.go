@@ -150,12 +150,16 @@ func (r *RecoverBinlog) initBinlogSplitter() {
 	}
 	_ = r.ToolSet.Set(tools.ToolBinlogSplitter, toolset.MustGet(tools.ToolBinlogSplitter))
 	r.useBinlogSplitter = true
-	logger.Warn("use binlogsplitter to split big transaction when import binlog")
+	logger.Warn("MAYBE use binlogsplitter to split big transaction when import binlog")
 }
 
 // splitterCli mysqlbinlog 与 mysql 客户端之间的管道命令，没有启用 binlogsplitter 时返回空串
-func (r *RecoverBinlog) splitterCli() string {
+func (r *RecoverBinlog) splitterCli(binlogFilePath string) string {
 	if !r.useBinlogSplitter {
+		return ""
+	}
+	if cmutil.GetFileSize(binlogFilePath) < 500*1024*1024 {
+		// 我们默认 binlog都是按照 256MB 来切的，这里做简单判断 小于 500MB 的 binlog 不需要 splitter
 		return ""
 	}
 	return fmt.Sprintf("| %s -s %s -c ", r.ToolSet.MustGet(tools.ToolBinlogSplitter), binlogSplitterSize)
@@ -1061,14 +1065,15 @@ func (r *RecoverBinlog) Start() error {
 		for i, oneFile := range r.BinlogFiles {
 			outFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.log", r.WorkID))
 			errFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.err", r.WorkID))
+			binlogFilePath := filepath.Join(r.BinlogDir, oneFile)
 			cmd := fmt.Sprintf(
 				`cd %s; %s %s %s| %s >>%s 2>%s`,
-				r.BinlogDir, r.binlogCli, oneFile, r.splitterCli(), r.mysqlCli, outFile, errFile,
+				r.BinlogDir, r.binlogCli, oneFile, r.splitterCli(binlogFilePath), r.mysqlCli, outFile, errFile,
 			)
 			if i == 0 {
 				cmd = fmt.Sprintf(
 					`cd %s; %s %s %s %s| %s >>%s 2>%s`,
-					r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, r.splitterCli(),
+					r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, r.splitterCli(binlogFilePath),
 					r.mysqlCli, outFile, errFile,
 				)
 			}
