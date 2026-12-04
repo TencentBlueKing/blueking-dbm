@@ -15,7 +15,8 @@ from rest_framework.response import Response
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.db_services.mysql.dts.handlers import MySQLDtsMigrateHandler
-from backend.db_services.mysql.dts.serializers import ResetDtsTaskSerializer
+from backend.db_services.mysql.dts.schema_sql import build_hetero_schema_sql
+from backend.db_services.mysql.dts.serializers import HeteroSchemaSqlSerializer, ResetDtsTaskSerializer
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 
 SWAGGER_TAG = "db_services/mysql/dts"
@@ -38,3 +39,18 @@ class MySQLDtsMigrateViewSet(viewsets.SystemViewSet):
             dts_cluster_id=data["dts_cluster_id"],
         )
         return Response(result)
+
+    @common_swagger_auto_schema(
+        operation_summary=_("导出异构迁移表结构（异步，返回流程 root_id）"),
+        request_body=HeteroSchemaSqlSerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    @action(methods=["POST"], detail=False, serializer_class=HeteroSchemaSqlSerializer)
+    def schema_sql(self, request, bk_biz_id, *args, **kwargs):
+        """
+        按库表范围触发表结构导出流程，返回 root_id 供轮询流程状态。
+        SQL 产物上传 bkrepo 固定目录，可供页面编辑后写回迁移单据。
+        """
+        data = self.params_validate(HeteroSchemaSqlSerializer)
+        created_by = data.get("created_by") or request.user.username
+        return Response(build_hetero_schema_sql(bk_biz_id, data, created_by=created_by))
