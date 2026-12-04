@@ -43,10 +43,6 @@ from backend.utils.string import base64_encode
 logger = logging.getLogger("celery")
 
 
-def _get_nginx_conf_file_name(extension: ClusterExtension):
-    return f"{extension.bk_biz_id}_{extension.db_type}_{extension.cluster_name}_nginx.conf"
-
-
 def fill_cluster_service_nginx_conf():
     """填充集群额外服务的配置信息"""
 
@@ -166,7 +162,7 @@ def clean_deleted_cluster_service_nginx_conf():
         delete_cmds = []
         extension_ids = []
         for extension in extensions:
-            conf_path = f"{NGINX_PUSH_TARGET_PATH.rstrip('/')}/{_get_nginx_conf_file_name(extension)}"
+            conf_path = f"{NGINX_PUSH_TARGET_PATH.rstrip('/')}/{nginxconf_tpl.get_nginx_conf_file_name(extension)}"
             delete_cmds.append(f"rm -f -- {shlex.quote(conf_path)}")
             extension_ids.append(extension.id)
 
@@ -235,7 +231,7 @@ def inspect_cluster_service_nginx_conf():
 
         check_cmds = []
         for extension in extensions:
-            conf_path = f"{NGINX_PUSH_TARGET_PATH.rstrip('/')}/{_get_nginx_conf_file_name(extension)}"
+            conf_path = f"{NGINX_PUSH_TARGET_PATH.rstrip('/')}/{nginxconf_tpl.get_nginx_conf_file_name(extension)}"
             check_cmds.append(f"test -f {shlex.quote(conf_path)} || echo MISSING_CLUSTER_EXTENSION_ID={extension.id}")
 
         for nginx_extension in nginx_extensions:
