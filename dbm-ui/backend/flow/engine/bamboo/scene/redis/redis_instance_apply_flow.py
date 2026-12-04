@@ -28,6 +28,7 @@ from backend.flow.consts import DEPENDENCIES_PLUGINS, ClusterStatus, DnsOpType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
+from backend.flow.plugins.components.collections.common.bind_cluster_tags import BindClusterTagsComponent
 from backend.flow.plugins.components.collections.common.download_backup_client import DownloadBackupClientComponent
 from backend.flow.plugins.components.collections.common.install_nodeman_plugin import (
     InstallNodemanPluginServiceComponent,
@@ -431,6 +432,27 @@ class RedisInstanceApplyFlow(object):
                     },
                 )
             sub_pipeline.add_parallel_acts(acts_list=acts_list)
+
+            # 绑定集群标签（独立节点，复用 add_cluster_tag_keys；主从单据的 tags 在 infos 子项里）
+            acts_list = []
+            for rule in info["ip_install_dict"][master_ip]:
+                tags = rule.get("tags") or self.data.get("tags")
+                if not tags:
+                    continue
+                act_kwargs.cluster = {
+                    "bk_biz_id": int(self.data["bk_biz_id"]),
+                    "immute_domain": rule["domain_name"],
+                    "tags": tags,
+                }
+                acts_list.append(
+                    {
+                        "act_name": _("{}-绑定集群标签").format(rule["domain_name"]),
+                        "act_component_code": BindClusterTagsComponent.code,
+                        "kwargs": asdict(act_kwargs),
+                    },
+                )
+            if acts_list:
+                sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
             # 写config，需要在写集群元数据后面
             acts_list = []
