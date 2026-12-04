@@ -158,7 +158,11 @@
         })
           .then(({ ticket_ids: ticketIds }) => {
             window.changeConfirm = false;
-            ticketMessage(ticketIds);
+            const hostCount = hostSelectList.value.length;
+            ticketMessage(ticketIds, {
+              messageText: t('已提交 {n} 台主机，正在导入', { n: hostCount }),
+            });
+            hostSelectList.value = [];
             handleCancel();
             emits('change');
           })
