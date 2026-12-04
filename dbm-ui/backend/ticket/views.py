@@ -33,6 +33,7 @@ from backend.bk_web.swagger import (
     common_swagger_auto_schema,
 )
 from backend.configuration.constants import DBType
+from backend.configuration.models import FunctionController
 from backend.db_meta.models import Cluster
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.iam_app.dataclass import ResourceEnum
@@ -565,9 +566,20 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     def ticket_group_types(self, request, *args, **kwargs):
         is_apply = self.params_validate(self.get_serializer_class())["is_apply"]
 
+        # 社区版以 FunctionController 的 community 开关为准，环境变量只是初始化默认值，admin 中可修改
+        try:
+            is_community = FunctionController.objects.filter(name="community", is_enabled=True).exists()
+        except Exception as err:
+            logger.warning("query FunctionController(name=community) failed: {}".format(err))
+            is_community = False
+
         grouped_tickets = defaultdict(list)
 
         for ticket_type in TicketType.get_values():
+            # 社区版仅开放 mysql/redis/kafka/es，并屏蔽 CLB、DTS 等功能单据
+            if is_community and not TicketType.is_community_supported(ticket_type):
+                continue
+
             db_type = TicketType.get_db_type_by_ticket(ticket_type)
 
             # 找不到该DB类型，设为common

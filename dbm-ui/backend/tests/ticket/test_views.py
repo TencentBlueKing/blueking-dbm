@@ -18,6 +18,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
 from backend.configuration.constants import PLAT_BIZ_ID, DBType
+from backend.configuration.models import FunctionController
 from backend.tests.mock_data.iam_app.permission import PermissionMock
 from backend.ticket.constants import FlowType, FlowTypeConfig, TicketStatus, TicketType
 from backend.ticket.models import ClusterOperateRecord, Flow, Ticket, TicketFlowsConfig
@@ -202,6 +203,43 @@ class TestTicketViewSet:
         assert "children" in data[0]
         assert "label" in data[0]
         assert "value" in data[0]
+
+    def test_ticket_group_types_in_community(self):
+        """环境变量为 False 时，admin 打开 community 开关仍只开放 mysql/redis/kafka/es"""
+        url = "/apis/tickets/ticket_group_types/"
+        FunctionController.objects.update_or_create(name="community", defaults={"is_enabled": True})
+        with patch("backend.env.IS_COMMUNITY_ENABLE", False):
+            response = client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()["data"]
+        assert data
+        assert {group["value"] for group in data} <= {
+            DBType.MySQL.value,
+            DBType.Redis.value,
+            DBType.Kafka.value,
+            DBType.Es.value,
+        }
+        ticket_types = [child["value"] for group in data for child in group["children"]]
+        assert TicketType.MYSQL_HA_APPLY.value in ticket_types
+        assert TicketType.MYSQL_ADD_CLB.value not in ticket_types
+        assert TicketType.MYSQL_DTS_CLUSTER_APPLY.value not in ticket_types
+        assert TicketType.REDIS_PLUGIN_CREATE_CLB.value not in ticket_types
+        assert TicketType.ES_CREATE_CLB.value not in ticket_types
+        assert TicketType.CLOUD_SERVICE_APPLY.value not in ticket_types
+
+    def test_ticket_group_types_outside_community(self):
+        """community 开关关闭时保持原有单据分组，不做裁剪"""
+        url = "/apis/tickets/ticket_group_types/"
+        FunctionController.objects.update_or_create(name="community", defaults={"is_enabled": False})
+        response = client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()["data"]
+        ticket_types = [child["value"] for group in data for child in group["children"]]
+        assert TicketType.MYSQL_ADD_CLB.value in ticket_types
+        assert TicketType.MYSQL_DTS_CLUSTER_APPLY.value in ticket_types
+        assert TicketType.CLOUD_SERVICE_APPLY.value in ticket_types
 
     def test_list_ticket_status(self, test_multiple_tickets):
         """测试查询单据状态"""
