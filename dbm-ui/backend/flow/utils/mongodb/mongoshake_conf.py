@@ -386,6 +386,9 @@ def build_collector_conf(
         "checkpoint.storage.collection = ckpt_{}".format(collector_id),
         "checkpoint.start_position = 1970-01-01T00:00:00Z",
         "full_sync.collection_exist_drop = false",
+        # 全量阶段崩溃后没有 durable ckpt 可续跑，节点重试会从头重跑全量：
+        # 目标已预检为空、源端权威，重复 _id 转更新，避免 dup key 卡死重试。
+        "full_sync.executor.insert_on_dup_update = true",
         "full_sync.executor.filter.orphan_document = {}".format(str(bool(filter_orphan_document)).lower()),
         "full_sync.do_not_shard_destination = {}".format(str(bool(do_not_shard_destination)).lower()),
         "incr_sync.mongo_fetch_method = oplog",

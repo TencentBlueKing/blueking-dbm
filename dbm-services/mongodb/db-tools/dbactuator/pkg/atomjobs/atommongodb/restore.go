@@ -129,6 +129,9 @@ func (s *restoreJob) doLogicalRestore() error {
 	log := s.runtime.Logger
 	helper := logical.NewMongoRestoreHelper(s.MongoInst, s.MongoRestoreBin, s.param.AdminUsername,
 		s.param.AdminPassword, "admin", s.OsUser)
+	// SkipExistCheck 的调用方（数据迁移）已在流程层校验目标为空，且要把多个 shard 包
+	// 追加导入同一集合；重复 _id（含分片孤儿文档、节点重试重放）跳过而不是中止。
+	helper.ContinueOnDupKey = s.param.Args.SkipExistCheck
 
 	srcFilePath, err := s.resolveSrcFile()
 	if err != nil {
@@ -171,7 +174,7 @@ func (s *restoreJob) doLogicalRestore() error {
 
 	// 2. 执行恢复，并将恢复日志写入到文件中.
 	restoreLog, err := helper.Restore(dstDirWithDump, dstDir, s.param.Args.Oplog)
-	if err != nil {
+	if err != nil && !s.param.Args.SkipExistCheck {
 		lines, err2 := util.GetLastLine(restoreLog, 5)
 		if err2 != nil || len(lines) == 0 {
 			log.Error("restore failed. get restore log failed, err: %v", err2)
@@ -183,6 +186,10 @@ func (s *restoreJob) doLogicalRestore() error {
 		}
 		return errors.Wrap(err, "RestoreFailed")
 	}
+	if err != nil {
+		// 追加模式下 mongorestore 可能因文档失败返回非零，交给下面的日志判定区分真假失败。
+		log.Error("restore returned %v in append mode, checking restore log", err)
+	}
 
 	restoreSucc, restoreFailed, restoreErr := logical.CheckRestoreLog(restoreLog)
 	log.Info("CheckRestoreLog: succ: %d, failed: %d, err: %v", restoreSucc, restoreFailed, restoreErr)
@@ -190,6 +197,18 @@ func (s *restoreJob) doLogicalRestore() error {
 		log.Error("checkRestoreLog error: %s", restoreErr)
 		return restoreErr
 	} else if restoreFailed > 0 {
+		if s.param.Args.SkipExistCheck {
+			dupCount, dupErr := logical.CountDuplicateKeyErrors(restoreLog)
+			if dupErr == nil && dupCount >= restoreFailed {
+				log.Info(
+					"%d document restore succ, %d duplicate-key documents skipped in append mode",
+					restoreSucc, restoreFailed,
+				)
+				restoreFailed = 0
+			}
+		}
+	}
+	if restoreFailed > 0 {
 		log.Error("%d document restore succ, %d document restore failed", restoreSucc, restoreFailed)
 		return errors.Errorf("%d document restore succ, %d document restore failed", restoreSucc, restoreFailed)
 	}

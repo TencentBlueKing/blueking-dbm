@@ -154,6 +154,98 @@ func validateMongoShakeWorkDir(workDir string) error {
 	return nil
 }
 
+// listeningSocketInodes 返回正在监听 port 的 socket inode 集合（读 /proc/net/tcp*）。
+func listeningSocketInodes(port int) map[string]bool {
+	inodes := map[string]bool{}
+	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 10 || fields[3] != "0A" { // 0A = LISTEN
+				continue
+			}
+			local := fields[1]
+			idx := strings.LastIndex(local, ":")
+			if idx < 0 {
+				continue
+			}
+			got, err := strconv.ParseInt(local[idx+1:], 16, 32)
+			if err != nil || int(got) != port {
+				continue
+			}
+			inodes[fields[9]] = true
+		}
+	}
+	return inodes
+}
+
+func pidSocketInodes(pid int) map[string]bool {
+	inodes := map[string]bool{}
+	entries, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err != nil {
+		return inodes
+	}
+	for _, entry := range entries {
+		target, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, entry.Name()))
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(target, "socket:[") && strings.HasSuffix(target, "]") {
+			inodes[target[len("socket:["):len(target)-1]] = true
+		}
+	}
+	return inodes
+}
+
+// portOwnedByPid 判断 port 是否已被监听、且监听者是否为 pid。
+// HTTP 端口只按 crc32 推算（mongoshake_conf.collector_http_ports），可能与别的 collector
+// 或进程撞车；撞车时读写别人的 /repl、ExitPoint 会停错进程，必须先验身份再信任 HTTP。
+func portOwnedByPid(port, pid int) (listening bool, owned bool) {
+	listeners := listeningSocketInodes(port)
+	if len(listeners) == 0 {
+		return false, false
+	}
+	ownedInodes := pidSocketInodes(pid)
+	for inode := range listeners {
+		if ownedInodes[inode] {
+			return true, true
+		}
+	}
+	return true, false
+}
+
+func (s *mongoshakeCollectorJob) checkHTTPPortsFree() error {
+	for _, port := range []int{s.param.FullHTTPPort, s.param.IncrHTTPPort} {
+		if port <= 0 {
+			continue
+		}
+		if listening, _ := portOwnedByPid(port, os.Getpid()); listening {
+			return errors.Errorf(
+				"mongoshake http port %d already in use by another process; refuse to start (port collision)", port,
+			)
+		}
+	}
+	return nil
+}
+
+// verifyCollectorHTTPPort 端口已被监听却不属于本 collector 时，拒绝再信任其 HTTP 接口。
+// 尚未监听（启动/全量阶段未就绪）时不报错，沿用原有轮询等待。
+func verifyCollectorHTTPPort(port, pid int) error {
+	if port <= 0 {
+		return nil
+	}
+	if listening, owned := portOwnedByPid(port, pid); listening && !owned {
+		return errors.Errorf(
+			"mongoshake http port %d is listened by another process, not collector pid=%d; refuse to trust it",
+			port, pid,
+		)
+	}
+	return nil
+}
+
 func (s *mongoshakeCollectorJob) start() error {
 	work := s.param.WorkDir
 	if alive, pid := collectorPidAlive(work); alive {
@@ -162,6 +254,9 @@ func (s *mongoshakeCollectorJob) start() error {
 			return nil
 		}
 		return errors.Errorf("collector already running pid=%d", pid)
+	}
+	if err := s.checkHTTPPortsFree(); err != nil {
+		return err
 	}
 	confText, err := s.confText()
 	if err != nil {
@@ -453,6 +548,12 @@ func (s *mongoshakeCollectorJob) waitCaughtUp(stopWhenCaught bool) error {
 				return errors.Errorf("collector exited before catch-up after %d auto-restarts", restarts)
 			}
 			return errors.New("collector exited before catch-up")
+		}
+		// 端口身份校验：监听者不是本 collector 时，/repl、ExitPoint 都可能是别人的，必须停。
+		for _, port := range []int{s.param.FullHTTPPort, s.param.IncrHTTPPort} {
+			if err := verifyCollectorHTTPPort(port, pid); err != nil {
+				return err
+			}
 		}
 		now := time.Now()
 		logNow := shouldLogProgress(lastProgress, now)
@@ -792,7 +893,7 @@ func postSentinelOptions(client *http.Client, port int, values map[string]interf
 func newestOplogTimestamp(source shakeSource) (primitive.Timestamp, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := connectShakeSource(ctx, source)
+	client, err := connectShakeSourcePrimary(ctx, source)
 	if err != nil {
 		return primitive.Timestamp{}, err
 	}
@@ -951,15 +1052,16 @@ func sourcePendingThrough(source shakeSource, since, through primitive.Timestamp
 func sourceHasPendingDML(source shakeSource, since primitive.Timestamp, through *primitive.Timestamp) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := connectShakeSource(ctx, source)
+	// 固定读 primary：下面的「最新位点」与「区间 DML」两次查询必须看到同一份 oplog，
+	// 读从库时第二次可能命中更滞后的节点，把未复制到的 DML 误报为不存在。
+	client, err := connectShakeSourcePrimary(ctx, source)
 	if err != nil {
 		return false, err
 	}
 	defer client.Disconnect(context.Background())
 	oplogColl := client.Database("local").Collection("oplog.rs")
 	if through != nil {
-		// secondaryPreferred 可能命中滞后从库：在同一连接上先确认该节点 oplog 已追到 through，
-		// 避免在滞后从库上查 (since, through] 误报无待同步 DML。
+		// 防御保留：若该节点 oplog 尚未追到 through，保守判为仍有积压。
 		var newest struct {
 			TS primitive.Timestamp `bson:"ts"`
 		}
@@ -1328,8 +1430,20 @@ func parseShakeSourceConf(text string) (shakeSourceConf, error) {
 }
 
 func connectShakeSource(ctx context.Context, source shakeSource) (*mongo.Client, error) {
+	return connectShakeSourceWithPref(ctx, source, readpref.SecondaryPreferred())
+}
+
+// connectShakeSourcePrimary 切停/追平的位点判定专用：固定读 primary。
+// secondaryPreferred 下两次查询可能命中不同从库，滞后从库会把未复制到的 DML 误判为不存在，
+// 切停时可能丢数据；primary 是单点，两次查询看到同一份 oplog。直连 backup 节点时
+// Single 拓扑只连该节点，read preference 不改变目标节点。
+func connectShakeSourcePrimary(ctx context.Context, source shakeSource) (*mongo.Client, error) {
+	return connectShakeSourceWithPref(ctx, source, readpref.Primary())
+}
+
+func connectShakeSourceWithPref(ctx context.Context, source shakeSource, pref *readpref.ReadPref) (*mongo.Client, error) {
 	opt := options.Client().ApplyURI(source.URI).
-		SetReadPreference(readpref.SecondaryPreferred()).
+		SetReadPreference(pref).
 		SetServerSelectionTimeout(15 * time.Second)
 	if source.Direct {
 		opt.SetDirect(true)
@@ -1687,7 +1801,11 @@ func untarGz(src, dst string) error {
 			return errors.Wrap(err, "tar next")
 		}
 		name := filepath.Clean(hdr.Name)
-		if name == "." || strings.HasPrefix(name, "..") || strings.Contains(name, "../") {
+		if name == "." {
+			// tar -C dir . 打出的包带 ./ 条目，跳过而不是拒绝整个包。
+			continue
+		}
+		if strings.HasPrefix(name, "..") || strings.Contains(name, "../") {
 			return errors.Errorf("illegal tar path %s", hdr.Name)
 		}
 		target := filepath.Join(dst, name)

@@ -152,9 +152,10 @@ class MongoDBDataMigrateFlow(MongoBaseFlow):
         source_is_sharded = src_cluster.is_sharded_cluster()
         restore_via_mongos = dst_cluster.is_sharded_cluster()
         mongos_node = dst_cluster.get_connect_node() if restore_via_mongos else None
-        # 多个源 shard 会把同一张分片表的不同数据先后导入，后面的包要追加到已有集合。
-        # RS→分片：目标上可能已有用户预建的空分片表，restore 需跳过 exist 检查。
-        skip_exist_check = source_is_sharded or restore_via_mongos
+        # 目标是否为空已由流程前面的检查保证，restore 一律走追加模式：
+        # 多个源 shard 会把同一张分片表的不同数据先后导入同一集合；
+        # 追加模式下重复 _id（分片孤儿文档、失败节点重试重放）跳过而非中止，节点可重试。
+        skip_exist_check = True
         migrate_sources = self.migrate_sources(row["source_mode"], src_cluster, dst_cluster, mongos_node)
 
         backup_files = {}

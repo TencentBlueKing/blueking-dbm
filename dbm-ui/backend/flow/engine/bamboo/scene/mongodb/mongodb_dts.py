@@ -472,7 +472,8 @@ class MongoDBDtsFlow(object):
             )
         ]
         # 默认不检查目标是否已 shardCollection；单据 require_target_sharded=true 时才强制。
-        if dst.is_sharded_cluster() and row.get("require_target_sharded"):
+        # pre_shard_target 时流程稍后会自己预分片，此处检查必然失败，跳过。
+        if dst.is_sharded_cluster() and row.get("require_target_sharded") and not pre_shard_target:
             precheck_acts.append(
                 ExecShellScript.act(
                     act_name=_("MG-DtsCheckTargetSharded"),
@@ -813,7 +814,21 @@ class MongoDBDtsFlow(object):
         dst = MongoRepository.fetch_one_cluster(id=row["target_cluster_id"])
         if not src or not dst:
             raise Exception("source or target cluster not found")
+        MongoBaseFlow.check_cluster_valid(src, self.data)
+        MongoBaseFlow.check_cluster_valid(dst, self.data)
         failed_root_id = self.resolve_failed_dts_root_id(self.data)
+        # 清理的源/目标集群必须与失败单据登记的一致，防止借清理单据对其它集群删账号/ckpt。
+        failed_tree = FlowTree.objects.filter(root_id=failed_root_id).first()
+        if failed_tree and failed_tree.uid:
+            from backend.ticket.models import Ticket
+
+            failed_ticket = Ticket.objects.filter(id=int(failed_tree.uid)).first()
+            failed_row = ((failed_ticket.details or {}).get("infos") or [None])[0] if failed_ticket else None
+            if failed_row:
+                if int(failed_row.get("source_cluster_id") or 0) != int(row["source_cluster_id"]) or int(
+                    failed_row.get("target_cluster_id") or 0
+                ) != int(row["target_cluster_id"]):
+                    raise Exception("cleanup clusters do not match the failed DTS ticket")
         ident = self.dts_task_identity(failed_root_id)
         work_dir = ident["work_dir"]
         src_user = ident["src_user"]

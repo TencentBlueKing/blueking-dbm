@@ -691,6 +691,73 @@ func TestAutoResumeFromDurableCheckpointAfterSIGKILL(t *testing.T) {
 	}
 }
 
+func TestPortOwnedByPid(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	port := mustPort(t, server.URL)
+
+	listening, owned := portOwnedByPid(port, os.Getpid())
+	if !listening || !owned {
+		t.Fatalf("own test server should be listening and owned: listening=%t owned=%t", listening, owned)
+	}
+	if err := verifyCollectorHTTPPort(port, os.Getpid()); err != nil {
+		t.Fatalf("own port must pass verify: %v", err)
+	}
+	// 监听者不是该 pid 时必须拒绝信任其 HTTP 接口。
+	if err := verifyCollectorHTTPPort(port, 1); err == nil {
+		t.Fatal("foreign-owned port must fail verify")
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedPort := mustPort(t, closed.URL)
+	closed.Close()
+	if listening, _ := portOwnedByPid(closedPort, os.Getpid()); listening {
+		t.Fatal("closed port must not be listening")
+	}
+	if err := verifyCollectorHTTPPort(closedPort, 1); err != nil {
+		t.Fatalf("not-yet-listening port must not fail verify: %v", err)
+	}
+	job := &mongoshakeCollectorJob{param: &mongoshakeCollectorParam{FullHTTPPort: port}}
+	if err := job.checkHTTPPortsFree(); err == nil {
+		t.Fatal("start must refuse an already-listening http port")
+	}
+}
+
+func TestUntarGzSkipsDotEntry(t *testing.T) {
+	pkg := filepath.Join(t.TempDir(), "mongo-dts.tar.gz")
+	file, err := os.Create(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(file)
+	tw := tar.NewWriter(gz)
+	if err = tw.WriteHeader(&tar.Header{Name: "./", Typeflag: tar.TypeDir, Mode: 0755}); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("#!/bin/sh\nexec sleep 300\n")
+	if err = tw.WriteHeader(&tar.Header{Name: "./mongo-dts/collector.linux", Mode: 0755, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tw.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err = tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dst := t.TempDir()
+	if err := untarGz(pkg, dst); err != nil {
+		t.Fatalf("tar with ./ entry should unpack: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "mongo-dts", "collector.linux")); err != nil {
+		t.Fatalf("collector.linux missing after unpack: %v", err)
+	}
+}
+
 func writeFakeCollectorTar(t *testing.T, pkg string) {
 	t.Helper()
 	file, err := os.Create(pkg)

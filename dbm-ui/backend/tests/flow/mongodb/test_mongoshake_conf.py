@@ -54,6 +54,7 @@ def test_sharded_source_reads_backups_and_checkpoint_on_target():
     assert "incr_sync.executor.upsert = true" in conf
     assert "incr_sync.executor.insert_on_dup_update = true" in conf
     assert "full_sync.collection_exist_drop = false" in conf
+    assert "full_sync.executor.insert_on_dup_update = true" in conf
     assert "full_sync.executor.filter.orphan_document = true" in conf
     assert "full_sync.do_not_shard_destination = false" in conf
     assert "filter.ddl_enable = false" in conf
