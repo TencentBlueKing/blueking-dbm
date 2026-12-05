@@ -137,7 +137,7 @@ def plan_flow_config_update(config, update_configs, builder):
     # 单据预设允许调整适用的超时时间，但不允许提交审批和人工确认开关。
     switches = {"need_itsm", "need_manual_confirm"} & update_configs.keys()
     for field in sorted(switches):
-        if getattr(builder, f"editable_{field}") is False:
+        if getattr(builder, f"editable_{field}") is not True:
             error(field, "preset", _("单据预设：不允许修改审批或人工确认配置"))
 
     # 能力判断与是否启用分开：免审批/免确认属于当前不生效，而非不支持该节点。
