@@ -31,6 +31,24 @@ class PresetFlowBuilder(ConfigFlowBuilder):
     editable_need_manual_confirm = False
 
 
+@pytest.mark.parametrize("editable", [False, None, True])
+def test_business_itsm_edit_requires_explicit_support(editable):
+    queryset = MagicMock()
+    queryset.values_list.return_value = [(1, "MYSQL_FORCE_IMPORT_SQLFILE")]
+    builder = SimpleNamespace(editable_need_itsm=editable)
+    with patch("backend.ticket.handler.BuilderFactory.get_builder_cls", return_value=builder):
+        result = TicketHandler._get_itsm_uneditable_configs(queryset)
+    assert result == ([] if editable is True else [(1, "MYSQL_FORCE_IMPORT_SQLFILE")])
+
+
+def test_conditional_approval_switch_cannot_be_updated():
+    class ConditionalFlowBuilder(ConfigFlowBuilder):
+        editable_need_itsm = None
+
+    _, errors = plan_flow_config_update(make_config(), {"need_itsm": False}, ConditionalFlowBuilder)
+    assert any(error["field"] == "need_itsm" and error["code"] == "preset" for error in errors)
+
+
 def test_system_termination_records_pause_timeout_in_hours():
     flow = SimpleNamespace(flow_type=FlowType.PAUSE, context={}, save=MagicMock())
     ticket = SimpleNamespace(ticket_type="MYSQL_SINGLE_APPLY", save=MagicMock())

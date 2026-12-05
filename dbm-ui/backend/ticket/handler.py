@@ -500,7 +500,7 @@ class TicketHandler:
         return [
             (config_id, ticket_type)
             for config_id, ticket_type in configs_qs.values_list("id", "ticket_type")
-            if BuilderFactory.get_builder_cls(ticket_type).editable_need_itsm is False
+            if BuilderFactory.get_builder_cls(ticket_type).editable_need_itsm is not True
         ]
 
     @classmethod

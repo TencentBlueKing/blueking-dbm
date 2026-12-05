@@ -38,8 +38,28 @@ from backend.ticket.builders.mysql.dts.mysql_dts_tickets import (
 )
 from backend.ticket.constants import EXCLUSIVE_TICKET_EXCEL_PATH, TicketFlowStatus, TicketStatus, TicketType
 from backend.ticket.exceptions import TicketParamsVerifyException
+from backend.ticket.flow_config import FlowNodeDescription
 from backend.ticket.serializers import TicketDetailsSerializer
 from backend.utils.excel import ExcelHandler
+
+
+class DtsMigrateFlowDescriptionTest(SimpleTestCase):
+    def test_precheck_description_is_a_flow_node(self):
+        for builder, has_precheck in (
+            (MysqlToMysqlMigrateFlowBuilder, True),
+            (MysqlHaToClusterMigrateFlowBuilder, False),
+            (MysqlRenameMigrateFlowBuilder, True),
+        ):
+            for need_itsm in (False, True):
+                with self.subTest(builder=builder.__name__, need_itsm=need_itsm):
+                    config = {builder.ticket_type: {"need_itsm": need_itsm, "need_manual_confirm": False}}
+                    nodes = builder.describe_ticket_flows(config)
+                    self.assertTrue(all(isinstance(node, FlowNodeDescription) for node in nodes))
+                    labels = [str(node.label) for node in nodes]
+                    if has_precheck:
+                        self.assertEqual(labels[int(need_itsm)], "MySQL DTS 迁移预检查")
+                    else:
+                        self.assertNotIn("MySQL DTS 迁移预检查", labels)
 
 
 def _minimal_deploy(**overrides):
