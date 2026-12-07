@@ -3,6 +3,7 @@ package logical
 import (
 	"bufio"
 	"dbm-services/common/go-pubpkg/mycmd"
+	dbmonconsts "dbm-services/mongodb/db-tools/dbmon/pkg/consts"
 	"dbm-services/mongodb/db-tools/mongo-toolkit-go/pkg/mymongo"
 	"dbm-services/mongodb/db-tools/mongo-toolkit-go/toolkit/pitr"
 	"fmt"
@@ -58,7 +59,7 @@ func Restore(option *RestoreOption) {
 			log.Errorf("GetDbCollectionWithFilter failed %v", err)
 			return
 		}
-		if len(dbColList) >= 0 {
+		if len(dbColList) > 0 {
 			for _, row := range dbColList {
 				log.Errorf("some db or col already exists, db:%s col:%+v", row.Db, row.Col)
 			}
@@ -124,6 +125,10 @@ type MongoRestoreHelper struct {
 	Pass      string
 	AuthDb    string
 	OsUser    string // 程序是以root跑的，会su到osUser去执行命令。能否直接用osUser执行？
+	// ContinueOnDupKey 追加导入模式：不带 --stopOnError，重复 _id 跳过而不是中止。
+	// 多个 shard 包串行导入同一集合（含孤儿文档同 _id）、或失败节点重试重放已导入文档时用。
+	// 是否容忍由调用方结合 CheckRestoreLog 与 CountDuplicateKeyErrors 判定。
+	ContinueOnDupKey bool
 }
 
 // NewMongoRestoreHelper new
@@ -147,8 +152,10 @@ func (m MongoRestoreHelper) Restore(dstDir string, logDir string, oplog bool) (r
 		AppendPassword(m.Pass).
 		Append("--host", m.MongoHost.Host, "--port", m.MongoHost.Port,
 			fmt.Sprintf("--authenticationDatabase=%s", m.AuthDb),
-			"--stopOnError",
 			"--dir", dstDir)
+	if !m.ContinueOnDupKey {
+		restoreCmd.Append("--stopOnError")
+	}
 	if oplog {
 		restoreCmd.Append("--oplogReplay")
 	}
@@ -252,6 +259,28 @@ func CheckRestoreLog(logFile string) (restoreSucc, restoreFail int, err error) {
 	return
 }
 
+// CountDuplicateKeyErrors 统计 mongorestore 日志中的重复键失败行数（E11000）。
+// 追加导入模式下，失败总数不超过该计数时可视为已去重跳过，而不是真失败。
+func CountDuplicateKeyErrors(logFile string) (int, error) {
+	file, err := os.Open(logFile)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	count := 0
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, "E11000") || strings.Contains(line, "duplicate key") {
+			count++
+		}
+	}
+	if err = scanner.Err(); err != nil {
+		return count, errors.Wrap(err, "read restore log failed")
+	}
+	return count, nil
+}
+
 // UntarFile untar file to current dir
 func UntarFile(resultFile string) (dstDir string, err error) {
 	resultFilePath, err := filepath.Abs(resultFile)
@@ -274,6 +303,14 @@ func UntarFile(resultFile string) (dstDir string, err error) {
 		untarCmd.Append("tar", "zxf", resultFile, "-C", tmpPath)
 		resultFileNoSuffix = strings.TrimSuffix(resultFileBase, ".tgz")
 		resultFileNoSuffix = strings.TrimSuffix(resultFileBase, ".tar.gz")
+	} else if strings.HasSuffix(resultFile, ".tar.zstd") {
+		zstdBin, zerr := dbmonconsts.FindBinPath("zstd", dbmonconsts.GetDbTool("mongotools"))
+		if zerr != nil {
+			err = errors.Wrap(zerr, "zstd bin")
+			return
+		}
+		untarCmd.Append("tar", "-I", zstdBin, "-xf", resultFile, "-C", tmpPath)
+		resultFileNoSuffix = strings.TrimSuffix(resultFileBase, ".tar.zstd")
 	} else if strings.HasSuffix(resultFile, ".tar") {
 		untarCmd.Append("tar", "xf", resultFile, "-C", tmpPath)
 		resultFileNoSuffix = strings.TrimSuffix(resultFileBase, ".tar")
