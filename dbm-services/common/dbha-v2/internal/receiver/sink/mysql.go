@@ -59,6 +59,10 @@ type mysql struct {
 	chunkMaxBytes     int
 	writeRetryTimeout time.Duration
 	closed            atomic.Bool
+	// omitData is the parsed set of db types whose data column is written as NULL.
+	// Nil and an empty map both keep every type's data. The config default of mysql
+	// is applied only by parseOmitDataDbTypes when the config pointer is nil.
+	omitData map[haprobe.DbType]struct{}
 	// recordDuration replaces the batch-duration histogram in tests.
 	recordDuration func(topic string, ms float64)
 	// nowFn replaces the clock used for write-delay samples. Nil means time.Now.
@@ -77,6 +81,16 @@ func newMySql(cfg config.SinkConfig) (*mysql, error) {
 	}
 	logger.Info("mysql sink binlog mode, binlog_mode: %s", mode)
 
+	omitData, err := parseOmitDataDbTypes(cfg.OmitDataDbTypes)
+	if err != nil {
+		return nil, wrapSinkConfigError(err)
+	}
+	if len(omitData) == 0 {
+		logger.Info("mysql sink omit data disabled")
+	} else {
+		logger.Info("mysql sink omit data, db_types: %s", formatOmitDataTypes(omitData))
+	}
+
 	epoints, err := hanet.NewEndpoints(cfg.Endpoints)
 	if err != nil {
 		return nil, err
@@ -92,6 +106,7 @@ func newMySql(cfg config.SinkConfig) (*mysql, error) {
 		batchChunkSize:    resolvePositiveInt(cfg.BatchChunkSize, defaultBatchChunkSize),
 		chunkMaxBytes:     resolvePositiveInt(cfg.ChunkMaxBytes, defaultChunkMaxBytes),
 		writeRetryTimeout: resolvePositiveDuration(cfg.WriteRetryTimeout, defaultWriteRetryTimeout),
+		omitData:          omitData,
 	}
 
 	sessionVars := binlogSessionVariables(mode)
@@ -227,7 +242,7 @@ func (s *mysql) saveOne(msg *Message) (error, WriteStats) {
 
 	logger.Debug("outputter(mysql) save msg: %s, raw: %s", msg.Data, dbStatus.RawValue)
 
-	data := hamodel.NewDbhaData(dbStatus)
+	data := s.newStatusRow(dbStatus)
 	if !data.HarvestType.IsKnown() {
 		stats.AddDrop(string(data.DbTypeName), ReasonUnknownType, 1)
 		return gerrors.Newf(gerrors.InvalidParameter,

@@ -79,3 +79,67 @@ func TestSinkConfigParsesBinlogMode(t *testing.T) {
 		})
 	}
 }
+
+func TestSinkConfigParsesOmitDataDbTypes(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		yaml    string
+		wantNil bool
+		want    []string
+	}{
+		{name: "missing", yaml: "", wantNil: true},
+		{name: "empty", yaml: "      omitDataDbTypes: []\n", want: []string{}},
+		{name: "mysql", yaml: "      omitDataDbTypes: [mysql]\n", want: []string{"mysql"}},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "receiver.yaml")
+			content := []byte("" +
+				"name: receiver\n" +
+				"service:\n" +
+				"  sink:\n" +
+				"    - name: mysql\n" +
+				"      enable: true\n" +
+				tc.yaml)
+			if err := os.WriteFile(path, content, 0o644); err != nil {
+				t.Fatalf("write config: %s", err)
+			}
+
+			v := viper.New()
+			v.SetConfigFile(path)
+			if err := v.ReadInConfig(); err != nil {
+				t.Fatalf("read config: %s", err)
+			}
+			var cfg config.Configuration
+			if err := v.Unmarshal(&cfg); err != nil {
+				t.Fatalf("unmarshal: %s", err)
+			}
+			if len(cfg.Service.Sinks) != 1 {
+				t.Fatalf("expected 1 sink, got %d", len(cfg.Service.Sinks))
+			}
+			got := cfg.Service.Sinks[0].OmitDataDbTypes
+			if tc.wantNil {
+				if got != nil {
+					t.Fatalf("omitDataDbTypes: got %#v, want nil", *got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("omitDataDbTypes is nil, want a slice")
+			}
+			if len(*got) != len(tc.want) {
+				t.Fatalf("omitDataDbTypes: got %#v, want %#v", *got, tc.want)
+			}
+			for i := range tc.want {
+				if (*got)[i] != tc.want[i] {
+					t.Fatalf("omitDataDbTypes: got %#v, want %#v", *got, tc.want)
+				}
+			}
+		})
+	}
+}

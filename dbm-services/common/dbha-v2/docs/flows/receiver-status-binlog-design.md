@@ -101,6 +101,18 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 
 > 色例：`#2563eb` 蓝实线是主路径。`#dc2626` 红实线是配置或预检不通过，启动失败。`#64748b` 灰虚线是普通建连或查询错误，告警后跳过。错误 1146、1142、1044、1049 也用灰虚线，记 Warn 后放行。
 
+### 2.4 不写入 data 列
+
+`service.sink[].omitDataDbTypes` 决定哪些库类型的 `t_dbha_status.data` 写成 SQL `NULL`。没有这个键时按 `mysql` 处理。写成 `[]` 时，所有类型都照常写入 `data`。
+
+analysis 扫描时，`ExtractDbStatusData` 只把 `data` 非 NULL 的行交给解析器。MySQL 解析器不根据 `data` 产生事件，所以默认不写 MySQL 的 `data` 不改变检测和切换。连接失败和 heartbeat 写入失败仍在 `event` 列。`global_status`、proxy、tdbctl 的查询失败只记在 `data` 里，不入库之后库里看不到这些失败原因。
+
+Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只接受白名单里的 `mysql`。填入 `redis` 或其他值时，receiver 启动失败。这样以后新类型注册了解析器，也不会被误配进这个列表。
+
+升级后，仍在上报的 MySQL 行会在下一次写入时把已有的 `data` 覆盖成 `NULL`。不再上报的行保留旧快照，直到过期清理删除。回退时把 `omitDataDbTypes` 写成 `[]` 并重启，下一次写入就会恢复 `data`。
+
+`mysql_write_bytes_total` 仍按原始消息长度累计，不是实际写入 MySQL 的字节数。
+
 ## 3. 正确性、安全性与兼容性保障
 
 ### 3.1 STATEMENT 格式正确性
@@ -147,6 +159,7 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 | --- | --- | --- |
 | `RECEIVER_SINK_MYSQL_BINLOG_MODE` | server rc | `statement`、`off`、`server`。缺省为 `statement` |
 | `binlogMode` | `service.sink` | 同上。手工编写时 `off` 写成 `"off"` |
+| `omitDataDbTypes` | `service.sink` | 缺省为 `mysql`，该类型的 `data` 写成 `NULL`。`[]` 表示全部写入。只接受 `mysql` |
 | `saveTimeout` | 同一个 sink | 预检连接的拨号与读写超时。非正数时用默认保存超时 |
 
 回退步骤：
@@ -172,6 +185,7 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 | 告警 1287 | 8.0.34 起 `binlog_format` 弃用提示 | `SET` 仍成功，不必为此改配置 |
 | 写入返回 1592 | 语句被判定为不能安全地按 `STATEMENT` 记录 | 看失败 SQL。状态 upsert 本身不应触发。计数进入 `mysql_write_errors_total` |
 | `mysql_write_errors_total` 或 `mysql_retry_total` 在运行中升高 | 新连接的 `SET` 或随后的写入失败 | 权限若被收回，等到连接超过 `ConnMaxLifetime` 后全部新连接都会失败 |
+| 文案含 `omitDataDbTypes` | 列表里有空值，或不在白名单里 | 只保留 `mysql`，或写成 `[]` 关闭 |
 
 ## 5. 否决的备选方案
 
@@ -187,6 +201,7 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 | 文件 | 职责 |
 | --- | --- |
 | [internal/receiver/sink/binlog_mode.go](../../internal/receiver/sink/binlog_mode.go) | 规范化模式，映射会话变量 |
+| [internal/receiver/sink/omit_data.go](../../internal/receiver/sink/omit_data.go) | 校验 `omitDataDbTypes`，按类型清空 `data` |
 | [internal/receiver/sink/mysql_preflight.go](../../internal/receiver/sink/mysql_preflight.go) | 端点预检与错误分流 |
 | [internal/receiver/sink/mysql.go](../../internal/receiver/sink/mysql.go) | 先预检再建池，建池失败时关闭已打开的池 |
 | [internal/receiver/sink/errors.go](../../internal/receiver/sink/errors.go) | `ErrSinkConfig` 与 `IsSinkConfigError` |
@@ -203,7 +218,9 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 - `TestPreflightSetErrors`、`TestPreflightIsolation`、`TestPreflightIsolationFallback`
 - `TestPreflightGroupReplication`、`TestPreflightUniqueIndexes`、`TestBuildMySQLOptionsBinlogModes`
 - `TestNewMySqlClosesOpenedPoolsWhenLaterEndpointFails`
-- `TestSinkConfigParsesBinlogMode`
+- `TestSinkConfigParsesBinlogMode`、`TestSinkConfigParsesOmitDataDbTypes`
+- `TestParseOmitDataDbTypes`、`TestNewMySqlRejectsOmitDataBeforeOpen`、`TestNewStatusRowOmitsConfiguredData`、`TestSaveBatchOmitsMySQLData`
+- `TestSaveOmitsMySQLDataStillWrites`、`TestOmitDataWhitelistParsersEmitNoEvent`
 - `TestCreateSinkersConfigErrorFails`、`TestCreateSinkersConfigErrorClosesExisting`、`TestCreateSinkersPlainErrorSkips`
 - `TestDbhaDataStatusHasNoUniqueIndexTags`、`TestPublishedStatusStepsHaveNoUniqueIndexes`
 - `scripts/test_render_configs_receiver_binlog_mode.py`
