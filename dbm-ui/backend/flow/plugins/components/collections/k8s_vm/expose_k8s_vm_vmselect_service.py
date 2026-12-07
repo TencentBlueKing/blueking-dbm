@@ -12,11 +12,17 @@ specific language governing permissions and limitations under the License.
 import logging.config
 from typing import List
 
+from django.db.transaction import atomic
+from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service, StaticIntervalGenerator
 
 import backend.flow.utils.k8s_db.vm.k8s_vm_context_dataclass as flow_context
 from backend.components import KubernetesApi
+from backend.configuration.constants import DBType
+from backend.db_meta.models import Cluster
+from backend.db_proxy.constants import ClusterServiceType
+from backend.db_proxy.models import ClusterExtension
 from backend.exceptions import ApiResultError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
@@ -74,6 +80,28 @@ class ExposeK8sVmVmselectServiceService(BaseService):
             data.outputs["last_error"] = str(e)
 
         if resp:
+            vip = (trans_data.clb_detail or {}).get("LoadBalancerVips")
+            if isinstance(vip, list):
+                vip = next((ip for ip in vip if ip), None)
+            if not vip:
+                self.log_error(_("CLB详情缺少LoadBalancerVips"))
+                self.finish_schedule()
+                return False
+            with atomic():
+                cluster = Cluster.objects.select_for_update().get(id=trans_data.cluster_id)
+                ClusterExtension.objects.update_or_create(
+                    bk_biz_id=cluster.bk_biz_id,
+                    db_type=DBType.K8sVictoriametrics,
+                    cluster_name=cluster.name,
+                    service_type=ClusterServiceType.VM_WEB_UI,
+                    is_deleted=False,
+                    defaults={
+                        "bk_cloud_id": global_data["bk_cloud_id"],
+                        "ip": vip,
+                        "port": str(VMSELECT_PORT),
+                        "is_flush": False,
+                    },
+                )
             self.finish_schedule()
             return True
 

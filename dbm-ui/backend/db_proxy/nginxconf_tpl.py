@@ -111,6 +111,23 @@ location ^~ {{service_path}}/ {
 }
 """
 
+k8s_victoriametrics_conf_tpl = """
+location = {{service_path}} {
+    absolute_redirect off;
+    return 302 {{service_path}}/select/0/vmui/$is_args$args;
+}
+
+location ^~ {{service_path}}/select/0/ {
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass {{service_url}}/select/0/;
+    proxy_read_timeout 120;
+}
+"""
+
 hdfs_conf_tpl = """
 location /{{bk_biz_id}}/{{db_type}}/{{cluster_name}}/{{service_type}} {
     rewrite /{{bk_biz_id}}/{{db_type}}/{{cluster_name}}/{{service_type}}/(.*) /$1 break;
