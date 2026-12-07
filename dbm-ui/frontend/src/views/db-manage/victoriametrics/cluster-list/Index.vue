@@ -47,6 +47,16 @@
           <template #default="{ data }: { data: VictoriametricsClusterModel }">
             <div
               v-if="data.isOnline"
+              v-db-console="'victoriametrics.clusterList.manage'">
+              <a
+                :href="data.access_url"
+                rel="noopener noreferrer"
+                target="_blank">
+                WebUI
+              </a>
+            </div>
+            <div
+              v-if="data.isOnline"
               v-db-console="'victoriametrics.clusterList.disable'">
               <OperationBtnStatusTips :data="data">
                 <AuthButton
