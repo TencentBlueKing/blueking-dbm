@@ -46,7 +46,7 @@
             <span class="hint-warning">{{ t('创建后不可改') }}</span>
           </template>
           <div class="module-name-row">
-            <BkInput
+            <DbInput
               v-model="formData.alias_name"
               class="module-name-input"
               :maxlength="63"
@@ -55,7 +55,7 @@
               @change="handleValidate" />
           </div>
         </FormItemWithHint>
-        <BkFormItem
+        <DbFormItem
           :label="t('字符集')"
           required>
           <DbSelect
@@ -79,7 +79,7 @@
               </DbTag>
             </DbOption>
           </DbSelect>
-        </BkFormItem>
+        </DbFormItem>
 
         <!-- 存储层：三级版本选型 + OS 约束（协议 §0：tendbcluster → remote，介质 mysql） -->
         <div class="layer-config-card">
@@ -90,6 +90,7 @@
             :db-type="DBTypes.MYSQL"
             default-distribution-name="TXSQL"
             pkg-type="mysql"
+            :source-version-id="sourceStorageVersionId"
             @before-series-change="handleBeforeStorageSeriesChange"
             @change="handleStorageChange" />
         </div>
@@ -102,6 +103,7 @@
             v-model="spiderVersion"
             :db-type="DBTypes.MYSQL"
             pkg-type="spider"
+            :source-version-id="sourceSpiderVersionId"
             @before-series-change="handleBeforeSpiderSeriesChange"
             @change="handleSpiderChange" />
         </div>
@@ -325,6 +327,9 @@
     versionId: '',
   });
 
+  // 源版本独立保存，切换目标版本时标签与排序仍指向源模块。
+  const sourceStorageVersionId = ref<number | ''>('');
+  const sourceSpiderVersionId = ref<number | ''>('');
   const storageEditorRef = ref<InstanceType<typeof VersionOsEditor>>();
   const spiderEditorRef = ref<InstanceType<typeof VersionOsEditor>>();
 
@@ -362,6 +367,8 @@
     async onSuccess(modules) {
       const sourceInfo = modules.find((item) => item.db_module_id === Number(route.query.moduleId))?.db_version_info;
       if (!sourceInfo) return;
+      sourceStorageVersionId.value = sourceInfo.remote?.db_version_id ?? '';
+      sourceSpiderVersionId.value = sourceInfo.spider?.db_version_id ?? '';
       const storageValue = await buildVersionOsValue(sourceInfo.remote, 'mysql');
       if (storageValue) {
         storageVersion.value = storageValue;
@@ -814,12 +821,13 @@
 
 <style lang="less" scoped>
   .clone-module-page {
+    --module-form-content-width: 800px;
+
     padding-bottom: 20px;
 
     :deep(.bk-form-item) {
-      max-width: 690px;
+      max-width: calc(160px + var(--module-form-content-width));
     }
-
   }
 
   // 模块信息白卡（DbCard）：内部承载存储层 / 接入层两个浅灰分组块
@@ -867,13 +875,15 @@
     align-items: center;
 
     .module-name-input {
-      width: 520px;
+      width: var(--module-form-content-width);
+      max-width: 100%;
       flex-shrink: 0;
     }
   }
 
   .charset-select {
-    width: 520px;
+    width: var(--module-form-content-width);
+    max-width: 100%;
   }
 
   .param-config-wrapper {
