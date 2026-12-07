@@ -54,6 +54,9 @@ _DEFAULT_PROBE_ADMIN_BK_CLOUD_ID = "0"
 _DEFAULT_ADMIN_PROBE_METADATA_CACHE_MAX_AGE = "10m"
 _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 
+# receiver MySQL sink session binlog mode. Empty or missing rc values become statement.
+_DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "statement"
+
 # analysis workflow.retention defaults. Values match DefaultRetentionConfig. An rc written
 # before the retention placeholders existed would otherwise fail rendering.
 _RETENTION_DEFAULTS = {
@@ -211,6 +214,22 @@ def apply_probe_reporter_local_socket_port_default(values: Dict[str, str]) -> No
     """
     if not values.get("PROBE_REPORTER_LOCAL_SOCKET_PORT", "").strip():
         values["PROBE_REPORTER_LOCAL_SOCKET_PORT"] = _DEFAULT_PROBE_REPORTER_LOCAL_SOCKET_PORT
+
+
+def apply_receiver_sink_mysql_binlog_mode_default(values: Dict[str, str]) -> None:
+    """Inject statement for RECEIVER_SINK_MYSQL_BINLOG_MODE when the rc omits it.
+
+    receiver_sink_mysql.yaml now references this placeholder. Existing server rc
+    files predate the key; without a default the placeholder would stay
+    unrendered and render_configs.py would treat it as an undefined placeholder
+    and exit 1, breaking upgrades. Injecting statement matches the receiver
+    runtime default and changes write binlog format on upgrade, so stderr warns.
+    """
+    if not values.get("RECEIVER_SINK_MYSQL_BINLOG_MODE", "").strip():
+        values["RECEIVER_SINK_MYSQL_BINLOG_MODE"] = _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE
+        sys.stderr.write(
+            "RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement\n"
+        )
 
 
 def apply_probe_health_disk_write_dirs_default(values: Dict[str, str]) -> None:
@@ -553,6 +572,7 @@ def main() -> None:
         apply_admin_probe_metadata_defaults(values)
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
+        apply_receiver_sink_mysql_binlog_mode_default(values)
     else:
         apply_probe_reporter_local_socket_port_default(values)
         apply_probe_admin_sync_defaults(values, ip_detect_host)

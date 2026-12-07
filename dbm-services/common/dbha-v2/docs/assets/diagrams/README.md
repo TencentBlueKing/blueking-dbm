@@ -23,6 +23,8 @@
 | `flow-config-sync-sequence.svg` | [flows/config-sync.md](../../flows/config-sync.md) | 配置下发时序 |
 | `flow-harvest-report-sequence.svg` | [flows/probe-harvest-and-report.md](../../flows/probe-harvest-and-report.md) | 采集与上报时序 |
 | `flow-gen-config.svg` | [flows/gen-config-design.md](../../flows/gen-config-design.md)、[flows/gen-config-usage.md](../../flows/gen-config-usage.md) | gen-config 执行流程 |
+| `flow-receiver-binlog-startup.svg` | [flows/receiver-status-binlog-design.md](../../flows/receiver-status-binlog-design.md) | Receiver MySQL sink 启动与预检流程 |
+| `flow-receiver-binlog-write-path.svg` | [flows/receiver-status-binlog-design.md](../../flows/receiver-status-binlog-design.md) | DSN 会话变量生效与写入路径对比 |
 
 ## SVG 结构契约
 
@@ -52,6 +54,8 @@
 | mysql-switch-side-effects | `#2563eb` tendbha 分支（含共用入口）；`#0891b2` tendbcluster 分支 |
 | flow-sliding-window | `#2563eb` Push/成熟主路径；`#64748b` 灰虚线=丢弃/inflight 超时清理 |
 | flow-strategy-matching | `#2563eb` 主路径；`#16a34a` 绿实线=命中与 action=switch 两条判定分支；`#64748b` 灰实线=未命中/仅告警/跳过 |
+| flow-receiver-binlog-startup | `#2563eb` 蓝实线=主路径；`#dc2626` 红实线=配置或预检不通过（`ErrSinkConfig`，启动失败）；`#64748b` 灰虚线=普通建连或查询错误（告警跳过），以及 1146、1142、1044、1049 降级放行 |
+| flow-receiver-binlog-write-path | `#2563eb` 蓝实线=receiver 建连与写入主路径；`#ea580c` 橙虚线=analysis 独立清理 DELETE 路径 |
 
 ## 手工编辑与本地预览
 

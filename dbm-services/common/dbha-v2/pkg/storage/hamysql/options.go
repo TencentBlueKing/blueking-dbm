@@ -26,13 +26,34 @@ package hamysql
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
+	"dbm-services/common/dbha-v2/pkg/gerrors"
 	"dbm-services/common/dbha-v2/pkg/logger"
 
 	"gorm.io/driver/mysql"
 )
+
+var (
+	sessionVariableNamePattern  = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+	sessionVariableValuePattern = regexp.MustCompile(`^([A-Za-z0-9_.\-]+|'[A-Za-z0-9_.\-]+')$`)
+)
+
+// reservedSessionVariableNames are go-sql-driver DSN keys that are all-lowercase.
+// Session variable names use the same DSN slot, so these must not be accepted.
+var reservedSessionVariableNames = map[string]struct{}{
+	"charset":   {},
+	"collation": {},
+	"compress":  {},
+	"loc":       {},
+	"strict":    {},
+	"timeout":   {},
+	"tls":       {},
+}
 
 // Option applies configuration to MySQL client options.
 type Option interface {
@@ -75,6 +96,9 @@ type options struct {
 	maxOpenConns         int
 	maxIdleConns         int
 	connMaxLifetime      time.Duration
+	// sessionVariables are appended to the DSN as unknown driver params.
+	// The driver runs SET name = value on each new connection.
+	sessionVariables map[string]string
 
 	// The default length of string type fields.
 	defaultStringSize uint
@@ -167,6 +191,17 @@ func (o options) BuildDSNString(coverPassword bool) string {
 		appendOpt("interpolateParams=true")
 	}
 
+	if len(o.sessionVariables) > 0 {
+		names := make([]string, 0, len(o.sessionVariables))
+		for name := range o.sessionVariables {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			appendOpt(name + "=" + url.QueryEscape(o.sessionVariables[name]))
+		}
+	}
+
 	return dsnBuilder.String()
 }
 
@@ -195,6 +230,17 @@ type funcOptions struct {
 
 func (fdo *funcOptions) apply(opt *options) error {
 	return fdo.f(opt)
+}
+
+// BuildDSNForTest applies opts and returns the DSN string. Intended for tests.
+func BuildDSNForTest(opts ...Option) (string, error) {
+	o := defaultOptions
+	for _, opt := range opts {
+		if err := opt.apply(&o); err != nil {
+			return "", err
+		}
+	}
+	return o.DSN(), nil
 }
 
 // OptionUser sets the mysql username.
@@ -417,6 +463,37 @@ func OptionInterpolateParams(val bool) *funcOptions {
 	}
 }
 
+// OptionSessionVariables appends MySQL session variables to the DSN.
+// The driver treats unknown DSN keys as session params and runs
+// SET name = value after each new connection is established.
+//
+// Variable names must match ^[a-z_][a-z0-9_]*$ and must not collide with the
+// driver's all-lowercase DSN keys (charset, collation, compress, loc, strict,
+// timeout, tls). The strict key panics inside the driver, so it is rejected here.
+// Values must match ^([A-Za-z0-9_.\-]+|'[A-Za-z0-9_.\-]+')$, either unquoted or
+// wrapped in a matching pair of single quotes. A nil or empty map clears any
+// session variables already stored on the options.
+// It returns InvalidParameter when a name or value is rejected.
+func OptionSessionVariables(vars map[string]string) *funcOptions {
+	return &funcOptions{
+		f: func(opt *options) error {
+			if len(vars) == 0 {
+				opt.sessionVariables = nil
+				return nil
+			}
+			copied := make(map[string]string, len(vars))
+			for name, value := range vars {
+				if err := validateSessionVariable(name, value); err != nil {
+					return err
+				}
+				copied[name] = value
+			}
+			opt.sessionVariables = copied
+			return nil
+		},
+	}
+}
+
 // OptionMaxOpenConns sets sql.DB MaxOpenConns. Applied only by NewGormDB when
 // non-zero. Zero leaves the database/sql default unchanged.
 func OptionMaxOpenConns(val int) *funcOptions {
@@ -478,4 +555,20 @@ func OptionDisableDatetimePrecision(val bool) *funcOptions {
 			return nil
 		},
 	}
+}
+
+func validateSessionVariable(name, value string) error {
+	if !sessionVariableNamePattern.MatchString(name) {
+		return gerrors.Newf(gerrors.InvalidParameter,
+			"invalid session variable name: %s", name)
+	}
+	if _, reserved := reservedSessionVariableNames[name]; reserved {
+		return gerrors.Newf(gerrors.InvalidParameter,
+			"session variable name collides with driver DSN key: %s", name)
+	}
+	if !sessionVariableValuePattern.MatchString(value) {
+		return gerrors.Newf(gerrors.InvalidParameter,
+			"invalid session variable value for %s", name)
+	}
+	return nil
 }

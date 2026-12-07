@@ -31,6 +31,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,9 +60,14 @@ const (
 
 // protocolServer is a simulated MySQL-protocol server bound to 127.0.0.1.
 type protocolServer struct {
-	ln    net.Listener
-	stall protocolStall
-	done  chan struct{}
+	ln           net.Listener
+	stall        protocolStall
+	done         chan struct{}
+	mu           sync.Mutex
+	queries      []string
+	errorPrefix  string
+	errorNumber  uint16
+	errorMessage string
 }
 
 // startProtocolServer listens on an ephemeral port and serves one connection.
@@ -80,13 +86,39 @@ func startProtocolServer(t *testing.T, stall protocolStall) *protocolServer {
 			return
 		}
 		defer conn.Close()
-		serveMySQLProtocol(conn, stall)
+		serveMySQLProtocol(conn, srv)
 	}()
 	t.Cleanup(func() {
 		ln.Close()
 		<-srv.done
 	})
 	return srv
+}
+
+func (s *protocolServer) setQueryError(prefix string, number uint16, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.errorPrefix = prefix
+	s.errorNumber = number
+	s.errorMessage = message
+}
+
+func (s *protocolServer) recordedQueries() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.queries))
+	copy(out, s.queries)
+	return out
+}
+
+func (s *protocolServer) recordQuery(sqlText string) (uint16, string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queries = append(s.queries, sqlText)
+	if s.errorPrefix != "" && strings.HasPrefix(strings.ToLower(sqlText), strings.ToLower(s.errorPrefix)) {
+		return s.errorNumber, s.errorMessage, true
+	}
+	return 0, "", false
 }
 
 func (s *protocolServer) hostPort(t *testing.T) (string, int) {
@@ -103,7 +135,8 @@ func (s *protocolServer) hostPort(t *testing.T) (string, int) {
 }
 
 // serveMySQLProtocol speaks the handshake and the few queries NewGormDB sends.
-func serveMySQLProtocol(conn net.Conn, stall protocolStall) {
+func serveMySQLProtocol(conn net.Conn, srv *protocolServer) {
+	stall := srv.stall
 	if stall == stallBeforeHandshake {
 		holdUntilClientClose(conn)
 		return
@@ -142,6 +175,12 @@ func serveMySQLProtocol(conn net.Conn, stall protocolStall) {
 			continue
 		}
 		sqlText := string(payload[1:])
+		if number, message, match := srv.recordQuery(sqlText); match {
+			if err = writePacket(conn, seq+1, mysqlError(number, message)); err != nil {
+				return
+			}
+			continue
+		}
 		switch {
 		case strings.Contains(sqlText, "max_allowed_packet"):
 			err = writeResultSet(conn, seq, "max_allowed_packet", "4194304")
@@ -154,6 +193,15 @@ func serveMySQLProtocol(conn net.Conn, stall protocolStall) {
 			return
 		}
 	}
+}
+
+func mysqlError(number uint16, message string) []byte {
+	payload := []byte{0xff}
+	payload = append(payload, byte(number), byte(number>>8))
+	payload = append(payload, '#')
+	payload = append(payload, []byte("HY000")...)
+	payload = append(payload, []byte(message)...)
+	return payload
 }
 
 // holdUntilClientClose blocks until the client closes the socket or a deadline passes.
@@ -565,5 +613,77 @@ func TestNewGormDBWithTimeoutConnect(t *testing.T) {
 	}
 	if version != "5.7.0-fake" {
 		t.Fatalf("version: got %q", version)
+	}
+}
+
+func TestSessionVariablesSetOnConnect(t *testing.T) {
+	cases := []struct {
+		name string
+		vars map[string]string
+		want string
+	}{
+		{
+			name: "binlog_format",
+			vars: map[string]string{"binlog_format": "'STATEMENT'"},
+			want: "set binlog_format = 'STATEMENT'",
+		},
+		{
+			name: "sql_log_bin",
+			vars: map[string]string{"sql_log_bin": "OFF"},
+			want: "set sql_log_bin = OFF",
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			srv := startProtocolServer(t, stallNone)
+			host, port := srv.hostPort(t)
+			db, err := hamysql.NewGormDB(
+				hamysql.OptionProto("tcp"),
+				hamysql.OptionIP(host),
+				hamysql.OptionPort(port),
+				hamysql.OptionUser("u"),
+				hamysql.OptionPassword("p"),
+				hamysql.OptionTimeout(3*time.Second),
+				hamysql.OptionSessionVariables(tc.vars),
+			)
+			if err != nil {
+				t.Fatalf("connect: %s", err)
+			}
+			db.Close()
+
+			found := false
+			for _, q := range srv.recordedQueries() {
+				if strings.EqualFold(q, tc.want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected query %q, got: %v", tc.want, srv.recordedQueries())
+			}
+		})
+	}
+}
+
+func TestSessionVariablesSetFailure(t *testing.T) {
+	srv := startProtocolServer(t, stallNone)
+	srv.setQueryError("set binlog_format", 1227, "Access denied")
+	host, port := srv.hostPort(t)
+
+	db, err := hamysql.NewGormDB(
+		hamysql.OptionProto("tcp"),
+		hamysql.OptionIP(host),
+		hamysql.OptionPort(port),
+		hamysql.OptionUser("u"),
+		hamysql.OptionPassword("p"),
+		hamysql.OptionTimeout(3*time.Second),
+		hamysql.OptionSessionVariables(map[string]string{"binlog_format": "'STATEMENT'"}),
+	)
+	if db != nil {
+		db.Close()
+	}
+	if err == nil {
+		t.Fatal("expected NewGormDB to fail when SET session variable fails")
 	}
 }

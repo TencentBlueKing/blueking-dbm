@@ -262,6 +262,17 @@ func (s *Service) createSinkers() error {
 
 		sinker, err := sink.NewSinker(sinkCfg)
 		if err != nil {
+			if sink.IsSinkConfigError(err) {
+				logger.Error(
+					"create new outputer failed with configuration error, outputer: %s, errmsg: %s",
+					sinkCfg.Name, err,
+				)
+				for _, created := range s.sinkers {
+					created.Close()
+				}
+				s.sinkers = nil
+				return err
+			}
 			logger.Warn("create new outputer failed, outputer: %s, errmsg: %s", sinkCfg.Name, err)
 			continue
 		}

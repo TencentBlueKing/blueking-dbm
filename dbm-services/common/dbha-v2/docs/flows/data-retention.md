@@ -117,8 +117,8 @@ SELECT user, host, table_name FROM mysql.tables_priv WHERE db = 'dbha_data';
 
 ## 6. 已知限制
 
-见 [设计文档 3.4 节](data-retention-design.md#34-保障的边界已知限制)。运维上需要特别注意的两点：receiver 配置多个写入库时只清理
-analysis 连接的库；执行计划退化时表现为停滞告警，需要人工排查。
+见 [设计文档 3.4 节](data-retention-design.md#34-保障的边界已知限制)。运维上需要特别注意的几点：receiver 配置多个写入库时只清理
+analysis 连接的库；执行计划退化时表现为停滞告警，需要人工排查；receiver 使用 `binlogMode: off` 时，清理产生的 DELETE 可能让从库复制中断，见 [binlog 模式设计](receiver-status-binlog-design.md#34-保障的边界已知限制)。
 
 ---
 

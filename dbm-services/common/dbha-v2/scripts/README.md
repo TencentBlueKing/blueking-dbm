@@ -184,6 +184,7 @@ python3 scripts/render_configs.py --module server \
     7. `PROBE_INSTALL_DIR` / `ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD` → 默认 `/usr/local/dbha-v2` 与 `cd /usr/local/dbha-v2 && ./bin/dbha-probe health -j`（与 `deploy.sh -t` 及 `start-probe.sh` 一致）。
   - 「本机检测 IPv4」依赖必填参数 `--ip-detect-udp-connect-host`（UDP connect 对端；与上列 (1)–(6) 同一策略）。
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入与 `DefaultRetentionConfig` 相同的值，不写 stderr，rc 里已有的值保持不动）：`ANALYSIS_WORKFLOW_RETENTION_ENABLED=true`、`METADATA_RETENTION=336h`、`STATUS_RETENTION=336h`、`INTERVAL=6h`、`DRAIN_INTERVAL=5m`、`SCAN_WINDOW_ROWS=20000`、`MAX_ROWS_PER_ROUND=10000`、`BATCH_SIZE=500`、`BATCH_SLEEP=200ms`、`SCAN_TIMEOUT=10s`、`HEALTH_CHECK_TIMEOUT=10s`、`DELETE_TIMEOUT=10s`、`SLOW_DELETE_THRESHOLD=1s`、`ROUND_TIME_BUDGET=60s`、`METADATA_HEALTH_WINDOW=10m`、`STATUS_HEALTH_WINDOW=5m`、`STALL_ALERT_AFTER=24h`。键名均带前缀 `ANALYSIS_WORKFLOW_RETENTION_`。
+  - **例外**（仅 server 模块；下列键未设置或留空时填入默认值，并在 stderr 提示）：`RECEIVER_SINK_MYSQL_BINLOG_MODE=statement`。该默认值会改变已有部署对 `t_dbha_status` 的 binlog 写入方式，详见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md#21-配置项模式映射与渲染默认值)。
 - **Scan 白名单接口检查（server）**：`ANALYSIS_WORKFLOW_ENABLE_WHITE_LIST_FOR_SCAN` 为 `true`（或留空，沿用 analysis 默认值 `true`）而 `COMMON_DBHAV1_API_BLACK_WHITELIST_GET_API` 为空时，脚本在 stderr 打 warning 并继续渲染；analysis 启动时 `config.Load()` 会拒绝该组合。填写接口或把开关设为 `false` 即可消除。
 - **receiver `service.source` 分片（server）**：`RECEIVER_SOURCE_PROBE_SHARD_FILE` / `RECEIVER_SOURCE_KAFKA_SHARD_FILE` 各对应一类 source 列表项（默认见 `templates/snippets/receiver_source_probe.yaml`、`receiver_source_kafka.yaml`），占位符与 rc 中 `RECEIVER_SOURCE_PROBE_*` / `RECEIVER_SOURCE_KAFKA_*` 一致。
 - **probe client（probe）**：`probe.yaml` 的 `client.*` 可配置 probe 侧 gRPC client 的 keepalive/msg size，以及 receiver client 的重连参数；未设置时回退到内置默认值。
@@ -191,7 +192,7 @@ python3 scripts/render_configs.py --module server \
   - `ADMIN_PROBE_MYSQL_USER` / `ADMIN_PROBE_MYSQL_PASSWORD` / `ADMIN_PROBE_MYSQL_INTERVAL`：仅当 probe 元数据包含 MySQL 系列（`tendbha` / `tendbcluster`）时返回。
   - `ADMIN_PROBE_REDIS_USER` / `ADMIN_PROBE_REDIS_PASSWORD` / `ADMIN_PROBE_REDIS_INTERVAL` / `ADMIN_PROBE_REDIS_TIMEOUT`：仅当 probe 元数据包含 Redis 系列（`redis` / `twemproxy*` / `predixy*`）时返回。
   - 留空或 `0` 视为未设置，将以零值（空字符串）渲染入 `probe.yaml`。
-- **receiver `service.sink` mysql 分片（server）**：`RECEIVER_SINK_MYSQL_SHARD_FILE`（默认 `templates/snippets/receiver_sink_mysql.yaml`），占位符为 `RECEIVER_SINK_MYSQL_*`。
+- **receiver `service.sink` mysql 分片（server）**：`RECEIVER_SINK_MYSQL_SHARD_FILE`（默认 `templates/snippets/receiver_sink_mysql.yaml`），占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
 - **probe 分片（probe）**：`PROBE_MYSQL_SHARD_FILE` / `PROBE_REDIS_SHARD_FILE` 分别描述 `harvester.mysql` / `harvester.redis`（默认见 `templates/snippets/`）。MySQL / Redis 的 `endpoints[0]` 字段通过 `PROBE_MYSQL_EP_*` / `PROBE_REDIS_EP_*` 在 rc 中配置并由分片模板渲染；`PROBE_REDIS_SHARD_ENABLED=0` 时不生成 `redis:` 段。
 - 若已安装 PyYAML，渲染后会做语法校验；可用 `--no-validate-yaml` 跳过。
 
