@@ -41,6 +41,8 @@ from backend.db_services.dbbase.resources.query_base import (
     build_q_for_domain_by_instance,
     build_q_for_domain_by_machines,
     build_q_for_instance_filter,
+    build_q_for_tag_ids,
+    build_q_for_tag_keys,
 )
 from backend.db_services.ipchooser.handlers.host_handler import HostHandler
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
@@ -608,10 +610,10 @@ class ListRetrieveResource(BaseListRetrieveResource, CommonExportQueryResourceMi
             "exact_domain": Q(immute_domain__in=query_params.get("exact_domain", "").split(",")),
             # 域名
             "domain": build_q_for_domain_by_cluster(domains=query_params.get("domain", "").split(",")),
-            # 标签
-            "tag_ids": Q(tags__in=query_params.get("tag_ids", "").split(",")),
-            # 标签key过滤
-            "tag_keys": Q(tags__key__in=query_params.get("tag_keys", "").split(",")),
+            # 标签过滤：同一键的多个值取或，不同键之间取且
+            "tag_ids": build_q_for_tag_ids(query_params.get("tag_ids", "")),
+            # 标签键过滤：必须包含全部所选键
+            "tag_keys": build_q_for_tag_keys(query_params.get("tag_keys", "")),
             # 起始时间
             "create_at__gte": Q(create_at__gte=query_params.get("create_at__gte", "")),
             # 截至时间
