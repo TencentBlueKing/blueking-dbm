@@ -78,6 +78,7 @@ class ClusterServiceType(StrStructuredEnum):
     PULSAR_MANAGER = EnumField("pulsar_manager", _("pulsar_manager管理端"))
     DORIS_MANAGER = EnumField("doris_web_ui", _("doris_manager管理端"))
     QDRANT_WEB_UI = EnumField("qdrant_web_ui", _("Qdrant 管理端"))
+    VM_WEB_UI = EnumField("vm_web_ui", _("VictoriaMetrics 管理端"))
 
 
 class ExtensionAccountEnum(StrStructuredEnum):
@@ -120,11 +121,13 @@ CLUSTER__SERVICE_MAP = {
     DBType.Pulsar: ClusterServiceType.PULSAR_MANAGER,
     DBType.Doris: ClusterServiceType.DORIS_MANAGER,
     DBType.K8sQdrant: ClusterServiceType.QDRANT_WEB_UI,
+    DBType.K8sVictoriametrics: ClusterServiceType.VM_WEB_UI,
 }
 
 # 对外 URL 中的数据库类型别名。
 CLUSTER_SERVICE_DB_TYPE_ALIAS = {
     DBType.K8sQdrant.value: "qdrant",
+    DBType.K8sVictoriametrics.value: "vm",
 }
 
 # 管理端访问地址相对于代理路径的后缀。
@@ -132,4 +135,5 @@ CLUSTER_SERVICE_URL_SUFFIX = {
     ClusterServiceType.KAFKA_MANAGER.value: "",
     ClusterServiceType.PULSAR_MANAGER.value: "",
     ClusterServiceType.QDRANT_WEB_UI.value: "/dashboard",
+    ClusterServiceType.VM_WEB_UI.value: "/select/0/vmui/",
 }
