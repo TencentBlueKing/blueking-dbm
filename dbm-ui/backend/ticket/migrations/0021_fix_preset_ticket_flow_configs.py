@@ -88,5 +88,4 @@ class Migration(migrations.Migration):
     # 原值可能是错误的，回退 schema 时也保留已修正的配置。
     operations = [
         migrations.RunPython(fix_preset_configs, migrations.RunPython.noop, atomic=True),
-        migrations.RemoveField(model_name="ticketflowsconfig", name="editable"),
     ]
