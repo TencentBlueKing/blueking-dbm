@@ -349,7 +349,7 @@ class UpgradeSpiderFlow(TenDBClusterSwitchNodesFlow):
             act_component_code=AddUnlockTicketTypeConfigComponent.code,
             kwargs=asdict(
                 AddUnLockTicketTypeKwargs(
-                    cluster_ids=[cluster_id], unlock_ticket_type_list=self.temporary_unlock_ticket_type_list
+                    cluster_ids=[cluster_id], unlock_ticket_type_list=self.pre_switch_unlock_types
                 )
             ),
         )
@@ -361,7 +361,7 @@ class UpgradeSpiderFlow(TenDBClusterSwitchNodesFlow):
             kwargs=asdict(
                 ReleaseUnLockTicketTypeKwargs(
                     cluster_ids=[cluster_id],
-                    release_unlock_ticket_type_list=self.temporary_unlock_ticket_type_list,
+                    release_unlock_ticket_type_list=self.pre_switch_unlock_types,
                 )
             ),
         )
