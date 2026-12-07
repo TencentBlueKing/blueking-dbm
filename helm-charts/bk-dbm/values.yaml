@@ -309,19 +309,19 @@ dbm:
     installEnable:
       mysql:
         enable: true
-        tag: 1.0.1
+        tag: 1.0.3
       es:
         enable: true
-        tag: 1.0.1
+        tag: 1.0.3
       kafka:
         enable: true
-        tag: 1.0.1
+        tag: 1.0.3
       hdfs:
         enable: true
-        tag: 1.0.1
+        tag: 1.0.3
       redis:
         enable: true
-        tag: 1.0.1
+        tag: 1.0.3
 
 # bk-dbconfig values
 dbconfig:
