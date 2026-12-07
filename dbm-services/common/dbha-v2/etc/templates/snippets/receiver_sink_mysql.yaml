@@ -4,6 +4,18 @@
       user: "{{COMMON_STORAGE_USER}}"
       password: "{{COMMON_STORAGE_PASSWORD}}"
       saveTimeout: {{RECEIVER_SINK_MYSQL_SAVE_TIMEOUT}}
+      # binlogMode controls session binlog settings for t_dbha_status writes.
+      # statement (default): SET binlog_format='STATEMENT' on each new connection.
+      # off: SET sql_log_bin=OFF so receiver writes skip the binary log.
+      # server: leave the session unchanged (same as the previous receiver behavior).
+      # Quote the value. YAML 1.1 reads an unquoted off as boolean false.
+      # statement and off need SUPER (MySQL 5.7) or SESSION_VARIABLES_ADMIN /
+      # SYSTEM_VARIABLES_ADMIN (MySQL 8.0). Preflight failure fails receiver startup.
+      # statement also requires REPEATABLE-READ when log_bin=1, no group replication,
+      # and no unique indexes on t_dbha_status besides PRIMARY.
+      # off: analysis DELETE still writes binlog; replicas may stop with error 1032
+      # unless replica_exec_mode=IDEMPOTENT (or there is no replica).
+      binlogMode: "{{RECEIVER_SINK_MYSQL_BINLOG_MODE}}"
       # batch write defaults: batchChunkSize=200, chunkMaxBytes=1MB
       batchChunkSize: 200
       chunkMaxBytes: 1048576
