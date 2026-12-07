@@ -1,7 +1,10 @@
+from collections import defaultdict
+
 from django.db.models import Q
 
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import ClusterEntryType
+from backend.db_meta.models import Cluster, Tag
 
 
 def build_q_for_cluster_name_or_alias(name):
@@ -114,3 +117,30 @@ def build_empty_and_in_q(field_name: str, raw_value: str, field_expr: str = "exa
         condition |= Q(**{f"{field_name}__in": normal_values})
 
     return condition
+
+
+def build_q_for_tag_ids(tag_ids):
+    """按标签筛选：同一标签键的多个值取或，不同标签键之间取且。"""
+    if not tag_ids:
+        return Q()
+
+    tag_ids_by_key = defaultdict(list)
+    for tag_id, key in Tag.objects.filter(id__in=tag_ids.split(",")).values_list("id", "key"):
+        tag_ids_by_key[key].append(tag_id)
+    if not tag_ids_by_key:
+        return Q(pk__in=[])
+
+    query = Q()
+    for selected_ids in tag_ids_by_key.values():
+        # 每个标签键使用独立子查询，集群须命中该键下的任一所选值。
+        query &= Q(pk__in=Cluster.objects.filter(tags__in=selected_ids).values("pk"))
+    return query
+
+
+def build_q_for_tag_keys(tag_keys):
+    """按标签键筛选：集群必须包含全部所选标签键，缺任一键即不命中。"""
+    query = Q()
+    if tag_keys:
+        for key in set(tag_keys.split(",")):
+            query &= Q(pk__in=Cluster.objects.filter(tags__key=key).values("pk"))
+    return query
