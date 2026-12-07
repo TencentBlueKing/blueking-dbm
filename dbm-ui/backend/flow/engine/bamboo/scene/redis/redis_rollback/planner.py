@@ -313,7 +313,7 @@ class RollbackPlanner:
             allow_binlog_nonconsecutive=self.allow_binlog_nonconsecutive,
             warnings=list(evaluation.warnings),
             max_concurrency=int(self.info.get("max_concurrency") or 0),
-            region=getattr(self.cluster, "region", "") or "",
+            bk_cloud_region=getattr(self.cluster, "bk_cloud_region", "") or "",
         )
         if self._plus:
             plan.write_buffer_mb = ROLLBACK_PLUS_WRITE_BUFFER_MB

@@ -15,6 +15,7 @@ from rest_framework import serializers
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.db_services.redis.rollback.constants import ROLLBACK_CLUSTER_TYPES
 from backend.db_services.redis.rollback.exceptions import RollbackPlanError
 from backend.flow.engine.bamboo.scene.redis.redis_rollback.plan import RollbackPlan
@@ -98,7 +99,7 @@ class RedisRollbackResourceParamBuilder(BaseOperateResourceParamBuilder):
         fallback_cluster_ids = [
             info["cluster_id"]
             for info in self.ticket_data["infos"]
-            if not info.get("plan_id") or not plans_by_id[info["plan_id"]].region
+            if not info.get("plan_id") or not plans_by_id[info["plan_id"]].bk_cloud_region
         ]
         id__cluster = (
             {cluster.id: cluster for cluster in Cluster.objects.filter(id__in=fallback_cluster_ids)}
@@ -108,18 +109,18 @@ class RedisRollbackResourceParamBuilder(BaseOperateResourceParamBuilder):
         for info in self.ticket_data["infos"]:
             plan = plans_by_id.get(info.get("plan_id"))
             if plan is not None:
-                region = plan.region
-                if not region and info["cluster_id"] in id__cluster:
-                    region = id__cluster[info["cluster_id"]].region
+                bk_cloud_region = plan.bk_cloud_region
+                if not bk_cloud_region and info["cluster_id"] in id__cluster:
+                    bk_cloud_region = id__cluster[info["cluster_id"]].bk_cloud_region
                 bk_cloud_id = plan.bk_cloud_id
             else:
                 cluster = id__cluster[info["cluster_id"]]
-                region = cluster.region
+                bk_cloud_region = cluster.bk_cloud_region
                 bk_cloud_id = cluster.bk_cloud_id
 
-            info["resource_spec"]["redis"].update(
-                affinity=AffinityEnum.NONE.value, location_spec={"city": region, "sub_zone_ids": []}
-            )
+            region = (bk_cloud_region or "").strip()
+            location_spec = {"bk_cloud_region": region} if region and region != RANDOM_REGION else None
+            info["resource_spec"]["redis"].update(affinity=AffinityEnum.NONE.value, location_spec=location_spec)
             info.update(bk_cloud_id=bk_cloud_id, bk_biz_id=self.ticket.bk_biz_id)
 
     def post_callback(self):

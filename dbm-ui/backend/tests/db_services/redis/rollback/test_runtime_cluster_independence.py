@@ -41,7 +41,7 @@ def _make_plan(
     immute_domain: str = "deleted.cache.example.db",
     cluster_type: str = ClusterType.TendisTwemproxyRedisInstance.value,
     db_version: str = "Redis-6",
-    region: str = "ap-shenzhen",
+    bk_cloud_region: str = "ap-shenzhen",
     bk_cloud_id: int = 0,
     bk_biz_id: int = 3,
 ) -> RollbackPlan:
@@ -57,7 +57,7 @@ def _make_plan(
         select_mode=SELECT_MODE_BY_IDENTIFY,
         recover_at=datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
         backup_identify="20260101-01",
-        region=region,
+        bk_cloud_region=bk_cloud_region,
         items=[
             RollbackItem(
                 shard=ShardRef(shard_value="0-419999", current_master="1.1.1.1:30000"),
@@ -110,9 +110,17 @@ def _priv_items(redis_pwd: str, proxy_pwd: str, admin_pwd: str) -> dict:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("cluster_id,region,bk_cloud_id", [(9902, "ap-shanghai", 2), (9903, "", 1)])
-def test_resource_param_builder_uses_plan_when_source_cluster_deleted(cluster_id, region, bk_cloud_id):
-    plan = _make_plan(cluster_id=cluster_id, region=region, bk_cloud_id=bk_cloud_id, bk_biz_id=3)
+@pytest.mark.parametrize(
+    "cluster_id,bk_cloud_region,bk_cloud_id,expected_location_spec",
+    [
+        (9902, "ap-shanghai", 2, {"bk_cloud_region": "ap-shanghai"}),
+        (9903, "", 1, None),
+    ],
+)
+def test_resource_param_builder_uses_plan_when_source_cluster_deleted(
+    cluster_id, bk_cloud_region, bk_cloud_id, expected_location_spec
+):
+    plan = _make_plan(cluster_id=cluster_id, bk_cloud_region=bk_cloud_region, bk_cloud_id=bk_cloud_id, bk_biz_id=3)
     plan_id = plan.save()
     assert not Cluster.objects.filter(id=cluster_id).exists()
 
@@ -132,12 +140,12 @@ def test_resource_param_builder_uses_plan_when_source_cluster_deleted(cluster_id
     info = builder.ticket_data["infos"][0]
     assert info["bk_cloud_id"] == bk_cloud_id
     assert info["bk_biz_id"] == 3
-    assert info["resource_spec"]["redis"]["location_spec"]["city"] == region
+    assert info["resource_spec"]["redis"]["location_spec"] == expected_location_spec
 
 
 @pytest.mark.django_db
 def test_flow_builds_from_plan_when_source_cluster_deleted():
-    plan = _make_plan(cluster_id=9904, region="ap-shenzhen")
+    plan = _make_plan(cluster_id=9904, bk_cloud_region="ap-shenzhen")
     plan_id = plan.save()
     assert not Cluster.objects.filter(id=9904).exists()
 
@@ -216,7 +224,7 @@ def test_runtime_payloads_and_task_record_succeed_after_source_cluster_deleted(
         immute_domain="deleted.e2e.example.db",
         cluster_type=ClusterType.TendisTwemproxyRedisInstance.value,
         db_version="Redis-6",
-        region="ap-shenzhen",
+        bk_cloud_region="ap-shenzhen",
     )
     plan_id = plan.save(ticket_id=bill_id)
     assert not Cluster.objects.filter(id=9906).exists()

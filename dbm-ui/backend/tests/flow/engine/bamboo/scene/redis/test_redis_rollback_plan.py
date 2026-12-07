@@ -84,7 +84,7 @@ def _plan(binlog_count=2, packed=True):
         proxy_port=50000,
         recover_at=datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc),
         backup_identify="SCHEDULED-1",
-        region="ap-guangzhou",
+        bk_cloud_region="ap-guangzhou",
         items=[item],
         dest_hosts=hosts if packed else [],
     )
@@ -94,6 +94,16 @@ def test_plan_round_trips_through_dict():
     plan = _plan()
     restored = RollbackPlan.from_dict(json.loads(json.dumps(plan.to_dict())))
     assert restored == plan
+
+
+def test_plan_from_dict_ignores_legacy_region_key():
+    payload = _plan().to_dict()
+    payload.pop("bk_cloud_region")
+    payload["region"] = "深圳"
+
+    restored = RollbackPlan.from_dict(payload)
+    assert restored.bk_cloud_region == ""
+    assert not hasattr(restored, "region")
 
 
 @pytest.mark.django_db
@@ -1210,6 +1220,114 @@ def test_schedule_logs_the_host_download_time_and_throughput():
     ), patch.object(rollback_components.time, "time", return_value=1000.0 + 17 * 60 + 33):
         assert svc._schedule(data, None) is True
     assert "下载成功 耗时 17m33s" in logs[-1] and "/s" in logs[-1]
+
+
+def _make_resource_param_builder(ticket_data, bk_biz_id=3):
+    from backend.ticket.builders.redis.redis_rollback import RedisRollbackResourceParamBuilder
+
+    ticket = SimpleNamespace(bk_biz_id=bk_biz_id, details=ticket_data)
+    return RedisRollbackResourceParamBuilder(ticket)
+
+
+def test_resource_param_builder_uses_plan_cloud_region_without_cluster_lookup():
+    plan = _plan()
+    plan.bk_cloud_region = "ap-guangzhou"
+    plan.bk_cloud_id = 7
+    ticket_data = {
+        "infos": [{"cluster_id": 999, "plan_id": 10, "resource_spec": {"redis": {"spec_id": 1, "count": 1}}}]
+    }
+
+    with patch.object(RollbackPlan, "load", return_value=plan), patch(
+        "backend.ticket.builders.redis.redis_rollback.Cluster.objects.filter"
+    ) as mock_filter:
+        builder = _make_resource_param_builder(ticket_data)
+        builder.format()
+
+    mock_filter.assert_not_called()
+    info = builder.ticket_data["infos"][0]
+    assert info["bk_cloud_id"] == 7
+    assert info["bk_biz_id"] == 3
+    assert info["resource_spec"]["redis"]["affinity"] == "NONE"
+    assert info["resource_spec"]["redis"]["location_spec"] == {"bk_cloud_region": "ap-guangzhou"}
+
+
+@pytest.mark.parametrize("cloud_region", ["", "default", "  default  "])
+def test_resource_param_builder_omits_location_spec_for_empty_or_default_region(cloud_region):
+    plan = _plan()
+    plan.bk_cloud_region = cloud_region
+    ticket_data = {
+        "infos": [{"cluster_id": 999, "plan_id": 10, "resource_spec": {"redis": {"spec_id": 1, "count": 1}}}]
+    }
+
+    with patch.object(RollbackPlan, "load", return_value=plan), patch(
+        "backend.ticket.builders.redis.redis_rollback.Cluster.objects.filter", return_value=[]
+    ):
+        builder = _make_resource_param_builder(ticket_data)
+        builder.format()
+
+    redis_spec = builder.ticket_data["infos"][0]["resource_spec"]["redis"]
+    assert redis_spec["affinity"] == "NONE"
+    assert redis_spec["location_spec"] is None
+
+
+@pytest.mark.django_db
+def test_resource_param_builder_legacy_plan_fallback_and_v2_protocol_acceptance():
+    from backend.db_services.dbresource.apply_protocol import build_v2_apply_params
+
+    legacy_payload = _plan().to_dict()
+    legacy_payload.pop("bk_cloud_region")
+    legacy_payload["region"] = "深圳"
+    legacy_plan = RollbackPlan.from_dict(legacy_payload)
+
+    # Live cluster still exists -> falls back to Cluster.bk_cloud_region.
+    live_cluster = SimpleNamespace(id=1, bk_cloud_region="ap-shanghai", bk_cloud_id=0)
+    ticket_data_live = {
+        "infos": [{"cluster_id": 1, "plan_id": 10, "resource_spec": {"redis": {"spec_id": 1, "count": 1}}}]
+    }
+    with patch.object(RollbackPlan, "load", return_value=legacy_plan), patch(
+        "backend.ticket.builders.redis.redis_rollback.Cluster.objects.filter", return_value=[live_cluster]
+    ):
+        live_builder = _make_resource_param_builder(ticket_data_live)
+        live_builder.format()
+
+    live_spec = live_builder.ticket_data["infos"][0]["resource_spec"]["redis"]
+    assert live_spec["location_spec"] == {"bk_cloud_region": "ap-shanghai"}
+
+    # Source cluster deleted -> falls back to unconstrained None.
+    ticket_data_deleted = {
+        "infos": [{"cluster_id": 1, "plan_id": 10, "resource_spec": {"redis": {"spec_id": 1, "count": 1}}}]
+    }
+    with patch.object(RollbackPlan, "load", return_value=legacy_plan), patch(
+        "backend.ticket.builders.redis.redis_rollback.Cluster.objects.filter", return_value=[]
+    ):
+        deleted_builder = _make_resource_param_builder(ticket_data_deleted)
+        deleted_builder.format()
+
+    deleted_spec = deleted_builder.ticket_data["infos"][0]["resource_spec"]["redis"]
+    assert deleted_spec["location_spec"] is None
+
+    # Both formatted details are accepted by v2 apply_protocol without raising.
+    v2_params = build_v2_apply_params(
+        {
+            "details": [
+                {
+                    "group_mark": "0_redis",
+                    "count": 1,
+                    "affinity": live_spec["affinity"],
+                    "location_spec": live_spec["location_spec"],
+                },
+                {
+                    "group_mark": "1_redis",
+                    "count": 1,
+                    "affinity": deleted_spec["affinity"],
+                    "location_spec": deleted_spec["location_spec"],
+                },
+            ]
+        }
+    )
+    assert v2_params["affinity_dimension"] == "bk_cloud_zone"
+    assert v2_params["details"][0]["location_spec"] == {"bk_cloud_region": "ap-shanghai"}
+    assert "location_spec" not in v2_params["details"][1]
 
 
 def test_download_summary_without_a_start_or_size():

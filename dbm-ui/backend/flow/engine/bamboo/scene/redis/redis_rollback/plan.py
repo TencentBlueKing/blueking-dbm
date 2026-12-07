@@ -282,8 +282,8 @@ class RollbackPlan:
     write_buffer_mb: int = 0
     # Tendisplus kvstorecount, read only when binlogs are located; 0 when unknown.
     kvstore_count: int = 0
-    # Source cluster region captured at submission so resource apply needs no live Cluster lookup.
-    region: str = ""
+    # Source cluster cloud region captured at submission so resource apply needs no live Cluster lookup.
+    bk_cloud_region: str = ""
 
     @property
     def locked_rounds(self) -> List[Dict[str, str]]:
@@ -354,6 +354,8 @@ class RollbackPlan:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RollbackPlan":
         data = dict(data)
+        # Drop legacy logical-city key from plans persisted before cloud-region migration.
+        data.pop("region", None)
         data["recover_at"] = datetime.fromisoformat(data["recover_at"]) if data.get("recover_at") else None
         data["items"] = [RollbackItem.from_dict(item) for item in data.get("items") or []]
         data["dest_hosts"] = [DestHost(**host) for host in data.get("dest_hosts") or []]

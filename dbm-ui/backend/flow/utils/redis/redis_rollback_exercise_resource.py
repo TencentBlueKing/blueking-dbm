@@ -15,12 +15,12 @@ from typing import Dict, List, Optional
 
 from django.utils.translation import gettext as _
 
-from backend.components.dbresource.client import DBResourceApi
 from backend.configuration.constants import AffinityEnum
 from backend.constants import INT_MAX
 from backend.db_dirty.constants import MachineEventType
 from backend.db_dirty.models import MachineEvent
 from backend.db_meta.models import AppCache, Cluster, Machine, Spec, StorageInstance, Tag
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION, apply_resource
 from backend.ticket.builders.common.base import fetch_apply_hosts
 from backend.ticket.constants import ResourceApplyErrCode
 
@@ -146,22 +146,21 @@ def _build_storage_spec(machine: Machine) -> List[dict]:
     return [{"disk_type": "", "min": 1, "max": INT_MAX}]
 
 
-def _build_location_spec(region: str) -> dict:
-    """Random region ('default') means no city filter, aligned with Spec._get_apply_params_detail."""
-    city = region or ""
-    if city == "default":
-        city = ""
-    return {"city": city, "sub_zone_ids": []}
+def _build_location_spec(bk_cloud_region: str) -> Optional[dict]:
+    """Random ('default') or empty cloud region means no region filter under resource pool v2."""
+    region = (bk_cloud_region or "").strip()
+    if not region or region == RANDOM_REGION:
+        return None
+    return {"bk_cloud_region": region}
 
 
 def build_apply_detail_from_machine(index: int, cluster: Cluster, machine: Machine) -> dict:
     mem_min_gb = _resolve_mem_min_gb(machine)
-    return {
+    detail = {
         "group_mark": f"{index}_redis",
         "bk_cloud_id": cluster.bk_cloud_id,
         "count": 1,
         "affinity": AffinityEnum.NONE.value,
-        "location_spec": _build_location_spec(cluster.region),
         "spec": {
             # Drill only constrains memory; CPU is unconstrained (0/0 = empty spec in db-resource).
             "cpu": {"min": 0, "max": 0},
@@ -169,6 +168,10 @@ def build_apply_detail_from_machine(index: int, cluster: Cluster, machine: Machi
         },
         "storage_spec": _build_storage_spec(machine),
     }
+    location_spec = _build_location_spec(getattr(cluster, "bk_cloud_region", "") or "")
+    if location_spec:
+        detail["location_spec"] = location_spec
+    return detail
 
 
 def format_resource_hosts(hosts, biz_name_map, label_name_map) -> List[dict]:
@@ -189,6 +192,8 @@ def format_resource_hosts(hosts, biz_name_map, label_name_map) -> List[dict]:
             "city": host.get("city"),
             "sub_zone": host.get("sub_zone"),
             "sub_zone_id": host.get("sub_zone_id"),
+            "bk_cloud_region": host.get("bk_cloud_region") or "",
+            "bk_cloud_zone": host.get("bk_cloud_zone") or "",
             "rack_id": host.get("rack_id"),
             "device_class": host.get("device_class"),
             "bk_svr_device_cls_name": host.get("bk_svr_device_cls_name") or host.get("device_class") or "",
@@ -226,7 +231,7 @@ def build_resource_apply_summary(info: dict, cluster: Cluster, host: dict) -> di
         "instance_port": info.get("instance_port"),
         "applied_ip": host.get("ip"),
         "applied_bk_host_id": host.get("bk_host_id"),
-        "region": host.get("city") or cluster.region,
+        "region": host.get("bk_cloud_region") or host.get("city") or cluster.bk_cloud_region or cluster.region,
         "sub_zone": host.get("sub_zone"),
         "cpu": host.get("bk_cpu"),
         "mem_mb": host.get("bk_mem"),
@@ -272,7 +277,7 @@ def apply_exercise_resources(ticket_data: dict, root_id: str) -> ApplyExerciseRe
         "details": apply_details,
     }
 
-    resp = DBResourceApi.resource_apply(params=apply_params, raw=True)
+    resp = apply_resource(params=apply_params, raw=True)
     if resp.get("code") != 0:
         err_code = resp.get("code")
         if err_code in ResourceApplyErrCode.get_values():
