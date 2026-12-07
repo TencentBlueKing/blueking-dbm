@@ -638,6 +638,13 @@
   resolved "https://mirrors.tencent.com/npm/@blueking/notice-component/-/notice-component-2.0.8.tgz#f9daae236158c4f426d445a2dbc793e6f564659b"
   integrity sha512-7LAvvO7pSB66XTO2eiTV5bnqTfGFbyopy8TwWn+y6PlgxGZaoU6TCuapvsHDvJ0zDNOObYHUYzOIXSREzv7FrA==
 
+"@blueking/platform-config@1.0.6":
+  version "1.0.6"
+  resolved "https://mirrors.tencent.com/npm/@blueking/platform-config/-/platform-config-1.0.6.tgz#ebc7a0148e2c6d38dc4efc66eb0276c8221d8566"
+  integrity sha512-7vyhQZVyWFpy/D1hfhYJbcx9izneJp+NFD51MFjQ0ppRviMA1sgx33sutvGogFXe1Nj0re/u3OSSYbSJVMX5NQ==
+  dependencies:
+    xss "^1.0.15"
+
 "@blueking/sub-saas@0.0.0-beta.6":
   version "0.0.0-beta.6"
   resolved "https://mirrors.tencent.com/npm/@blueking/sub-saas/-/sub-saas-0.0.0-beta.6.tgz#400fede5add692d9aaa351ed4ad6606f81ce797f"
@@ -9168,6 +9175,14 @@ xss@^1.0.14:
   version "1.0.15"
   resolved "https://mirrors.tencent.com/npm/xss/-/xss-1.0.15.tgz#96a0e13886f0661063028b410ed1b18670f4e59a"
   integrity sha512-FVdlVVC67WOIPvfOwhoMETV72f6GbW7aOabBC3WxN/oUdoEMDyLz4OgRv5/gck2ZeNqEQu+Tb0kloovXOfpYVg==
+  dependencies:
+    commander "^2.20.3"
+    cssfilter "0.0.10"
+
+xss@^1.0.15:
+  version "1.0.17"
+  resolved "https://mirrors.tencent.com/npm/xss/-/xss-1.0.17.tgz#c761ef703d9b26603d7b19898a778cbd9361059f"
+  integrity sha512-+SEr5IDSgTBnhT6bnnf0mVRHT91+HU517zkahLNhkWLz8retCgeR1YDT4OknLiExA5+chn2Wy7z3KyjvnD8A2w==
   dependencies:
     commander "^2.20.3"
     cssfilter "0.0.10"
