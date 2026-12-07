@@ -201,6 +201,119 @@ func TestBuildDSNStringNewOptions(t *testing.T) {
 	})
 }
 
+func TestOptionSessionVariables(t *testing.T) {
+	t.Parallel()
+
+	base := []Option{
+		OptionUser("user"),
+		OptionPassword("pass"),
+		OptionIP("127.0.0.1"),
+		OptionPort(3306),
+		OptionDBName("dbname"),
+	}
+	baseline := applyOpts(t, base...).DSN()
+
+	t.Run("sorted and escaped in DSN", func(t *testing.T) {
+		t.Parallel()
+		opts := append(append([]Option{}, base...), OptionSessionVariables(map[string]string{
+			"sql_log_bin":   "OFF",
+			"binlog_format": "'STATEMENT'",
+		}))
+		dsn := applyOpts(t, opts...).DSN()
+		want := "binlog_format=%27STATEMENT%27&sql_log_bin=OFF"
+		if !strings.Contains(dsn, want) {
+			t.Fatalf("expected session variables %s in DSN, got: %s", want, dsn)
+		}
+		idxBinlog := strings.Index(dsn, "binlog_format=")
+		idxSQL := strings.Index(dsn, "sql_log_bin=")
+		if idxBinlog < 0 || idxSQL < 0 || idxBinlog > idxSQL {
+			t.Fatalf("expected binlog_format before sql_log_bin, got: %s", dsn)
+		}
+	})
+
+	t.Run("empty map leaves DSN unchanged", func(t *testing.T) {
+		t.Parallel()
+		opts := append(append([]Option{}, base...), OptionSessionVariables(map[string]string{}))
+		dsn := applyOpts(t, opts...).DSN()
+		if dsn != baseline {
+			t.Fatalf("empty session variables changed DSN\nwant: %s\ngot:  %s", baseline, dsn)
+		}
+	})
+
+	t.Run("nil map leaves DSN unchanged", func(t *testing.T) {
+		t.Parallel()
+		opts := append(append([]Option{}, base...), OptionSessionVariables(nil))
+		dsn := applyOpts(t, opts...).DSN()
+		if dsn != baseline {
+			t.Fatalf("nil session variables changed DSN\nwant: %s\ngot:  %s", baseline, dsn)
+		}
+	})
+
+	t.Run("empty map clears earlier variables", func(t *testing.T) {
+		t.Parallel()
+		o := applyOpts(t, base...)
+		if err := OptionSessionVariables(map[string]string{"sql_log_bin": "OFF"}).apply(&o); err != nil {
+			t.Fatalf("set session variables, errmsg: %s", err)
+		}
+		if err := OptionSessionVariables(map[string]string{}).apply(&o); err != nil {
+			t.Fatalf("clear session variables, errmsg: %s", err)
+		}
+		if got := o.DSN(); got != baseline {
+			t.Fatalf("empty map did not clear session variables\nwant: %s\ngot:  %s", baseline, got)
+		}
+	})
+
+	t.Run("session variables only do not emit empty query", func(t *testing.T) {
+		t.Parallel()
+		o := options{
+			user:     "user",
+			password: "pass",
+			proto:    "tcp",
+			ip:       "127.0.0.1",
+			port:     3306,
+			dbName:   "dbname",
+		}
+		if err := OptionSessionVariables(map[string]string{"sql_log_bin": "OFF"}).apply(&o); err != nil {
+			t.Fatalf("set session variables, errmsg: %s", err)
+		}
+		dsn := o.DSN()
+		if strings.Contains(dsn, "?&") {
+			t.Fatalf("illegal DSN with ?&, got: %s", dsn)
+		}
+		if !strings.Contains(dsn, "?sql_log_bin=OFF") {
+			t.Fatalf("expected session variable as the only query, got: %s", dsn)
+		}
+	})
+
+	t.Run("rejects invalid names and values", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name string
+			vars map[string]string
+		}{
+			{name: "camelCase name", vars: map[string]string{"multiStatements": "true"}},
+			{name: "allowAllFiles", vars: map[string]string{"allowAllFiles": "true"}},
+			{name: "reserved charset", vars: map[string]string{"charset": "utf8mb4"}},
+			{name: "reserved timeout", vars: map[string]string{"timeout": "1s"}},
+			{name: "reserved strict", vars: map[string]string{"strict": "true"}},
+			{name: "value with space", vars: map[string]string{"binlog_format": "STATE MENT"}},
+			{name: "value with semicolon", vars: map[string]string{"binlog_format": "STATEMENT;"}},
+			{name: "unbalanced quote", vars: map[string]string{"binlog_format": "'STATEMENT"}},
+		}
+		for _, tc := range cases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				o := defaultOptions
+				err := OptionSessionVariables(tc.vars).apply(&o)
+				if err == nil {
+					t.Fatalf("expected error for vars: %v", tc.vars)
+				}
+			})
+		}
+	})
+}
+
 func TestPoolOptionsZeroDoesNotChangeDefaults(t *testing.T) {
 	t.Parallel()
 	o := applyOpts(t,

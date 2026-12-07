@@ -97,6 +97,9 @@ type SourceConfig struct {
 }
 
 // SinkConfig Configuration related to data storage.
+// BinlogMode controls session binlog settings for t_dbha_status writes.
+// Empty or "statement" sets binlog_format=STATEMENT; "off" sets sql_log_bin=OFF;
+// "server" leaves the session unchanged.
 type SinkConfig struct {
 	Name              string        `yaml:"name"              mapstructure:"name"`
 	Enable            bool          `yaml:"enable"            mapstructure:"enable"`
@@ -111,6 +114,7 @@ type SinkConfig struct {
 	MaxOpenConns      int           `yaml:"maxOpenConns"      mapstructure:"maxOpenConns"`
 	MaxIdleConns      int           `yaml:"maxIdleConns"      mapstructure:"maxIdleConns"`
 	ConnMaxLifetime   time.Duration `yaml:"connMaxLifetime"   mapstructure:"connMaxLifetime"`
+	BinlogMode        string        `yaml:"binlogMode"        mapstructure:"binlogMode"`
 }
 
 // ServiceConfig service's configuration
