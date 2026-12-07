@@ -152,7 +152,7 @@ func (s *mysql) prepareBatch(msgs []*Message, topic string) ([]preparedRow, Batc
 			}
 			continue
 		}
-		data := hamodel.NewDbhaData(hd)
+		data := s.newStatusRow(hd)
 		if !data.HarvestType.IsKnown() {
 			result.Invalid++
 			result.Stats.AddDrop(string(data.DbTypeName), ReasonUnknownType, 1)

@@ -100,6 +100,8 @@ type SourceConfig struct {
 // BinlogMode controls session binlog settings for t_dbha_status writes.
 // Empty or "statement" sets binlog_format=STATEMENT; "off" sets sql_log_bin=OFF;
 // "server" leaves the session unchanged.
+// OmitDataDbTypes lists db types whose t_dbha_status data column is stored as NULL.
+// Nil means mysql. An empty slice stores data for every type. Only mysql is allowed.
 type SinkConfig struct {
 	Name              string        `yaml:"name"              mapstructure:"name"`
 	Enable            bool          `yaml:"enable"            mapstructure:"enable"`
@@ -115,6 +117,7 @@ type SinkConfig struct {
 	MaxIdleConns      int           `yaml:"maxIdleConns"      mapstructure:"maxIdleConns"`
 	ConnMaxLifetime   time.Duration `yaml:"connMaxLifetime"   mapstructure:"connMaxLifetime"`
 	BinlogMode        string        `yaml:"binlogMode"        mapstructure:"binlogMode"`
+	OmitDataDbTypes   *[]string     `yaml:"omitDataDbTypes"   mapstructure:"omitDataDbTypes"`
 }
 
 // ServiceConfig service's configuration
