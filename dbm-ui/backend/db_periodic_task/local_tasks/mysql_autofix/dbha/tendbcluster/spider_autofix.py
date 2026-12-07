@@ -22,6 +22,7 @@ from backend.db_monitor.dataclass import BaseEventBody, MonitorEvent
 from backend.db_monitor.models import MySQLDBHAAutofixTicketPriority, MySQLDBHAAutofixTicketStageQueue, MySQLDBHAEvent
 from backend.db_services.dbbase.constants import IpSource
 from backend.ticket.constants import TicketType
+from backend.utils.basic import distinct_dict_list
 
 logger = logging.getLogger("celery.mysql_dbha_autofix")
 
@@ -109,7 +110,7 @@ def replace_spider_by_role(
                 "ip": ev.ip,
                 "bk_host_id": m.bk_host_id,
                 "bk_biz_id": ev.bk_biz_id,
-                "port": ev.port,
+                # "port": ev.port,
             }
         )
 
@@ -158,8 +159,8 @@ def replace_spider_by_role(
             "resource_spec": {
                 f"{spider_role}": {"spec_id": list(spec_ids)[0], "count": len(set([ev.ip for ev in events]))}
             },
-            "spider_old_ip_list": spider_old_ip_list,
-            "old_nodes": {"spider_old_ip_list": spider_old_ip_list},
+            "spider_old_ip_list": distinct_dict_list(spider_old_ip_list),
+            "old_nodes": {"spider_old_ip_list": distinct_dict_list(spider_old_ip_list)},
             "switch_spider_role": spider_role,
         }
     ]

@@ -19,6 +19,7 @@ from backend.db_services.dbbase.constants import IpSource, SourceType
 from backend.flow.consts import InstanceStatus
 from backend.ticket.builders.common.constants import MySQLBackupSource
 from backend.ticket.constants import TicketType
+from backend.utils.basic import distinct_dict_list
 
 logger = logging.getLogger("celery.mysql_dbha_autofix")
 
@@ -169,7 +170,7 @@ def replace_slave(cluster_ids: List[int], machine_type: MachineType, events: Lis
                 }
             )
 
-        info["old_nodes"]["old_slave"] = old_slaves
+        info["old_nodes"]["old_slave"] = distinct_dict_list(old_slaves)
         infos.append(info)
 
     if not infos:

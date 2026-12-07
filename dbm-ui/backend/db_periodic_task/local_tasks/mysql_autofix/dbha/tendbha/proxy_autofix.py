@@ -22,6 +22,7 @@ from backend.db_monitor.dataclass import BaseEventBody, MonitorEvent
 from backend.db_monitor.models import MySQLDBHAAutofixTicketPriority, MySQLDBHAAutofixTicketStageQueue, MySQLDBHAEvent
 from backend.db_services.dbbase.constants import IpSource
 from backend.ticket.constants import TicketType
+from backend.utils.basic import distinct_dict_list
 
 logger = logging.getLogger("celery.mysql_dbha_autofix")
 
@@ -100,9 +101,9 @@ def replace_proxy(cluster_ids: List[int], machine_type: MachineType, events: Lis
             "infos": [
                 {
                     "cluster_ids": cluster_ids,
-                    "origin_proxies": proxy_infos,
+                    "origin_proxies": distinct_dict_list(proxy_infos),
                     "old_nodes": {
-                        "proxy": proxy_infos,
+                        "proxy": distinct_dict_list(proxy_infos),
                     },
                     "resource_spec": {"target_proxies": resource_spec},
                 }
