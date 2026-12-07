@@ -20,7 +20,7 @@ specific language governing permissions and limitations under the License.
 import logging
 import uuid
 from collections import defaultdict
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
 
 from django.db import transaction
 from django.utils.translation import gettext as _
@@ -28,7 +28,14 @@ from django.utils.translation import gettext as _
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.enums.comm import TagType
 from backend.db_meta.models import Cluster, Tag
-from backend.db_monitor.constants import TAG_DOMAIN_PLACEHOLDER, TagConditionStatus, TagMatchType, TargetLevel
+from backend.db_monitor.constants import (
+    TAG_DOMAIN_PLACEHOLDER,
+    TAG_POLICY_SYNC_LOCK_KEY,
+    TAG_POLICY_SYNC_LOCK_TTL,
+    TagConditionStatus,
+    TagMatchType,
+    TargetLevel,
+)
 from backend.db_monitor.models import ClusterTagSnapshot, MonitorPolicy
 from backend.exceptions import ValidationError
 from backend.utils.md5 import count_md5
@@ -46,38 +53,30 @@ if redis.call("get", KEYS[1]) == ARGV[1] then
 end
 return 0
 """
-_release_lock_script = None
-
-
-def _get_release_lock_script():
-    """延迟加载 lua 脚本，避免模块导入时就触碰 redis 连接"""
-    global _release_lock_script
-    if _release_lock_script is None:
-        _release_lock_script = RedisConn.register_script(_RELEASE_LOCK_LUA)
-    return _release_lock_script
-
 
 # 对象条件目标的运算符展示映射：eq 为多值集合，展示为 in 更符合阅读习惯
 _TARGET_METHOD_DISPLAY = {"eq": "in", "neq": "not in"}
 
 
 # ---------------------------------------------------------------------------
-# 分布式锁：仅供定时同步任务做「同一时刻只跑一轮」的互斥
-# 页面保存不加锁，值域重叠的并发窗口不做拦截，详见 views.policy._clone_policy
+# 定时同步的全局锁：同一时刻只跑一轮，不参与页面保存
+# 页面保存的并发（值域重叠）不做拦截，详见 views.policy._clone_policy
 # ---------------------------------------------------------------------------
-def try_lock(key: str, ttl: int) -> Optional[str]:
-    """尝试加锁，成功返回 token，失败返回 None"""
+def acquire_sync_lock() -> Optional[str]:
+    """抢同步锁，成功返回 token，失败返回 None（上一轮还在跑）"""
     token = uuid.uuid4().hex
-    return token if RedisConn.set(key, token, nx=True, ex=ttl) else None
+    if RedisConn.set(TAG_POLICY_SYNC_LOCK_KEY, token, nx=True, ex=TAG_POLICY_SYNC_LOCK_TTL):
+        return token
+    return None
 
 
-def unlock(key: str, token: str) -> None:
-    """释放锁（仅持有者可释放）"""
+def release_sync_lock(token: str) -> None:
+    """释放同步锁，Lua 比对 token，只删自己加的"""
     try:
-        _get_release_lock_script()(keys=[key], args=[token])
+        RedisConn.register_script(_RELEASE_LOCK_LUA)(keys=[TAG_POLICY_SYNC_LOCK_KEY], args=[token])
     except Exception:  # pylint: disable=broad-except
         # 释放失败不影响主流程，锁会由 TTL 兜底过期
-        logger.exception("[tag_policy] unlock failed, key=%s", key)
+        logger.exception("[tag_policy] release sync lock failed")
 
 
 # ---------------------------------------------------------------------------
@@ -100,9 +99,11 @@ def build_summaries(policy) -> List[str]:
             return [_("{}: {}").format(key, values[0])]
         return [_("{} in {}").format(key, ", ".join(values))]
 
+    # 按对象条件：平台级和 appid 都不展示，appid 就是策略所属业务，列出来只增加干扰信息
+    hidden_levels = (TargetLevel.PLATFORM.value, TargetLevel.APP.value)
     summaries = []
     for target in policy.targets or []:
-        if target.get("level") == TargetLevel.PLATFORM.value:
+        if target.get("level") in hidden_levels:
             continue
         rule = target.get("rule") or {}
         key, values, method = rule.get("key"), rule.get("value") or [], rule.get("method", "eq")
@@ -148,18 +149,22 @@ def build_condition_status(bk_biz_id: int, tag_conditions: list) -> dict:
 # ---------------------------------------------------------------------------
 # 条件编译：标签 -> 集群域名
 # ---------------------------------------------------------------------------
-def resolve_domains(bk_biz_id: int, db_type: str, condition: dict) -> List[str]:
-    """把标签条件编译成集群域名列表
+def resolve_policy_domains(policy) -> List[str]:
+    """把策略的标签条件编译成集群域名列表
 
     三重收敛：
-    1. 业务：子策略所属业务，标签策略不会命中其他业务的集群
+    1. 业务：策略所属业务，标签策略不会命中其他业务的集群
     2. 组件：策略 db_type 对应的全部 cluster_type（如 redis 有十几种集群类型）
     3. 标签：同一 filter 内的 key/value 落在同一行标签关联上
 
     标签匹配只按 key/value，不额外限制 tag.bk_biz_id：
     集群已经按业务过滤过，集群上的标签必然属于该业务或平台内置标签。
     """
-    cluster_types = ClusterType.db_type_to_cluster_types(db_type) or []
+    condition = get_tag_condition(policy)
+    if not condition:
+        return []
+
+    cluster_types = ClusterType.db_type_to_cluster_types(policy.db_type) or []
     if not cluster_types:
         return []
 
@@ -169,17 +174,9 @@ def resolve_domains(bk_biz_id: int, db_type: str, condition: dict) -> List[str]:
     if condition["match_type"] != TagMatchType.EXISTS.value:
         tag_filters["tags__value__in"] = condition["values"]
 
-    clusters = Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type__in=cluster_types, **tag_filters)
+    clusters = Cluster.objects.filter(bk_biz_id=policy.bk_biz_id, cluster_type__in=cluster_types, **tag_filters)
 
     return sorted(set(clusters.values_list("immute_domain", flat=True)))
-
-
-def resolve_policy_domains(policy) -> List[str]:
-    """编译策略当前标签条件命中的集群域名"""
-    condition = get_tag_condition(policy)
-    if not condition:
-        return []
-    return resolve_domains(policy.bk_biz_id, policy.db_type, condition)
 
 
 def build_tag_targets(bk_biz_id: int, targets: list, domains: Iterable[str]) -> list:
@@ -290,8 +287,17 @@ def validate_tag_conditions(
 
 
 # ---------------------------------------------------------------------------
-# 快照与同步
+# 快照与同步：定时任务对比集群标签变化，只重算受影响的策略
 # ---------------------------------------------------------------------------
+def list_policy_biz_ids() -> List[int]:
+    """存在按集群标签配置的子策略的业务列表，只有这些业务需要建快照"""
+    biz_ids = set()
+    for policy in MonitorPolicy.objects.filter(parent_id__gt=0).only("id", "bk_biz_id", "tag_conditions"):
+        if policy.tag_conditions:
+            biz_ids.add(policy.bk_biz_id)
+    return sorted(biz_ids)
+
+
 def _cluster_type_to_db_type(cluster_type: str) -> str:
     try:
         return ClusterType.cluster_type_to_db_type(cluster_type)
@@ -300,13 +306,93 @@ def _cluster_type_to_db_type(cluster_type: str) -> str:
         return ""
 
 
-def list_policy_biz_ids() -> List[int]:
-    """存在按集群标签配置的子策略的业务列表，只有这些业务需要建快照"""
-    biz_ids = set()
-    for policy in MonitorPolicy.objects.filter(parent_id__gt=0).only("id", "bk_biz_id", "tag_conditions"):
-        if policy.tag_conditions:
-            biz_ids.add(policy.bk_biz_id)
-    return sorted(biz_ids)
+def diff_cluster_tags(bk_biz_ids: Iterable[int]) -> Tuple[Set[Tuple[int, str]], int]:
+    """对比集群标签快照，返回有变动的 (bk_biz_id, db_type) 集合，并同步快照表
+
+    变动包含：新增集群、标签变化、集群被删除（只能通过快照差集识别）。
+    """
+    affected: Set[Tuple[int, str]] = set()
+    biz_ids = list(bk_biz_ids)
+    if not biz_ids:
+        return affected, 0
+
+    snapshots = {
+        snapshot.cluster_id: snapshot for snapshot in ClusterTagSnapshot.objects.filter(bk_biz_id__in=biz_ids)
+    }
+    to_create, to_update, changed = [], [], 0
+
+    clusters = list(
+        Cluster.objects.filter(bk_biz_id__in=biz_ids).values("id", "bk_biz_id", "cluster_type", "immute_domain")
+    )
+    relations = list(
+        Cluster.tags.through.objects.filter(cluster_id__in=[cluster["id"] for cluster in clusters]).values_list(
+            "cluster_id", "tag_id"
+        )
+    )
+    tag_map = {tag.id: (tag.key, tag.value) for tag in Tag.objects.filter(id__in={tag_id for _, tag_id in relations})}
+    cluster_tags = defaultdict(list)
+    for cluster_id, tag_id in relations:
+        if tag_id in tag_map:
+            cluster_tags[cluster_id].append("{}={}".format(*tag_map[tag_id]))
+
+    for cluster in clusters:
+        bk_biz_id = cluster["bk_biz_id"]
+        digest = count_md5(sorted(cluster_tags.get(cluster["id"], [])))
+        db_type = _cluster_type_to_db_type(cluster["cluster_type"])
+        snapshot = snapshots.pop(cluster["id"], None)
+
+        # 1. 快照里没有：新集群
+        if snapshot is None:
+            to_create.append(
+                ClusterTagSnapshot(
+                    cluster_id=cluster["id"],
+                    bk_biz_id=bk_biz_id,
+                    cluster_type=cluster["cluster_type"],
+                    immute_domain=cluster["immute_domain"],
+                    tag_digest=digest,
+                    creator=SYSTEM_USER,
+                    updater=SYSTEM_USER,
+                )
+            )
+            affected.add((bk_biz_id, db_type))
+            changed += 1
+            continue
+
+        # 2. 标签和归属都没变。不比较 cluster_type：同一 db_type 内的集群类型都在匹配范围内，
+        #    类型变了不影响命中结果，而跨 db_type 的类型变更不存在
+        if snapshot.tag_digest == digest and snapshot.bk_biz_id == bk_biz_id:
+            continue
+
+        # 3. 变了：集群转到别的业务时，原业务下与它相关的策略也要重算
+        if snapshot.bk_biz_id != bk_biz_id:
+            affected.add((snapshot.bk_biz_id, _cluster_type_to_db_type(snapshot.cluster_type)))
+
+        snapshot.bk_biz_id = bk_biz_id
+        snapshot.cluster_type = cluster["cluster_type"]
+        snapshot.immute_domain = cluster["immute_domain"]
+        snapshot.tag_digest = digest
+        snapshot.updater = SYSTEM_USER
+        to_update.append(snapshot)
+        affected.add((bk_biz_id, db_type))
+        changed += 1
+
+    # 4. 快照里剩下的是已删除的集群
+    for snapshot in snapshots.values():
+        affected.add((snapshot.bk_biz_id, _cluster_type_to_db_type(snapshot.cluster_type)))
+        changed += 1
+
+    with transaction.atomic():
+        if to_create:
+            ClusterTagSnapshot.objects.bulk_create(to_create, batch_size=500)
+        if to_update:
+            # update_at 为 auto_now，bulk_update 不会自动刷新，这里不纳入更新字段
+            ClusterTagSnapshot.objects.bulk_update(
+                to_update, ["bk_biz_id", "cluster_type", "immute_domain", "tag_digest", "updater"], batch_size=500
+            )
+        if snapshots:
+            ClusterTagSnapshot.objects.filter(cluster_id__in=list(snapshots.keys())).delete()
+
+    return affected, changed
 
 
 def list_sync_policy_ids(pairs: Optional[Iterable[Tuple[int, str]]] = None) -> List[int]:
@@ -328,113 +414,8 @@ def list_sync_policy_ids(pairs: Optional[Iterable[Tuple[int, str]]] = None) -> L
     return policy_ids
 
 
-def get_cluster_tag_digests(bk_biz_id: int) -> Dict[int, dict]:
-    """计算业务下所有集群的标签指纹"""
-    clusters = list(Cluster.objects.filter(bk_biz_id=bk_biz_id).values("id", "cluster_type", "immute_domain"))
-    if not clusters:
-        return {}
-
-    cluster_ids = [cluster["id"] for cluster in clusters]
-    relations = list(
-        Cluster.tags.through.objects.filter(cluster_id__in=cluster_ids).values_list("cluster_id", "tag_id")
-    )
-    tag_map = {tag.id: (tag.key, tag.value) for tag in Tag.objects.filter(id__in={tag_id for _, tag_id in relations})}
-
-    cluster_tags = defaultdict(list)
-    for cluster_id, tag_id in relations:
-        if tag_id in tag_map:
-            cluster_tags[cluster_id].append("{}={}".format(*tag_map[tag_id]))
-
-    return {
-        cluster["id"]: {
-            "cluster_type": cluster["cluster_type"],
-            "immute_domain": cluster["immute_domain"],
-            "digest": count_md5(sorted(cluster_tags.get(cluster["id"], []))),
-        }
-        for cluster in clusters
-    }
-
-
-def diff_cluster_tags(bk_biz_ids: Iterable[int]) -> Tuple[Set[Tuple[int, str]], int]:
-    """对比集群标签快照，返回有变动的 (bk_biz_id, db_type) 集合，并同步快照表
-
-    变动包含：新增集群、标签变化、集群被删除（只能通过快照差集识别）。
-    """
-    affected: Set[Tuple[int, str]] = set()
-    biz_ids = list(bk_biz_ids)
-    if not biz_ids:
-        return affected, 0
-
-    snapshots = {
-        snapshot.cluster_id: snapshot for snapshot in ClusterTagSnapshot.objects.filter(bk_biz_id__in=biz_ids)
-    }
-    to_create, to_update, changed = [], [], 0
-
-    for bk_biz_id in biz_ids:
-        for cluster_id, info in get_cluster_tag_digests(bk_biz_id).items():
-            db_type = _cluster_type_to_db_type(info["cluster_type"])
-            snapshot = snapshots.pop(cluster_id, None)
-            if snapshot is None:
-                to_create.append(
-                    ClusterTagSnapshot(
-                        cluster_id=cluster_id,
-                        bk_biz_id=bk_biz_id,
-                        cluster_type=info["cluster_type"],
-                        immute_domain=info["immute_domain"],
-                        tag_digest=info["digest"],
-                        creator=SYSTEM_USER,
-                        updater=SYSTEM_USER,
-                    )
-                )
-                affected.add((bk_biz_id, db_type))
-                changed += 1
-                continue
-
-            if (
-                snapshot.tag_digest == info["digest"]
-                and snapshot.bk_biz_id == bk_biz_id
-                and snapshot.cluster_type == info["cluster_type"]
-            ):
-                continue
-
-            # 集群所属业务/组件发生变化时，原业务与该集群相关的策略也需要重算
-            if snapshot.bk_biz_id != bk_biz_id or snapshot.cluster_type != info["cluster_type"]:
-                affected.add((snapshot.bk_biz_id, _cluster_type_to_db_type(snapshot.cluster_type)))
-
-            snapshot.bk_biz_id = bk_biz_id
-            snapshot.cluster_type = info["cluster_type"]
-            snapshot.immute_domain = info["immute_domain"]
-            snapshot.tag_digest = info["digest"]
-            snapshot.updater = SYSTEM_USER
-            to_update.append(snapshot)
-            affected.add((bk_biz_id, db_type))
-            changed += 1
-
-    # 快照里剩下的是已删除的集群
-    for snapshot in snapshots.values():
-        affected.add((snapshot.bk_biz_id, _cluster_type_to_db_type(snapshot.cluster_type)))
-        changed += 1
-    deleted_cluster_ids = list(snapshots.keys())
-
-    with transaction.atomic():
-        if to_create:
-            ClusterTagSnapshot.objects.bulk_create(to_create, batch_size=500)
-        if to_update:
-            # update_at 为 auto_now，bulk_update 不会自动刷新，这里不纳入更新字段
-            ClusterTagSnapshot.objects.bulk_update(
-                to_update, ["bk_biz_id", "cluster_type", "immute_domain", "tag_digest", "updater"], batch_size=500
-            )
-        if deleted_cluster_ids:
-            ClusterTagSnapshot.objects.filter(cluster_id__in=deleted_cluster_ids).delete()
-
-    return affected, changed
-
-
 def cleanup_snapshots(biz_ids: Iterable[int]) -> None:
-    """清理不再有标签子策略的业务的快照，避免数据长期滞留
-
-    无标签子策略的业务快照没有用途，保留只会让对比范围越来越散。
-    """
+    """清理不再有标签子策略的业务的快照，避免数据长期滞留"""
     biz_ids = list(biz_ids)
     if not biz_ids:
         return

@@ -90,8 +90,13 @@ def tag_condition(key, values, match_type=TagMatchType.IN.value):
 
 
 def policy_stub(condition=None, targets=None):
-    """只带摘要所需字段的策略替身，避免为展示逻辑落库"""
-    return SimpleNamespace(tag_conditions=[condition] if condition else [], targets=targets or [])
+    """策略替身：编译和摘要只依赖标签条件、目标、业务、组件，避免为只读逻辑落库"""
+    return SimpleNamespace(
+        tag_conditions=[condition] if condition else [],
+        targets=targets or [],
+        bk_biz_id=BIZ_ID,
+        db_type=DBType.MySQL.value,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +115,7 @@ class TestResolveDomains:
         other_component_cluster = create_cluster("kafka-a", cluster_type=ClusterType.Kafka.value)
         other_component_cluster.tags.add(level)
 
-        domains = tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", ["core"]))
+        domains = tag_policy.resolve_policy_domains(policy_stub(tag_condition("level", ["core"])))
         assert domains == ["mysql-a.db"]
 
     def test_cross_tag_row_not_matched(self):
@@ -119,7 +124,7 @@ class TestResolveDomains:
         cluster.tags.add(create_tag("level", "core"), create_tag("env", "prod"))
 
         # 条件为 level in [prod]，env:prod 这一行不能替 level 满足条件
-        assert tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", ["prod"])) == []
+        assert tag_policy.resolve_policy_domains(policy_stub(tag_condition("level", ["prod"]))) == []
 
     def test_match_types(self):
         level_core, level_normal, env_prod = (
@@ -135,25 +140,18 @@ class TestResolveDomains:
         cluster_no_level.tags.add(env_prod)
 
         # 单值
-        assert tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", ["core"], "eq")) == [
-            "mysql-core.db"
-        ]
+        single = tag_policy.resolve_policy_domains(policy_stub(tag_condition("level", ["core"], "eq")))
+        assert single == ["mysql-core.db"]
         # 多值
-        assert tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", ["core", "normal"])) == [
-            "mysql-core.db",
-            "mysql-normal.db",
-        ]
+        domains = tag_policy.resolve_policy_domains(policy_stub(tag_condition("level", ["core", "normal"])))
+        assert domains == ["mysql-core.db", "mysql-normal.db"]
         # 任意值：只要设置了这个标签键就命中
-        assert tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", [], "exists")) == [
-            "mysql-core.db",
-            "mysql-normal.db",
-        ]
+        exists = policy_stub(tag_condition("level", [], "exists"))
+        assert tag_policy.resolve_policy_domains(exists) == ["mysql-core.db", "mysql-normal.db"]
         # 未设置标签键的集群不命中
-        assert "mysql-no-level.db" not in tag_policy.resolve_domains(
-            BIZ_ID, DBType.MySQL.value, tag_condition("level", [], "exists")
-        )
+        assert "mysql-no-level.db" not in tag_policy.resolve_policy_domains(exists)
         # 未命中任何集群
-        assert tag_policy.resolve_domains(BIZ_ID, DBType.MySQL.value, tag_condition("level", ["absent"])) == []
+        assert tag_policy.resolve_policy_domains(policy_stub(tag_condition("level", ["absent"]))) == []
 
 
 class TestSummary:
@@ -168,7 +166,8 @@ class TestSummary:
         assert "level" in exists and exists != single
 
     def test_object_condition_summary(self):
-        summaries = tag_policy.build_summaries(policy_stub(targets=[domain_target("a.db")]))
+        """appid 就是策略所属业务，不进展示文本"""
+        summaries = tag_policy.build_summaries(policy_stub(targets=[appid_target(), domain_target("a.db")]))
         assert summaries == ["cluster_domain in a.db"]
 
 
@@ -320,6 +319,16 @@ class TestDiffClusterTags:
         assert affected == {(BIZ_ID, DBType.MySQL.value)}
         assert changed == 1
         assert ClusterTagSnapshot.objects.filter(bk_biz_id=BIZ_ID).count() == 1
+
+    def test_cluster_type_change_in_same_db_type_ignored(self):
+        """同一 db_type 内换集群类型不影响命中结果，不触发重算"""
+        create_cluster("mysql-a")
+        tag_policy.diff_cluster_tags([BIZ_ID])
+
+        Cluster.objects.filter(immute_domain="mysql-a.db").update(cluster_type=ClusterType.TenDBSingle.value)
+
+        affected, changed = tag_policy.diff_cluster_tags([BIZ_ID])
+        assert (affected, changed) == (set(), 0)
 
 
 class TestBuildTagTargets:
