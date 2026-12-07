@@ -390,6 +390,11 @@
   watch(
     () => props.clusterData.id,
     () => {
+      // 页签访问记录只属于当前集群，避免基本信息在隐藏状态下挂载并测得零宽度
+      visitedPanels.clear();
+      if (activePanel.value) {
+        visitedPanels.add(activePanel.value);
+      }
       router.replace({
         query: removeSearchParam(URL_HEALTH_REPORT_DATE_KEY, false),
       });
