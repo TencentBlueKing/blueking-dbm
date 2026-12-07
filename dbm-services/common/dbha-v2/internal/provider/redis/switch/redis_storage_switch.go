@@ -122,6 +122,18 @@ type RedisStorageSwitchInstance struct {
 	StandBySlave *dbm.DbmMetadataSlaveInfo
 }
 
+// proxyUnbindResult describes the outcome of unbinding one failed proxy from name services.
+type proxyUnbindResult struct {
+	unbound          bool // the proxy was actually unbound from DNS/CLB/Polaris
+	knownUnavailable bool // DBM confirmed unavailable; no unbinding was needed
+}
+
+// proxyUnbindOutcome pairs one proxy's unbind result with its error.
+type proxyUnbindOutcome struct {
+	result proxyUnbindResult
+	err    error
+}
+
 // NewRedisStorageSwitchInstance creates a redis storage switch instance from metadata.
 func NewRedisStorageSwitchInstance(metadata *dbm.DbInstMetadata) (*RedisStorageSwitchInstance, error) {
 	if metadata == nil {
@@ -244,11 +256,28 @@ func (ins *RedisStorageSwitchInstance) GetPredixyBackends(
 	return haredis.GetPredixyInfoServers(cli)
 }
 
+// markProxyUnavailableInLocalList syncs DBM-confirmed unavailable status into the
+// local proxy snapshot, so Switch*Backends will not count its rewrite failure as a
+// running-proxy failure. Called from the serial ProcessFailed* loops only.
+func (ins *RedisStorageSwitchInstance) markProxyUnavailableInLocalList(
+	proxy dbm.DbmMetadataProxyInstance) {
+	for i := range ins.ProxyList {
+		if ins.ProxyList[i].Ip != proxy.Ip || ins.ProxyList[i].Port != proxy.Port {
+			continue
+		}
+		oldStatus := ins.ProxyList[i].Status
+		ins.ProxyList[i].Status = dbm.Unavailable
+		ins.ReportLogf(switchlogger.SwitchWarn,
+			"updated proxy status in current switch snapshot: %s -> %s, ip:%s, port:%d",
+			oldStatus, dbm.Unavailable, proxy.Ip, proxy.Port)
+		return
+	}
+}
+
 // unbindFailedTwemproxyFromNameService re-queries metadata and unbinds one failed twemproxy.
-// unbound is false when the proxy is left unchanged because its status is already unavailable.
 func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 	bkCloudID int, proxy dbm.DbmMetadataProxyInstance,
-) (unbound bool, err error) {
+) (proxyUnbindResult, error) {
 	ins.ReportLogf(switchlogger.SwitchInfo,
 		"try to unbind failure twemproxy from name service, ip:%s, port:%d, adminPort:%d, status:%s",
 		proxy.Ip, proxy.Port, proxy.AdminPort, proxy.Status)
@@ -267,7 +296,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 			"failed to query metadata of failure twemproxy, ip:%s, port:%d, adminPort:%d, err:%s",
 			proxy.Ip, proxy.Port, proxy.AdminPort, err.Error())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	var meta *dbm.DbInstMetadata
@@ -286,7 +315,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 			"failed to find twemproxy metadata from query metadata, ip:%s, port:%d, adminPort:%d",
 			proxy.Ip, proxy.Port, proxy.AdminPort)
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	// step 2: create twemproxy switch instance
@@ -294,7 +323,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 	if err != nil {
 		retErr := gerrors.Newf(gerrors.Failure, "failed to create twemproxy switch instance, err:%s", err.Error())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 	proxyIns.copySwitchContextFrom(&ins.RedisBaseSwitchInstance)
 
@@ -303,7 +332,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 		ins.ReportLogf(switchlogger.SwitchInfo,
 			"skip unbinding failure twemproxy from name service for unavailable status, twemproxy: %s",
 			proxyIns.GetInstanceInfo())
-		return false, nil
+		return proxyUnbindResult{knownUnavailable: true}, nil
 	}
 
 	if !proxyIns.unbindFromAllEntries() {
@@ -311,19 +340,18 @@ func (ins *RedisStorageSwitchInstance) unbindFailedTwemproxyFromNameService(
 			"failed to unbind failure twemproxy from name service, twemproxy: %s",
 			proxyIns.GetInstanceInfo())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "successfully unbind failure twemproxy from name service, twemproxy: %s",
 		proxyIns.GetInstanceInfo())
-	return true, nil
+	return proxyUnbindResult{unbound: true}, nil
 }
 
 // unbindFailedPredixyFromNameService unbinds a failed predixy from name services.
-// unbound is false when the proxy is left unchanged because its status is already unavailable.
 func (ins *RedisStorageSwitchInstance) unbindFailedPredixyFromNameService(
 	bkCloudID int, proxy dbm.DbmMetadataProxyInstance,
-) (unbound bool, err error) {
+) (proxyUnbindResult, error) {
 	ins.ReportLogf(switchlogger.SwitchInfo,
 		"try to unbind failure predixy from name service, ip:%s, port:%d, status:%s",
 		proxy.Ip, proxy.Port, proxy.Status)
@@ -341,7 +369,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedPredixyFromNameService(
 			"failed to query metadata of failure predixy, ip:%s, port:%d, err:%s",
 			proxy.Ip, proxy.Port, err.Error())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	var meta *dbm.DbInstMetadata
@@ -360,14 +388,14 @@ func (ins *RedisStorageSwitchInstance) unbindFailedPredixyFromNameService(
 			"failed to find predixy metadata from query metadata, ip:%s, port:%d",
 			proxy.Ip, proxy.Port)
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	proxyIns, err := NewPredixySwitchInstance(meta)
 	if err != nil {
 		retErr := gerrors.Newf(gerrors.Failure, "failed to create predixy switch instance, err:%s", err.Error())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 	proxyIns.copySwitchContextFrom(&ins.RedisBaseSwitchInstance)
 
@@ -375,7 +403,7 @@ func (ins *RedisStorageSwitchInstance) unbindFailedPredixyFromNameService(
 		ins.ReportLogf(switchlogger.SwitchInfo,
 			"skip unbinding failure predixy from name service for unavailable status, predixy: %s",
 			proxyIns.GetInstanceInfo())
-		return false, nil
+		return proxyUnbindResult{knownUnavailable: true}, nil
 	}
 
 	if !proxyIns.unbindFromAllEntries() {
@@ -383,12 +411,12 @@ func (ins *RedisStorageSwitchInstance) unbindFailedPredixyFromNameService(
 			"failed to unbind failure predixy from name service, predixy: %s",
 			proxyIns.GetInstanceInfo())
 		ins.ReportLogf(switchlogger.SwitchWarn, "%s", retErr.Error())
-		return false, retErr
+		return proxyUnbindResult{}, retErr
 	}
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "successfully unbind failure predixy from name service, predixy: %s",
 		proxyIns.GetInstanceInfo())
-	return true, nil
+	return proxyUnbindResult{unbound: true}, nil
 }
 
 // failedRunningProxy is a running proxy whose backend query failed during the storage check.
@@ -410,21 +438,37 @@ func (ins *RedisStorageSwitchInstance) ProcessFailedTwemproxies(failedProxies []
 		"there are failed twemproxies need to process, total:%d, twemproxyList:%s",
 		len(failedProxies), twemproxyListStr)
 
+	outcomes := make([]proxyUnbindOutcome, len(failedProxies))
+	var wg sync.WaitGroup
+	for i, item := range failedProxies {
+		wg.Add(1)
+		go func(i int, item failedRunningProxy) {
+			defer wg.Done()
+			outcomes[i].result, outcomes[i].err = ins.unbindFailedTwemproxyFromNameService(ins.BkCloudID, item.proxy)
+			if outcomes[i].err != nil {
+				ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypeTwemProxy, item,
+					haprobe.DbEventNameRedisUnbindProxyFailure, outcomes[i].err.Error())
+			}
+			if outcomes[i].result.unbound {
+				ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypeTwemProxy, item,
+					haprobe.DbEventNameRedisUnbindProxySuccess, "")
+			}
+		}(i, item)
+	}
+	wg.Wait()
+
 	successCnt := 0
 	unbindFailed := make([]dbm.DbmMetadataProxyInstance, 0)
-	for _, item := range failedProxies {
-		didUnbind, err := ins.unbindFailedTwemproxyFromNameService(ins.BkCloudID, item.proxy)
-		if err != nil {
+	for i, item := range failedProxies {
+		outcome := outcomes[i]
+		if outcome.result.knownUnavailable {
+			ins.markProxyUnavailableInLocalList(item.proxy)
+		}
+		if outcome.err != nil {
 			unbindFailed = append(unbindFailed, item.proxy)
-			ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypeTwemProxy, item,
-				haprobe.DbEventNameRedisUnbindProxyFailure, err.Error())
 			continue
 		}
 		successCnt++
-		if didUnbind {
-			ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypeTwemProxy, item,
-				haprobe.DbEventNameRedisUnbindProxySuccess, "")
-		}
 	}
 
 	if len(unbindFailed) > 0 {
@@ -449,21 +493,37 @@ func (ins *RedisStorageSwitchInstance) ProcessFailedPredixies(failedProxies []fa
 		"there are failed predixies need to process, total:%d, predixyList:%s",
 		len(failedProxies), predixyListStr)
 
+	outcomes := make([]proxyUnbindOutcome, len(failedProxies))
+	var wg sync.WaitGroup
+	for i, item := range failedProxies {
+		wg.Add(1)
+		go func(i int, item failedRunningProxy) {
+			defer wg.Done()
+			outcomes[i].result, outcomes[i].err = ins.unbindFailedPredixyFromNameService(ins.BkCloudID, item.proxy)
+			if outcomes[i].err != nil {
+				ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypePredixy, item,
+					haprobe.DbEventNameRedisUnbindProxyFailure, outcomes[i].err.Error())
+			}
+			if outcomes[i].result.unbound {
+				ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypePredixy, item,
+					haprobe.DbEventNameRedisUnbindProxySuccess, "")
+			}
+		}(i, item)
+	}
+	wg.Wait()
+
 	successCnt := 0
 	unbindFailed := make([]dbm.DbmMetadataProxyInstance, 0)
-	for _, item := range failedProxies {
-		didUnbind, err := ins.unbindFailedPredixyFromNameService(ins.BkCloudID, item.proxy)
-		if err != nil {
+	for i, item := range failedProxies {
+		outcome := outcomes[i]
+		if outcome.result.knownUnavailable {
+			ins.markProxyUnavailableInLocalList(item.proxy)
+		}
+		if outcome.err != nil {
 			unbindFailed = append(unbindFailed, item.proxy)
-			ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypePredixy, item,
-				haprobe.DbEventNameRedisUnbindProxyFailure, err.Error())
 			continue
 		}
 		successCnt++
-		if didUnbind {
-			ins.alarmUnbindProxy(haprobe.DbmMetadataMachineTypePredixy, item,
-				haprobe.DbEventNameRedisUnbindProxySuccess, "")
-		}
 	}
 
 	if len(unbindFailed) > 0 {
