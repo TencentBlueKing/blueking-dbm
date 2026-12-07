@@ -81,10 +81,11 @@
 
   import BkLoginUserinfo, { ActionItem } from '@blueking/login-userinfo';
   import NoticeComponent from '@blueking/notice-component';
+  import { setDocumentTitle } from '@blueking/platform-config';
 
   import { getLogout } from '@services/source/logout';
 
-  import { useSystemEnviron, useUserProfile } from '@stores';
+  import { usePlatformConfig, useSystemEnviron, useUserProfile } from '@stores';
 
   import AIBlueking from '@components/ai-blueking/Index.vue';
   import DbRouterView from '@components/db-router-view/Index.vue';
@@ -102,6 +103,7 @@
   const userProfileStore = useUserProfile();
   const { locale, t } = useI18n();
   const systemEnvironStore = useSystemEnviron();
+  const platformConfigStore = usePlatformConfig();
 
   const documentTitles: Record<string, string> = {
     en: 'DBM | Tencent BlueKing',
@@ -122,6 +124,12 @@
   watch(
     locale,
     () => {
+      const { i18n, name } = platformConfigStore.config;
+      // 平台配置下发了站点名称时以平台配置为准，未配置共享资源地址的环境保持原有标题
+      if (name) {
+        setDocumentTitle(i18n);
+        return;
+      }
       document.title = documentTitles[locale.value]!;
     },
     { immediate: true },
