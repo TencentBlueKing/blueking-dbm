@@ -227,3 +227,84 @@ class TestWriteEvictionSkipReport:
         from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.config import SKIP_REPORT_MSG_PREFIX
 
         assert report.msg == f"{SKIP_REPORT_MSG_PREFIX} {reason}"
+
+
+def _fatal_rules(threshold, method="gte"):
+    return [{"type": "Threshold", "level": 1, "config": [[{"method": method, "threshold": threshold}]]}]
+
+
+class TestFatalThreshold:
+    _LOOKUP = (
+        "backend.db_periodic_task.local_tasks.redis_tasks.agent_checks."
+        "check_cluster_capacity_growth.get_policy_threshold"
+    )
+
+    def test_memory_cluster_reads_shard_memory_threshold(self, cap_growth):
+        cluster = SimpleNamespace(id=7, bk_biz_id=50, cluster_type="TwemproxyRedisInstance")
+        with patch(self._LOOKUP) as lookup:
+            lookup.return_value = {7: _fatal_rules(85)}
+            assert cap_growth.resolve_capacity_fatal_threshold_pct(cluster) == 85
+        assert lookup.call_args.kwargs["policy_code"] == "redis_shard_mem_usage_twemproxy"
+        assert lookup.call_args.kwargs["alert_level"] == 1
+        assert lookup.call_args.kwargs["db_type"] == "redis"
+        assert lookup.call_args.kwargs["cluster_id"] == "7"
+        assert "disk" not in lookup.call_args.kwargs["policy_code"]
+
+    def test_ssd_cluster_reads_disk_threshold(self, cap_growth):
+        cluster = SimpleNamespace(id=8, bk_biz_id=50, cluster_type="TwemproxyTendisSSDInstance")
+        with patch(self._LOOKUP) as lookup:
+            lookup.return_value = {8: _fatal_rules(80)}
+            assert cap_growth.resolve_capacity_fatal_threshold_pct(cluster) == 80
+        assert lookup.call_args.kwargs["policy_code"] == "redis_disk_usage_ssd"
+        assert "mem" not in lookup.call_args.kwargs["policy_code"]
+
+    def test_unmapped_cluster_type_stays_at_default(self, cap_growth):
+        cluster = SimpleNamespace(id=9, bk_biz_id=50, cluster_type="TendisplusInstance")
+        with patch(self._LOOKUP) as lookup:
+            assert cap_growth.resolve_capacity_fatal_threshold_pct(cluster) == 90
+        lookup.assert_not_called()
+
+    def test_downward_only_rule_falls_back(self, cap_growth):
+        cluster = SimpleNamespace(id=7, bk_biz_id=50, cluster_type="RedisInstance")
+        with patch(self._LOOKUP) as lookup:
+            lookup.return_value = {7: _fatal_rules(85, method="lte")}
+            assert cap_growth.resolve_capacity_fatal_threshold_pct(cluster) == 90
+        assert lookup.call_args.kwargs["policy_code"] == "redis_shard_mem_usage_instance"
+
+    def test_lookup_error_falls_back_to_default(self, cap_growth):
+        from backend.exceptions import ApiRequestError
+
+        bad = SimpleNamespace(id=1, bk_biz_id=50, cluster_type="TwemproxyRedisInstance")
+        with patch(self._LOOKUP, side_effect=ApiRequestError("overlap")):
+            assert cap_growth.resolve_capacity_fatal_threshold_pct(bad) == 90.0
+
+    def test_prompt_states_memory_and_disk_thresholds(self, cap_growth):
+        task = cap_growth.CheckClusterCapacityGrowthTask()
+        memory = SimpleNamespace(id=7, bk_biz_id=50, cluster_type="TwemproxyRedisInstance")
+        disk = SimpleNamespace(id=8, bk_biz_id=50, cluster_type="TwemproxyTendisSSDInstance")
+
+        def side_effect(**kwargs):
+            if kwargs["policy_code"] == "redis_shard_mem_usage_twemproxy":
+                return {7: _fatal_rules(85)}
+            if kwargs["policy_code"] == "redis_disk_usage_ssd":
+                return {8: _fatal_rules(80)}
+            raise AssertionError(kwargs["policy_code"])
+
+        with patch(self._LOOKUP, side_effect=side_effect):
+            memory_prompt = task.build_request({"cluster_id": 7, "cluster_domain": "cache.a.db", "cluster": memory})
+            disk_prompt = task.build_request({"cluster_id": 8, "cluster_domain": "ssd.a.db", "cluster": disk})
+        assert memory_prompt.content == "cluster_domains: [cache.a.db]\ncapacity_threshold_pct: 85"
+        assert disk_prompt.content == "cluster_domains: [ssd.a.db]\ncapacity_threshold_pct: 80"
+
+    def test_prompt_uses_default_when_lookup_fails(self, cap_growth):
+        from backend.exceptions import ApiRequestError
+
+        task = cap_growth.CheckClusterCapacityGrowthTask()
+        cluster = SimpleNamespace(id=7, bk_biz_id=50, cluster_type="TwemproxyRedisInstance")
+        with patch(self._LOOKUP, side_effect=ApiRequestError("down")):
+            request = task.build_request({"cluster_id": 7, "cluster_domain": "cache.a.db", "cluster": cluster})
+        assert request.content == "cluster_domains: [cache.a.db]\ncapacity_threshold_pct: 90"
+
+    def test_base_task_prompt_has_no_threshold_line(self, cap_growth):
+        request = cap_growth.RedisAgentCheckTask().build_request({"cluster_id": 7, "cluster_domain": "cache.a.db"})
+        assert request.content == "cluster_domains: [cache.a.db]"

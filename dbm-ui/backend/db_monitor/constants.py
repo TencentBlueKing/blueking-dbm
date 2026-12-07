@@ -83,6 +83,11 @@ class PolicyGlobalCode(StrStructuredEnum):
     """全局告警策略代号，不同组件的同类型策略可共用一个代号"""
 
     ACTUAL_CPU_USAGE = EnumField("actual_cpu_usage", _("实际CPU使用率"))
+    REDIS_SHARD_MEM_USAGE_INSTANCE = EnumField("redis_shard_mem_usage_instance", _("Redis主从版集群单分片内存使用率"))
+    REDIS_SHARD_MEM_USAGE_TWEMPROXY = EnumField("redis_shard_mem_usage_twemproxy", _("Redis TendisCache集群单分片内存使用率"))
+    REDIS_SHARD_MEM_USAGE_PREDIXY = EnumField("redis_shard_mem_usage_predixy", _("RedisCluster集群单分片内存使用率"))
+    REDIS_DISK_USAGE_SSD = EnumField("redis_disk_usage_ssd", _("TendisSSD主机磁盘容量使用率"))
+    REDIS_DISK_USAGE_TENDISPLUS = EnumField("redis_disk_usage_tendisplus", _("TendisPlus主机磁盘容量使用率"))
 
 
 class PolicyStatus(StrStructuredEnum):
