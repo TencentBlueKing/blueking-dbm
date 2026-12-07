@@ -14,6 +14,7 @@
 export * from './globalBizs';
 export * from './useFunController';
 export * from './useMenu';
+export * from './usePlatformConfig';
 export * from './useSqlImport';
 export * from './useSystemEnviron';
 export * from './useSystemSearch';

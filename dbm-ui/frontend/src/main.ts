@@ -22,7 +22,7 @@ import duration from 'dayjs/plugin/duration';
 import { createPinia } from 'pinia';
 import BkUserDisplayName from '@blueking/bk-user-display-name';
 
-import { useFunController, useGlobalBizs, useSystemEnviron, useUserProfile } from '@stores';
+import { useFunController, useGlobalBizs, usePlatformConfig, useSystemEnviron, useUserProfile } from '@stores';
 
 import { setGlobalComps } from '@common/importComps';
 
@@ -79,10 +79,18 @@ window.BKApp = app;
 const { fetchFunController } = useFunController();
 const { fetchBizs } = useGlobalBizs();
 const systemEnvironStore = useSystemEnviron();
+const platformConfigStore = usePlatformConfig();
 // fetchBizs 内部会先 await fetchProfile，租户 ID 在下面的 then 里才可用
 const userProfileStore = useUserProfile();
 
-Promise.all([fetchFunController(), fetchBizs(), systemEnvironStore.fetchSystemEnviron()]).then(() => {
+// 平台配置依赖环境变量里的共享资源地址，故排在环境变量请求之后；地址未配置时内部直接返回，不产生额外请求
+const environPromise = systemEnvironStore
+  .fetchSystemEnviron()
+  .then(() => platformConfigStore.fetchPlatformConfig())
+  .then(() => platformConfigStore.applyPlatformConfig())
+  .catch(() => null);
+
+Promise.all([fetchFunController(), fetchBizs(), environPromise]).then(() => {
   app.use(getRouter());
   const { urls } = systemEnvironStore;
   const reportUrl = urls.BKDATA_FRONTEND_REPORT_URL;
