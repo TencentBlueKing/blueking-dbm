@@ -127,7 +127,10 @@ class TenDBRollBackDataFlow(object):
                 backup_id = self.data.get("backupinfo", {}).get("backup_id", None)
             backup_handler.backup_id = backup_id
             rollback_time = None
-            if self.data["rollback_type"] == RollbackType.REMOTE_AND_BACKUPID.value:
+            if self.data["rollback_type"] in [
+                RollbackType.REMOTE_AND_BACKUPID.value,
+                RollbackType.LOCAL_AND_BACKUPID.value,
+            ]:
                 if backup_id is None or backup_id.strip() == "":
                     raise TendbGetBackupInfoFailedException(message="backup_id key is not exist")
             else:

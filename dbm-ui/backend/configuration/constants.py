@@ -350,18 +350,9 @@ AFFINITY_VALUE = [
         "value": AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
         "label": AffinityEnum.get_choice_label(AffinityEnum.SAME_SUBZONE_CROSS_SWTICH),
     },
-    {
-        "value": AffinityEnum.CROSS_RACK,
-        "label": AffinityEnum.get_choice_label(AffinityEnum.CROSS_RACK)
-    },
-    {
-        "value": AffinityEnum.CROS_SUBZONE,
-        "label": AffinityEnum.get_choice_label(AffinityEnum.CROS_SUBZONE)
-    },
-    {
-        "value": AffinityEnum.NONE,
-        "label": AffinityEnum.get_choice_label(AffinityEnum.NONE)
-    },
+    {"value": AffinityEnum.CROSS_RACK, "label": AffinityEnum.get_choice_label(AffinityEnum.CROSS_RACK)},
+    {"value": AffinityEnum.CROS_SUBZONE, "label": AffinityEnum.get_choice_label(AffinityEnum.CROS_SUBZONE)},
+    {"value": AffinityEnum.NONE, "label": AffinityEnum.get_choice_label(AffinityEnum.NONE)},
 ]
 
 # 默认机器属性设置
