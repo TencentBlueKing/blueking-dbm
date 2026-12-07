@@ -67,7 +67,16 @@ type mysql struct {
 	recordStats func(topic string, stats WriteStats)
 }
 
+// openMySQLDB opens one endpoint pool. Tests replace it to simulate a later endpoint failing.
+var openMySQLDB = hamysql.NewGormDB
+
 func newMySql(cfg config.SinkConfig) (*mysql, error) {
+	mode, err := normalizeBinlogMode(cfg.BinlogMode)
+	if err != nil {
+		return nil, err
+	}
+	logger.Info("mysql sink binlog mode, binlog_mode: %s", mode)
+
 	epoints, err := hanet.NewEndpoints(cfg.Endpoints)
 	if err != nil {
 		return nil, err
@@ -85,9 +94,20 @@ func newMySql(cfg config.SinkConfig) (*mysql, error) {
 		writeRetryTimeout: resolvePositiveDuration(cfg.WriteRetryTimeout, defaultWriteRetryTimeout),
 	}
 
+	sessionVars := binlogSessionVariables(mode)
+	if mode != binlogModeServer {
+		for _, epoint := range epoints {
+			if err := preflightEndpoint(cfg, epoint, gormLogger, timeout, mode, sessionVars); err != nil {
+				msql.Close()
+				return nil, err
+			}
+		}
+	}
+
 	for _, epoint := range epoints {
-		db, err := hamysql.NewGormDB(buildMySQLOptions(cfg, epoint, gormLogger, timeout)...)
+		db, err := openMySQLDB(buildMySQLOptions(cfg, epoint, gormLogger, timeout, sessionVars)...)
 		if err != nil {
+			msql.Close()
 			return nil, err
 		}
 		msql.dbs = append(msql.dbs, db)
@@ -111,6 +131,7 @@ func buildMySQLOptions(
 	epoint *hanet.Endpoint,
 	gormLogger logger.Logger,
 	timeout time.Duration,
+	sessionVars map[string]string,
 ) []hamysql.Option {
 	maxIdleConns := resolvePositiveInt(cfg.MaxIdleConns, defaultMaxIdleConns)
 	connMaxLifetime := resolvePositiveDuration(cfg.ConnMaxLifetime, defaultConnMaxLifetime)
@@ -139,6 +160,9 @@ func buildMySQLOptions(
 			hamysql.OptionInterpolateParams(true),
 			hamysql.OptionAutoMaxAllowedPacket(true),
 		)
+	}
+	if len(sessionVars) > 0 {
+		opts = append(opts, hamysql.OptionSessionVariables(sessionVars))
 	}
 	return opts
 }
