@@ -36,6 +36,7 @@ from backend.db_monitor.constants import (
     DEFAULT_ALERT_NOTICE,
     PLAT_PRIORITY,
     PRIORITY_KEY_PREFIX,
+    TAG_DOMAIN_PLACEHOLDER,
     TARGET_LEVEL_TO_PRIORITY,
     TPLS_ALARM_DIR,
     AlertSourceEnum,
@@ -674,6 +675,10 @@ class MonitorPolicy(AuditedModel):
     # }
     # [{"level": platform, "rule":{"key": "appid/db_module/cluster_domain", "method": "eq", "value": ["aa", "bb"]}}]
     targets = models.JSONField(verbose_name=_("监控目标"), default=list)
+    # 按集群标签圈选监控目标（配置态）。空列表代表「按对象条件」
+    # [{"key": "level", "values": ["core"], "match_type": "eq"}]
+    # 生效态由 tag_conditions 编译成 targets 中的 cluster_domain，详见 db_monitor/tag_policy.py
+    tag_conditions = models.JSONField(verbose_name=_("集群标签条件"), default=list)
     target_level = models.CharField(
         verbose_name=_("监控目标级别，跟随targets调整"),
         choices=TargetLevel.get_choices(),
@@ -761,6 +766,20 @@ class MonitorPolicy(AuditedModel):
     class Meta:
         verbose_name = _("告警策略(MonitorPolicy)")
 
+    def apply_tag_conditions(self):
+        """把集群标签条件编译成 cluster_domain 监控目标
+
+        仅在内存中改写 self.targets，随 save 落库。
+        业务维度(appid)与域名(cluster_domain)都以标签条件为准重建，前端传的旧值会被覆盖。
+        """
+        # tag_policy 反过来依赖本模块的模型，放模块顶层会造成循环导入，只能此处导入
+        from backend.db_monitor import tag_policy
+
+        if not self.tag_conditions:
+            return
+
+        self.targets = tag_policy.build_tag_targets(self, tag_policy.resolve_policy_domains(self))
+
     def calc_from_targets(self):
         """根据目标计算优先级"""
 
@@ -779,17 +798,27 @@ class MonitorPolicy(AuditedModel):
             target_level = TargetLevel.PLATFORM.value
 
         self.target_level = target_level
-        self.target_priority = TARGET_LEVEL_TO_PRIORITY.get(target_level).value
+        self.target_priority = (
+            TargetPriority.CLUSTER_TAG.value
+            if self.tag_conditions
+            else TARGET_LEVEL_TO_PRIORITY.get(target_level).value
+        )
 
         # 生成监控目标检索冗余字段
         db_module_map = DBModule.db_module_map()
-        self.target_keyword = ",".join(
-            [
-                db_module_map.get(int(value), value) if t["rule"]["key"] == TargetLevel.MODULE.value else value
-                for t in self.targets
-                for value in t["rule"]["value"]
-            ]
-        )
+        keywords = [
+            db_module_map.get(int(value), value) if t["rule"]["key"] == TargetLevel.MODULE.value else value
+            for t in self.targets
+            for value in t["rule"]["value"]
+            # 标签未命中任何集群时的占位域名仅用于下发监控，不作为检索关键词
+            if value != TAG_DOMAIN_PLACEHOLDER
+        ]
+        # 按集群标签配置时，列表搜索需要能按标签键、标签值命中，摘要文本一并纳入检索
+        if self.tag_conditions:
+            from backend.db_monitor import tag_policy
+
+            keywords.extend(tag_policy.build_summaries(self))
+        self.target_keyword = ",".join(keywords)
 
         # self.local_save()
 
@@ -848,14 +877,22 @@ class MonitorPolicy(AuditedModel):
 
         return details
 
-    def patch_priority_and_agg_conditions(self, details):
-        """将监控目标映射为所有查询的where条件"""
+    def patch_priority_and_agg_conditions(self, details, skip_tag_compile=False):
+        """将监控目标映射为所有查询的where条件
+
+        skip_tag_compile=True 表示 targets 已按标签条件编译好（同步任务场景），跳过再次编译。
+        """
         parent_policy = MonitorPolicy.objects.filter(id=self.parent_id).first()
 
+        # 按集群标签配置时，先用标签条件编译出集群域名目标
+        if not skip_tag_compile:
+            self.apply_tag_conditions()
         self.calc_from_targets()
 
         # patch priority
-        details["priority"] = self.target_priority
+        # 按集群标签圈选目标的子策略固定使用较低优先级(80)，保证同一集群同时命中
+        # 「按对象条件」与「按集群标签」时，监控侧优先使用按对象条件的子策略
+        details["priority"] = TargetPriority.CLUSTER_TAG.value if self.tag_conditions else self.target_priority
         # 平台策略首次生成分组key，所有子策略继承同一个key
         # 先有平台策略才有子策略， 平台策略的details存了priority_group_key，子策略克隆的时候一定带有priority_group_key
         if not self.parent_id and not self.priority_group_key:
@@ -1051,9 +1088,9 @@ class MonitorPolicy(AuditedModel):
         """仅保存到本地，不同步到监控"""
         super().save(*args, **kwargs)
 
-    def patch_all(self):
+    def patch_all(self, skip_tag_compile=False):
         # model.targets -> agg_condition
-        details = self.patch_priority_and_agg_conditions(self.details)
+        details = self.patch_priority_and_agg_conditions(self.details, skip_tag_compile=skip_tag_compile)
 
         # model.test_rules -> algorithms
         details = self.patch_algorithms(details)
@@ -1076,12 +1113,20 @@ class MonitorPolicy(AuditedModel):
 
         return details
 
-    def save(self, force_insert=False, force_update=False, using=None, update_fields=None):
-        """保存策略对象的同时，同步记录到监控"""
+    def save(self, force_insert=False, force_update=False, using=None, update_fields=None, skip_tag_compile=False):
+        """保存策略对象的同时，同步记录到监控
+
+        skip_tag_compile=True 用于同步任务：调用方已按标签条件编译好 targets，
+        保存时不再重复查库编译。
+        """
 
         # step1. sync to model
         # 启停操作(["is_enabled"]) -> 跳过重复的patch
-        details = self.details if update_fields == ["is_enabled", "update_at", "details"] else self.patch_all()
+        details = (
+            self.details
+            if update_fields == ["is_enabled", "update_at", "details"]
+            else self.patch_all(skip_tag_compile=skip_tag_compile)
+        )
 
         # step2. sync to bkm
         res = bkm_save_alarm_strategy(details)
@@ -1148,8 +1193,16 @@ class MonitorPolicy(AuditedModel):
     @classmethod
     def clone(cls, params, username="system") -> dict:
         """克隆：patch -> create"""
+        from backend.db_monitor import tag_policy
 
         get_data_time = params.pop("get_data_time", None)
+
+        if params.get("tag_conditions"):
+            tag_policy.validate_tag_conditions(
+                bk_biz_id=params["bk_biz_id"],
+                parent_id=params.get("parent_id") or 0,
+                tag_conditions=params["tag_conditions"],
+            )
         # params -> model
         policy = cls(**params)
 
@@ -1181,11 +1234,13 @@ class MonitorPolicy(AuditedModel):
 
     def update(self, params, username="system") -> dict:
         """更新：patch -> update"""
+        from backend.db_monitor import tag_policy
 
         update_fields = [
             "is_enabled",
             "policy_tag",
             "targets",
+            "tag_conditions",
             "test_rules",
             "notify_rules",
             "notify_groups",
@@ -1194,6 +1249,14 @@ class MonitorPolicy(AuditedModel):
             "notify_config",
             "agg_info",
         ]
+
+        if params.get("tag_conditions"):
+            tag_policy.validate_tag_conditions(
+                bk_biz_id=self.bk_biz_id,
+                parent_id=self.parent_id,
+                tag_conditions=params["tag_conditions"],
+                policy_id=self.id,
+            )
 
         # param -> model
         for key in update_fields:
