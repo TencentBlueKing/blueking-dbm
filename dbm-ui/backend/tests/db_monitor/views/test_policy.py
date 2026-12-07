@@ -641,3 +641,24 @@ class TestMonitorPolicyApiPermission:
         assert response.json()["result"] is False
         assert "db_type" in response.json()["message"]
         assert not MonitorPolicy.objects.filter(bk_biz_id=1).exists()
+
+
+def test_capacity_policy_codes_pass_threshold_choice():
+    """容量增长用的五个代号必须能通过 get_policy_threshold 的 Choice 校验。"""
+    from backend.db_monitor.constants import PolicyGlobalCode
+    from backend.db_monitor.serializers import GetPolicyThreshold
+
+    codes = [
+        PolicyGlobalCode.REDIS_SHARD_MEM_USAGE_INSTANCE.value,
+        PolicyGlobalCode.REDIS_SHARD_MEM_USAGE_TWEMPROXY.value,
+        PolicyGlobalCode.REDIS_SHARD_MEM_USAGE_PREDIXY.value,
+        PolicyGlobalCode.REDIS_DISK_USAGE_SSD.value,
+        PolicyGlobalCode.REDIS_DISK_USAGE_TENDISPLUS.value,
+    ]
+    accepted = set(GetPolicyThreshold().fields["policy_code"].choices)
+    for code in codes:
+        assert code in accepted
+        serializer = GetPolicyThreshold(
+            data={"db_type": "redis", "policy_code": code, "bk_biz_id": 1, "cluster_id": "1", "alert_level": 1}
+        )
+        assert serializer.is_valid(), serializer.errors
