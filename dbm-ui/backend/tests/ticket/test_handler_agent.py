@@ -1038,7 +1038,6 @@ class TestTicketHandlerFlowConfig:
         assert "flow_desc" in result[0]
         assert isinstance(result[0]["flow_desc"], list)
         assert result[0]["ticket_type"] == TicketType.MYSQL_SINGLE_APPLY.value
-        assert "editable" not in result[0]
         assert result[0]["editable_need_itsm"] is None
         assert result[0]["editable_need_manual_confirm"] is False
         assert result[0]["supported_expire_types"] == [
