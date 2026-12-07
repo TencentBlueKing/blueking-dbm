@@ -91,6 +91,8 @@ declare interface Window {
   BK_STATIC_URL: string;
   PROJECT_STATIC_PATH: string;
   BK_AJAX_URL: string;
+  // index.html 内定义，用于给静态资源补站点与构建期前缀
+  __loadAssetsUrl__: (src: string) => string;
   changeConfirm: boolean | 'popover';
   clipboardData: {
     getData: (params: string) => string;
