@@ -30,7 +30,7 @@ from backend.utils.http import SizedStream
 
 PROJECT = "system.bkdbm"
 REPO = "bkdbm"
-FILE_PATH = "mysql/sqlfile/100711/96964_1796097746487_645282/30.47.87.223_SELECT_2026-09-18_11-39-42.sql"
+FILE_PATH = "mysql/sqlfile/100711/96964_1796097746487_645282/127.0.0.1_SELECT_2026-09-18_11-39-42.sql"
 TOKEN = "0123456789abcdef0123456789abcdef"
 UPLOAD_URL = f"/apis/core/storage/generic/temporary/upload/{PROJECT}/{REPO}/{FILE_PATH}"
 CONTENT = b"SELECT 1;\n"

@@ -140,7 +140,7 @@ class TestTemporaryDownloadRouting:
         "path",
         [
             FILE_PATH,
-            "mysql/sqlfile/100711/96964_1796097746487_645282/30.47.87.223_SELECT_2026-09-18_11-39-42.sql",
+            "mysql/sqlfile/100711/96964_1796097746487_645282/127.0.0.1_SELECT_2026-09-18_11-39-42.sql",
         ],
     )
     def test_resolve_without_trailing_slash_and_keep_extension(self, path):
