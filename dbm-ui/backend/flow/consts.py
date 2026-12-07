@@ -371,6 +371,7 @@ class MediumEnum(StrStructuredEnum):
     Sqlserver = EnumField("sqlserver", _("sqlserver实例"))
     MongoDB = EnumField("mongodb", _("mongodb"))
     MongoToolKit = EnumField("mongo-toolkit", _("Mongo 工具集"))
+    MongoDts = EnumField("mongo-dts", _("mongo-dts"))
     MongoMonitor = EnumField("mongo-monitor", _("Mongo 监控"))
     Doris = EnumField("doris", _("doris"))
     Vm = EnumField("vm", _("vm"))
@@ -632,6 +633,9 @@ class MongoDBActuatorActionEnum(StrStructuredEnum):
     DataExport = EnumField("mongodb_data_export")
     RemoveNs = EnumField("mongodb_remove_ns", _("mongodb_remove_ns"))
     Restore = EnumField("mongodb_restore", _("mongodb_restore"))
+    MongoShardCollections = EnumField("mongodb_shard_collections", _("mongodb_shard_collections"))
+    MongoShakeCollector = EnumField("mongoshake_collector", _("mongoshake_collector"))
+    MongoMigrateLog = EnumField("mongodb_migrate_log", _("mongodb_migrate_log"))
     PitRestore = EnumField("mongodb_pitr_restore", _("mongodb_pitr_restore"))
     MongoRestart = EnumField("mongo_restart", _("mongo_restart"))
     MongoDReplace = EnumField("mongod_replace", _("mongod_replace"))
@@ -1158,6 +1162,7 @@ class MongoDBStrategyEnum(StrStructuredEnum):
 
 
 MONGODB_DATA_EXPORT_PATH = "mongodb-data-export/{biz}"
+MONGODB_MIGRATE_LOG_PATH = "mongodb-migrate-log/{biz}/{root_id}"
 
 
 class InstanceFuncAliasEnum(StrStructuredEnum):
