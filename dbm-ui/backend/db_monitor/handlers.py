@@ -99,7 +99,7 @@ def _match_all_clusters(policy, alert_level, cluster_id_domain_map, target_polic
         _record_match(cluster_id, policy, target_policy, strict)
 
 
-def _record_match(cluster_id, policy, target_policy, strict=True):
+def _record_match(cluster_id, policy, target_policy, strict=False):
     """
     记录集群命中的策略。
     strict=True: 命中第二个不同策略时抛错(子策略阶段, 检测策略重叠配置)
@@ -139,6 +139,40 @@ def _match_dimensions(targets, dimension_param_map):
     return dimension_matched, cluster_domain_value
 
 
+def _match_sub_policy(policy, alert_level, cluster_id_domain_map, target_policy, topic=None, consumergroup=None):
+    """按子策略的监控目标匹配集群
+
+    按集群标签配置的子策略, targets 中的 cluster_domain 已经是编译后的域名列表,
+    因此匹配逻辑与按对象条件完全一致。
+    """
+    targets = policy.targets
+    # promql类型监控目标只有集群维度, 匹配规则有 =, !=, =~, !~
+    if policy.agg_info and policy.agg_info[0].get("promql"):
+        _match_cluster_domain(
+            targets, policy, alert_level, cluster_id_domain_map, target_policy, match_promql_target, strict=False
+        )
+        return
+
+    # 普通类型, 匹配规则有 eq, neq, include, exclude, reg, nreg; include代表包含, exclude代表不包含
+    if topic or consumergroup:
+        dimension_param_map = {"topic": topic, "consumergroup": consumergroup}
+        dimension_matched, cluster_domain_value = _match_dimensions(targets, dimension_param_map)
+        if not dimension_matched:
+            return
+        # 策略的集群维度没填写则代表所有集群都匹配
+        if cluster_domain_value:
+            _match_cluster_domain(
+                targets, policy, alert_level, cluster_id_domain_map, target_policy, match_target_value, strict=False
+            )
+        else:
+            _match_all_clusters(policy, alert_level, cluster_id_domain_map, target_policy, strict=False)
+        return
+
+    _match_cluster_domain(
+        targets, policy, alert_level, cluster_id_domain_map, target_policy, match_target_value, strict=False
+    )
+
+
 def classify_policy(policies):
     parent_policy, biz_policy, sub_policy = [], [], []
     for policy in policies:
@@ -159,7 +193,7 @@ def get_policy_threshold(
     cluster_ids = [int(cluster_id) for cluster_id in cluster_id.split(",") if cluster_id.isdigit()]
     all_policy = MonitorPolicy.objects.filter(
         db_type=db_type, policy_code=policy_code, bk_biz_id__in=[0, bk_biz_id], is_enabled=True
-    ).order_by("-create_at")
+    ).order_by("-create_at", "-id")
     if not all_policy:
         return None
 
@@ -175,31 +209,14 @@ def get_policy_threshold(
         return None
     cluster_id_domain_map = {cluster.id: cluster.immute_domain for cluster in clusters}
 
-    for policy in sub_policy:
-        targets = policy.targets
-        # promql类型监控目标只有集群维度, 匹配规则有 =, !=, =~, !~
-        if policy.agg_info and policy.agg_info[0].get("promql"):
-            _match_cluster_domain(
-                targets, policy, alert_level, cluster_id_domain_map, target_policy, match_promql_target
-            )
-
-        # 普通类型, 匹配规则有 eq, neq, include, exclude, reg, nreg; include代表包含, exclude代表不包含
-        elif topic or consumergroup:
-            dimension_param_map = {"topic": topic, "consumergroup": consumergroup}
-            dimension_matched, cluster_domain_value = _match_dimensions(targets, dimension_param_map)
-            if not dimension_matched:
-                continue
-            # 策略的集群维度没填写则代表所有集群都匹配
-            if cluster_domain_value:
-                _match_cluster_domain(
-                    targets, policy, alert_level, cluster_id_domain_map, target_policy, match_target_value
-                )
-            else:
-                _match_all_clusters(policy, alert_level, cluster_id_domain_map, target_policy)
-        else:
-            _match_cluster_domain(
-                targets, policy, alert_level, cluster_id_domain_map, target_policy, match_target_value
-            )
+    # 两阶段匹配, 与监控侧的优先级保持一致:
+    # 1. 按对象条件的子策略优先级(100)高于按集群标签的子策略(80), 先匹配
+    # 2. 同一阶段内按创建时间取新(queryset 已按 -create_at, -id 排序), 先到先得
+    object_condition_policies = [policy for policy in sub_policy if not policy.tag_conditions]
+    tag_condition_policies = [policy for policy in sub_policy if policy.tag_conditions]
+    for policies in (object_condition_policies, tag_condition_policies):
+        for policy in policies:
+            _match_sub_policy(policy, alert_level, cluster_id_domain_map, target_policy, topic, consumergroup)
 
     # 子策略阶段结束: 已命中子策略的集群, 不再参与业务/父级策略兜底
     cluster_id_domain_map = {cid: domain for cid, domain in cluster_id_domain_map.items() if cid not in target_policy}
