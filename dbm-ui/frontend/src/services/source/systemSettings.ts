@@ -42,6 +42,8 @@ export function getSystemEnviron() {
     BK_USER_MANAGE_URL: string;
     BKDATA_FRONTEND_REPORT_URL: string;
     BKMONITOR_URL: string;
+    // 蓝鲸共享资源地址，用于加载平台统一配置（站点名称、favicon 等）
+    BKPAAS_SHARED_RES_URL: string;
     CC_IDLE_MODULE_ID: string;
     CC_MANAGE_TOPO: {
       dirty_module_id: number;
