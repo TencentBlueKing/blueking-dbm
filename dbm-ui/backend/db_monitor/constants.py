@@ -58,11 +58,14 @@ class TargetLevel(StrStructuredEnum):
 
 
 class TargetPriority(IntStructuredEnum):
-    """监控策略优先级: 0-10000"""
+    """监控策略优先级: 0-10000，数值越大优先级越高"""
 
     PLATFORM = EnumField(0, _("platform"))
     APP = EnumField(1, _("app id"))
     MODULE = EnumField(10, _("db module"))
+    # 按集群标签圈选目标的子策略，优先级低于按对象条件的集群域名(100)，
+    # 保证同一集群同时命中两种配置方式时优先使用「按对象条件」的子策略
+    CLUSTER_TAG = EnumField(80, _("cluster tag"))
     CLUSTER = EnumField(100, _("cluster domain"))
     CUSTOM = EnumField(5000, _("custom"))
 
@@ -74,6 +77,41 @@ TARGET_LEVEL_TO_PRIORITY = {
     TargetLevel.CLUSTER.value: TargetPriority.CLUSTER,
     TargetLevel.CUSTOM.value: TargetPriority.CUSTOM,
 }
+
+
+class PolicyTargetMode(StrStructuredEnum):
+    """告警子策略监控目标的配置方式"""
+
+    OBJECT = EnumField("object", _("按对象条件"))
+    TAG = EnumField("tag", _("按集群标签"))
+
+
+class TagMatchType(StrStructuredEnum):
+    """集群标签条件的匹配方式"""
+
+    EQ = EnumField("eq", _("等于"))
+    IN = EnumField("in", _("包含"))
+    EXISTS = EnumField("exists", _("任意值"))
+
+
+class TagConditionStatus(StrStructuredEnum):
+    """集群标签条件的有效性"""
+
+    VALID = EnumField("valid", _("有效"))
+    PARTIAL = EnumField("partial", _("部分失效"))
+    INVALID = EnumField("invalid", _("已失效"))
+
+
+# 标签条件未命中任何集群时的占位值。
+# 监控侧 promql 渲染遇到空值列表会跳过过滤（等价于命中全部集群），因此必须用占位值表达「不命中」
+TAG_DOMAIN_PLACEHOLDER = "__dbm_tag_no_match__"
+
+
+# 定时同步：全局锁，避免上一轮未执行完时重复触发
+TAG_POLICY_SYNC_LOCK_KEY = "dbm:monitor:tag_policy:sync"
+TAG_POLICY_SYNC_LOCK_TTL = 600
+# 定时同步线程数
+TAG_POLICY_SYNC_MAX_WORKERS = 10
 
 # 自定义分组前缀，监控要求PGK:开头，这里设置为PGK:DBM
 PRIORITY_KEY_PREFIX = "PGK:DBM"

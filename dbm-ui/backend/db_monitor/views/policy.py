@@ -31,7 +31,7 @@ from backend.components import BKMonitorV3Api
 from backend.configuration.constants import PLAT_BIZ_ID
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache, Cluster, DBModule, ProxyInstance, StorageInstance, TenDBClusterSpiderExt
-from backend.db_monitor import constants, serializers
+from backend.db_monitor import constants, serializers, tag_policy
 from backend.db_monitor.handlers import get_policy_threshold
 from backend.db_monitor.models import MonitorPolicy
 from backend.db_monitor.views.callbacks import kafka  # noqa: F401 - 注册 Kafka 告警回调
@@ -247,6 +247,12 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     )
     @action(methods=["POST"], detail=False, serializer_class=serializers.MonitorPolicyCloneSerializer)
     def clone_strategy(self, request, *args, **kwargs):
+        if self.validated_data.get("tag_conditions"):
+            tag_policy.validate_tag_conditions(
+                bk_biz_id=self.validated_data["bk_biz_id"],
+                parent_id=self.validated_data.get("parent_id") or 0,
+                tag_conditions=self.validated_data["tag_conditions"],
+            )
         return Response(MonitorPolicy.clone(self.validated_data, request.user.username))
 
     @common_swagger_auto_schema(
@@ -256,7 +262,15 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     )
     @action(methods=["POST"], detail=True, serializer_class=serializers.MonitorPolicyUpdateSerializer)
     def update_strategy(self, request, *args, **kwargs):
-        return Response(self.get_object().update(self.validated_data, request.user.username))
+        policy = self.get_object()
+        if self.validated_data.get("tag_conditions"):
+            tag_policy.validate_tag_conditions(
+                bk_biz_id=policy.bk_biz_id,
+                parent_id=policy.parent_id,
+                tag_conditions=self.validated_data["tag_conditions"],
+                policy_id=policy.id,
+            )
+        return Response(policy.update(self.validated_data, request.user.username))
 
     @common_swagger_auto_schema(
         operation_summary=_("批量更新策略告警组"),
