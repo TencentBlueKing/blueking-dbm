@@ -35,6 +35,7 @@
     "@blueking/login-modal": "1.0.6",
     "@blueking/login-userinfo": "0.0.21",
     "@blueking/notice-component": "2.0.8",
+    "@blueking/platform-config": "1.0.6",
     "@blueking/sub-saas": "0.0.0-beta.6",
     "@blueking/xss-filter": "0.0.11",
     "@codemirror/autocomplete": "6.20.4",

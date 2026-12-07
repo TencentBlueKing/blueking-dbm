@@ -43,8 +43,9 @@
         return /^(https?:)?\/\//.test(url) || url.startsWith('/') ? url : '/' + url;
       };
 
+      // rel 与 @blueking/platform-config 的 setShortcutIcon 保持一致，平台配置下发 favicon 时复用该节点
       const faviconLink = document.createElement('link');
-      faviconLink.rel = 'icon';
+      faviconLink.rel = 'shortcut icon';
       faviconLink.href = window.__loadAssetsUrl__('favicon.png');
       document.head.appendChild(faviconLink);
     </script>
