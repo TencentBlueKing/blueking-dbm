@@ -18,6 +18,15 @@
       <DisplayBox
         cluster-detail-router-name="VictoriametricsClusterDetail"
         :data="data">
+        <a
+          v-if="data.isOnline"
+          v-db-console="'victoriametrics.clusterList.manage'"
+          class="ml-4"
+          :href="data.access_url"
+          rel="noopener noreferrer"
+          target="_blank">
+          <BkButton size="small"> WebUI </BkButton>
+        </a>
         <div
           v-if="data.isOnline"
           v-db-console="'victoriametrics.clusterList.disable'"
