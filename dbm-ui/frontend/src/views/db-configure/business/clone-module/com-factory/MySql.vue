@@ -46,7 +46,7 @@
             <span class="hint-warning">{{ t('创建后不可改') }}</span>
           </template>
           <div class="module-name-row">
-            <BkInput
+            <DbInput
               v-model="formData.alias_name"
               class="module-name-input"
               :maxlength="63"
@@ -57,7 +57,7 @@
           </div>
         </FormItemWithHint>
         <!-- 字符集 -->
-        <BkFormItem
+        <DbFormItem
           :label="t('字符集')"
           required>
           <DbSelect
@@ -81,7 +81,7 @@
               </DbTag>
             </DbOption>
           </DbSelect>
-        </BkFormItem>
+        </DbFormItem>
 
         <!-- 存储层：三级版本选型 + OS 约束；克隆带出源发行版，可改 -->
         <div class="layer-config-card">
@@ -91,6 +91,7 @@
             v-model="storageVersion"
             :db-type="DBTypes.MYSQL"
             pkg-type="mysql"
+            :source-version-id="sourceStorageVersionId"
             @before-series-change="handleBeforeStorageSeriesChange"
             @change="handleStorageChange" />
         </div>
@@ -107,6 +108,7 @@
             default-distribution-name="DBM"
             pkg-type="mysql-proxy"
             :show-distribution="false"
+            :source-version-id="sourceProxyVersionId"
             @before-series-change="handleBeforeProxySeriesChange"
             @change="handleProxyChange" />
         </div>
@@ -353,6 +355,9 @@
     versionId: '',
   });
 
+  // 源版本独立保存，切换目标版本时标签与排序仍指向源模块。
+  const sourceStorageVersionId = ref<number | ''>('');
+  const sourceProxyVersionId = ref<number | ''>('');
   const storageEditorRef = ref<InstanceType<typeof VersionOsEditor>>();
   const proxyEditorRef = ref<InstanceType<typeof VersionOsEditor>>();
 
@@ -391,6 +396,8 @@
       const sourceInfo = modules.find((item) => item.db_module_id === Number(route.query.moduleId))?.db_version_info;
       if (!sourceInfo) return;
       const storageComponentName = clusterType.value === ClusterTypes.TENDBSINGLE ? 'single' : 'backend';
+      sourceStorageVersionId.value = sourceInfo[storageComponentName]?.db_version_id ?? '';
+      sourceProxyVersionId.value = sourceInfo.proxy?.db_version_id ?? '';
       const storageValue = await buildVersionOsValue(sourceInfo[storageComponentName], 'mysql');
       if (storageValue) {
         storageVersion.value = storageValue;
@@ -805,13 +812,15 @@
 
 <style lang="less" scoped>
   .clone-module-page {
+    --module-form-content-width: 800px;
+
     padding-bottom: 20px;
 
     :deep(.bk-form-item) {
-      max-width: 690px;
+      max-width: calc(160px + var(--module-form-content-width));
     }
 
-    /* 模块名称行不受 690px 限制：集群域名预览与输入框同行展示 */
+    // 模块名称行不受宽度限制，集群域名预览与输入框同行展示
     :deep(.form-item-name) {
       max-width: none;
     }
@@ -862,13 +871,15 @@
     align-items: center;
 
     .module-name-input {
-      width: 520px;
+      width: var(--module-form-content-width);
+      max-width: 100%;
       flex-shrink: 0;
     }
   }
 
   .charset-select {
-    width: 520px;
+    width: var(--module-form-content-width);
+    max-width: 100%;
   }
 
   .db-config-row {

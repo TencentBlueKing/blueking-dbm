@@ -55,15 +55,20 @@
           :disabled="disabled || !localSelected.seriesId"
           :loading="versionLoading"
           :placeholder="t('请选择')"
-          :popover-min-width="400"
           :prefix="t('版本')"
           @change="handleVersionChange">
           <DbOption
-            v-for="item in versionList"
+            v-for="item in sortedVersionList"
             :key="item.id"
             :label="item.name"
             :value="item.id">
             <span>{{ item.name }}</span>
+            <DbTag
+              v-if="item.id === sourceVersionId"
+              class="ml-5"
+              theme="info">
+              {{ t('源版本') }}
+            </DbTag>
             <DbTag
               v-if="item.recommend"
               class="ml-5"
@@ -142,12 +147,15 @@
     pkgType: string;
     /** 是否展示发行版下拉（接入层 Proxy 隐式 DBM，传 false 隐藏） */
     showDistribution?: boolean;
+    /** 克隆源版本 ID，固定标注并置顶，不随当前选型变化 */
+    sourceVersionId?: number | '';
   }
 
   const props = withDefaults(defineProps<Props>(), {
     defaultDistributionName: '',
     disabled: false,
     showDistribution: true,
+    sourceVersionId: '',
   });
 
   const emit = defineEmits<{
@@ -255,6 +263,11 @@
 
   // ============ 版本号 ============
   const versionList = ref<ServiceReturnType<typeof getDbVersionList>>([]);
+  const sortedVersionList = computed(() =>
+    [...versionList.value].sort(
+      (a, b) => Number(b.id === props.sourceVersionId) - Number(a.id === props.sourceVersionId),
+    ),
+  );
   const { loading: versionLoading, run: fetchVersionList } = useRequest(getDbVersionList, {
     manual: true,
     onSuccess(data) {
@@ -434,7 +447,7 @@
       }
 
       .version-name-select {
-        flex: 2;
+        flex: 1;
       }
     }
 
