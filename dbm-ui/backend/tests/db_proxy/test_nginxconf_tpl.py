@@ -67,6 +67,19 @@ def test_render_nginx_tpl_encodes_content_by_default():
     assert base64_decode(result["content"]).startswith("\nlocation /10/es/bkop-alex-1/kibana {")
 
 
+def test_render_vmselect_nginx_template():
+    extension = _extension(DBType.K8sVictoriametrics.value, ClusterServiceType.VM_WEB_UI.value)
+    extension.ip, extension.port = "vm-clb.example.com", "8481"
+    service_path = "/10/vm/bkop-alex-1/vm_web_ui"
+    template = getattr(nginxconf_tpl, f"{extension.db_type}_conf_tpl")
+    result = nginxconf_tpl.render_nginx_tpl(extension, conf_tpl=template, encode=False)
+
+    assert result["file_name"] == "10_k8s_victoriametrics_bkop-alex-1_nginx.conf"
+    assert f"return 302 {service_path}/select/0/vmui/$is_args$args;" in result["content"]
+    assert f"location ^~ {service_path}/select/0/ {{" in result["content"]
+    assert "proxy_pass http://vm-clb.example.com:8481/select/0/;" in result["content"]
+
+
 def test_render_existing_bigdata_templates_keep_their_routes():
     cases = [
         (

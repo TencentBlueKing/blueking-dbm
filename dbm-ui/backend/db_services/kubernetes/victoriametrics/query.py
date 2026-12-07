@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 
 from backend.db_meta.enums import ClusterEntryRole
 from backend.db_meta.models.cluster import Cluster
+from backend.db_proxy.models import ClusterExtension
 from backend.db_services.kubernetes.resources.query import KubernetesBaseListRetrieveResource
 from backend.flow.utils.k8s_db.vm.consts import VMINSERT_PORT, VMSELECT_PORT
 
@@ -50,6 +51,7 @@ class VictoriaMetricsBaseListRetrieveResource(KubernetesBaseListRetrieveResource
             **kwargs,
         )
         cluster_info.update(cls._get_victoriametrics_entries(cluster_info))
+        cluster_info["access_url"] = ClusterExtension.get_cluster_service_url(cluster)
         return cluster_info
 
     @classmethod
