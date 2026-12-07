@@ -244,6 +244,23 @@ class CcManage(object):
             else:
                 host_info_list = [{"bk_host_id": bk_host_id} for bk_host_id in bk_host_ids]
 
+        self._apply_host_updates(host_info_list, need_monitor)
+
+    def write_host_properties(self, bk_host_ids: List[int], need_monitor: bool, properties: Dict[str, Any]):
+        """按调用方给定的属性更新 CC 主机，不查询 Machine。"""
+        bk_host_ids = list(set(bk_host_ids))
+        Services.init_cc_dbm_meta(self.bk_biz_id)
+        attrs = {}
+        if "dbm_meta" in properties:
+            attrs[CC_HOST_DBM_ATTR] = json.dumps(properties["dbm_meta"])
+        for field in ("operator", "bk_bak_operator"):
+            if properties.get(field):
+                attrs[field] = properties[field]
+        host_info_list = [{"bk_host_id": bk_host_id, **attrs} for bk_host_id in bk_host_ids]
+        self._apply_host_updates(host_info_list, need_monitor)
+
+    def _apply_host_updates(self, host_info_list: List[Dict[str, Any]], need_monitor: bool):
+        """提交主机属性更新，并在批量失败时逐字段重试。"""
         # 更新CC主机属性
         __, failed_updates = self.batch_update_host(host_info_list, need_monitor)
         # 上报bkbase主机自定义维度信息
@@ -398,10 +415,11 @@ class CcManage(object):
         else:
             self.update_host_properties(bk_host_ids, **update_host_properties)
 
-    def recycle_host(self, bk_host_ids: list):
+    def recycle_host(self, bk_host_ids: list, properties: dict = None):
         """
         转移到pending模块(管控业务则回到待回收)
         转移主机后会自动删除服务实例，无需额外操作
+        properties 给定时直接写这些 CC 属性，不再查询 Machine
         """
         bk_host_ids = list(set(bk_host_ids))
         self.operate_host_collectors(bk_host_ids, OperateCollectorActionEnum.UNINSTALL.value)
@@ -414,7 +432,10 @@ class CcManage(object):
             params = {"bk_biz_id": self.hosting_biz_id, "bk_host_id": bk_host_ids}
             CCApi.transfer_host_to_recyclemodule(params=params, use_admin=True)
 
-        self.update_host_properties(bk_host_ids, need_monitor=False, dbm_meta=[])
+        if properties is None:
+            self.update_host_properties(bk_host_ids, need_monitor=False, dbm_meta=[])
+        else:
+            self.write_host_properties(bk_host_ids, need_monitor=False, properties=properties)
 
     def recycle_host_pending_module(self, bk_host_ids: list):
         """
