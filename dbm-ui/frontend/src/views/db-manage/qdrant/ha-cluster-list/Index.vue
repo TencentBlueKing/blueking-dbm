@@ -50,6 +50,16 @@
           <template #default="{ data }: { data: QdrantHaModel }">
             <div
               v-if="data.isOnline"
+              v-db-console="'qdrant.haClusterList.manage'">
+              <a
+                :href="data.access_url"
+                rel="noopener noreferrer"
+                target="_blank">
+                WebUI
+              </a>
+            </div>
+            <div
+              v-if="data.isOnline"
               v-db-console="'qdrant.haClusterList.disable'">
               <OperationBtnStatusTips :data="data">
                 <AuthButton
