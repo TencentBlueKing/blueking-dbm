@@ -864,17 +864,16 @@ def rollback_users_grant(root_id: str, ticket_data: dict, src_cluster: Cluster, 
         clone_master_acts_list = []
         clone_slave_acts_list = []
         # 选择源端中控同机器上的 spider master 的权限复制到所有目标端spider master
-        for dst_spider_master in dst_spider_masters:
-            clone_master_acts_list.append(
-                mysql_clone_grants_from_file_subflow(
-                    root_id=root_id,
-                    data=copy.deepcopy(ticket_data),
-                    bk_cloud_id=src_cluster.bk_cloud_id,
-                    bk_biz_id=src_cluster.bk_biz_id,
-                    source_address=src_spider_master.ip_port,
-                    dest_addresses=[dst_spider_master.ip_port],
-                ),
-            )
+        clone_master_acts_list.append(
+            mysql_clone_grants_from_file_subflow(
+                root_id=root_id,
+                data=copy.deepcopy(ticket_data),
+                bk_cloud_id=src_cluster.bk_cloud_id,
+                bk_biz_id=src_cluster.bk_biz_id,
+                source_address=src_spider_master.ip_port,
+                dest_addresses=[dst_spider_master.ip_port for dst_spider_master in dst_spider_masters],
+            ),
+        )
         src_spider_slave = src_cluster.proxyinstance_set.filter(
             tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_SLAVE
         ).first()
@@ -883,17 +882,16 @@ def rollback_users_grant(root_id: str, ticket_data: dict, src_cluster: Cluster, 
         )
         # 选择源端随机一台spider slave 的权限复制到所有目标端spider slave
         if src_spider_slave is not None:
-            for dst_spider_slave in dst_spider_slaves:
-                clone_slave_acts_list.append(
-                    mysql_clone_grants_from_file_subflow(
-                        root_id=root_id,
-                        data=copy.deepcopy(ticket_data),
-                        bk_cloud_id=src_cluster.bk_cloud_id,
-                        bk_biz_id=src_cluster.bk_biz_id,
-                        source_address=src_spider_slave.ip_port,
-                        dest_addresses=[dst_spider_slave.ip_port],
-                    ),
-                )
+            clone_slave_acts_list.append(
+                mysql_clone_grants_from_file_subflow(
+                    root_id=root_id,
+                    data=copy.deepcopy(ticket_data),
+                    bk_cloud_id=src_cluster.bk_cloud_id,
+                    bk_biz_id=src_cluster.bk_biz_id,
+                    source_address=src_spider_slave.ip_port,
+                    dest_addresses=[dst_spider_slave.ip_port for dst_spider_slave in dst_spider_slaves],
+                ),
+            )
         user_grant_sub_pipeline.add_parallel_acts(acts_list=clone_master_acts_list)
         if len(clone_slave_acts_list) > 0:
             user_grant_sub_pipeline.add_parallel_acts(acts_list=clone_slave_acts_list)
