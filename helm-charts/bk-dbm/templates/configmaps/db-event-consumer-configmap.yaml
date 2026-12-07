@@ -83,7 +83,9 @@ data:
         database: "{{ $statsDB.name }}"
         charset: utf8mb4
     {{- end }}
-    {{- toYaml ($dec.datasources | default list) | nindent 4 }}
+    {{- with $dec.datasources }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 
   # 个性化入库项。同 key(model_table + group_id_suffix) 的项会整项覆盖
   # 程序用 --enable-defaults 生成的 data.defaults.yaml 里的默认项，将会与这个合并

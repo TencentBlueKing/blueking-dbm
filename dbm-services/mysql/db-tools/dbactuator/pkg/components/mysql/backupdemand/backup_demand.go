@@ -309,8 +309,13 @@ func (c *Component) ActuatorWorkDir() string {
 	return filepath.Dir(executable)
 }
 
+// killLegacyBackupMargin 判定残留连接的时间余量
+// 连接存活时间 <= (本次任务已运行时长 + 余量) 的，认为是与本次任务并发的备份，不杀
+const killLegacyBackupMargin = time.Second
+
 // KillLegacyBackup
 // 尽力而为尝试去结束残留的备份连接
+// 只结束早于本次任务启动的连接，避免误杀同秒并发启动的备份任务
 func (c *Component) KillLegacyBackup() error {
 	defer func() {
 		_ = c.db.Close
@@ -327,7 +332,17 @@ func (c *Component) KillLegacyBackup() error {
 		return nil
 	}
 
+	// 本次任务启动之后才建立的连接，属于并发中的备份任务，不是残留，不能杀
+	connTimeThreshold := time.Since(c.now) + killLegacyBackupMargin
 	for _, process := range processList {
+		if connTime, parseErr := strconv.Atoi(process.Time); parseErr == nil &&
+			time.Duration(connTime)*time.Second <= connTimeThreshold {
+			logger.Info(
+				"skip kill %d: connection created after this task started (time %ss, threshold %s)",
+				process.ID, process.Time, connTimeThreshold,
+			)
+			continue
+		}
 		_, err := c.db.Exec(`KILL ?`, process.ID)
 		if err != nil {
 			logger.Error("kill %s failed: %s", process.ID, err.Error())

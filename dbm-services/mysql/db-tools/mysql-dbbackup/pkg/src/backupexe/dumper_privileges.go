@@ -96,8 +96,18 @@ func (r *BackupRunner) BackupGrant(cfg *config.Public) error {
 
 	filepath := cfg.BackupDir + "/" + cfg.TargetName() + cst.SuffixPriv
 	// logger.Log.Info(filepath)
-	file, err := os.OpenFile(filepath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0666)
+	// targetName 只精确到秒且不含 backup_id，同秒并发的备份会生成同名 priv 文件
+	// 用 O_EXCL 保证独占创建，避免两个进程互相覆盖、交叉写入同一个文件
+	file, err := os.OpenFile(filepath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0666)
 	if err != nil {
+		if os.IsExist(err) {
+			err = errors.Errorf(
+				"priv file %s already exists, another backup is running or just finished in the same second",
+				filepath,
+			)
+			logger.Log.Error("failed to create priv file: ", err)
+			return err
+		}
 		logger.Log.Error("failed to create priv file")
 		return err
 	}
