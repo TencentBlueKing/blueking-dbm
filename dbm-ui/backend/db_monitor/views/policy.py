@@ -31,7 +31,7 @@ from backend.components import BKMonitorV3Api
 from backend.configuration.constants import PLAT_BIZ_ID
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache, Cluster, DBModule, ProxyInstance, StorageInstance, TenDBClusterSpiderExt
-from backend.db_monitor import constants, serializers
+from backend.db_monitor import constants, serializers, tag_policy
 from backend.db_monitor.handlers import get_policy_threshold
 from backend.db_monitor.models import MonitorPolicy
 from backend.db_monitor.views.callbacks import kafka  # noqa: F401 - 注册 Kafka 告警回调
@@ -206,6 +206,11 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["events"] = json.loads(cache.get(constants.MONITOR_EVENTS, "{}"))
+        if self.action == "list":
+            # 列表查询固定带 bk_biz_id，一次性查出该业务下全部集群标签，避免标签条件状态逐条查库
+            context["tag_values_cache"] = tag_policy.get_biz_tag_values_cache(
+                self.request.query_params.get("bk_biz_id", "")
+            )
         return context
 
     @Permission.decorator_external_permission_field(
