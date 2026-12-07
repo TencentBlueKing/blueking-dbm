@@ -32,7 +32,7 @@ Histogram 在抓取结果里展开为 `_bucket`、`_sum`、`_count`，下表写�
 | Kafka | `kafka_write_errors_total` | Counter | `kafka` | Kafka 消息写入存储失败的消息数，含 panic 与降级超时；help 写作写入 Kafka 的错误，与实际不符 |
 | Kafka | `kafka_consume_delay_ms` | Histogram | `kafka` | 一批消息处理结束时刻减去 Kafka 消息时间戳，单位 ms；写入失败的消息也计入，时间戳为零的跳过 |
 | MySQL | `mysql_write_messages_total` | Counter | `mysql` | 写入 MySQL 的消息累计数 |
-| MySQL | `mysql_write_bytes_total` | Counter | `mysql` | 写入 MySQL 的字节累计数 |
+| MySQL | `mysql_write_bytes_total` | Counter | `mysql` | receiver 收到的原始消息字节累计数 |
 | MySQL | `mysql_write_duration_ms` | Histogram | `mysql` | 单条写入耗时，单位 ms |
 | MySQL | `mysql_batch_write_duration_ms` | Histogram | `mysql` | 按端点的批量写入耗时，单位 ms |
 | MySQL | `mysql_write_batch_size` | Histogram | `mysql` | 去重后每批行数 |

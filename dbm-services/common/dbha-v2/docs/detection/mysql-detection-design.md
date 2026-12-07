@@ -132,7 +132,7 @@ Probe 的 MySQL 采集当前启用两个独立定时循环（采集组），各�
 | 默认 | `default` | `interval`（低于 5s 时回落默认 20s） | 全部端点 | 全量状态：主机指标、GlobalStatus、proxy backends、spider 路由等 |
 | 心跳 | `heartbeat` | `heartbeatInterval`（低于 1s 时回落默认 3s） | 除 TenDBHA proxy admin 端口外的全部端点（含 proxy 数据端口） | 写 `infodba_schema.dbha_heartbeat`（`sql_log_bin=OFF`），只验证本机（或经 proxy 转发）可写 |
 
-两组数据都写入同一张 `t_dbha_status`，主键包含 `harvest_type`，因此同一实例的两类结果互不覆盖。
+两组数据都写入同一张 `t_dbha_status`，主键包含 `harvest_type`，因此同一实例的两类结果互不覆盖。receiver 默认不写 MySQL 行的 `data` 列，说明见 [binlog 模式设计](../flows/receiver-status-binlog-design.md#24-不写入-data-列)。
 
 > 复制延迟组 `repldelay`（`replDelayInterval`，低于 5s 时回落默认 20s；写 `dbha_repl_heartbeat` 且 `sql_log_bin=ON`）**当前未启动**：代码注释说明 ROW 格式写入 `dbha_repl_heartbeat` 可能在主从切换时破坏复制，`collectReplDelay` 仅保留实现。
 
