@@ -13,10 +13,10 @@ package bkrepo
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -58,35 +58,62 @@ type BkRepoRespone struct {
 	RequestId string          `json:"request_id"`
 }
 
-// getBaseUrl TODO
-//
-//	@receiver b
-func (b *BkRepoClient) getBaseUrl() string {
-	u, err := url.Parse(b.BkRepoEndpoint)
-	if err != nil {
-		log.Fatal(err)
+func (b *BkRepoClient) httpClient() *http.Client {
+	if b != nil && b.Client != nil {
+		return b.Client
 	}
-	r, err := url.Parse(path.Join(u.Path, "generic", b.BkRepoProject, b.BkRepoPubBucket))
-	if err != nil {
-		log.Fatal(err)
-	}
-	uri := u.ResolveReference(r).String()
-	logger.Info("uri:%s", uri)
-	return uri
+	return http.DefaultClient
 }
 
-// Upload TODO
+func (b *BkRepoClient) buildGenericURL(repopath, filename string) (string, error) {
+	uri, err := url.JoinPath(b.BkRepoEndpoint, "generic", b.BkRepoProject, b.BkRepoPubBucket, repopath, filename)
+	if err != nil {
+		return "", err
+	}
+	logger.Info("uri:%s", uri)
+	return uri, nil
+}
+
+// Upload 上传文件到制品库
 func (b *BkRepoClient) Upload(filepath, filname, repopath string) (*BkRepoRespone, error) {
-	return UploadDirectToBkRepo(filepath, b.getBaseUrl()+path.Join("/", repopath, filname), b.BkRepoUser, b.BkRepoPwd)
+	return b.UploadWithContext(context.Background(), filepath, filname, repopath)
+}
+
+// UploadWithContext 带 context 且复用 b.Client 上传文件到制品库
+func (b *BkRepoClient) UploadWithContext(ctx context.Context, filepath, filename, repopath string) (*BkRepoRespone, error) {
+	targetURL, err := b.buildGenericURL(repopath, filename)
+	if err != nil {
+		return nil, err
+	}
+	return uploadDirectToBkRepo(ctx, b.httpClient(), filepath, targetURL, b.BkRepoUser, b.BkRepoPwd)
 }
 
 // Download 从制品库下载文件
 //
 //	@receiver b
 func (b *BkRepoClient) Download(sqlpath, filename, downloaddir string) (err error) {
-	uri := b.getBaseUrl() + path.Join("/", sqlpath, filename) + "?download=true"
+	return b.DownloadWithContext(context.Background(), sqlpath, filename, downloaddir)
+}
+
+// DownloadWithContext 带 context 且复用 b.Client 从制品库下载文件
+func (b *BkRepoClient) DownloadWithContext(ctx context.Context, sqlpath, filename, downloaddir string) (err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	baseURI, err := b.buildGenericURL(sqlpath, filename)
+	if err != nil {
+		return err
+	}
+	parsedURI, err := url.Parse(baseURI)
+	if err != nil {
+		return err
+	}
+	q := parsedURI.Query()
+	q.Set("download", "true")
+	parsedURI.RawQuery = q.Encode()
+	uri := parsedURI.String()
 	logger.Info("The download url is %s", uri)
-	req, err := http.NewRequest(http.MethodGet, uri, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return err
 	}
@@ -104,7 +131,7 @@ func (b *BkRepoClient) Download(sqlpath, filename, downloaddir string) (err erro
 	// 原代码未关闭文件句柄，存在句柄泄漏；这里统一在函数退出时关闭
 	defer func() { _ = f.Close() }()
 	req.SetBasicAuth(b.BkRepoUser, b.BkRepoPwd)
-	resp, err := b.Client.Do(req)
+	resp, err := b.httpClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -133,7 +160,7 @@ func (b *BkRepoClient) Download(sqlpath, filename, downloaddir string) (err erro
 	logger.Info("download detail: fileAbPath=%s, downloaddir=%s, io.Copy size=%d, on-disk size=%d",
 		fileAbPath, downloaddir, size, onDiskSize)
 
-	fileNodeInfo, err := b.QueryFileNodeInfo(sqlpath, filename)
+	fileNodeInfo, err := b.QueryFileNodeInfoWithContext(ctx, sqlpath, filename)
 	if err != nil {
 		return err
 	}
@@ -182,6 +209,14 @@ type FileNodeInfo struct {
 //
 //	@receiver b
 func (b *BkRepoClient) QueryFileNodeInfo(filepath, filename string) (realData FileNodeInfo, err error) {
+	return b.QueryFileNodeInfoWithContext(context.Background(), filepath, filename)
+}
+
+// QueryFileNodeInfoWithContext 带 context 且复用 b.Client 查询文件元数据信息
+func (b *BkRepoClient) QueryFileNodeInfoWithContext(ctx context.Context, filepath, filename string) (realData FileNodeInfo, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var baseResp BkRepoRespone
 	uri, err := url.JoinPath(b.BkRepoEndpoint, "repository/api/node/detail/", b.BkRepoProject, b.BkRepoPubBucket, filepath,
 		filename)
@@ -190,12 +225,12 @@ func (b *BkRepoClient) QueryFileNodeInfo(filepath, filename string) (realData Fi
 		return
 	}
 	logger.Info("query node detail url %s", uri)
-	req, err := http.NewRequest(http.MethodGet, uri, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return FileNodeInfo{}, err
 	}
 	req.SetBasicAuth(b.BkRepoUser, b.BkRepoPwd)
-	resp, err := b.Client.Do(req)
+	resp, err := b.httpClient().Do(req)
 	if err != nil {
 		return FileNodeInfo{}, err
 	}
@@ -270,6 +305,23 @@ func newfileUploadRequest(uri string, params map[string]string, paramName, path 
 
 // UploadDirectToBkRepo TODO
 func UploadDirectToBkRepo(filepath string, targetURL string, username string, password string) (*BkRepoRespone, error) {
+	return uploadDirectToBkRepo(context.Background(), http.DefaultClient, filepath, targetURL, username, password)
+}
+
+func uploadDirectToBkRepo(
+	ctx context.Context,
+	client *http.Client,
+	filepath string,
+	targetURL string,
+	username string,
+	password string,
+) (*BkRepoRespone, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
 	logger.Info("start upload files from  %s to %s", filepath, targetURL)
 	bodyBuf := bytes.NewBufferString("")
 	bodyWriter := multipart.NewWriter(bodyBuf)
@@ -282,6 +334,7 @@ func UploadDirectToBkRepo(filepath string, targetURL string, username string, pa
 		logger.Info("error opening file")
 		return nil, err
 	}
+	defer func() { _ = fh.Close() }()
 	boundary := bodyWriter.Boundary()
 	closeBuf := bytes.NewBufferString("")
 
@@ -291,7 +344,7 @@ func UploadDirectToBkRepo(filepath string, targetURL string, username string, pa
 		fmt.Printf("Error Stating file: %s", filepath)
 		return nil, err
 	}
-	req, err := http.NewRequest("PUT", targetURL, requestReader)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, requestReader)
 	if err != nil {
 		return nil, err
 	}
@@ -303,7 +356,7 @@ func UploadDirectToBkRepo(filepath string, targetURL string, username string, pa
 	// 文件默认保留半年
 	req.Header.Set("X-BKREPO-EXPIRES", "183")
 	req.ContentLength = fi.Size() + int64(bodyBuf.Len()) + int64(closeBuf.Len())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -21,7 +21,7 @@ func TestDownload(t *testing.T) {
 	}
 	err := b.Download("/dbbackup/latest", "dbbackup_2.2.48.tar.gz", "/data/")
 	if err != nil {
-		t.Fatalf(err.Error())
+		t.Fatal(err)
 	}
 	t.Log("ending ...")
 }
@@ -40,7 +40,7 @@ func TestQueryMeta(t *testing.T) {
 	}
 	d, err := b.QueryFileNodeInfo("/dbbackup/latest", "dbbackup_2.2.48.tar.gz")
 	if err != nil {
-		t.Fatalf(err.Error())
+		t.Fatal(err)
 	}
 	t.Log("ending ...", d)
 }

@@ -67,6 +67,7 @@ func init() {
 		// 尝试多个可能的路径
 		possiblePaths := []string{
 			DefaultSpiderRuleFile,               // 当前目录
+			"../" + DefaultSpiderRuleFile,       // 从handler等一级子目录向上一级
 			"../../" + DefaultSpiderRuleFile,    // 从app/syntax向上两级
 			"../../../" + DefaultSpiderRuleFile, // 从更深的目录
 		}

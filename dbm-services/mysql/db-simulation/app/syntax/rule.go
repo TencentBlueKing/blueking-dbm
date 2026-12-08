@@ -84,6 +84,7 @@ func init() {
 		// 尝试多个可能的路径
 		possiblePaths := []string{
 			DefaultRuleFile,               // 当前目录
+			"../" + DefaultRuleFile,       // 从handler等一级子目录向上一级
 			"../../" + DefaultRuleFile,    // 从app/syntax向上两级
 			"../../../" + DefaultRuleFile, // 从更深的目录
 		}
