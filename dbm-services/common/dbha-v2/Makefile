@@ -86,8 +86,6 @@ SERVER_TOOLKIT_CONFIGS = cluster.yaml bwmgr.yaml
 # per-module template/snippet files (relative to etc/templates and
 # etc/templates/snippets respectively)
 SERVER_TEMPLATES = admin.yaml analysis.yaml receiver.yaml
-SERVER_SNIPPETS  = receiver_source_probe.yaml receiver_source_kafka.yaml \
-                   receiver_sink_mysql.yaml
 PROBE_TEMPLATES  = probe.yaml
 PROBE_SNIPPETS   = probe_mysql_shard.yaml probe_redis_shard.yaml
 
@@ -217,11 +215,9 @@ package-server: admin analysis receiver toolkits
 	@mkdir -p $(SERVER_PKG_DIR)/lib
 	@cp $(GUARD_UTILS_LIB) $(SERVER_PKG_DIR)/lib/
 	@chmod +x $(SERVER_PKG_DIR)/lib/guard-utils.sh
-	@mkdir -p $(SERVER_PKG_DIR)/etc/templates/snippets
+	@mkdir -p $(SERVER_PKG_DIR)/etc/templates
 	@cp $(addprefix etc/templates/,$(SERVER_TEMPLATES)) \
 		$(SERVER_PKG_DIR)/etc/templates/
-	@cp $(addprefix etc/templates/snippets/,$(SERVER_SNIPPETS)) \
-		$(SERVER_PKG_DIR)/etc/templates/snippets/
 	@cp etc/dbha-v2.server.rc.example \
 		$(SERVER_PKG_DIR)/etc/dbha-v2.server.rc.example
 	@cp $(addprefix etc/,$(SERVER_TOOLKIT_CONFIGS)) $(SERVER_PKG_DIR)/etc/
