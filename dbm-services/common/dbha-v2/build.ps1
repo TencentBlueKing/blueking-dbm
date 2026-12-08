@@ -60,11 +60,6 @@ $ProbeWindowsBin = "dbha-probe.exe"
 $ServerToolkits = @("dbha-cluster", "dbha-bwmgr")
 $ServerToolkitConfigs = @("cluster.yaml", "bwmgr.yaml")
 $ServerTemplates = @("admin.yaml", "analysis.yaml", "receiver.yaml")
-$ServerSnippets = @(
-    "receiver_source_probe.yaml",
-    "receiver_source_kafka.yaml",
-    "receiver_sink_mysql.yaml"
-)
 $ProbeTemplates = @("probe.yaml")
 $ProbeSnippets = @("probe_mysql_shard.yaml", "probe_redis_shard.yaml")
 $GuardUtilsLib = "scripts/lib/guard-utils.sh"
@@ -432,7 +427,7 @@ function Invoke-TargetPackageServer {
         (Join-Path $script:ServerPkgDir "pids"),
         (Join-Path $script:ServerPkgDir "toolkits"),
         (Join-Path $script:ServerPkgDir "lib"),
-        (Join-Path $script:ServerPkgDir "etc\templates\snippets")
+        (Join-Path $script:ServerPkgDir "etc\templates")
     )
     foreach ($d in $dirs) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
@@ -458,9 +453,6 @@ function Invoke-TargetPackageServer {
 
     foreach ($t in $ServerTemplates) {
         Copy-Item (Join-Path "etc\templates" $t) (Join-Path $script:ServerPkgDir "etc\templates") -Force
-    }
-    foreach ($s in $ServerSnippets) {
-        Copy-Item (Join-Path "etc\templates\snippets" $s) (Join-Path $script:ServerPkgDir "etc\templates\snippets") -Force
     }
     Copy-Item "etc\dbha-v2.server.rc.example" (Join-Path $script:ServerPkgDir "etc") -Force
     foreach ($c in $ServerToolkitConfigs) {
