@@ -28,6 +28,9 @@ import (
 )
 
 const (
+	inputDirName  = "in"
+	outputDirName = "out"
+	metaDirName   = "meta"
 	parseOutName  = "dump.json"
 	verifyOutName = "verify.json"
 )
@@ -48,19 +51,34 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	if err := util.ValidateBkRepoPath(spec.BasePath); err != nil {
-		return res, err
+		return res, errno.ErrInputParameter.Add(err.Error())
 	}
 	if err := util.ValidateBkRepoPath(spec.UploadPath); err != nil {
-		return res, err
+		return res, errno.ErrInputParameter.Add(err.Error())
 	}
 	if err := util.ValidateSQLFileName(spec.SQLFile); err != nil {
-		return res, err
+		return res, errno.ErrInputParameter.Add(err.Error())
 	}
-	localPath, err := util.SQLFilePath(spec.Workdir, spec.SQLFile)
+	if err := util.ValidateSQLFileName(spec.UploadFileName); err != nil {
+		return res, errno.ErrInputParameter.Add(err.Error())
+	}
+	rootInputPath, err := util.SQLFilePath(spec.Workdir, spec.SQLFile)
 	if err != nil {
 		return res, err
 	}
-	rewrittenPath, err := util.SQLFilePath(spec.Workdir, spec.UploadFileName)
+	inDir := filepath.Join(spec.Workdir, inputDirName)
+	outDir := filepath.Join(spec.Workdir, outputDirName)
+	metaDir := filepath.Join(spec.Workdir, metaDirName)
+	for _, dir := range []string{inDir, outDir, metaDir} {
+		if err := os.MkdirAll(dir, 0750); err != nil {
+			return res, fmt.Errorf("create rewrite workdir %s failed: %w", dir, err)
+		}
+	}
+	localPath, err := util.SQLFilePath(inDir, spec.SQLFile)
+	if err != nil {
+		return res, err
+	}
+	rewrittenPath, err := util.SQLFilePath(outDir, spec.UploadFileName)
 	if err != nil {
 		return res, err
 	}
@@ -73,8 +91,16 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		return res, fmt.Errorf("bkrepo client is required when dry_run is false")
 	}
 	if client != nil {
-		if err := client.Download(spec.BasePath, spec.SQLFile, spec.Workdir); err != nil {
+		if err := client.DownloadWithContext(ctx, spec.BasePath, spec.SQLFile, inDir); err != nil {
 			return res, fmt.Errorf("download %s from bkrepo failed: %w", spec.SQLFile, err)
+		}
+	} else if _, statErr := os.Stat(localPath); os.IsNotExist(statErr) {
+		raw, readErr := os.ReadFile(rootInputPath)
+		if readErr != nil {
+			return res, fmt.Errorf("read source sql file failed: %w", readErr)
+		}
+		if writeErr := os.WriteFile(localPath, raw, 0640); writeErr != nil {
+			return res, fmt.Errorf("stage source sql file failed: %w", writeErr)
 		}
 	}
 
@@ -85,7 +111,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	res.SourceSHA256 = sha256Hex(src)
 	qlen := maxQueryLength(len(src))
 
-	parseOut := filepath.Join(spec.Workdir, parseOutName)
+	parseOut := filepath.Join(metaDir, parseOutName)
 	if err := runParser(ctx, spec.ParserBin, localPath, parseOut, qlen, true); err != nil {
 		return res, err
 	}
@@ -123,7 +149,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	syntax, err := verifySyntax(ctx, spec.ParserBin, rewrittenPath,
-		filepath.Join(spec.Workdir, verifyOutName), qlen, len(lines), res.CreateTableCount)
+		filepath.Join(metaDir, verifyOutName), qlen, len(lines), res.CreateTableCount)
 	if err != nil {
 		return res, err
 	}
@@ -150,7 +176,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		return res, nil
 	}
 
-	res.Upload = upload(client, spec, rewrittenPath, fullPath, res.RewrittenSHA256, res.RewrittenSize)
+	res.Upload = upload(ctx, client, spec, rewrittenPath, fullPath, res.RewrittenSHA256, res.RewrittenSize)
 	switch res.Upload.Status {
 	case UploadSuccess, UploadSkipped:
 		return res, nil
@@ -160,17 +186,22 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 }
 
 // upload 先做 sha256 幂等预检，再上传并反查。无法证明服务端未写入时返回 unknown。
-func upload(client *bkrepo.BkRepoClient, spec Spec, localPath, fullPath, digest string, size int64) UploadResult {
+func upload(ctx context.Context, client *bkrepo.BkRepoClient, spec Spec, localPath, fullPath, digest string, size int64) UploadResult {
 	base := UploadResult{FullPath: fullPath, SHA256: digest, Size: size}
 
-	if info, err := client.QueryFileNodeInfo(spec.UploadPath, spec.UploadFileName); err == nil &&
+	if info, err := client.QueryFileNodeInfoWithContext(ctx, spec.UploadPath, spec.UploadFileName); err == nil &&
 		strings.EqualFold(info.Sha256, digest) {
 		base.Status = UploadSkipped
 		base.Message = "target already exists with identical sha256"
 		return base
 	}
+	if err := ctx.Err(); err != nil {
+		base.Status = UploadFailed
+		base.Message = fmt.Sprintf("upload canceled before request: %v", err)
+		return base
+	}
 
-	resp, err := client.Upload(localPath, spec.UploadFileName, spec.UploadPath)
+	resp, err := client.UploadWithContext(ctx, localPath, spec.UploadFileName, spec.UploadPath)
 	if err != nil {
 		// 超时、网络中断、非 200 都无法证明服务端未写入，不能折叠成 failed。
 		base.Status = UploadUnknown
@@ -196,7 +227,7 @@ func upload(client *bkrepo.BkRepoClient, spec Spec, localPath, fullPath, digest 
 		return base
 	}
 
-	info, err := client.QueryFileNodeInfo(spec.UploadPath, spec.UploadFileName)
+	info, err := client.QueryFileNodeInfoWithContext(ctx, spec.UploadPath, spec.UploadFileName)
 	if err != nil || !strings.EqualFold(info.Sha256, digest) {
 		base.Status = UploadUnknown
 		base.Message = "post-upload sha256 verification inconclusive"

@@ -22,13 +22,17 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"dbm-services/common/go-pubpkg/bkrepo"
+	"dbm-services/common/go-pubpkg/errno"
 	"dbm-services/common/go-pubpkg/logger"
 	"dbm-services/mysql/db-simulation/app/config"
 	"dbm-services/mysql/db-simulation/app/rewrite"
 	"dbm-services/mysql/db-simulation/pkg/util"
 )
 
-const rewriteTimeout = 5 * time.Minute
+const (
+	rewriteTimeout               = 5 * time.Minute
+	rewriteResponseHeaderTimeout = 30 * time.Second
+)
 
 // SQLRewriteHandler SQL 文件改写 handler。
 type SQLRewriteHandler struct {
@@ -54,11 +58,24 @@ var (
 	rewriteClient     *bkrepo.BkRepoClient
 )
 
+func newRewriteHTTPClient() *http.Client {
+	var transport http.RoundTripper = http.DefaultTransport
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+		cloned := dt.Clone()
+		cloned.ResponseHeaderTimeout = rewriteResponseHeaderTimeout
+		transport = cloned
+	}
+	return &http.Client{
+		Transport: transport,
+		Timeout:   rewriteTimeout,
+	}
+}
+
 // getRewriteBkRepoClient 懒加载 bkrepo 客户端单例，不持有请求态数据。
 func getRewriteBkRepoClient() *bkrepo.BkRepoClient {
 	rewriteClientOnce.Do(func() {
 		rewriteClient = &bkrepo.BkRepoClient{
-			Client:          &http.Client{Transport: &http.Transport{}},
+			Client:          newRewriteHTTPClient(),
 			BkRepoProject:   config.GAppConfig.BkRepo.Project,
 			BkRepoPubBucket: config.GAppConfig.BkRepo.PublicBucket,
 			BkRepoUser:      config.GAppConfig.BkRepo.User,
@@ -78,11 +95,11 @@ func (s *SQLRewriteHandler) RewriteSQLFile(c *gin.Context) {
 		return
 	}
 	if err := util.ValidateSQLFileName(param.SQLFile); err != nil {
-		s.SendResponse(c, err, nil)
+		s.SendResponse(c, errno.ErrInputParameter.Add(err.Error()), nil)
 		return
 	}
 	if err := util.ValidateBkRepoPath(param.BkRepoBasePath); err != nil {
-		s.SendResponse(c, err, nil)
+		s.SendResponse(c, errno.ErrInputParameter.Add(err.Error()), nil)
 		return
 	}
 
@@ -91,7 +108,7 @@ func (s *SQLRewriteHandler) RewriteSQLFile(c *gin.Context) {
 		uploadPath = param.BkRepoBasePath
 	}
 	if err := util.ValidateBkRepoPath(uploadPath); err != nil {
-		s.SendResponse(c, err, nil)
+		s.SendResponse(c, errno.ErrInputParameter.Add(err.Error()), nil)
 		return
 	}
 	uploadFileName := param.UploadFileName
@@ -99,7 +116,7 @@ func (s *SQLRewriteHandler) RewriteSQLFile(c *gin.Context) {
 		uploadFileName = strings.TrimSuffix(param.SQLFile, filepath.Ext(param.SQLFile)) + "_rewritten.sql"
 	}
 	if err := util.ValidateSQLFileName(uploadFileName); err != nil {
-		s.SendResponse(c, err, nil)
+		s.SendResponse(c, errno.ErrInputParameter.Add(err.Error()), nil)
 		return
 	}
 
