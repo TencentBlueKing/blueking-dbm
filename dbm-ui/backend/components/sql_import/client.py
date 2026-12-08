@@ -132,6 +132,21 @@ class _SQLSimulationApi(BaseApi):
             url="/syntax/parse/file/schema/tables",
             description=_("解析表结构文件的库表清单及数量"),
         )
+        # 使用示例：
+        # {
+        #     "bk_repo_base_path": "mysql/dts_schema/123",
+        #     "sql_file": "schema_raw.sql",
+        #     "upload_path": "mysql/dts_schema/123",
+        #     "upload_file_name": "schema.sql"
+        # }
+        # 服务端改写超时为 5 分钟，客户端留 10 秒余量且不自动重试，避免大文件被重复下载改写
+        self.rewrite_sql_file = self.generate_data_api(
+            method="POST",
+            url="/syntax/rewrite/file",
+            description=_("SQL文件分片键改写并上传制品库"),
+            default_timeout=310,
+            max_retry_times=1,
+        )
 
 
 SQLSimulationApi = _SQLSimulationApi()
