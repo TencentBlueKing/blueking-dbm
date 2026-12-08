@@ -69,7 +69,7 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 
 通过校验的键按名字排序，值用 `url.QueryEscape` 编码后追加到 DSN。驱动 `ParseDSN` 把不认识的键放进 `mysql.Config.Params`。每次新建连接时，驱动的 `handleParams` 执行对应的 `SET`。
 
-单条 `Save` 走 `writeSaveEndpoints`。批量 `SaveBatch` 走 `gormChunkWriter.write`。两条路径共用同一连接池，因此共用同一套会话变量。
+单条 `Save` 走 `writeSaveEndpoint`。批量 `SaveBatch` 走 `gormChunkWriter.write`。两条路径共用同一连接池，因此共用同一套会话变量。
 
 传入空 map 或 nil 会清掉此前已经放进 options 的会话变量。正式建池只在变量个数大于 0 时才附加该选项。
 
@@ -81,11 +81,13 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 
 `Service.Run` 调用 `createSinkers`。每个启用的 sink 进入 `NewSinker`，MySQL sink 再进入 `newMySql`。
 
-`newMySql` 先规范化模式并打日志 `mysql sink binlog mode, binlog_mode: %s`。`server` 不做预检，直接建池。`statement` 和 `off` 对全部端点先跑完 `preflightEndpoint`，再进入建池。任一端点预检失败，整个 MySQL sink 创建失败，不会留下只建了一半的连接池。
+`newMySql` 先规范化模式并打日志 `mysql sink binlog mode, binlog_mode: %s`。地址按分号拆开，空白段丢掉，取第一个能解析的地址。前面解析失败的段和后面多出来的段只记一条 Warn，不连接。一段都解析不了时，拨号前返回 `InvalidUrl`。`createSinkers` 把它当普通错误跳过，进程继续启动。
+
+选中地址之后不再更换。`server` 不做预检，直接为这个地址建池。`statement` 和 `off` 只预检这个地址，通过后再建池。预检失败或拨号失败都直接返回，不改连后面的地址。
 
 预检连接使用 `NewGormDBWithTimeout`，并加上 `OptionTimeout(saveTimeout)`、`OptionMaxOpenConns(1)`、`OptionMaxIdleConns(1)`。`saveTimeout` 因此覆盖拨号、握手和版本查询。未配置或非正数时，超时回落到 `constant.DefaultSaveTimeout`。正式连接池仍用 `NewGormDB`，池大小仍按 sink 自己的配置。
 
-单个端点上的检查顺序固定：
+选中地址上的检查顺序固定：
 
 1. 按键名排序后执行一次 `SET`。MySQL 错误 1227、1193、1238 包成 `ErrSinkConfig`。其他错误原样返回。
 2. 查询 `performance_schema.replication_group_members` 里 `MEMBER_STATE` 为 `ONLINE` 或 `RECOVERING` 的行数。错误 1146、1142、1044、1049 打 Warn `group replication check skipped` 后放行。行数大于 0 返回 `ErrSinkConfig`。其余查询错误原样返回。
@@ -93,7 +95,7 @@ RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
 4. 读取 `@@log_bin`。不等于 1 时跳过隔离级别，但仍检查唯一索引。等于 1 时读取 `@@SESSION.transaction_isolation`。只有错误 1193 才改查 `@@SESSION.tx_isolation`。比较前做 `TrimSpace`，再与 `REPEATABLE-READ` 做不区分大小写比较。不是该级别则返回 `ErrSinkConfig`。其他查询错误原样返回。
 5. 用 `information_schema.STATISTICS` 统计 `t_dbha_status` 上主键以外的唯一索引。数量大于 0 返回 `ErrSinkConfig`。查询失败原样返回。
 
-建池按端点循环调用 `NewGormDB`。中途失败会先 `Close` 已经打开的池，再把错误返回给 `createSinkers`。
+建池对选中的地址调用一次 `NewGormDB`。拨号失败把错误返回给 `createSinkers`。
 
 `createSinkers` 用 `IsSinkConfigError` 分流。配置错误打 Error 日志 `create new outputer failed with configuration error`，关闭本次已经创建的全部 sink，清空 `sinkers`，然后把错误交给 `Service.Run`，进程启动失败。普通错误打 Warn `create new outputer failed`，跳过这一个 sink，启动继续。
 
@@ -132,7 +134,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 
 配置错误和普通错误分开。权限、未知变量、只读变量、组复制、隔离级别和多余唯一索引会阻止启动。存储库暂时连不上、查询超时，仍按原有行为告警并跳过该 sink。跳过之前会关掉本次已经打开的池。配置错误返回前，也会关掉更早创建成功的 sink。
 
-运行中如果收回建连时用过的权限，已经在池里的连接仍保留原来的会话变量，直到 `ConnMaxLifetime`。模板和代码默认都是 5 分钟。新连接上的 `SET` 失败后，这次写入失败，并计入 `mysql_write_errors_total`。需要重试时计入 `mysql_retry_total`。这两项的标签和面板见 [receiver 指标](../observability/receiver-metrics.md)。
+运行中如果收回建连时用过的权限，已经在池里的连接仍保留原来的会话变量，直到 `ConnMaxLifetime`。rc 静默默认和代码缺省都是 5 分钟。新连接上的 `SET` 失败后，这次写入失败，并计入 `mysql_write_errors_total`。需要重试时计入 `mysql_retry_total`。这两项的标签和面板见 [receiver 指标](../observability/receiver-metrics.md)。
 
 ### 3.3 兼容性与版本差异
 
@@ -159,6 +161,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 | --- | --- | --- |
 | `RECEIVER_SINK_MYSQL_BINLOG_MODE` | server rc | `statement`、`off`、`server`。缺省为 `statement` |
 | `binlogMode` | `service.sink` | 同上。手工编写时 `off` 写成 `"off"` |
+| `RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES` | server rc | 缺省为 `["mysql"]`。设为 `[]` 时各库类型都写入 `data`。只接受 `mysql` |
 | `omitDataDbTypes` | `service.sink` | 缺省为 `mysql`，该类型的 `data` 写成 `NULL`。`[]` 表示全部写入。只接受 `mysql` |
 | `saveTimeout` | 同一个 sink | 预检连接的拨号与读写超时。非正数时用默认保存超时 |
 
@@ -203,7 +206,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 | [internal/receiver/sink/binlog_mode.go](../../internal/receiver/sink/binlog_mode.go) | 规范化模式，映射会话变量 |
 | [internal/receiver/sink/omit_data.go](../../internal/receiver/sink/omit_data.go) | 校验 `omitDataDbTypes`，按类型清空 `data` |
 | [internal/receiver/sink/mysql_preflight.go](../../internal/receiver/sink/mysql_preflight.go) | 端点预检与错误分流 |
-| [internal/receiver/sink/mysql.go](../../internal/receiver/sink/mysql.go) | 先预检再建池，建池失败时关闭已打开的池 |
+| [internal/receiver/sink/mysql.go](../../internal/receiver/sink/mysql.go) | 选中第一个合法地址，预检该地址后建一个池；单条写入走 `writeSaveEndpoint` |
 | [internal/receiver/sink/errors.go](../../internal/receiver/sink/errors.go) | `ErrSinkConfig` 与 `IsSinkConfigError` |
 | [internal/receiver/service.go](../../internal/receiver/service.go) | 配置错误终止启动并关闭已创建的 sink |
 | [internal/receiver/config/config.go](../../internal/receiver/config/config.go) | `SinkConfig.BinlogMode` |
@@ -217,8 +220,8 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 - `TestOptionSessionVariables`、`TestSessionVariablesSetOnConnect`、`TestSessionVariablesSetFailure`
 - `TestPreflightSetErrors`、`TestPreflightIsolation`、`TestPreflightIsolationFallback`
 - `TestPreflightGroupReplication`、`TestPreflightUniqueIndexes`、`TestBuildMySQLOptionsBinlogModes`
-- `TestNewMySqlClosesOpenedPoolsWhenLaterEndpointFails`
-- `TestSinkConfigParsesBinlogMode`、`TestSinkConfigParsesOmitDataDbTypes`
+- `TestNewMySqlUsesFirstValidEndpoint`、`TestNewMySqlRejectsEndpointWithNoUsableAddress`、`TestNewMySqlDialFailureDoesNotTryNextAddress`
+- `TestSinkConfigParsesBinlogMode`、`TestSinkConfigParsesEndpoint`、`TestSinkConfigParsesOmitDataDbTypes`
 - `TestParseOmitDataDbTypes`、`TestNewMySqlRejectsOmitDataBeforeOpen`、`TestNewStatusRowOmitsConfiguredData`、`TestSaveBatchOmitsMySQLData`
 - `TestSaveOmitsMySQLDataStillWrites`、`TestOmitDataWhitelistParsersEmitNoEvent`
 - `TestCreateSinkersConfigErrorFails`、`TestCreateSinkersConfigErrorClosesExisting`、`TestCreateSinkersPlainErrorSkips`

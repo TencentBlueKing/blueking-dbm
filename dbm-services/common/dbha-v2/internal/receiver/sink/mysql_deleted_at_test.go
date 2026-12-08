@@ -65,8 +65,8 @@ func TestStatusUpsertOmitsDeletedAt(t *testing.T) {
 	assertStatusRefreshed(t, gdb, old)
 
 	rewindStatusUpdatedAt(t, gdb, old)
-	saver := &mysql{dbs: []*hamysql.GormDB{hamysql.WithGormDB(gdb, nil)}}
-	saver.writeSaveEndpoints(&Message{Topic: "probe"}, newStatusOmitRow(), &WriteStats{})
+	saver := &mysql{db: hamysql.WithGormDB(gdb, nil)}
+	saver.writeSaveEndpoint(&Message{Topic: "probe"}, newStatusOmitRow(), &WriteStats{})
 	assertStatusRefreshed(t, gdb, old)
 }
 
