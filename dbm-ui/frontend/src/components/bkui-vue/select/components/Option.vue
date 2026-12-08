@@ -134,7 +134,7 @@
     const text = String(optionName.value);
     const lowerText = text.toLowerCase();
     // 逐字符标记是否落在任一关键词的命中区间内，重叠区间自然合并
-    const marks = new Array<boolean>(text.length).fill(false);
+    const marks = Array.from({ length: text.length }, () => false);
     keywords.forEach((keyword) => {
       let matchIndex = lowerText.indexOf(keyword);
       while (matchIndex > -1) {

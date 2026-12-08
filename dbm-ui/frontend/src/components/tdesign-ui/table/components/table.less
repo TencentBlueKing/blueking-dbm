@@ -13,6 +13,8 @@
 
 /* stylelint-disable declaration-no-important, custom-property-pattern */
 .t-table {
+  background-color: #f5f7fa;
+
   &.t-font-size-l {
     font-size: 14px;
   }
@@ -71,7 +73,7 @@
   }
 
   .t-table__header {
-    th {
+    tr th {
       background-color: #fafbfd;
 
       &:hover {
@@ -113,23 +115,12 @@
     transition: 0.2s linear;
   }
 
-  &.t-table__content--scrollable-to-left .t-table__cell--fixed-left-last::before,
-  &.t-table__content--scrollable-to-right .t-table__cell--fixed-right-first::before {
-    position: absolute;
-    z-index: -1;
-    background: inherit;
-    content: '';
-    inset: 0;
-  }
-
   &.t-table__content--scrollable-to-left .t-table__cell--fixed-left-last::after {
-    border-right: none;
-    box-shadow: 0 0 10px 2px rgb(0 0 0 / 12%);
+    box-shadow: inset 8px 0 8px -4px rgb(0 0 0 / 12%);
   }
 
   &.t-table__content--scrollable-to-right .t-table__cell--fixed-right-first::after {
-    border-left: none;
-    box-shadow: 0 0 10px 2px rgb(0 0 0 / 12%);
+    box-shadow: inset -8px 0 8px -4px rgb(0 0 0 / 12%);
   }
 
   &.t-table__custom-scroll {

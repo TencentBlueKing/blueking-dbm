@@ -62,7 +62,7 @@
           :loading="isLoading">
           <PrimaryTable
             :bk-ui-settings="tableSetting"
-            :data="data"
+            :data="pagedData"
             row-key="host_id">
             <TableColumn
               col-key="ip"
@@ -201,8 +201,14 @@
     },
   );
 
-  const { data, handlePaginationCurrentChange, handlePaginationLimitChange, pagination, searchKey, serachList } =
-    useLocalPagination(localData);
+  const {
+    data: pagedData,
+    handlePaginationCurrentChange,
+    handlePaginationLimitChange,
+    pagination,
+    searchKey,
+    serachList,
+  } = useLocalPagination(localData);
 
   const handleClearSearch = () => {
     searchKey.value = '';

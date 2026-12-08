@@ -261,7 +261,7 @@
   const selectionMode = computed(() => getSelectionMode(props.type));
   const showTime = computed(() => props.type === 'datetime' || props.type === 'datetimerange');
   // 与 bk-date-picker 一致：format 以分钟结尾时时间面板不展示秒
-  const showSeconds = computed(() => !/mm$/.test(localFormat.value));
+  const showSeconds = computed(() => !localFormat.value.endsWith('mm'));
   // 带时间或自定义触发器时，选中后不自动收起，由确认栏或外部收起
   const isConfirm = computed(() => showTime.value || !!slots.trigger);
 

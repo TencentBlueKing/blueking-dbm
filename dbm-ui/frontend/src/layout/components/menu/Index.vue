@@ -9,7 +9,6 @@
   import { type MenuContext, menuContextKey, type MenuItemInfo, useSideMenuCollapse } from './common/context';
 
   interface Props {
-    // eslint-disable-next-line vue/no-unused-properties
     activeKey?: string;
     openedKeys?: (string | undefined)[];
   }
@@ -26,13 +25,13 @@
   const collapse = useSideMenuCollapse();
 
   const menuMap = ref<Record<string, MenuItemInfo>>({});
-  const openedKeys = ref<string[]>([]);
+  const localOpenedKeys = ref<string[]>([]);
 
   // 调用方传入的是行内数组字面量，父组件每次重渲染都会换引用，按内容比较才不会覆盖用户手动展开 / 收起的子菜单
   watch(
     [() => props.openedKeys.join(','), collapse],
     () => {
-      openedKeys.value = collapse.value ? [] : (props.openedKeys.filter((item) => item) as string[]);
+      localOpenedKeys.value = collapse.value ? [] : (props.openedKeys.filter((item) => item) as string[]);
     },
     {
       immediate: true,
@@ -48,7 +47,7 @@
   };
 
   const toggleSubmenu = (id: string) => {
-    openedKeys.value = openedKeys.value.includes(id) ? [] : [id];
+    localOpenedKeys.value = localOpenedKeys.value.includes(id) ? [] : [id];
   };
 
   provide<MenuContext>(menuContextKey, {
@@ -56,7 +55,7 @@
     collapse,
     handleItemClick: (routeName: string) => emit('click', routeName),
     menuMap,
-    openedKeys,
+    openedKeys: localOpenedKeys,
     register,
     toggleSubmenu,
     unregister,

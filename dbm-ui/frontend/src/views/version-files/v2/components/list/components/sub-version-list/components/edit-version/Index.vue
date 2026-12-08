@@ -279,7 +279,7 @@
   );
   const isApplied = computed(() => {
     const packages = props.dbVersion?.packages;
-    return Array.isArray(packages) && packages.length > 0 && packages.some((item) => item.instances > 0);
+    return Array.isArray(packages) && packages.some((item) => item.instances > 0);
   });
 
   const defaultAutoVersionName = computed(() =>

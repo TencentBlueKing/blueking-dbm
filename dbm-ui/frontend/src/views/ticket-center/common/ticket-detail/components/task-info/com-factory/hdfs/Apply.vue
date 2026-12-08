@@ -190,7 +190,7 @@
 
   const isFromResourcePool = props.ticketDetails.details.ip_source === 'resource_pool';
 
-  const { resource_spec: resourceSpec } = props.ticketDetails?.details;
+  const { resource_spec: resourceSpec } = props.ticketDetails.details;
   const { datanode: datanodeSpec, namenode: namenodeSpec, zookeeper: zookeeperSpec } = resourceSpec || {};
 
   /**
