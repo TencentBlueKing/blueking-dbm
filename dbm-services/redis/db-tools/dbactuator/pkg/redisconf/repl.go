@@ -100,16 +100,45 @@ func (s ReplState) ConfReplTarget() string {
 	return s.MasterHost + " " + s.MasterPort
 }
 
+// ReplicationStoredInConf 该架构的主从关系是否通过 redis.conf 里的 replicaof/slaveof 持久化.
+//
+// 不在配置文件里的两类:
+//   - cluster 架构: Redis Cluster 存在 nodes.conf, TendisPlus Cluster 存在 catalog RocksDB
+//   - TendisPlus (含 PredixyTendisplusCluster 与 PredixyTendisplusInstance):
+//     所有 store 的 syncFromHost/Port 持久化在 catalog RocksDB,
+//     redis.conf 中写入 slaveof/replicaof 会导致 ServerParams::parseFile 报错无法启动.
+func ReplicationStoredInConf(clusterType string) bool {
+	return !consts.IsClusterDbType(clusterType) && !consts.IsTendisplusInstanceDbType(clusterType)
+}
+
+// CheckTendisplusNoReplDirective 校验 TendisPlus 配置文件不得声明生效的 replicaof/slaveof 指令.
+// TendisPlus 的 ServerParams::parseFile 不注册该指令, 写入会导致进程启动直接报 ERR_PARSEOPT.
+func CheckTendisplusNoReplDirective(confData, clusterType string) error {
+	if !consts.IsTendisplusInstanceDbType(clusterType) {
+		return nil
+	}
+	if name, target := EffectiveReplicationOf(confData); target != "" {
+		return fmt.Errorf("tendisplus conf must not declare %s %q (replication is stored in catalog RocksDB, "+
+			"directive in conf prevents startup)", name, target)
+	}
+	return nil
+}
+
 // CheckConfMatchesExpectation 校验配置文件写的主从关系与期望一致.
 //
 // 这是最该拦住的一类事故: 文件里的 replicaof 指向另一台同密码、还活着的主时,
 // 新旧文件比对看不出异常, 拉起后链路也 UP, 但实例已经跟错主.
 // 停机前调用, 不一致就终止, 此时实例还都在跑, 现场是干净的.
 //
-// cluster 类型直接放过: cluster_enabled 时 redis 的 config rewrite 不写 replicaof,
-// 主从关系由 cluster 元数据维护, 配置文件里本来就没有可比的东西.
+// 非 conf 持久化主从的架构不按 replicaof 比对:
+//   - Redis Cluster 的主从由 nodes.conf 维护, 配置文件里本来就没有可比的东西;
+//   - TendisPlus (含 PredixyTendisplusCluster 与 PredixyTendisplusInstance) 主从在 catalog RocksDB,
+//     配置文件里既不该期望出现 replicaof/slaveof, 也不允许残留该指令(否则重启无法解析配置).
 func (s ReplState) CheckConfMatchesExpectation(confData, clusterType string) error {
-	if !s.Captured() || consts.IsClusterDbType(clusterType) {
+	if err := CheckTendisplusNoReplDirective(confData, clusterType); err != nil {
+		return err
+	}
+	if !s.Captured() || !ReplicationStoredInConf(clusterType) {
 		return nil
 	}
 	_, confTarget := EffectiveReplicationOf(confData)

@@ -20,14 +20,21 @@ func portInUse(ip string, port int) (bool, error) {
 	return util.CheckPortIsInUse(ip, strconv.Itoa(port))
 }
 
-// knownRedisStorageClusterType 升级/刷新配置能处理的存储端 cluster_type.
+// knownRedisStorageClusterType 升级/刷新配置支持的存储端 cluster_type 显式白名单.
+// 与 redis_switch.go::supportedClusterType 对齐, 显式拒绝不存在或不支持的架构(如 TwemproxyTendisplusInstance).
 func knownRedisStorageClusterType(dbType string) bool {
-	return consts.IsRedisInstanceDbType(dbType) ||
-		consts.IsTendisplusInstanceDbType(dbType) ||
-		consts.IsTendisSSDInstanceDbType(dbType) ||
-		consts.IsClusterDbType(dbType) ||
-		consts.IsTwemproxyClusterType(dbType) ||
-		consts.IsPredixyClusterType(dbType)
+	switch dbType {
+	case consts.TendisTypeTwemproxyRedisInstance,
+		consts.TendisTypeRedisInstance,
+		consts.TendisTypeTwemproxyTendisSSDInstance,
+		consts.TendisTypePredixyRedisCluster,
+		consts.TendisTypeRedisCluster,
+		consts.TendisTypePredixyTendisplusCluster,
+		consts.TendisTypePredixyTendisplusInstance:
+		return true
+	default:
+		return false
+	}
 }
 
 // readLocalRedisPkgBaseName 读 /usr/local/redis 软链当前指向的包名, 形如 redis-6.2.7.
@@ -125,11 +132,8 @@ func stopRedisViaScriptWithPassword(ip string, port int, password string, log *l
 	return nil
 }
 
-// startRedisAndWaitRepl 调 start-redis.sh 拉起实例, 连上后钉死复制状态.
-//
-// 返回已连上的 client (失败时也可能非 nil: 进程起来了但同步还没好).
-func startRedisAndWaitRepl(ip string, port int, expect replSnapshot, metaRole string,
-	timeout time.Duration, log *logger.Logger) (*myredis.RedisClient, error) {
+// startRedisAndConnect 调 start-redis.sh 拉起实例并建立本地连接.
+func startRedisAndConnect(ip string, port int, log *logger.Logger) (*myredis.RedisClient, error) {
 	startScript := filepath.Join(consts.UsrLocal, "redis", "bin", "start-redis.sh")
 	log.Info("su %s -c \"%s\" 2>/dev/null",
 		consts.MysqlAaccount, startScript+" "+strconv.Itoa(port))
@@ -154,8 +158,19 @@ func startRedisAndWaitRepl(ip string, port int, expect replSnapshot, metaRole st
 		return nil, err
 	}
 	log.Info("start redis instance(%s:%d) success", ip, port)
+	return cli, nil
+}
 
-	if err = settleReplication(cli, expect, metaRole, timeout, log); err != nil {
+// startRedisAndWaitRepl 调 start-redis.sh 拉起实例, 连上后钉死复制状态.
+//
+// 返回已连上的 client (失败时也可能非 nil: 进程起来了但同步还没好).
+func startRedisAndWaitRepl(ip string, port int, clusterType string, expect replSnapshot, metaRole string,
+	timeout time.Duration, log *logger.Logger) (*myredis.RedisClient, error) {
+	cli, err := startRedisAndConnect(ip, port, log)
+	if err != nil {
+		return cli, err
+	}
+	if err = settleReplication(cli, clusterType, expect, metaRole, timeout, log); err != nil {
 		return cli, err
 	}
 	return cli, nil
@@ -163,24 +178,21 @@ func startRedisAndWaitRepl(ip string, port int, expect replSnapshot, metaRole st
 
 // backupCacheMasterBeforeStop cache 类型的 master 停机前先 bgsave.
 // 这份 rdb 是 master 重启后唯一的数据来源, 存不下来就不该继续停实例.
-func backupCacheMasterBeforeStop(role, addr string, cli *myredis.RedisClient, log *logger.Logger) error {
+// 直接按显式 clusterType 判断, 不再发 INFO 探测反推引擎类型.
+func backupCacheMasterBeforeStop(role, clusterType, addr string, cli *myredis.RedisClient, log *logger.Logger) error {
 	if role != consts.MetaRoleRedisMaster {
 		log.Info("redis instance(%s) is not master,skip backup", addr)
+		return nil
+	}
+	if !consts.IsRedisInstanceDbType(clusterType) {
+		log.Info("redis instance(%s) cluster_type(%s) is not cache,skip backup", addr, clusterType)
 		return nil
 	}
 	if cli == nil {
 		return fmt.Errorf("redis instance(%s) not connected,cannot bgsave before stop", addr)
 	}
-	dbType, err := cli.GetTendisType()
-	if err != nil {
-		return err
-	}
-	if dbType != consts.TendisTypeRedisInstance {
-		log.Info("redis instance(%s) is not cache,skip backup", addr)
-		return nil
-	}
 	log.Info("redis instance(%s) is cache,start bgsave", addr)
-	if err = cli.BgSaveAndWaitForFinish(); err != nil {
+	if err := cli.BgSaveAndWaitForFinish(); err != nil {
 		log.Error("redis instance(%s) bgsave failed,err:%v", addr, err)
 		return err
 	}

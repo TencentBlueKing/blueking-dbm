@@ -297,8 +297,11 @@ func (task *ReplicaTask) CreateReplicaREL() {
 			task.runtime.Logger.Info("slave(%s) 'slaveof %s %d' ok ",
 				task.SlaveAddr(), task.MasterIP, task.MasterPort)
 			// 集群模式下不需要这个参数;cluster_enabled:1
-			task.slaveofInConfigFile()
-			task.runtime.Logger.Info("instance(%s) cluster not enable ; need check slaveof config ", task.SlaveAddr())
+			// TendisPlus 的复制源持久化在 catalog RocksDB, 配置文件解析器不接受 3-token 的 slaveof 行(否则 ERR_PARSEOPT 启动失败).
+			if shouldWriteSlaveofInConfigFile(task.DbType) {
+				task.slaveofInConfigFile()
+				task.runtime.Logger.Info("instance(%s) cluster not enable ; need check slaveof config ", task.SlaveAddr())
+			}
 		} else {
 			// cluster-enabled=yes
 			// 先获取masterID
@@ -340,6 +343,10 @@ func (task *ReplicaTask) CreateReplicaREL() {
 	}
 	task.runtime.Logger.Info("slave(%s) 'confxx rewrite' ok ", task.SlaveAddr())
 
+}
+
+func shouldWriteSlaveofInConfigFile(dbType string) bool {
+	return !consts.IsTendisplusInstanceDbType(dbType)
 }
 
 func (task *ReplicaTask) slaveofInConfigFile() {

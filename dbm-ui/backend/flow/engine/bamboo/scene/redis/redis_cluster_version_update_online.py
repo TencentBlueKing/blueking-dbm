@@ -92,9 +92,16 @@ _FLUSH_AFTER_UPGRADE_SUPPORTED_CLUSTER_TYPES = {
 # 空载起进程后要等主库把数据整份传回来, 大实例可能远超 actuator 默认的 30 分钟
 _SYNC_WAIT_TIMEOUT_SECONDS = 6 * 3600
 
-# TendisTwemproxyTendisplusIns 会走到建同步原子任务, 而它不支持 tendisplus
-_MASTER_UPGRADE_UNSUPPORTED_CLUSTER_TYPES = {
-    ClusterType.TendisTwemproxyTendisplusIns.value,
+# 后端在线版本升级显式支持的存储集群架构白名单(与 dbactuator 侧保持对齐).
+# 不存在或未支持的架构(如 TendisTwemproxyTendisplusIns / TendisTendisplusInsance)在入口直接拒绝.
+_SUPPORTED_BACKEND_UPGRADE_CLUSTER_TYPES = {
+    ClusterType.TendisTwemproxyRedisInstance.value,
+    ClusterType.TendisRedisInstance.value,
+    ClusterType.TwemproxyTendisSSDInstance.value,
+    ClusterType.TendisPredixyRedisCluster.value,
+    ClusterType.RedisCluster.value,
+    ClusterType.TendisPredixyTendisplusCluster.value,
+    ClusterType.TendisPredixyTendisplusInstance.value,
 }
 
 
@@ -137,7 +144,8 @@ def _build_sync_masters(cluster_metas: List[Dict], ip: str, ports: List[int]) ->
     """构造 port -> "new_master_ip:port": old_master 升级后应该跟随的主库.
 
     主从切换之后 old_master 要作为 new_slave 跟起来. 把这层关系交给升级原子任务 ——
-    它重建配置时直接写进 replicaof, 进程带着主从关系起来 —— 就不再需要一个独立的建同步子流程,
+    cache 在重建配置时写进 replicaof, standalone TendisPlus 在启动后以运行时 cleanall + SLAVEOF
+    写入 catalog RocksDB, cluster 架构则作为拉起后的复制期望校验 —— 就不再需要独立的建同步子流程,
     也不存在"进程已经起来、但还没建同步"的中间态.
 
     按实例对取, 不按端口下标 zip: 同一台机器上 master/slave 的端口顺序并不保证一致.
@@ -496,7 +504,9 @@ class RedisClusterVersionUpdateOnline(object):
                 self._validate_backend_target_pair(cluster, db_version_id, ips)
 
     def _validate_backend_target_pair(self, cluster: Cluster, db_version_id: int, ips: Set[str]):
-        """对单个 (目标版本, ips) 组合做版本合法性 / 降级 / master-slave 配对校验."""
+        """对单个 (目标版本, ips) 组合做架构支持 / 版本合法性 / 降级 / master-slave 配对校验."""
+        if cluster.cluster_type not in _SUPPORTED_BACKEND_UPGRADE_CLUSTER_TYPES:
+            raise Exception(_("集群 {} 架构 {} 暂不支持在线版本升级").format(cluster.immute_domain, cluster.cluster_type))
         cluster_id = cluster.id
         ip_cur_ver = {ip: get_redis_version_by_ip(cluster_id, ip) for ip in ips}
         validate_storage_upgrade(
@@ -522,10 +532,6 @@ class RedisClusterVersionUpdateOnline(object):
         其余架构放行的话, 流程一个升级 act 都不会执行, 却照样翻转主从元数据, 让元数据与实际主从关系相反.
         """
         cluster_type = cluster.cluster_type
-        if cluster_type in _MASTER_UPGRADE_UNSUPPORTED_CLUSTER_TYPES:
-            raise Exception(
-                _("集群 {} 架构 {} 暂不支持 master 在线版本升级, 请只提交 slave").format(cluster.immute_domain, cluster_type)
-            )
         if not (
             is_redis_cluster_protocal(cluster_type)
             or is_twemproxy_proxy_type(cluster_type)
@@ -939,7 +945,8 @@ class RedisClusterVersionUpdateOnline(object):
             _apply_upgrade_pkg_params(ctx.act_kwargs.cluster, ctx.target_major_version, ctx.upgrade_target)
             ctx.act_kwargs.cluster["role"] = InstanceRole.REDIS_SLAVE.value
             ctx.act_kwargs.cluster["cluster_type"] = ctx.cluster_meta_data["cluster_type"]
-            # 主库不变, 配置里已有的 replicaof 会被原样带到新版本配置里, 不需要 sync_masters
+            # 主库不变: cache/SSD 由新配置沿用既有 replicaof, cluster 与 standalone TendisPlus
+            # 由 nodes.conf / catalog RocksDB 持久化保持复制关系, 均不需要 sync_masters
             _apply_empty_start_params(ctx.act_kwargs.cluster, ctx.cluster_meta_data["cluster_type"])
             ctx.act_kwargs.cluster["conf_redispatch_infos"] = _build_conf_redispatch_infos(
                 [ctx.cluster_meta_data], ip, "slave_ports", ctx.target_major_version
@@ -1091,9 +1098,14 @@ class RedisClusterVersionUpdateOnline(object):
             cluster_type = ctx.cluster_meta_data["cluster_type"]
             ctx.act_kwargs.cluster["cluster_type"] = cluster_type
             if _upgrade_owns_replication(cluster_type):
-                # 升级重建配置时把 replicaof new_master 写进去, 进程带着主从关系起来
+                # cache 重建配置时写 replicaof new_master; standalone TendisPlus 启动后通过
+                # cleanall + SLAVEOF 挂载到 new_master 并写入 catalog RocksDB 持久化
                 ctx.act_kwargs.cluster["sync_masters"] = _build_sync_masters([ctx.cluster_meta_data], ip, ports)
             _apply_empty_start_params(ctx.act_kwargs.cluster, cluster_type)
+            if is_predixy_standalone_type(cluster_type):
+                # standalone TendisPlus 旧主升级后需要 cleanall + SLAVEOF 全量同步 RocksDB 数据,
+                # 给足与 cache 空载启动一致的 4h 等待窗口, 且不开启 discard_local_data_on_restart
+                ctx.act_kwargs.cluster["sync_wait_timeout_seconds"] = _SYNC_WAIT_TIMEOUT_SECONDS
             # 只剩 TendisSSD: cache 起来就是从库, 数据由全量同步补回, 没有要 flush 的东西
             ctx.act_kwargs.cluster["flush_after_upgrade"] = (
                 cluster_type in _FLUSH_AFTER_UPGRADE_SUPPORTED_CLUSTER_TYPES
