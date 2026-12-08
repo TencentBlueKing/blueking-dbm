@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.db_services.dbpermission.constants import AccountType
 from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 
@@ -262,6 +263,8 @@ DEFAULT_DB_ADMINISTRATORS = ["admin"]
 # TODO 域名模板是否可配置，调整后会带来额外的管理成本？
 MASTER_DOMAIN_INITIAL_VALUE = "{db_module_name}db.{cluster_name}.{db_app_abbr}.db"
 SLAVE_DOMAIN_INITIAL_VALUE = "{db_module_name}dr.{cluster_name}.{db_app_abbr}.db"
+MYSQL_MASTER_DOMAIN_INITIAL_VALUE = f"{MASTER_DOMAIN_INITIAL_VALUE.removesuffix('.db')}.{env.CLUSTER_DOMAIN_SUFFIX}"
+MYSQL_SLAVE_DOMAIN_INITIAL_VALUE = f"{SLAVE_DOMAIN_INITIAL_VALUE.removesuffix('.db')}.{env.CLUSTER_DOMAIN_SUFFIX}"
 
 # 初始化密码校验规则
 INIT_PASSWORD_POLICY = {

@@ -19,8 +19,9 @@ from rest_framework import serializers
 from backend.bk_web.constants import LEN_MIDDLE, SMALLEST_POSITIVE_INTEGER
 from backend.components import DBConfigApi
 from backend.components.dbconfig import constants as dbconf_const
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, AffinityEnum
+
 from backend.db_meta.enums import AccessLayer, ClusterType
+from backend.configuration.constants import MYSQL_MASTER_DOMAIN_INITIAL_VALUE, AffinityEnum
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
@@ -110,7 +111,9 @@ class MysqlSingleApplyDetailSerializer(TicketBaseValidateSerializerMixin, serial
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(attrs["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
         for key in keys:
-            CommonValidate.validate_mysql_domain(self.get_db_module_name(attrs), db_app_abbr, key)
+            CommonValidate.validate_mysql_domain(
+                self.get_db_module_name(attrs), db_app_abbr, key, template=MYSQL_MASTER_DOMAIN_INITIAL_VALUE
+            )
 
         # 校验主机是否已在dbmeta中
         if attrs["ip_source"] == IpSource.MANUAL_INPUT:
@@ -142,7 +145,7 @@ class MysqlSingleApplyDetailSerializer(TicketBaseValidateSerializerMixin, serial
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
         for index, domain in enumerate(domains):
-            domains[index]["master"] = MASTER_DOMAIN_INITIAL_VALUE.format(
+            domains[index]["master"] = MYSQL_MASTER_DOMAIN_INITIAL_VALUE.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
             )
         return domains
@@ -158,7 +161,7 @@ class MysqlSingleApplyFlowParamBuilder(builders.FlowParamBuilder):
             {
                 "name": domain["key"],
                 # 域名不允许出现 下划线"_" ，使用 连字符"-" 替换
-                "master": MASTER_DOMAIN_INITIAL_VALUE.format(
+                "master": MYSQL_MASTER_DOMAIN_INITIAL_VALUE.format(
                     db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
                 ).replace("_", "-"),
             }

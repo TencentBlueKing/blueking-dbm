@@ -10,6 +10,9 @@ specific language governing permissions and limitations under the License.
 """
 from urllib.parse import quote
 
+import re
+
+import validators
 from bkcrypto.constants import AsymmetricCipherType, SymmetricCipherType
 
 from .apigw_domains import *  # pylint: disable=wildcard-import
@@ -44,6 +47,18 @@ def get_redis_url_env(key: str, db: int) -> str:
     """显式配置优先；未配置或配置为空字符串时由 REDIS_* 拼接"""
     return get_type_env(key=key, default="", _type=str) or build_redis_url(db)
 
+
+# 社区版新建 MySQL、Redis、ES、Kafka 集群的域名后缀，例如 db.example.com。
+CLUSTER_DOMAIN_SUFFIX = "db"
+if IS_COMMUNITY_ENABLE:
+    suffix = get_type_env(key="CLUSTER_DOMAIN_SUFFIX", default="", _type=str).strip().lower()
+    if suffix:
+        suffix = suffix.removeprefix(".").removesuffix(".")
+        # 域名校验最多允许九段，给组件、集群、业务及入口别名保留四段。
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        if not re.fullmatch(rf"{label}(?:\.{label}){{0,4}}", suffix) or not validators.domain(f"dbm.{suffix}"):
+            raise ValueError("CLUSTER_DOMAIN_SUFFIX must contain 1 to 5 valid DNS labels")
+        CLUSTER_DOMAIN_SUFFIX = suffix
 
 REDIS_HOST = get_type_env(key="REDIS_HOST", _type=str, default="localhost")
 REDIS_PORT = get_type_env(key="REDIS_PORT", _type=int, default=6379)

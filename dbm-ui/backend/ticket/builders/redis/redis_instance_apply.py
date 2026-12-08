@@ -15,6 +15,7 @@ from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum, DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
+from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine, StorageInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
@@ -97,13 +98,14 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_common_cluster_info(self):
         """补充部署redis主从集群通用信息"""
+        suffix = ClusterType.get_domain_suffix(ClusterType.RedisInstance)
         for info in self.ticket_data["infos"]:
             # 生成随机密码，密码强度符合平台密码策略
             redis_pwd = self.ticket_data.get("redis_pwd") or DBPasswordHandler.get_random_password(
                 security_type=DBPrivSecurityType.REDIS_PASSWORD
             )
-            # 域名生成规则：ins.{cluster_name}.{db_app_abbr}.db
-            domain_name = "ins.{}.{}.db".format(info["cluster_name"], self.ticket_data["db_app_abbr"])
+            # 域名生成规则：ins.{cluster_name}.{db_app_abbr}.{suffix}
+            domain_name = f"ins.{info['cluster_name']}.{self.ticket_data['db_app_abbr']}.{suffix}"
             # 校验域名是否合法
             CommonValidate._validate_domain_valid(domain_name)
             # 在info里，补充每个主从集群的部署信息

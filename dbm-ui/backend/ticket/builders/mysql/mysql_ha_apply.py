@@ -15,8 +15,8 @@ from typing import Dict, List
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE
 from backend.db_meta.enums import AccessLayer, ClusterType
+from backend.configuration.constants import MYSQL_MASTER_DOMAIN_INITIAL_VALUE, MYSQL_SLAVE_DOMAIN_INITIAL_VALUE
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.mysql.constants import DEFAULT_ORIGIN_PROXY_PORT, SERVER_PORT_LIMIT_MAX, SERVER_PORT_LIMIT_MIN
@@ -69,10 +69,10 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
         for index, domain in enumerate(domains):
-            domains[index]["master"] = MASTER_DOMAIN_INITIAL_VALUE.format(
+            domains[index]["master"] = MYSQL_MASTER_DOMAIN_INITIAL_VALUE.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
             )
-            domains[index]["slave"] = SLAVE_DOMAIN_INITIAL_VALUE.format(
+            domains[index]["slave"] = MYSQL_SLAVE_DOMAIN_INITIAL_VALUE.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
             )
         return domains
@@ -87,10 +87,10 @@ class MysqlHAApplyFlowParamBuilder(MysqlSingleApplyFlowParamBuilder):
         return [
             {
                 "name": domain["key"],
-                "master": MASTER_DOMAIN_INITIAL_VALUE.format(
+                "master": MYSQL_MASTER_DOMAIN_INITIAL_VALUE.format(
                     db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
                 ).replace("_", "-"),
-                "slave": SLAVE_DOMAIN_INITIAL_VALUE.format(
+                "slave": MYSQL_SLAVE_DOMAIN_INITIAL_VALUE.format(
                     db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
                 ).replace("_", "-"),
             }

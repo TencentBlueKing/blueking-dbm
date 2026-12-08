@@ -12,7 +12,8 @@ from typing import Dict, List
 
 from django.utils.translation import gettext_lazy as _
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, DBType
+from backend import env
+from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, MYSQL_MASTER_DOMAIN_INITIAL_VALUE, DBType
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
@@ -187,6 +188,13 @@ class ClusterType(StrStructuredEnum):
         return cluster_type in cls.db_type_cluster_types_map()[DBType.Redis.value]
 
     @classmethod
+    def get_domain_suffix(cls, cluster_type: str) -> str:
+        supported_types = (cls.TenDBHA, cls.TenDBSingle, cls.Es, cls.Kafka)
+        if cluster_type in supported_types or cls.is_redis_cluster_type(cluster_type):
+            return env.CLUSTER_DOMAIN_SUFFIX
+        return "db"
+
+    @classmethod
     def is_ssd_redis(cls, cluster_type: str):
         """is_ssd_redis 判断是否为SSD Redis集群类型. 关键字为SSD,TendisPlus"""
         return cluster_type in [
@@ -240,8 +248,8 @@ class ClusterType(StrStructuredEnum):
         """集群域名带模型信息的域名模板映射， 新增集群类型时需加上"""
 
         return {
-            ClusterType.TenDBHA: MASTER_DOMAIN_INITIAL_VALUE,
-            ClusterType.TenDBSingle: MASTER_DOMAIN_INITIAL_VALUE,
+            ClusterType.TenDBHA: MYSQL_MASTER_DOMAIN_INITIAL_VALUE,
+            ClusterType.TenDBSingle: MYSQL_MASTER_DOMAIN_INITIAL_VALUE,
             ClusterType.SqlserverHA: MASTER_DOMAIN_INITIAL_VALUE,
             ClusterType.SqlserverSingle: MASTER_DOMAIN_INITIAL_VALUE,
             ClusterType.Riak: "riak.{cluster_name}-{db_module_name}.{db_app_abbr}.db",
