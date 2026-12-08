@@ -211,7 +211,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 | [internal/receiver/service.go](../../internal/receiver/service.go) | 配置错误终止启动并关闭已创建的 sink |
 | [internal/receiver/config/config.go](../../internal/receiver/config/config.go) | `SinkConfig.BinlogMode` |
 | [pkg/storage/hamysql/options.go](../../pkg/storage/hamysql/options.go) | DSN 会话变量 |
-| [etc/templates/snippets/receiver_sink_mysql.yaml](../../etc/templates/snippets/receiver_sink_mysql.yaml) | 带引号的 `binlogMode` 占位符 |
+| [etc/templates/receiver.yaml](../../etc/templates/receiver.yaml) | 带引号的 `binlogMode` 占位符 |
 | [scripts/render_configs.py](../../scripts/render_configs.py) | 缺键时写入 `statement` |
 
 覆盖这些行为的测试：

@@ -56,6 +56,23 @@ readonly PROBE_CONF_FILES=(
     probe.yaml
 )
 
+# Receiver is one template. These keys and snippet files are no longer valid.
+readonly RECEIVER_SHARD_KEYS=(
+    RECEIVER_SOURCE_PROBE_SHARD_FILE
+    RECEIVER_SOURCE_KAFKA_SHARD_FILE
+    RECEIVER_SINK_MYSQL_SHARD_FILE
+)
+readonly RECEIVER_SHARD_BLOCKS=(
+    '{{RECEIVER_SOURCE_PROBE_BLOCK}}'
+    '{{RECEIVER_SOURCE_KAFKA_BLOCK}}'
+    '{{RECEIVER_SINK_MYSQL_BLOCK}}'
+)
+readonly RECEIVER_SHARD_FILES=(
+    receiver_source_probe.yaml
+    receiver_source_kafka.yaml
+    receiver_sink_mysql.yaml
+)
+
 #---------------------------------------------------------------
 # Helpers
 #---------------------------------------------------------------
@@ -69,7 +86,9 @@ Usage: deploy.sh -m <mode> -r <module> -s <source> -t <target> [options]
 
 Modes:
   install   Full installation (binaries + configs + scripts + toolkits + lib)
-  update    Update binaries + toolkits + scripts + lib (configs skipped)
+  update    Update binaries, toolkits, scripts, and lib. When the package
+            has etc/, also check and sync templates and example rc.
+            Runtime yaml is not updated.
 
 Modules:
   server    Install/update server-side modules (admin/receiver/analysis)
@@ -93,7 +112,7 @@ Examples:
   # Fresh install (probe side)
   deploy.sh -m install -r probe -s /tmp/dbha-v2 -t /usr/local/dbha-v2
 
-  # Update binaries and scripts only (server side)
+  # Update binaries, scripts, and templates when etc/ is present
   deploy.sh -m update -r server -s /tmp/dbha-v2 -t /usr/local/dbha-v2
 
   # Update without restarting services (probe side)
@@ -163,6 +182,10 @@ validate_source() {
             error "source missing toolkits: ${missing_toolkits[*]}"
         fi
     fi
+
+    if [ -d "${src}/etc" ]; then
+        validate_source_templates "${src}" "${module}"
+    fi
 }
 
 validate_target_for_update() {
@@ -175,6 +198,131 @@ validate_target_for_update() {
     [ -d "${tgt}/etc" ] \
         || error "target missing etc/, is this a valid " \
                  "dbha-v2 installation? ${tgt}"
+}
+
+trim_ws() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "${s}"
+}
+
+# Match parse_rc: ignore blanks and comments, KEY= immediately after indent.
+# A quoted value is unwrapped once, then trimmed. Empty means the key is unset.
+rc_nonempty_shard_keys() {
+    local rc="$1" line key rest value shard matched
+    [ -f "${rc}" ] || return 0
+    while IFS= read -r line || [ -n "${line}" ]; do
+        line="$(trim_ws "${line}")"
+        [ -z "${line}" ] && continue
+        case "${line}" in
+            \#*) continue ;;
+        esac
+        case "${line}" in
+            *=*) ;;
+            *) continue ;;
+        esac
+        key="${line%%=*}"
+        matched=0
+        for shard in "${RECEIVER_SHARD_KEYS[@]}"; do
+            if [ "${key}" = "${shard}" ]; then
+                matched=1
+                break
+            fi
+        done
+        [ "${matched}" -eq 1 ] || continue
+        rest="$(trim_ws "${line#*=}")"
+        if [ "${#rest}" -ge 2 ] && [ "${rest:0:1}" = '"' ] \
+            && [ "${rest: -1}" = '"' ]; then
+            rest="$(trim_ws "${rest:1:${#rest}-2}")"
+        fi
+        value="${rest}"
+        if [ -n "${value}" ]; then
+            printf '%s=%s\n' "${key}" "${value}"
+        fi
+    done < "${rc}"
+}
+
+receiver_template_has_shard_block() {
+    local path="$1" token
+    [ -f "${path}" ] || return 1
+    for token in "${RECEIVER_SHARD_BLOCKS[@]}"; do
+        if grep -F -q -- "${token}" "${path}"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+validate_source_templates() {
+    local src="$1" module="$2"
+    local required=() missing=() f hits shard path
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        required=(
+            etc/templates/admin.yaml
+            etc/templates/analysis.yaml
+            etc/templates/receiver.yaml
+            etc/dbha-v2.server.rc.example
+        )
+    else
+        required=(
+            etc/templates/probe.yaml
+            etc/templates/snippets/probe_mysql_shard.yaml
+            etc/templates/snippets/probe_redis_shard.yaml
+            etc/dbha-v2.probe.rc.example
+        )
+    fi
+    for f in "${required[@]}"; do
+        [ -f "${src}/${f}" ] || missing+=("${f}")
+    done
+    if [ ${#missing[@]} -gt 0 ]; then
+        error "source package missing required files: ${missing[*]}"
+    fi
+    if [ "${module}" != "${MODULE_SERVER}" ]; then
+        return 0
+    fi
+    if receiver_template_has_shard_block "${src}/etc/templates/receiver.yaml"; then
+        error "source receiver template still uses shard blocks: ${src}/etc/templates/receiver.yaml"
+    fi
+    hits="$(rc_nonempty_shard_keys "${src}/etc/dbha-v2.server.rc.example")"
+    if [ -n "${hits}" ]; then
+        error "source example rc has unsupported receiver shard keys: ${hits}"
+    fi
+    for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+        path="${src}/etc/templates/snippets/${shard}"
+        if [ -f "${path}" ]; then
+            error "source package still contains receiver shard template: ${path}"
+        fi
+    done
+}
+
+validate_target_layout() {
+    local src="$1" tgt="$2" module="$3"
+    local shard path hits tpl
+    if [ "${module}" != "${MODULE_SERVER}" ]; then
+        return 0
+    fi
+    if [ ! -d "${tgt}/etc" ]; then
+        return 0
+    fi
+    for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+        path="${tgt}/etc/templates/snippets/${shard}"
+        if [ -f "${path}" ]; then
+            error "target still has receiver shard template: ${path}; delete it and rerun deploy"
+        fi
+    done
+    if [ -f "${tgt}/etc/dbha-v2.server.rc" ]; then
+        hits="$(rc_nonempty_shard_keys "${tgt}/etc/dbha-v2.server.rc")"
+        if [ -n "${hits}" ]; then
+            error "target rc has unsupported receiver shard keys: ${hits}"
+        fi
+    fi
+    if [ ! -d "${src}/etc" ]; then
+        tpl="${tgt}/etc/templates/receiver.yaml"
+        if [ -f "${tpl}" ] && receiver_template_has_shard_block "${tpl}"; then
+            error "target receiver template still uses shard blocks: ${tpl}"
+        fi
+    fi
 }
 
 #---------------------------------------------------------------
@@ -345,6 +493,31 @@ deploy_lib() {
     info "lib files deployed to ${tgt}/lib/"
 }
 
+deploy_templates() {
+    local src="$1" tgt="$2" module="$3"
+    if [ ! -d "${src}/etc" ]; then
+        return 0
+    fi
+    info "deploying templates ..."
+    mkdir -p "${tgt}/etc"
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        mkdir -p "${tgt}/etc/templates"
+        cp -f "${src}/etc/templates/admin.yaml" \
+            "${src}/etc/templates/analysis.yaml" \
+            "${src}/etc/templates/receiver.yaml" \
+            "${tgt}/etc/templates/"
+        cp -f "${src}/etc/dbha-v2.server.rc.example" "${tgt}/etc/"
+    else
+        mkdir -p "${tgt}/etc/templates/snippets"
+        cp -f "${src}/etc/templates/probe.yaml" "${tgt}/etc/templates/"
+        cp -f "${src}/etc/templates/snippets/probe_mysql_shard.yaml" \
+            "${src}/etc/templates/snippets/probe_redis_shard.yaml" \
+            "${tgt}/etc/templates/snippets/"
+        cp -f "${src}/etc/dbha-v2.probe.rc.example" "${tgt}/etc/"
+    fi
+    info "templates deployed to ${tgt}/etc/templates/"
+}
+
 deploy_configs() {
     local src="$1" tgt="$2" module="$3"
     if [ ! -d "${src}/etc" ]; then
@@ -403,6 +576,7 @@ do_install() {
     deploy_toolkits "${src}" "${tgt}" "${module}"
     deploy_scripts  "${src}" "${tgt}" "${module}"
     deploy_lib      "${src}" "${tgt}"
+    deploy_templates "${src}" "${tgt}" "${module}"
     deploy_configs  "${src}" "${tgt}" "${module}"
 
     echo ""
@@ -456,6 +630,7 @@ do_update() {
     deploy_toolkits "${src}" "${tgt}" "${module}"
     deploy_scripts  "${src}" "${tgt}" "${module}"
     deploy_lib      "${src}" "${tgt}"
+    deploy_templates "${src}" "${tgt}" "${module}"
 
     if [ "${restart}" = "yes" ]; then
         start_services "${tgt}" "${module}"
@@ -469,6 +644,7 @@ do_update() {
         info "  PROBE_INSTALL_DIR=<probe install directory>"
         info "  ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD='cd <probe install directory> && ./bin/dbha-probe health -j'"
         info "toolkit binaries updated; etc/cluster.yaml and etc/bwmgr.yaml are not changed by update"
+        info "templates and the example rc are updated when the package contains etc/"
     else
         info "ensure server analysis rc uses probe install path: ${tgt}"
     fi
@@ -525,11 +701,13 @@ validate_module "${MODULE}"
 case "${MODE}" in
     install)
         validate_source "${SOURCE}" "${MODULE}"
+        validate_target_layout "${SOURCE}" "${TARGET}" "${MODULE}"
         do_install "${SOURCE}" "${TARGET}" "${MODULE}"
         ;;
     update)
         validate_source "${SOURCE}" "${MODULE}"
         validate_target_for_update "${TARGET}"
+        validate_target_layout "${SOURCE}" "${TARGET}" "${MODULE}"
         do_update "${SOURCE}" "${TARGET}" "${MODULE}" "${RESTART}"
         ;;
     *)

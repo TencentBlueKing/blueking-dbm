@@ -2,10 +2,8 @@
 # (admin/analysis/receiver). Run with:
 #   render_configs.py --module server --rc etc/dbha-v2.server.rc \
 #       --ip-detect-udp-connect-host HOST
-# All template placeholders must be set here; the renderer only injects
-# defaults for ADMIN_/RECEIVER_/ANALYSIS_APM_LISTEN_ADDRESS /
-# RECEIVER_SOURCE_PROBE_ENDPOINT / ADMIN_GRPC_LISTEN_ADDRESS /
-# ADMIN_WEB_LISTEN_ADDRESS when empty.
+# All template placeholders must be set here. When a key is missing or blank,
+# the renderer fills the defaults listed in scripts/README.md.
 # Syntax: KEY=value or KEY="value with spaces"; use \n \" \\ inside double quotes.
 #
 # Endpoint / listen address format (applies to every *_LISTEN_ADDRESS and
@@ -97,12 +95,6 @@ RECEIVER_DISCOVERY_SERVICE_UPDATE_TIMEOUT=3s
 # omit RECEIVER_APM_LISTEN_ADDRESS or leave empty to use
 # http://<auto-detected-ipv4>:50081 at render time
 RECEIVER_APM_LISTEN_ADDRESS=http://127.0.0.1:50081
-
-# ## receiver · shard templates
-# shard files (paths relative to this rc)
-RECEIVER_SOURCE_PROBE_SHARD_FILE=templates/snippets/receiver_source_probe.yaml
-RECEIVER_SOURCE_KAFKA_SHARD_FILE=templates/snippets/receiver_source_kafka.yaml
-RECEIVER_SINK_MYSQL_SHARD_FILE=templates/snippets/receiver_sink_mysql.yaml
 
 # ## receiver · service.source · probe
 RECEIVER_SOURCE_PROBE_NAME=probe

@@ -2,8 +2,8 @@
 # (probe.yaml). Run with:
 #   render_configs.py --module probe --rc etc/dbha-v2.probe.rc \
 #       --ip-detect-udp-connect-host HOST
-# All template placeholders must be set here; the renderer does not inject
-# defaults for any probe key.
+# All template placeholders must be set here. When a key is missing or blank,
+# the renderer fills the defaults listed in scripts/README.md.
 # Syntax: KEY=value or KEY="value with spaces"; use \n \" \\ inside double quotes.
 
 # --- shared (used by probe template) ---
@@ -12,8 +12,7 @@ COMMON_LOG_LEVEL=debug
 COMMON_LOG_FILE_COUNT=10
 COMMON_LOG_FILE_SIZE=100
 
-# --- probe (shard YAML follows the same rules as receiver/admin/analysis;
-#     paths are relative to this rc) ---
+# --- probe (shard YAML paths are relative to this rc) ---
 
 # ## probe · process and identity
 PROBE_NAME=probe
