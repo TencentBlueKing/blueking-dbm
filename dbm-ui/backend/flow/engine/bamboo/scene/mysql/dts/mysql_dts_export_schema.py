@@ -20,11 +20,12 @@ from backend.flow.consts import LONG_JOB_TIMEOUT
 from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.engine.bamboo.scene.common.download_file import add_db_actuator_download_act
 from backend.flow.engine.bamboo.scene.mysql.validate.mysql_dts_migrate_validator import expand_scope_tables
+from backend.flow.plugins.components.collections.mysql.dts.rewrite_schema import MysqlDtsRewriteSchemaComponent
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.utils.mysql.common.mysql_cluster_info import get_version_and_charset
 from backend.flow.utils.mysql.dts.migrate_helper import resolve_cluster_master_endpoint
 from backend.flow.utils.mysql.dts.migrate_plan import _parse_sync_scope
-from backend.flow.utils.mysql.dts.schema_file import dts_schema_bkrepo_dir
+from backend.flow.utils.mysql.dts.schema_file import dts_schema_bkrepo_dir, is_valid_sql_file_name
 from backend.flow.utils.mysql.mysql_act_dataclass import ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 
@@ -32,7 +33,7 @@ logger = logging.getLogger("flow")
 
 
 class MysqlDtsExportSchemaFlow:
-    """导出迁移表结构 Flow：按同步范围从源 TenDBHA 集群导出表结构 DDL 并上传 bkrepo。
+    """导出迁移表结构 Flow：按同步范围从源 TenDBHA 集群导出表结构 DDL，经模拟执行改写分片键后上传 bkrepo。
 
     scene 测试接口直接触发（不挂迁移流程），ticket_data 需透传以下调用参数：
     - bk_biz_id / cluster_id：业务 ID 与源 TenDBHA 集群 ID；
@@ -42,8 +43,8 @@ class MysqlDtsExportSchemaFlow:
     - file_name：可选，缺省为 {root_id}_schema.sql；
     - ticket_id：可选，未传时 uid 回退为 root_id。
     job_root_id 由 Builder 按 root_id 补齐；随机账号由 Builder 按 need_random_pass_cluster_ids 创建并回收。
-    产物为单个 .sql（多库表按 mysqldump 段注释组织），固定路径覆盖写，
-    便于「导出 → 页面编辑 → 写回 → 迁移预建表」闭环。
+    导出阶段先上传原始文件 {stem}_raw.sql，再调用模拟执行 rewrite 接口改写并上传最终产物 {file_name}，
+    既保持上游固定路径契约不变，又保证改写节点重试幂等，便于「导出 → 页面编辑 → 写回 → 迁移预建表」闭环。
     """
 
     def __init__(self, root_id: str, data: Optional[Dict]):
@@ -70,6 +71,11 @@ class MysqlDtsExportSchemaFlow:
             raise ValueError(_("同步范围未展开到任何库表，请检查范围配置"))
 
         file_name = self.data.get("file_name") or f"{self.root_id}_schema.sql"
+        if not is_valid_sql_file_name(file_name):
+            raise ValueError(_("文件名 {} 非法：仅允许字母、数字、点、下划线、横线，且必须以 .sql 结尾").format(file_name))
+        # 中间文件按 root_id 隔离，避免同名 file_name 的并发导出互相覆盖
+        raw_file_name = f"{self.root_id}_raw.sql"
+        upload_path = dts_schema_bkrepo_dir(bk_biz_id)
         # 源集群字符集，作为 mysqldump 导出字符集
         charset, db_version = get_version_and_charset(bk_biz_id, cluster.db_module_id, cluster.cluster_type)
 
@@ -93,17 +99,29 @@ class MysqlDtsExportSchemaFlow:
                         "charset": charset,
                         "dump_dbs": list(db_tables),
                         "special_tbls": special_tbls,
-                        "backup_file_name": file_name,
-                        "upload_path": dts_schema_bkrepo_dir(bk_biz_id),
+                        "backup_file_name": raw_file_name,
+                        "upload_path": upload_path,
                     },
                     get_mysql_payload_func=MysqlActPayload.get_dts_export_schema_payload.__name__,
                 )
             ),
         )
+        pipeline.add_act(
+            act_name=_("改写表结构并上传 bkrepo"),
+            act_component_code=MysqlDtsRewriteSchemaComponent.code,
+            kwargs={
+                "bk_repo_base_path": upload_path,
+                "sql_file": raw_file_name,
+                "upload_path": upload_path,
+                "upload_file_name": file_name,
+            },
+        )
         pipeline.run_pipeline(is_drop_random_user=True)
         logger.info(
-            "dts export schema pipeline started, root_id=%s, file=mysql/dts_schema/%s/%s",
+            "dts export schema pipeline started, root_id=%s, raw_file=%s/%s, file=%s/%s",
             self.root_id,
-            bk_biz_id,
+            upload_path,
+            raw_file_name,
+            upload_path,
             file_name,
         )
