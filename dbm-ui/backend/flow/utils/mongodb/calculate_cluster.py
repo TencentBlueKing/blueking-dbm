@@ -219,6 +219,8 @@ def replicase_calc(payload: dict, payload_clusters: dict, app: str, domain_prefi
                     "oplogSizeMB": oplog_size_mb,
                     "skip_machine": skip_machine,
                     "nodes": nodes,
+                    # 副本集各自的标签优先；没有时回退单据级 tags
+                    "tags": replica_set.get("tags") or payload.get("tags") or [],
                 }
             )
             port += 1
@@ -362,6 +364,8 @@ def calculate_cluster(payload: dict) -> dict:
     payload_clusters["zone_list"] = payload.get("zone_list", [])
     app = payload["bk_app_abbr"]
     payload_clusters["db_version"] = payload["db_version"]
+    # 分片集群标签在单据顶层；副本集标签在 replica_sets 子项，这里保留单据级回退
+    payload_clusters["tags"] = payload.get("tags") or []
     cluster_type = payload["cluster_type"]
 
     # 目前只支持11个节点

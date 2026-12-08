@@ -4,7 +4,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.utils.translation import gettext as _
 
-from backend.flow.engine.bamboo.scene.mongodb.mongodb_install import MongoDBInstallFlow, mongodb_needs_sessions_balance
+from backend.flow.engine.bamboo.scene.mongodb.mongodb_install import (
+    MongoDBInstallFlow,
+    mongodb_needs_sessions_balance,
+    resolve_deploy_cluster_tags,
+)
+from backend.flow.plugins.components.collections.common.bind_cluster_tags import BindClusterTagsComponent
 from backend.flow.plugins.components.collections.mongodb.mongodb_apply_summary import (
     MongoReplicaSetApplySummaryComponent,
     MongoShardApplySummaryComponent,
@@ -200,6 +205,201 @@ def test_cluster_install_rejects_invalid_db_version():
     ):
         flow.cluster_install_flow()
 
+    fake_builder.run_pipeline.assert_not_called()
+
+
+def _run_replicaset_flow(payload):
+    fake_builder = MagicMock()
+    flow = _init_flow(payload)[0]
+    with patch("backend.flow.engine.bamboo.scene.mongodb.mongodb_install.Builder", return_value=fake_builder,), patch(
+        "backend.flow.engine.bamboo.scene.mongodb.mongodb_install.replicaset_install",
+        return_value=MagicMock(),
+    ):
+        flow.multi_replicaset_install_flow()
+    return fake_builder
+
+
+def _run_cluster_flow(payload):
+    fake_builder = MagicMock()
+    flow = _init_flow(payload)[0]
+    with patch("backend.flow.engine.bamboo.scene.mongodb.mongodb_install.Builder", return_value=fake_builder,), patch(
+        "backend.flow.engine.bamboo.scene.mongodb.mongodb_install.replicaset_install",
+        return_value=MagicMock(),
+    ), patch(
+        "backend.flow.engine.bamboo.scene.mongodb.mongodb_install.mongos_install",
+        return_value=MagicMock(),
+    ):
+        flow.cluster_install_flow()
+    return fake_builder
+
+
+def _act_codes(fake_builder):
+    return [call.kwargs.get("act_component_code") for call in fake_builder.add_act.call_args_list]
+
+
+def test_replicaset_install_binds_tags_serially_after_summary():
+    """相同新标签串行绑定，并且排在摘要之后，避免并行 get_or_create 挡住 dbmon。"""
+    payload = {
+        "bk_biz_id": "3",
+        "city": "sz",
+        "sets": [
+            {
+                "set_id": "app-rs1",
+                "port": 27001,
+                "nodes": [{"domain": "m1.rs1.app.db"}],
+                "tags": [{"env": "test"}],
+            },
+            {
+                "set_id": "app-rs2",
+                "port": 27002,
+                "nodes": [{"domain": "m1.rs2.app.db"}],
+                "tags": [{"env": "test"}],
+            },
+        ],
+    }
+    fake_builder = _run_replicaset_flow(payload)
+
+    fake_builder.add_parallel_acts.assert_not_called()
+    codes = _act_codes(fake_builder)
+    summary_pos = codes.index(MongoReplicaSetApplySummaryComponent.code)
+    bind_positions = [index for index, code in enumerate(codes) if code == BindClusterTagsComponent.code]
+    assert bind_positions == [summary_pos + 1, summary_pos + 2]
+    bind_calls = [
+        call
+        for call in fake_builder.add_act.call_args_list
+        if call.kwargs.get("act_component_code") == BindClusterTagsComponent.code
+    ]
+    assert [call.kwargs["kwargs"]["cluster"]["immute_domain"] for call in bind_calls] == [
+        "m1.rs1.app.db",
+        "m1.rs2.app.db",
+    ]
+    assert bind_calls[0].kwargs["kwargs"]["cluster"]["bk_biz_id"] == 3
+    assert bind_calls[0].kwargs["kwargs"]["cluster"]["tags"] == [{"env": "test"}]
+
+
+def test_replicaset_install_skips_bind_without_tags():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "sets": [{"set_id": "app-rs1", "port": 27001, "nodes": [{"domain": "m1.rs1.app.db"}]}],
+    }
+    fake_builder = _run_replicaset_flow(payload)
+    assert BindClusterTagsComponent.code not in _act_codes(fake_builder)
+
+
+def test_replicaset_install_falls_back_to_ticket_tags():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "tags": [{"team": "db"}],
+        "sets": [{"set_id": "app-rs1", "port": 27001, "nodes": [{"domain": "m1.rs1.app.db"}]}],
+    }
+    fake_builder = _run_replicaset_flow(payload)
+    bind_calls = [
+        call
+        for call in fake_builder.add_act.call_args_list
+        if call.kwargs.get("act_component_code") == BindClusterTagsComponent.code
+    ]
+    assert bind_calls[0].kwargs["kwargs"]["cluster"]["tags"] == [{"team": "db"}]
+
+
+def test_cluster_install_binds_tags_after_dns_and_summary():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "db_version": "5.0.14",
+        "tags": [{"env": "prod"}, {"team": "db"}],
+        "shards": [{"set_id": "s1"}],
+        "config": {"set_id": "conf"},
+        "mongos": {"domain": "mongos.cluster.app.db", "port": 27021},
+    }
+    fake_builder = _run_cluster_flow(payload)
+    names = [call.kwargs.get("act_name") for call in fake_builder.add_act.call_args_list]
+    bind_name = _("绑定集群标签")
+    summary_name = _("{}-写入集群信息摘要").format("mongos.cluster.app.db")
+    assert names[-1] == bind_name
+    assert names.index(bind_name) > names.index(_("MongoDB--添加domain到dns"))
+    assert names.index(bind_name) > names.index(summary_name)
+    bind_call = fake_builder.add_act.call_args_list[-1]
+    assert bind_call.kwargs["act_component_code"] == BindClusterTagsComponent.code
+    assert bind_call.kwargs["kwargs"]["cluster"] == {
+        "bk_biz_id": 3,
+        "immute_domain": "mongos.cluster.app.db",
+        "tags": [{"env": "prod"}, {"team": "db"}],
+    }
+
+
+def test_cluster_install_skips_bind_without_tags():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "db_version": "5.0.14",
+        "shards": [{"set_id": "s1"}],
+        "config": {"set_id": "conf"},
+        "mongos": {"domain": "mongos.cluster.app.db", "port": 27021},
+    }
+    fake_builder = _run_cluster_flow(payload)
+    names = [call.kwargs.get("act_name") for call in fake_builder.add_act.call_args_list]
+    assert _("绑定集群标签") not in names
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"env": "test"},
+        [{"env": "test", "team": "db"}],
+        ["env"],
+        [{"": "x"}],
+        [{"env": 1}],
+        [{"env": "a"}, {"env": "b"}],
+        [{"k" * 65: "v"}],
+    ],
+)
+def test_resolve_deploy_cluster_tags_rejects_bad_shape(tags):
+    with pytest.raises(ValueError):
+        resolve_deploy_cluster_tags(tags)
+
+
+def test_resolve_deploy_cluster_tags_accepts_empty_and_valid():
+    assert resolve_deploy_cluster_tags(None) == []
+    assert resolve_deploy_cluster_tags([]) == []
+    assert resolve_deploy_cluster_tags([{"env": "test"}]) == [{"env": "test"}]
+
+
+def test_replicaset_install_rejects_bad_tags_before_pipeline_runs():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "tags": [{"env": "test", "team": "db"}],
+        "sets": [{"set_id": "app-rs1", "port": 27001, "nodes": [{"domain": "m1.rs1.app.db"}]}],
+    }
+    fake_builder = MagicMock()
+    flow = _init_flow(payload)[0]
+    with patch("backend.flow.engine.bamboo.scene.mongodb.mongodb_install.Builder", return_value=fake_builder,), patch(
+        "backend.flow.engine.bamboo.scene.mongodb.mongodb_install.replicaset_install",
+        return_value=MagicMock(),
+    ), pytest.raises(ValueError):
+        flow.multi_replicaset_install_flow()
+    fake_builder.run_pipeline.assert_not_called()
+
+
+def test_cluster_install_rejects_bad_tags_before_pipeline_runs():
+    payload = {
+        "bk_biz_id": 3,
+        "city": "sz",
+        "db_version": "5.0.14",
+        "tags": [{"": "bad"}],
+        "shards": [{"set_id": "s1"}],
+        "config": {"set_id": "conf"},
+        "mongos": {"domain": "mongos.cluster.app.db", "port": 27021},
+    }
+    fake_builder = MagicMock()
+    flow = _init_flow(payload)[0]
+    with patch(
+        "backend.flow.engine.bamboo.scene.mongodb.mongodb_install.Builder",
+        return_value=fake_builder,
+    ), pytest.raises(ValueError):
+        flow.cluster_install_flow()
     fake_builder.run_pipeline.assert_not_called()
 
 
