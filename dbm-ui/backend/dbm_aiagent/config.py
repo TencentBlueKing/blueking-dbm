@@ -217,6 +217,9 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "status": 1,
         # 是否公开
         "is_public": True,
+        # OAuth2 公开客户端(bk_app_code=public)/个人客户端(bk_app_code=personal)授权
+        "oauth2_public_client_enabled": True,
+        "oauth2_personal_client_enabled": True,
         # 自动发现并填充该 MCP 服务器对应的工具
         "tools": [],
     },
@@ -504,6 +507,9 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "status": 1,
         # 是否公开
         "is_public": True,
+        # OAuth2 公开客户端(bk_app_code=public)/个人客户端(bk_app_code=personal)授权
+        "oauth2_public_client_enabled": True,
+        "oauth2_personal_client_enabled": True,
         # 自动发现并填充该 MCP 服务器对应的工具
         "tools": [],
     },

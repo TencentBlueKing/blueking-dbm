@@ -115,7 +115,8 @@ def mcp_tools_api_decorator(  # noqa: C901
     @params allow_apply_permission: 是否允许申请权限
     @params resource_permission_required: 是否校验资源权限
     @params match_subpath: 匹配所有子路径
-    @params user_verified_required: 是否校验用户身份(考虑 mcp 也有后台调用，默认都已应用态接口开放)
+    @params user_verified_required: 是否校验用户身份(考虑 mcp 也有后台调用，默认都已应用态接口开放)，
+        挂在 DBM_PUBLIC_MARKET 的工具强制开启
     @params app_verified_required: 是否校验应用身份
     @params none_schema: 无请求体时设为 True，供 generate_resources_yaml 的 MCP 校验通过
     @params enable: 是否启用该 mcp tool
@@ -146,6 +147,8 @@ def mcp_tools_api_decorator(  # noqa: C901
         tags_final = list(tags) if tags else []
         if "mcp-tools" not in tags_final:
             tags_final.append("mcp-tools")
+        # 公共市场通过 OAuth 对外开放，需要网关校验用户身份
+        user_verified = user_verified_required or DBMMcpTools.DBM_PUBLIC_MARKET in (mcp or [])
         # 创建 extend_schema 装饰器
         schema_decorator = extend_schema(
             operation_id=operation_id,
@@ -161,7 +164,7 @@ def mcp_tools_api_decorator(  # noqa: C901
                 none_schema=none_schema,
                 is_public=is_public,
                 allow_apply_permission=allow_apply_permission,
-                user_verified_required=user_verified_required,
+                user_verified_required=user_verified,
                 app_verified_required=app_verified_required,
                 resource_permission_required=resource_permission_required,
                 description_en=description,

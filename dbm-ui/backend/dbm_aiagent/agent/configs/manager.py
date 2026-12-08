@@ -70,10 +70,6 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """设置后台mcp鉴权配置"""
         mcp_servers = agent_config.mcp_server_config
         for name, config in mcp_servers.items():
-            # 将请求连接替换为应用请求，网关是加上application标识
-            if "application" not in config["url"]:
-                parsed_url = config["url"].rstrip("/").rsplit("/", 1)
-                config["url"] = parsed_url[0] + "/application/" + parsed_url[1] + "/"
             # apigw mcp 添加校验头，后台请求用admin身份调用
             if config.get("credential_type", "") == CredentialType.BLUEAPPS.value:
                 # auth = {"bk_app_code": settings.APP_CODE, "bk_app_secret": settings.SECRET_KEY, "bk_username": "admin"}

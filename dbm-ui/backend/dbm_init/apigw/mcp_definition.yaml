@@ -47,6 +47,8 @@ stages:
         resource_names: []
         {% endif %}
         is_public: {{ mcp_server.is_public }}
+        oauth2_public_client_enabled: {% if mcp_server.oauth2_public_client_enabled %}true{% else %}false{% endif %}
+        oauth2_personal_client_enabled: {% if mcp_server.oauth2_personal_client_enabled %}true{% else %}false{% endif %}
         status: {{ mcp_server.status }}
         protocol_type: "streamable_http"
         {% if mcp_server.target_app_codes %}
