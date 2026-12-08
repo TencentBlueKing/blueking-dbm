@@ -15,7 +15,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +29,7 @@ import (
 type parsedLine struct {
 	Command     string  `json:"command"`
 	Line        int64   `json:"line"`
+	ErrorLine   int64   `json:"error_line"`
 	QueryString string  `json:"query_string"`
 	TableName   string  `json:"table_name"`
 	ShardKey    *string `json:"shard_key"`
@@ -75,25 +78,26 @@ func readParseLines(path string) ([]parsedLine, error) {
 	}
 	defer f.Close()
 
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
+	reader := bufio.NewReaderSize(f, 64*1024)
 	lines := make([]parsedLine, 0)
-	for scanner.Scan() {
-		raw := bytes.TrimSpace(scanner.Bytes())
-		if len(raw) == 0 {
-			continue
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, readErr
 		}
-		var p parsedLine
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, fmt.Errorf("decode parse line failed: %w", err)
+		raw := bytes.TrimSpace(line)
+		if len(raw) > 0 {
+			var p parsedLine
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, fmt.Errorf("decode parse line failed: %w", err)
+			}
+			if p.Command != "" || p.ErrorCode != 0 {
+				lines = append(lines, p)
+			}
 		}
-		if p.Command == "" && p.ErrorCode == 0 {
-			continue
+		if errors.Is(readErr, io.EOF) {
+			break
 		}
-		lines = append(lines, p)
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
 	}
 	return lines, nil
 }
@@ -127,8 +131,12 @@ func syntaxFailures(lines []parsedLine) []SyntaxFailure {
 		if p.ErrorCode == 0 {
 			continue
 		}
+		line := p.ErrorLine
+		if line == 0 {
+			line = p.Line
+		}
 		failures = append(failures, SyntaxFailure{
-			Line:      p.Line,
+			Line:      line,
 			ErrorCode: p.ErrorCode,
 			ErrorMsg:  p.ErrorMsg,
 			SQLText:   p.QueryString,
