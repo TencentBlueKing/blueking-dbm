@@ -64,6 +64,8 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # TODO：这里不能传递真实的username，暂时为空
         username = "" if username == DEFAULT_USERNAME else username
         super().__init__(app_code=agent_code, app_secret=agent_secret, username=username, model=model)
+        # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
+        self.use_user_identity = False
 
     @classmethod
     def set_backend_mcp_config(cls, agent_config: AgentConfig):
@@ -90,7 +92,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """可以使用本地 AGENT_CONFIG 配置覆盖"""
         agent_config: AgentConfig = super().get_agent_config(*args, **kwargs)
         # 后台调用对话模型，需要考虑 mcp server 调用无用户鉴权(celery/pipeline任务)
-        if DataAPI.is_backend_request(None):
+        if DataAPI.is_backend_request(None) and not self.use_user_identity:
             agent_config = self.set_backend_mcp_config(agent_config)
 
         return agent_config
@@ -104,16 +106,20 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         仅在存在请求上下文（非 celery/pipeline 后台任务）且请求用户与目标用户一致时生效。
         """
         request = local.request
-        if not username or not request:
+        if not username:
             return ""
+
+        agent_code = self.get_agent_code()
+        cache_key = AGENT_ACCESS_TOKEN_CACHE_KEY_TPL.format(agent_code=agent_code, username=username)
+        if not request:
+            # worker 没有请求上下文，只能复用 Web 端投递前为该用户换好的 token
+            return (cache.get(cache_key) or "") if self.use_user_identity else ""
 
         # 认证信息(bk_token/bk_ticket)属于当前登录用户，仅当与目标用户一致时才可用于换取其 token
         if getattr(getattr(request, "user", None), "username", "") != username:
             return ""
 
         # 优先从缓存获取access token
-        agent_code = self.get_agent_code()
-        cache_key = AGENT_ACCESS_TOKEN_CACHE_KEY_TPL.format(agent_code=agent_code, username=username)
         access_token = cache.get(cache_key)
         if access_token:
             return access_token

@@ -9,19 +9,14 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend import env
 from backend.configuration.constants import SQLSERVER_ADMIN_USER
 from backend.db_meta.enums import MachineType
 from backend.db_services.version.constants import SqlserverVersion
-from blue_krill.data_types.enum import (
-    EnumField,
-    FloatStructuredEnum,
-    IntStructuredEnum,
-    ListStructuredEnum,
-    StrStructuredEnum,
-)
+from backend.utils.enum import FloatStructuredEnum, ListStructuredEnum
 
 GenerateAndPublish = "GenerateAndPublish"
 HOST = "host"
