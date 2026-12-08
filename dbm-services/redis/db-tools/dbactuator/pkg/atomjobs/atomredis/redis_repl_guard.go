@@ -21,6 +21,12 @@ import (
 // defaultSyncWaitTimeout 未指定 sync_wait_timeout_seconds 时的等待上限
 const defaultSyncWaitTimeout = 30 * time.Minute
 
+// maxReplCatchupLagSeconds 升级重启后判定 TendisPlus 同步追平的最大允许延迟(秒)
+const maxReplCatchupLagSeconds = 10
+
+// waitRestoredPollInterval waitRestored 的轮询间隔, 测试中可调短以加速验证
+var waitRestoredPollInterval = 2 * time.Second
+
 // syncWaitTimeoutOrDefault 把 sync_wait_timeout_seconds 参数换成等待时长, 0 表示用默认值
 func syncWaitTimeoutOrDefault(seconds int) time.Duration {
 	if seconds > 0 {
@@ -100,16 +106,23 @@ func infoReplicationRetry(get func() (map[string]string, error), attempts int, p
 // waitRestored 拉起后钉死复制状态: 角色和主库必须是期望的那个 —— 默认是停机前那个,
 // 上游指定了新主库时则是那台新主库.
 //
-// 角色或主库不对时立刻失败, 不等待: 这两项由配置文件(或 cluster 元数据)决定, 不会自己变回去,
+// 角色或主库不对时立刻失败, 不等待: 这两项由配置文件(或 cluster/catalog 元数据)决定, 不会自己变回去,
 // 等下去只是把一次必然失败的升级拖满 timeout.
-// 只有 master_link_status 值得轮询 —— 全量同步期间它本来就是 down.
-func waitRestored(s replSnapshot, cli *myredis.RedisClient, timeout time.Duration, log *logger.Logger) error {
+// 链路建立、全量传输及 TendisPlus binlog 追平需要时间, 这些项按间隔轮询直至真正跟上或超时.
+func waitRestored(
+	s replSnapshot, cli *myredis.RedisClient, clusterType string, timeout time.Duration, log *logger.Logger,
+) error {
 	if !s.Captured() {
 		return fmt.Errorf("addr=%s no repl snapshot captured before restart", cli.Addr)
 	}
+	expectedStores := 0
+	if s.IsSlave() {
+		expectedStores = queryTendisplusStoreCount(cli, clusterType, log)
+	}
 	deadline := time.Now().Add(timeout)
-	const interval = 2 * time.Second
+	interval := waitRestoredPollInterval
 	linkStatus := "unknown"
+	notReadyReason := "master_link_status=unknown"
 	for {
 		repls, err := infoReplicationRetry(func() (map[string]string, error) {
 			return cli.Info("replication")
@@ -134,20 +147,24 @@ func waitRestored(s replSnapshot, cli *myredis.RedisClient, timeout time.Duratio
 		if linkStatus == "" {
 			linkStatus = "unknown"
 		}
-		if linkStatus == consts.MasterLinkStatusUP {
-			log.Info("redis instance(%s) is slave of %s after restart,master_link_status:%s",
+		var caughtUp bool
+		caughtUp, notReadyReason = checkReplCaughtUp(
+			repls, clusterType, s.MasterAddr(), expectedStores, maxReplCatchupLagSeconds, maxReplCatchupLagSeconds,
+		)
+		if caughtUp {
+			log.Info("redis instance(%s) is slave of %s after restart,master_link_status:%s,sync caught up",
 				cli.Addr, s.MasterAddr(), linkStatus)
 			return nil
 		}
 		if time.Now().After(deadline) {
 			break
 		}
-		log.Info("redis instance(%s) master(%s) master_link_status:%s,wait %s then retry",
-			cli.Addr, s.MasterAddr(), linkStatus, interval)
+		log.Info("redis instance(%s) master(%s) not caught up yet(%s),wait %s then retry",
+			cli.Addr, s.MasterAddr(), notReadyReason, interval)
 		time.Sleep(interval)
 	}
-	return fmt.Errorf("cost %d seconds, addr=%s master(%s) master_link_status:%s is not %s",
-		int(timeout.Seconds()), cli.Addr, s.MasterAddr(), linkStatus, consts.MasterLinkStatusUP)
+	return fmt.Errorf("cost %d seconds, addr=%s master(%s) master_link_status:%s repl not caught up(%s)",
+		int(timeout.Seconds()), cli.Addr, s.MasterAddr(), linkStatus, notReadyReason)
 }
 
 // assertRoleMatchesMetaRole 没抓到停机前快照时的兜底: 至少断言实例角色和元数据角色一致.
@@ -177,7 +194,7 @@ func assertRoleMatchesMetaRole(cli *myredis.RedisClient, metaRole string) error 
 
 // settleReplication 实例拉起后钉死节点身份与复制状态: 抓到停机前快照时按快照等恢复,
 // 没抓到时(实例可能早被上游关掉)退化为断言角色与元数据一致.
-func settleReplication(cli *myredis.RedisClient, expect replSnapshot, metaRole string,
+func settleReplication(cli *myredis.RedisClient, clusterType string, expect replSnapshot, metaRole string,
 	timeout time.Duration, log *logger.Logger) error {
 	if !expect.Captured() {
 		log.Warn("redis(%s) no repl snapshot,assert meta role(%s) instead", cli.Addr, metaRole)
@@ -193,7 +210,7 @@ func settleReplication(cli *myredis.RedisClient, expect replSnapshot, metaRole s
 			return err
 		}
 	}
-	if err := waitRestored(expect, cli, timeout, log); err != nil {
+	if err := waitRestored(expect, cli, clusterType, timeout, log); err != nil {
 		log.Error("%s", err)
 		return err
 	}
@@ -345,6 +362,43 @@ func checkTendisplusStoresLag(repls map[string]string, maxBinlogLagSeconds int) 
 		storeLag, parseErr := strconv.Atoi(storeLagStr)
 		if parseErr != nil || storeLag < 0 || storeLag > maxBinlogLagSeconds {
 			return false, fmt.Sprintf("%s lag=%s (want <= %d)", key, storeLagStr, maxBinlogLagSeconds)
+		}
+	}
+	return true, ""
+}
+
+// checkReplCaughtUp 按显式 clusterType 检查 INFO replication 是否已完成全量同步且延迟追平.
+//
+// 非 TendisPlus 引擎校验 master_link_status=up 与 master_sync_in_progress!=1;
+// TendisPlus 引擎强要求覆盖全部 kvstorecount 个 rocksdb<N>_master 且 state=online、逐条 lag 收敛,
+// 且 master_last_binlog_seconds_ago 与 master_last_io_seconds_ago 均收敛在阈值内(绝不因字段缺失静默降级).
+func checkReplCaughtUp(
+	repls map[string]string, clusterType, expectMasterAddr string,
+	expectedStoreCount, maxBinlogLagSeconds, maxIOLagSeconds int,
+) (bool, string) {
+	linkStatus := repls["master_link_status"]
+	if linkStatus != consts.MasterLinkStatusUP {
+		if linkStatus == "" {
+			linkStatus = "unknown"
+		}
+		return false, fmt.Sprintf("master_link_status=%s", linkStatus)
+	}
+	if repls["master_sync_in_progress"] == "1" {
+		return false, "master_sync_in_progress=1"
+	}
+	if !consts.IsTendisplusInstanceDbType(clusterType) {
+		return true, ""
+	}
+	if ok, reason := checkTendisplusStoresOnline(repls, expectMasterAddr, expectedStoreCount); !ok {
+		return false, reason
+	}
+	if ok, reason := checkTendisplusStoresLag(repls, maxBinlogLagSeconds); !ok {
+		return false, reason
+	}
+	if ioLagStr, ok := repls["master_last_io_seconds_ago"]; ok && strings.TrimSpace(ioLagStr) != "" {
+		ioLag, err := strconv.Atoi(strings.TrimSpace(ioLagStr))
+		if err != nil || ioLag < 0 || ioLag > maxIOLagSeconds {
+			return false, fmt.Sprintf("master_last_io_seconds_ago=%s (want <= %d)", ioLagStr, maxIOLagSeconds)
 		}
 	}
 	return true, ""

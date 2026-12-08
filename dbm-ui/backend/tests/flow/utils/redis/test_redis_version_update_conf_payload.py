@@ -410,6 +410,41 @@ def test_version_update_payload_carries_empty_start_and_sync_masters(monkeypatch
     assert got["payload"]["sync_wait_timeout_seconds"] == 21600
 
 
+def test_version_update_payload_carries_sync_wait_timeout_without_discard_local_data(monkeypatch):
+    _stub_latest_pkg(monkeypatch)
+
+    got = _new_payload_builder().redis_cluster_version_update_online_payload(
+        params={
+            "db_version": TARGET_MAJOR_VERSION,
+            "cluster_type": "PredixyTendisplusInstance",
+            "ip": "1.1.1.1",
+            "ports": [30000],
+            "role": "redis_master",
+            "sync_masters": {"30000": "1.1.1.2:30000"},
+            "sync_wait_timeout_seconds": 21600,
+        }
+    )
+
+    assert got["payload"]["cluster_type"] == "PredixyTendisplusInstance"
+    assert got["payload"]["sync_masters"] == {"30000": "1.1.1.2:30000"}
+    assert "discard_local_data_on_restart" not in got["payload"]
+    assert got["payload"]["sync_wait_timeout_seconds"] == 21600
+
+
+def test_version_update_payload_requires_cluster_type(monkeypatch):
+    _stub_latest_pkg(monkeypatch)
+
+    with pytest.raises(KeyError):
+        _new_payload_builder().redis_cluster_version_update_online_payload(
+            params={
+                "db_version": TARGET_MAJOR_VERSION,
+                "ip": "1.1.1.1",
+                "ports": [30000],
+                "role": "redis_slave",
+            }
+        )
+
+
 def _version_update_payload(monkeypatch):
     _stub_latest_pkg(monkeypatch)
     return _new_payload_builder().redis_cluster_version_update_online_payload(

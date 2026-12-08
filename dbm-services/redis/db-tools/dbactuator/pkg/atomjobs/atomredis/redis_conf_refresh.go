@@ -634,7 +634,7 @@ func (job *RedisConfRefresh) applyRestartPort(port int, plan *redisconf.Plan) er
 				return err
 			}
 		}
-		return settleReplication(cli, job.replSnapshots[port], job.params.Role,
+		return settleReplication(cli, job.params.ClusterType, job.replSnapshots[port], job.params.Role,
 			syncWaitTimeoutOrDefault(job.params.SyncWaitTimeoutSeconds), job.runtime.Logger)
 	case restartStart:
 		applied, err := job.writePlanIfChanged(port, plan)
@@ -652,7 +652,7 @@ func (job *RedisConfRefresh) applyRestartPort(port int, plan *redisconf.Plan) er
 				return err
 			}
 		}
-		if err := backupCacheMasterBeforeStop(job.params.Role, addr, cli, job.runtime.Logger); err != nil {
+		if err := backupCacheMasterBeforeStop(job.params.Role, job.params.ClusterType, addr, cli, job.runtime.Logger); err != nil {
 			return err
 		}
 		if err := job.stopRedisForRestart(port, plan); err != nil {
@@ -686,7 +686,7 @@ func (job *RedisConfRefresh) stopRedisForRestart(port int, plan *redisconf.Plan)
 // startAndSettle 拉起并钉住复制; 成功后对本次落盘做收尾(如删掉迁移前的节点文件).
 // 起不来时不收尾, 旧节点文件跟着 .bak 配置一起留给 DBA 手工回滚.
 func (job *RedisConfRefresh) startAndSettle(port int, applied *redisconf.Applied) error {
-	cli, err := startRedisAndWaitRepl(job.params.IP, port, job.replSnapshots[port],
+	cli, err := startRedisAndWaitRepl(job.params.IP, port, job.params.ClusterType, job.replSnapshots[port],
 		job.params.Role, syncWaitTimeoutOrDefault(job.params.SyncWaitTimeoutSeconds), job.runtime.Logger)
 	if cli != nil {
 		job.addrMapCli[job.addrOf(port)] = cli

@@ -163,6 +163,25 @@ func TestRedisConfRefreshInit(t *testing.T) {
 			},
 			wantErr: "unknown cluster_type",
 		},
+		{
+			name: "unsupported TwemproxyTendisplusInstance",
+			payload: RedisConfRefreshParams{
+				IP: "1.1.1.1", Ports: []int{30000}, Role: consts.MetaRoleRedisSlave,
+				ClusterType:     consts.TendisTypeTwemproxyTendisplusInstance,
+				ApplyMode:       ApplyModeConfFile,
+				PortConfConfigs: map[string]redisconf.RenderItem{"30000": item},
+			},
+			wantErr: "unknown cluster_type",
+		},
+		{
+			name: "supported PredixyTendisplusInstance",
+			payload: RedisConfRefreshParams{
+				IP: "1.1.1.1", Ports: []int{30000}, Role: consts.MetaRoleRedisSlave,
+				ClusterType:     consts.TendisTypePredixyTendisplusInstance,
+				ApplyMode:       ApplyModeConfFile,
+				PortConfConfigs: map[string]redisconf.RenderItem{"30000": item},
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

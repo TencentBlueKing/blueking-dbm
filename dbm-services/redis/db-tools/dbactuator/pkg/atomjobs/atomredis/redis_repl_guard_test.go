@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -373,4 +374,102 @@ func TestCheckTendisplusStoresOnlineAndLag(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCheckReplCaughtUpAndWaitRestored_Tendisplus(t *testing.T) {
+	cases := []struct {
+		name        string
+		clusterType string
+		repls       map[string]string
+		wantSubstr  string
+	}{
+		{
+			name:        "cache_up_passes",
+			clusterType: consts.TendisTypeTwemproxyRedisInstance,
+			repls:       map[string]string{"master_link_status": "up", "master_sync_in_progress": "0"},
+		},
+		{
+			name:        "link_down_rejected",
+			clusterType: consts.TendisTypePredixyTendisplusInstance,
+			repls:       map[string]string{"master_link_status": "down"},
+			wantSubstr:  "master_link_status=down",
+		},
+		{
+			name:        "high_io_lag_rejected",
+			clusterType: consts.TendisTypePredixyTendisplusInstance,
+			repls: map[string]string{
+				"master_link_status": "up", "master_sync_in_progress": "0",
+				"master_last_binlog_seconds_ago": "1", "master_last_io_seconds_ago": "15",
+				"rocksdb0_master": "ip=1.1.1.1,port=30000,state=online,lag=0",
+			},
+			wantSubstr: "master_last_io_seconds_ago=15",
+		},
+		{
+			name:        "tendisplus_caught_up_passes",
+			clusterType: consts.TendisTypePredixyTendisplusInstance,
+			repls: map[string]string{
+				"master_link_status": "up", "master_sync_in_progress": "0",
+				"master_last_binlog_seconds_ago": "2", "master_last_io_seconds_ago": "1",
+				"rocksdb0_master": "ip=1.1.1.1,port=30000,state=online,lag=0",
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, reason := checkReplCaughtUp(tc.repls, tc.clusterType, "1.1.1.1:30000", 1, 10, 10)
+			if tc.wantSubstr == "" {
+				if !ok {
+					t.Fatalf("want ok, got %q", reason)
+				}
+			} else if ok || !strings.Contains(reason, tc.wantSubstr) {
+				t.Fatalf("got ok=%v reason=%q, want substr %q", ok, reason, tc.wantSubstr)
+			}
+		})
+	}
+
+	oldInterval := waitRestoredPollInterval
+	waitRestoredPollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { waitRestoredPollInterval = oldInterval })
+
+	log := logger.New(io.Discard, false, logger.InfoLevel)
+	mylog.SetDefaultLogger(log)
+	snap := replSnapshot{Role: consts.RedisSlaveRole, MasterHost: "1.1.1.1", MasterPort: "30000"}
+
+	t.Run("polls_until_online", func(t *testing.T) {
+		var calls int32
+		fake := newFakeRedis(t, "testpass")
+		fake.setConfig("kvstorecount", "1")
+		fake.onInfo = func(string) string {
+			if atomic.AddInt32(&calls, 1) == 1 {
+				return "role:slave\r\nmaster_host:1.1.1.1\r\nmaster_port:30000\r\nmaster_link_status:up\r\nmaster_sync_in_progress:1\r\nrocksdb0_master:ip=1.1.1.1,port=30000,state=send_bulk,lag=0\r\n"
+			}
+			return "role:slave\r\nmaster_host:1.1.1.1\r\nmaster_port:30000\r\nmaster_link_status:up\r\nmaster_sync_in_progress:0\r\nmaster_last_io_seconds_ago:1\r\nmaster_last_binlog_seconds_ago:0\r\nrocksdb0_master:ip=1.1.1.1,port=30000,state=online,lag=0\r\n"
+		}
+		cli, err := myredis.NewRedisClient(fake.addr(), "testpass", 0, consts.TendisTypeRedisInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+		if err := waitRestored(snap, cli, consts.TendisTypePredixyTendisplusInstance, 2*time.Second, log); err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if atomic.LoadInt32(&calls) < 2 {
+			t.Fatalf("expected >= 2 polls, got %d", calls)
+		}
+	})
+
+	t.Run("times_out_when_stuck_in_send_bulk", func(t *testing.T) {
+		fake := newFakeRedis(t, "testpass")
+		fake.setConfig("kvstorecount", "1")
+		fake.info = "role:slave\r\nmaster_host:1.1.1.1\r\nmaster_port:30000\r\nmaster_link_status:up\r\nmaster_sync_in_progress:0\r\nrocksdb0_master:ip=1.1.1.1,port=30000,state=send_bulk,lag=0\r\n"
+		cli, err := myredis.NewRedisClient(fake.addr(), "testpass", 0, consts.TendisTypeRedisInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+		err = waitRestored(snap, cli, consts.TendisTypePredixyTendisplusInstance, 35*time.Millisecond, log)
+		if err == nil || !strings.Contains(err.Error(), "state=send_bulk") {
+			t.Fatalf("err=%v, want send_bulk timeout", err)
+		}
+	})
 }

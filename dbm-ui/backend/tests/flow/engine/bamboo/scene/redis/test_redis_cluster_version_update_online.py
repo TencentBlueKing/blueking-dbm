@@ -917,6 +917,7 @@ def test_backend_subflow_shields_alarm_before_upgrade_and_keeps_dbmon_reinstall(
         (ClusterType.TwemproxyTendisSSDInstance, False),
         # Tendisplus 数据本就在磁盘上, 重启不需要加载进内存
         (ClusterType.TendisPredixyTendisplusCluster, False),
+        (ClusterType.TendisPredixyTendisplusInstance, False),
     ],
 )
 def test_slave_upgrade_act_starts_empty_only_for_cache(monkeypatch, cluster_type, expect_discard):
@@ -953,6 +954,17 @@ def test_twemproxy_tendisssd_old_master_keeps_makesync(monkeypatch):
     assert _has_makesync_subflow(), "TendisSSD 仍要靠建同步子流程重建从库"
 
 
+def test_predixy_tendisplus_instance_old_master_upgrade_attaches_via_sync_masters(monkeypatch):
+    _run_backend_flow(monkeypatch, ClusterType.TendisPredixyTendisplusInstance, ["1.1.1.1", "1.1.1.2"])
+
+    cluster_kwargs = _find_acts("new slave:1.1.1.1 版本升级")[0]["kwargs"]["cluster"]
+    assert cluster_kwargs["sync_masters"] == {"30000": "1.1.1.2:30000", "30001": "1.1.1.2:30001"}
+    assert cluster_kwargs.get("discard_local_data_on_restart", False) is False
+    assert cluster_kwargs["flush_after_upgrade"] is False
+    assert cluster_kwargs["sync_wait_timeout_seconds"] == mod._SYNC_WAIT_TIMEOUT_SECONDS
+    assert not _has_makesync_subflow(), "PredixyTendisplusInstance 由升级原子任务内部完成 cleanall+SLAVEOF 挂载"
+
+
 def test_redis_cluster_protocol_master_upgrade_carries_expected_master(monkeypatch):
     # cluster failover 之后 old_master 已经是 new_master 的从库, 这里给出期望供拉起后校验
     _run_backend_flow(monkeypatch, ClusterType.TendisPredixyRedisCluster, ["1.1.1.1", "1.1.1.2"])
@@ -984,12 +996,12 @@ def test_instance_pair_master_upgrade_establishes_sync_itself(monkeypatch):
 @pytest.mark.parametrize(
     "cluster_type",
     [
-        # 会走到建同步原子任务, 而它不支持 tendisplus
         ClusterType.TendisTwemproxyTendisplusIns,
         ClusterType.TendisTendisplusInsance,
+        ClusterType.TendisTendisSSDInstance,
     ],
 )
-def test_validate_backend_target_pair_rejects_master_upgrade_without_handler(monkeypatch, cluster_type, db_versions):
+def test_validate_backend_target_pair_rejects_unsupported_cluster_types(monkeypatch, cluster_type, db_versions):
     flow = _new_flow()
     flow.target_db_versions = {v.id: v for v in db_versions.values()}
     cluster = _FakeCluster(cluster_type=cluster_type)
@@ -997,11 +1009,12 @@ def test_validate_backend_target_pair_rejects_master_upgrade_without_handler(mon
     monkeypatch.setattr(mod, "get_redis_version_by_ip", lambda *args, **kwargs: "tendisplus-2.7.5-rocksdb-v8.5.3")
     target_id = db_versions["tendisplus-2.7.6"].id
 
-    with pytest.raises(Exception, match="master 在线版本升级"):
+    # 不存在或未支持的架构, 无论升 master 还是仅升 slave 均直接拒绝
+    with pytest.raises(Exception, match="暂不支持在线版本升级"):
         flow._validate_backend_target_pair(cluster, target_id, {"1.1.1.1", "1.1.1.2"})
 
-    # 只升 slave 不受影响
-    flow._validate_backend_target_pair(cluster, target_id, {"1.1.1.2"})
+    with pytest.raises(Exception, match="暂不支持在线版本升级"):
+        flow._validate_backend_target_pair(cluster, target_id, {"1.1.1.2"})
 
 
 def test_build_conf_redispatch_infos_picks_ports_of_each_cluster_on_the_host():

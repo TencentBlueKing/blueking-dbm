@@ -20,6 +20,8 @@ type fakeRedis struct {
 	password string // 期望的密码, 空串表示实例没设密码
 	info     string // INFO 的返回内容
 	nodes    string // CLUSTER NODES 的返回内容
+	onInfo   func(section string) string
+	onCmd    func(args []string) (string, bool)
 	mu       sync.Mutex
 	config   map[string]string // CONFIG GET/SET 的存储
 	commands []string          // 收到过的命令, 用来断言"到底做没做那一步"
@@ -107,11 +109,25 @@ func (f *fakeRedis) handle(conn net.Conn) {
 }
 
 func (f *fakeRedis) dispatch(conn net.Conn, cmd string, args []string) {
+	if f.onCmd != nil {
+		if resp, handled := f.onCmd(args); handled {
+			io.WriteString(conn, resp)
+			return
+		}
+	}
 	switch {
 	case cmd == "PING":
 		io.WriteString(conn, "+PONG\r\n")
 	case cmd == "INFO":
-		io.WriteString(conn, fmt.Sprintf("$%d\r\n%s\r\n", len(f.info), f.info))
+		body := f.info
+		if f.onInfo != nil {
+			section := ""
+			if len(args) >= 2 {
+				section = args[1]
+			}
+			body = f.onInfo(section)
+		}
+		io.WriteString(conn, fmt.Sprintf("$%d\r\n%s\r\n", len(body), body))
 	case cmd == "CLUSTER" && len(args) >= 2 && strings.EqualFold(args[1], "nodes"):
 		io.WriteString(conn, fmt.Sprintf("$%d\r\n%s\r\n", len(f.nodes), f.nodes))
 	case cmd == "CONFIG" && len(args) >= 3 && strings.EqualFold(args[1], "get"):

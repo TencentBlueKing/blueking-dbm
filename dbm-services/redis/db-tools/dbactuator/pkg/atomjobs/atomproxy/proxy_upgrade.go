@@ -398,56 +398,161 @@ func (job *ProxyVersionUpgrade) checkAndSyncPredixyConf() (err error) {
 	if err != nil {
 		return err
 	}
-	missing, failedPresent, err := predixyConfServerDiff(confFile, infoServers)
+	return job.syncPredixyConf(confFile, infoServers, job.predixyConfigRewrite)
+}
+
+// predixyConfigRewrite 使用本机 predixy.conf 中的 admin 密码在 predixy 端口执行 CONFIG REWRITE.
+func (job *ProxyVersionUpgrade) predixyConfigRewrite() error {
+	adminPass, err := myredis.GetPredixyAdminPasswdFromConfFlie(job.params.Port)
 	if err != nil {
 		return err
 	}
+	addr := fmt.Sprintf("%s:%d", job.params.IP, job.params.Port)
+	cli, err := myredis.NewRedisClient(addr, adminPass, 0, consts.TendisTypeRedisInstance, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer cli.Close()
+	_, err = cli.ConfigRewrite()
+	return err
+}
+
+// syncPredixyConf 校验并同步 predixy 磁盘配置与内存后端列表:
+//   - ClusterServerPool: 直接重建 Servers {} 块
+//   - StandaloneServerPool (PredixyTendisplusInstance): 优先通过 CONFIG REWRITE 落盘复核;
+//     不可用或未持久化时, 仅在全部存活后端均具备 Slots 时备份并按 "+ <server> <slots>" 重建 Masters {} 块.
+func (job *ProxyVersionUpgrade) syncPredixyConf(
+	confFile string,
+	infoServers []*myredis.PredixyInfoServer,
+	rewriteFn func() error,
+) error {
+	missing, failedPresent, err := predixyConfServerDiff(confFile, job.params.ClusterType, infoServers)
+	if err != nil {
+		return err
+	}
+	spec := predixyBlockSpecForClusterType(job.params.ClusterType)
 	if len(missing) == 0 && len(failedPresent) == 0 {
-		job.runtime.Logger.Info("predixy(%s:%d) conf Servers block consistent with memory,missing=0,skip sync",
-			job.params.IP, job.params.Port)
+		job.runtime.Logger.Info("predixy(%s:%d) conf %s block consistent with memory,missing=0,skip sync",
+			job.params.IP, job.params.Port, spec.name)
 		return nil
 	}
 	job.runtime.Logger.Warn(
 		"predixy(%s:%d) conf(%s) stale,missing backends:%v,failed backends still present:%v,will sync from memory",
 		job.params.IP, job.params.Port, confFile, missing, failedPresent)
-	job.runtime.Logger.Info("predixy(%s:%d) regenerate conf Servers block from memory via regex replace",
-		job.params.IP, job.params.Port)
-	err = regeneratePredixyConfServers(confFile, infoServers)
+
+	if spec.standalone && rewriteFn != nil {
+		rwErr := rewriteFn()
+		if rwErr == nil {
+			missing, failedPresent, err = predixyConfServerDiff(confFile, job.params.ClusterType, infoServers)
+			if err != nil {
+				return err
+			}
+			if len(missing) == 0 && len(failedPresent) == 0 {
+				job.runtime.Logger.Info("predixy(%s:%d) conf %s block synced via 'config rewrite' and verified ok",
+					job.params.IP, job.params.Port, spec.name)
+				return nil
+			}
+			job.runtime.Logger.Warn(
+				"predixy(%s:%d) config rewrite did not persist %s block(missing:%v failed_present:%v),fallback to regenerate",
+				job.params.IP, job.params.Port, spec.name, missing, failedPresent)
+		} else {
+			job.runtime.Logger.Warn("predixy(%s:%d) config rewrite not applicable(%v),fallback to regenerate %s block",
+				job.params.IP, job.params.Port, rwErr, spec.name)
+		}
+	}
+
+	job.runtime.Logger.Info("predixy(%s:%d) regenerate conf %s block from memory via regex replace",
+		job.params.IP, job.params.Port, spec.name)
+	err = regeneratePredixyConfServers(confFile, job.params.ClusterType, infoServers)
 	if err != nil {
 		return fmt.Errorf("sync predixy(%s:%d) conf from memory failed,err:%v", job.params.IP, job.params.Port, err)
 	}
 	// 回写后复核 (再次读取磁盘配置)
-	missing, failedPresent, err = predixyConfServerDiff(confFile, infoServers)
+	missing, failedPresent, err = predixyConfServerDiff(confFile, job.params.ClusterType, infoServers)
 	if err != nil {
 		return err
 	}
 	if len(missing) != 0 || len(failedPresent) != 0 {
-		return fmt.Errorf("after sync,predixy(%s:%d) conf Servers block still inconsistent,missing:%v failed_present:%v",
-			job.params.IP, job.params.Port, missing, failedPresent)
+		return fmt.Errorf("after sync,predixy(%s:%d) conf %s block still inconsistent,missing:%v failed_present:%v",
+			job.params.IP, job.params.Port, spec.name, missing, failedPresent)
 	}
 	job.runtime.Logger.Info("predixy(%s:%d) conf synced from memory and verified ok", job.params.IP, job.params.Port)
 	return nil
 }
 
-// predixyServersBlockRe 匹配 predixy 配置中的 Servers {} 块.
-// 该块内仅有 "+ addr" 行, 无嵌套花括号, 故用 [^}]* 非贪婪匹配整块即可.
-var predixyServersBlockRe = regexp.MustCompile(`(?s)Servers\s*\{[^}]*\}`)
+// predixyPoolBlockSpec 描述不同 Predixy 架构的后端配置块形态:
+//   - ClusterServerPool (PredixyRedisCluster / PredixyTendisplusCluster): Servers { + ip:port }
+//   - StandaloneServerPool (PredixyTendisplusInstance): Masters { + ip:port seg_range }
+type predixyPoolBlockSpec struct {
+	name       string
+	re         *regexp.Regexp
+	standalone bool
+}
 
-// extractPredixyServersBlock 提取 predixy 配置中唯一的 Servers {} 块文本
-func extractPredixyServersBlock(confData string) (string, error) {
-	blocks := predixyServersBlockRe.FindAllString(confData, -1)
+// predixyServersBlockRe / predixyMastersBlockRe 匹配 predixy 配置中的后端块.
+// 块内仅有 "+ addr [seg_range]" 行, 无嵌套花括号, 用 [^}]* 匹配整块即可.
+var (
+	predixyServersBlockRe = regexp.MustCompile(`(?s)Servers\s*\{[^}]*\}`)
+	predixyMastersBlockRe = regexp.MustCompile(`(?s)Masters\s*\{[^}]*\}`)
+)
+
+func predixyBlockSpecForClusterType(clusterType string) predixyPoolBlockSpec {
+	if clusterType == consts.TendisTypePredixyTendisplusInstance {
+		return predixyPoolBlockSpec{
+			name:       "Masters",
+			re:         predixyMastersBlockRe,
+			standalone: true,
+		}
+	}
+	return predixyPoolBlockSpec{
+		name:       "Servers",
+		re:         predixyServersBlockRe,
+		standalone: false,
+	}
+}
+
+// extractPredixyPoolBlock 提取 predixy 配置中唯一的后端块(Servers {} 或 Masters {})文本
+func extractPredixyPoolBlock(confData string, spec predixyPoolBlockSpec) (string, error) {
+	blocks := spec.re.FindAllString(confData, -1)
 	if len(blocks) != 1 {
-		return "", fmt.Errorf("expect exactly 1 'Servers {}' block,got %d", len(blocks))
+		return "", fmt.Errorf("expect exactly 1 '%s {}' block,got %d", spec.name, len(blocks))
 	}
 	return blocks[0], nil
 }
 
-// predixyConfServerDiff 返回 predixy 内存(info servers)与磁盘配置 Servers {} 块的差异:
+// parsePredixyBlockServers 从 Servers {} 或 Masters {} 块中按行提取所有生效的 "+ <ip:port>" 地址集合.
+// 按 token 精确匹配, 避免端口前缀(如 1.1.1.1:3000 vs 1.1.1.1:30000)与注释行误匹配.
+func parsePredixyBlockServers(block string) map[string]struct{} {
+	res := make(map[string]struct{})
+	openIdx := strings.Index(block, "{")
+	closeIdx := strings.LastIndex(block, "}")
+	if openIdx < 0 || closeIdx <= openIdx {
+		return res
+	}
+	body := block[openIdx+1 : closeIdx]
+	for _, line := range strings.Split(body, "\n") {
+		if idx := strings.Index(line, "#"); idx >= 0 {
+			line = line[:idx]
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[0] == "+" && len(fields) >= 2 {
+			res[fields[1]] = struct{}{}
+		} else if strings.HasPrefix(fields[0], "+") && len(fields[0]) > 1 {
+			res[fields[0][1:]] = struct{}{}
+		}
+	}
+	return res
+}
+
+// predixyConfServerDiff 返回 predixy 内存(info servers)与磁盘配置后端块(Servers {} / Masters {})的差异:
 //   - missing: CurrentIsFail != 1 的 server 在配置块中缺失
 //   - failedPresent: CurrentIsFail == 1 的 server 仍存在于配置块中
 //
-// 比对范围限定在 Servers {} 块内, 避免与文件其它位置(如注释)误匹配.
-func predixyConfServerDiff(confFile string, infoServers []*myredis.PredixyInfoServer) (
+// 比对范围限定在对应后端块内且按地址 token 精确匹配, 避免注释或端口前缀误匹配.
+func predixyConfServerDiff(confFile, clusterType string, infoServers []*myredis.PredixyInfoServer) (
 	missing []string,
 	failedPresent []string,
 	err error,
@@ -456,12 +561,14 @@ func predixyConfServerDiff(confFile string, infoServers []*myredis.PredixyInfoSe
 	if err != nil {
 		return nil, nil, fmt.Errorf("read predixy conf(%s) failed,err:%v", confFile, err)
 	}
-	serversBlock, err := extractPredixyServersBlock(string(confBytes))
+	spec := predixyBlockSpecForClusterType(clusterType)
+	serversBlock, err := extractPredixyPoolBlock(string(confBytes), spec)
 	if err != nil {
 		return nil, nil, fmt.Errorf("predixy conf(%s) %v", confFile, err)
 	}
+	confServers := parsePredixyBlockServers(serversBlock)
 	for _, svr := range infoServers {
-		existsInConf := strings.Contains(serversBlock, svr.Server)
+		_, existsInConf := confServers[svr.Server]
 		if svr.CurrentIsFail == 1 {
 			if existsInConf {
 				failedPresent = append(failedPresent, svr.Server)
@@ -476,36 +583,52 @@ func predixyConfServerDiff(confFile string, infoServers []*myredis.PredixyInfoSe
 }
 
 // regeneratePredixyConfServers 不支持 config rewrite 时, 依据内存(info servers)中的 backends
-// 整体重建 predixy 配置文件中的 Servers {} 块(其余配置原样保留).
+// 整体重建 predixy 配置文件中的后端块(Servers {} 或 Masters {}, 其余配置原样保留).
 // CurrentIsFail == 1 的 server 不写入配置文件, 避免重启后继续读取失败 backend.
-func regeneratePredixyConfServers(confFile string, infoServers []*myredis.PredixyInfoServer) error {
+// StandaloneServerPool (PredixyTendisplusInstance) 要求全部存活 server 均具备非空 Slots,
+// 缺失时拒绝覆写并报错, 避免丢失分片范围破坏路由.
+func regeneratePredixyConfServers(confFile, clusterType string, infoServers []*myredis.PredixyInfoServer) error {
 	confBytes, err := os.ReadFile(confFile)
 	if err != nil {
 		return fmt.Errorf("read predixy conf(%s) failed,err:%v", confFile, err)
 	}
 	confData := string(confBytes)
+	spec := predixyBlockSpecForClusterType(clusterType)
 
-	servers := make([]string, 0, len(infoServers))
+	liveServers := make([]*myredis.PredixyInfoServer, 0, len(infoServers))
 	for _, svr := range infoServers {
 		if svr.CurrentIsFail != 1 {
-			servers = append(servers, svr.Server)
+			liveServers = append(liveServers, svr)
 		}
 	}
-	if len(servers) == 0 {
-		return fmt.Errorf("no server in memory,refuse to rewrite predixy conf(%s) Servers block", confFile)
+	if len(liveServers) == 0 {
+		return fmt.Errorf("no server in memory,refuse to rewrite predixy conf(%s) %s block", confFile, spec.name)
 	}
-	if _, err = extractPredixyServersBlock(confData); err != nil {
+	if spec.standalone {
+		for _, svr := range liveServers {
+			if strings.TrimSpace(svr.Slots) == "" {
+				return fmt.Errorf(
+					"predixy conf(%s) StandaloneServerPool server %s missing Slots in INFO Servers,refuse to rewrite %s block",
+					confFile, svr.Server, spec.name)
+			}
+		}
+	}
+	if _, err = extractPredixyPoolBlock(confData, spec); err != nil {
 		return fmt.Errorf("predixy conf(%s) %v", confFile, err)
 	}
 
 	var blk strings.Builder
-	blk.WriteString("Servers {\n")
-	for _, svr := range servers {
-		blk.WriteString(fmt.Sprintf("        + %s\n", svr))
+	blk.WriteString(fmt.Sprintf("%s {\n", spec.name))
+	for _, svr := range liveServers {
+		if spec.standalone {
+			blk.WriteString(fmt.Sprintf("        + %s %s\n", svr.Server, strings.TrimSpace(svr.Slots)))
+		} else {
+			blk.WriteString(fmt.Sprintf("        + %s\n", svr.Server))
+		}
 	}
 	blk.WriteString("    }")
 
-	newConf := predixyServersBlockRe.ReplaceAllLiteralString(confData, blk.String())
+	newConf := spec.re.ReplaceAllLiteralString(confData, blk.String())
 	if err = backupConfFile(confFile, confBytes); err != nil {
 		return err
 	}

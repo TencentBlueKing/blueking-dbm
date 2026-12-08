@@ -24,7 +24,7 @@ func (s Step) Apply(req Request, confData string) string {
 var (
 	// StepCarryOver 补回只存在于运行态、dbconfig 里没有的指令
 	StepCarryOver = Step{Name: "carry-over", apply: func(req Request, old Directives, confData string) string {
-		return appendCarryOverDirectives(confData, req.OldConfData, old)
+		return appendCarryOverDirectivesWithRepl(confData, req.OldConfData, old, ReplicationStoredInConf(req.ClusterType))
 	}}
 	// StepCanonicalNodesFile cache cluster 的节点文件统一落在 dir/nodes.conf
 	StepCanonicalNodesFile = Step{Name: "canonical-nodes-file", apply: Request.canonicalNodesFile}
@@ -71,6 +71,14 @@ var carryOverDirectives = []string{"masterauth"}
 
 // appendCarryOverDirectives 把只存在于运行态的指令补到渲染结果末尾
 func appendCarryOverDirectives(confData string, oldConfData string, oldDirectives Directives) string {
+	return appendCarryOverDirectivesWithRepl(confData, oldConfData, oldDirectives, true)
+}
+
+// appendCarryOverDirectivesWithRepl 把只存在于运行态的指令补到渲染结果末尾;
+// carryRepl 为 false 时(cluster / TendisPlus)不搬运 replicaof/slaveof, 仅搬运 masterauth.
+func appendCarryOverDirectivesWithRepl(
+	confData string, oldConfData string, oldDirectives Directives, carryRepl bool,
+) string {
 	newDirectives := ParseDirectives(confData)
 	appended := strings.Builder{}
 	for _, name := range carryOverDirectives {
@@ -88,12 +96,14 @@ func appendCarryOverDirectives(confData string, oldConfData string, oldDirective
 	}
 	// 主从关系整体补一条: 只要渲染结果里已经有任意一种写法就不再追加, 否则
 	// 会同时写出 replicaof 和 slaveof 两行, 而 redis 只认最后一行, 等于随机挑了个主库
-	if _, newRepl := EffectiveReplicationOf(confData); newRepl == "" {
-		if oldName, oldValue := EffectiveReplicationOf(oldConfData); oldValue != "" {
-			appended.WriteString(oldName) // 沿用旧文件的写法: redis 5.0 以下不认 replicaof
-			appended.WriteByte(' ')
-			appended.WriteString(oldValue)
-			appended.WriteByte('\n')
+	if carryRepl {
+		if _, newRepl := EffectiveReplicationOf(confData); newRepl == "" {
+			if oldName, oldValue := EffectiveReplicationOf(oldConfData); oldValue != "" {
+				appended.WriteString(oldName) // 沿用旧文件的写法: redis 5.0 以下不认 replicaof
+				appended.WriteByte(' ')
+				appended.WriteString(oldValue)
+				appended.WriteByte('\n')
+			}
 		}
 	}
 	if appended.Len() == 0 {
@@ -130,9 +140,12 @@ func (req Request) canonicalNodesFile(old Directives, confData string) string {
 // 不如让它带着 replicaof 起来: 少一个"进程已经起来、但还没建立同步"的中间态,
 // 上游也就不再需要一个独立的建同步子流程.
 //
-// cluster 架构不写 replicaof: 主从关系由 nodes.conf 维护, redis 的 config rewrite 也不写它.
+// 非 conf 持久化主从的架构不写 replicaof:
+//   - cluster 架构由 nodes.conf / catalog 维护;
+//   - standalone TendisPlus (PredixyTendisplusInstance) 主从存在 catalog RocksDB,
+//     写入 slaveof/replicaof 会导致 ServerParams::parseFile 启动失败.
 func (req Request) applyReplicaOf(_ Directives, confData string) string {
-	if consts.IsClusterDbType(req.ClusterType) || !req.Expect.Wanted {
+	if !ReplicationStoredInConf(req.ClusterType) || !req.Expect.Wanted {
 		return confData
 	}
 	name := "slaveof"
@@ -202,11 +215,25 @@ func (req Request) alignMasterAuthWithPassword(_ Directives, confData string) st
 // 改密码时同样不特殊照顾: 已有的 masterauth 一律留着不动. 渲染只看得见本机, 判断不了
 // 对端主库改到哪一步了, 换早了从库下次重连就 AUTH 失败. 该不该跟到新密码由
 // StepAlignMasterAuth 按调用方的探测结论决定.
-func (req Request) ensureMasterAuthForReplica(_ Directives, confData string) string {
+// needsReplicaMasterAuth 该份配置是否需要保障一份可用的 masterauth.
+//
+//   - cluster 架构由切换原语统一管, 不在这里插手;
+//   - conf 持久化主从的架构(Cache/TendisSSD)以配置里是否声明了 replicaof/slaveof 为准;
+//   - standalone TendisPlus(PredixyTendisplusInstance) 主从在 catalog RocksDB, masterauth 仍在 conf 里,
+//     改按期望角色 Expect.IsSlave() 判定(old_slave 来自快照, old_master 切从来自 sync_masters).
+func needsReplicaMasterAuth(req Request, confData string) bool {
 	if consts.IsClusterDbType(req.ClusterType) {
-		return confData
+		return false
 	}
-	if _, replTarget := EffectiveReplicationOf(confData); replTarget == "" {
+	if ReplicationStoredInConf(req.ClusterType) {
+		_, replTarget := EffectiveReplicationOf(confData)
+		return replTarget != ""
+	}
+	return req.Expect.IsSlave()
+}
+
+func (req Request) ensureMasterAuthForReplica(_ Directives, confData string) string {
+	if !needsReplicaMasterAuth(req, confData) {
 		return confData
 	}
 	directives := ParseDirectives(confData)

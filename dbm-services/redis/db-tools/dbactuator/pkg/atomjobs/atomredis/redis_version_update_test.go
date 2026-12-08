@@ -1,16 +1,150 @@
 package atomredis
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"dbm-services/common/go-pubpkg/logger"
+	"dbm-services/redis/db-tools/dbactuator/models/myredis"
+	"dbm-services/redis/db-tools/dbactuator/mylog"
 	"dbm-services/redis/db-tools/dbactuator/pkg/consts"
+	"dbm-services/redis/db-tools/dbactuator/pkg/jobruntime"
 	"dbm-services/redis/db-tools/dbactuator/pkg/redisconf"
 )
+
+func TestRedisVersionUpdateInitClusterTypeWhitelist(t *testing.T) {
+	supported := []string{
+		consts.TendisTypeTwemproxyRedisInstance,
+		consts.TendisTypeRedisInstance,
+		consts.TendisTypeTwemproxyTendisSSDInstance,
+		consts.TendisTypePredixyRedisCluster,
+		consts.TendisTypeRedisCluster,
+		consts.TendisTypePredixyTendisplusCluster,
+		consts.TendisTypePredixyTendisplusInstance,
+	}
+	for _, ct := range supported {
+		t.Run("supported_"+ct, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"pkg":          "redis-6.2.14.tar.gz",
+				"pkg_md5":      "00000000000000000000000000000000",
+				"ip":           "1.1.1.1",
+				"ports":        []int{30000},
+				"role":         consts.MetaRoleRedisSlave,
+				"cluster_type": ct,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := NewRedisVersionUpdate().(*RedisVersionUpdate)
+			rt := &jobruntime.JobGenericRuntime{
+				Logger:         logger.New(io.Discard, false, logger.InfoLevel),
+				PayloadDecoded: string(raw),
+			}
+			if err := job.Init(rt); err != nil {
+				t.Fatalf("expected %s to be supported, got err:%v", ct, err)
+			}
+		})
+	}
+	unsupported := []string{
+		consts.TendisTypeTwemproxyTendisplusInstance,
+		consts.TendisTypeTendisplusInsance,
+		consts.TendisTypeTendisSSDInsance,
+		consts.TendisTypeTendisplusCluster,
+		"UnknownType",
+	}
+	for _, ct := range unsupported {
+		t.Run("unsupported_"+ct, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{
+				"pkg":          "redis-6.2.14.tar.gz",
+				"pkg_md5":      "00000000000000000000000000000000",
+				"ip":           "1.1.1.1",
+				"ports":        []int{30000},
+				"role":         consts.MetaRoleRedisSlave,
+				"cluster_type": ct,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := NewRedisVersionUpdate().(*RedisVersionUpdate)
+			rt := &jobruntime.JobGenericRuntime{
+				Logger:         logger.New(io.Discard, false, logger.InfoLevel),
+				PayloadDecoded: string(raw),
+			}
+			err = job.Init(rt)
+			if err == nil || !strings.Contains(err.Error(), "unknown cluster_type") {
+				t.Fatalf("expected unknown cluster_type error for %s, got %v", ct, err)
+			}
+		})
+	}
+
+	t.Run("empty_cluster_type_rejected", func(t *testing.T) {
+		raw, err := json.Marshal(map[string]any{
+			"pkg":     "redis-6.2.14.tar.gz",
+			"pkg_md5": "00000000000000000000000000000000",
+			"ip":      "1.1.1.1",
+			"ports":   []int{30000},
+			"role":    consts.MetaRoleRedisSlave,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := NewRedisVersionUpdate().(*RedisVersionUpdate)
+		rt := &jobruntime.JobGenericRuntime{
+			Logger:         logger.New(io.Discard, false, logger.InfoLevel),
+			PayloadDecoded: string(raw),
+		}
+		if err = job.Init(rt); err == nil {
+			t.Fatalf("expected error for empty cluster_type, got nil")
+		}
+	})
+}
+
+func TestExplicitClusterTypeSkipsCacheOnlyProbes(t *testing.T) {
+	testLogger := logger.New(io.Discard, false, logger.InfoLevel)
+	mylog.SetDefaultLogger(testLogger)
+
+	t.Run("waitForLoadingFinish_skips_non_cache_without_info_rpc", func(t *testing.T) {
+		fake := newFakeRedis(t, "pwd")
+		cli, err := myredis.NewRedisClient(fake.addr(), "pwd", 0, consts.TendisTypeTwemproxyTendisSSDInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypeTwemproxyTendisSSDInstance
+		if err := job.waitForLoadingFinish(cli, time.Second); err != nil {
+			t.Fatalf("waitForLoadingFinish() unexpected err: %v", err)
+		}
+		if fake.got("INFO") {
+			t.Fatalf("non-cache waitForLoadingFinish must not call INFO, got cmds: %v", fake.commands)
+		}
+	})
+
+	t.Run("backupCacheMasterBeforeStop_skips_non_cache_without_info_rpc", func(t *testing.T) {
+		fake := newFakeRedis(t, "pwd")
+		cli, err := myredis.NewRedisClient(fake.addr(), "pwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		err = backupCacheMasterBeforeStop(consts.MetaRoleRedisMaster, consts.TendisTypePredixyTendisplusInstance, fake.addr(), cli, testLogger)
+		if err != nil {
+			t.Fatalf("backupCacheMasterBeforeStop() unexpected err: %v", err)
+		}
+		if fake.got("INFO") || fake.got("BGSAVE") {
+			t.Fatalf("non-cache backupCacheMasterBeforeStop must not probe INFO or BGSAVE, got cmds: %v", fake.commands)
+		}
+	})
+}
 
 // TestLocalInstCountIgnoresShutdownDirs blockcache 的分母只数活着的实例目录.
 //
@@ -385,4 +519,212 @@ func TestRegenConfAndStartRedisReportsOfflinePhase(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "port(30000) offline phase:") {
 		t.Errorf("err = %v, want it tagged with the offline phase", err)
 	}
+}
+
+func TestPrecheckSyncMasters_PredixyTendisplusInstance(t *testing.T) {
+	t.Run("standalone_tendisplus_passes_without_port_conf_configs", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.SyncMasters = map[string]string{"30000": "1.1.1.2:30000"}
+		job.params.PortConfConfigs = nil
+		if err := job.precheckSyncMasters(); err != nil {
+			t.Fatalf("precheckSyncMasters() unexpected err: %v", err)
+		}
+	})
+
+	t.Run("standalone_tendisplus_still_rejects_bad_addr", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.SyncMasters = map[string]string{"30000": "bad-addr"}
+		if err := job.precheckSyncMasters(); err == nil {
+			t.Fatalf("precheckSyncMasters() = nil, want invalid addr error")
+		}
+	})
+
+	t.Run("standalone_tendisplus_still_rejects_flush_after_upgrade_conflict", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.SyncMasters = map[string]string{"30000": "1.1.1.2:30000"}
+		job.params.FlushAfterUpgrade = true
+		if err := job.precheckSyncMasters(); err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+			t.Fatalf("precheckSyncMasters() = %v, want mutually exclusive error", err)
+		}
+	})
+
+	t.Run("cache_still_requires_port_conf_configs", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypeTwemproxyRedisInstance
+		job.params.SyncMasters = map[string]string{"30000": "1.1.1.2:30000"}
+		job.params.PortConfConfigs = nil
+		if err := job.precheckSyncMasters(); err == nil || !strings.Contains(err.Error(), "no conf delivered") {
+			t.Fatalf("precheckSyncMasters() = %v, want no conf delivered error", err)
+		}
+	})
+}
+
+func TestCheckConfReplExpectation_PredixyTendisplusInstance(t *testing.T) {
+	t.Run("rejects_stray_slaveof_when_no_regen_conf_even_with_sync_masters", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.Role = consts.MetaRoleRedisMaster
+		job.params.SyncMasters = map[string]string{"30000": "1.1.1.2:30000"}
+		job.params.PortConfConfigs = nil
+		err := job.checkConfReplExpectation(30000, "port 30000\nslaveof 1.1.1.2 30000\n")
+		if err == nil || !strings.Contains(err.Error(), "tendisplus conf must not declare") {
+			t.Fatalf("checkConfReplExpectation() = %v, want tendisplus rejection", err)
+		}
+	})
+
+	t.Run("accepts_clean_conf_without_slaveof", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.Role = consts.MetaRoleRedisSlave
+		job.params.PortConfConfigs = nil
+		if err := job.checkConfReplExpectation(30000, "port 30000\nmasterauth xxx\n"); err != nil {
+			t.Fatalf("checkConfReplExpectation() unexpected err: %v", err)
+		}
+	})
+
+	t.Run("skips_old_conf_when_regen_conf_delivered", func(t *testing.T) {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.Role = consts.MetaRoleRedisSlave
+		job.params.PortConfConfigs = map[string]RedisConfRenderItem{
+			"30000": {ConfConfigs: map[string]string{"port": "30000"}},
+		}
+		if err := job.checkConfReplExpectation(30000, "port 30000\nslaveof 1.1.1.2 30000\n"); err != nil {
+			t.Fatalf("checkConfReplExpectation() unexpected err when regen conf present: %v", err)
+		}
+	})
+}
+
+func TestAttachTendisplusSyncMaster(t *testing.T) {
+	oldPause := tendisplusAttachRetryPause
+	tendisplusAttachRetryPause = 10 * time.Millisecond
+	t.Cleanup(func() { tendisplusAttachRetryPause = oldPause })
+
+	testLogger := logger.New(io.Discard, false, logger.InfoLevel)
+	mylog.SetDefaultLogger(testLogger)
+
+	newJob := func() *RedisVersionUpdate {
+		job := buildRegenJob("1.1.1.1", []int{30000})
+		job.params.ClusterType = consts.TendisTypePredixyTendisplusInstance
+		job.params.Role = consts.MetaRoleRedisMaster
+		job.params.SyncMasters = map[string]string{"30000": "2.2.2.2:30000"}
+		return job
+	}
+
+	expect := newJob().replExpectation(30000)
+
+	t.Run("normal_sets_masterauth_cleanall_and_slaveof", func(t *testing.T) {
+		fake := newFakeRedis(t, "secretpwd")
+		fake.info = "role:master\r\nconnected_slaves:0\r\n"
+		fake.setConfig("requirepass", "secretpwd")
+		fake.setConfig("masterauth", "")
+		cli, err := myredis.NewRedisClient(fake.addr(), "secretpwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := newJob()
+		if err := job.attachTendisplusSyncMasterIfNeeded(cli, 30000, expect); err != nil {
+			t.Fatalf("attachTendisplusSyncMasterIfNeeded() unexpected err: %v", err)
+		}
+		if !fake.got("CONFIG SET masterauth secretpwd") {
+			t.Fatalf("expected CONFIG SET masterauth, got cmds: %v", fake.commands)
+		}
+		if !fake.got("CONFIG REWRITE") {
+			t.Fatalf("expected CONFIG REWRITE, got cmds: %v", fake.commands)
+		}
+		if !fake.got(consts.TendisPlusFlushAllRename) {
+			t.Fatalf("expected %s, got cmds: %v", consts.TendisPlusFlushAllRename, fake.commands)
+		}
+		if !fake.got("SLAVEOF 2.2.2.2 30000") {
+			t.Fatalf("expected SLAVEOF 2.2.2.2 30000, got cmds: %v", fake.commands)
+		}
+	})
+
+	t.Run("refuses_when_connected_slaves_nonzero", func(t *testing.T) {
+		fake := newFakeRedis(t, "secretpwd")
+		fake.info = "role:master\r\nconnected_slaves:1\r\n"
+		cli, err := myredis.NewRedisClient(fake.addr(), "secretpwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := newJob()
+		err = job.attachTendisplusSyncMasterIfNeeded(cli, 30000, expect)
+		if err == nil || !strings.Contains(err.Error(), "connected replicas") {
+			t.Fatalf("err = %v, want connected replicas refusal", err)
+		}
+		if fake.got(consts.TendisPlusFlushAllRename) || fake.got("SLAVEOF") {
+			t.Fatalf("must not flush or slaveof when safety check fails: %v", fake.commands)
+		}
+	})
+
+	t.Run("idempotent_when_already_slave_of_expected_master", func(t *testing.T) {
+		fake := newFakeRedis(t, "secretpwd")
+		fake.info = "role:slave\r\nmaster_host:2.2.2.2\r\nmaster_port:30000\r\nmaster_link_status:up\r\n"
+		cli, err := myredis.NewRedisClient(fake.addr(), "secretpwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := newJob()
+		if err := job.attachTendisplusSyncMasterIfNeeded(cli, 30000, expect); err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if fake.got(consts.TendisPlusFlushAllRename) || fake.got("SLAVEOF") {
+			t.Fatalf("must skip cleanall/slaveof when already attached to expected master: %v", fake.commands)
+		}
+	})
+
+	t.Run("refuses_when_already_slave_of_different_master", func(t *testing.T) {
+		fake := newFakeRedis(t, "secretpwd")
+		fake.info = "role:slave\r\nmaster_host:3.3.3.3\r\nmaster_port:30000\r\nmaster_link_status:up\r\n"
+		cli, err := myredis.NewRedisClient(fake.addr(), "secretpwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := newJob()
+		err = job.attachTendisplusSyncMasterIfNeeded(cli, 30000, expect)
+		if err == nil || !strings.Contains(err.Error(), "refuse to re-attach") {
+			t.Fatalf("err = %v, want wrong-master refusal", err)
+		}
+	})
+
+	t.Run("retries_cleanall_and_slaveof_on_store_not_empty", func(t *testing.T) {
+		var slaveofAttempts int32
+		fake := newFakeRedis(t, "secretpwd")
+		fake.info = "role:master\r\nconnected_slaves:0\r\n"
+		fake.setConfig("requirepass", "secretpwd")
+		fake.setConfig("masterauth", "secretpwd")
+		fake.onCmd = func(args []string) (string, bool) {
+			if strings.EqualFold(args[0], "SLAVEOF") {
+				if atomic.AddInt32(&slaveofAttempts, 1) == 1 {
+					return "-ERR store not empty\r\n", true
+				}
+				return "+OK\r\n", true
+			}
+			return "", false
+		}
+		cli, err := myredis.NewRedisClient(fake.addr(), "secretpwd", 0, consts.TendisTypePredixyTendisplusInstance, 2*time.Second)
+		if err != nil {
+			t.Fatalf("connect fake redis: %v", err)
+		}
+		t.Cleanup(func() { cli.Close() })
+
+		job := newJob()
+		if err := job.attachTendisplusSyncMasterIfNeeded(cli, 30000, expect); err != nil {
+			t.Fatalf("unexpected err after retry: %v", err)
+		}
+		if got := atomic.LoadInt32(&slaveofAttempts); got != 2 {
+			t.Fatalf("SLAVEOF attempts = %d, want 2", got)
+		}
+	})
 }

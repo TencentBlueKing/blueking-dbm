@@ -29,7 +29,7 @@ type RedisVersionUpdateParams struct {
 	IP          string `json:"ip" validate:"required"`
 	Ports       []int  `json:"ports" validate:"required"`
 	Role        string `json:"role" validate:"required"` // redis_master or redis_slave
-	ClusterType string `json:"cluster_type"`
+	ClusterType string `json:"cluster_type" validate:"required"`
 	// FlushAfterUpgrade 为 true 时, 在 startRedis (新版本) 启动完成、AOF/RDB load 完毕后,
 	// 立刻向实例发送 flushall (cleanall / flushalldisk) 清空数据集. 用于 old_master 升级:
 	// 升级后会作为 new_slave 重做全量同步, 旧数据冗余.
@@ -152,7 +152,7 @@ func (job *RedisVersionUpdate) Init(m *jobruntime.JobGenericRuntime) error {
 		job.runtime.Logger.Error("%s", err)
 		return err
 	}
-	if job.params.ClusterType != "" && !knownRedisStorageClusterType(job.params.ClusterType) {
+	if !knownRedisStorageClusterType(job.params.ClusterType) {
 		err = fmt.Errorf("unknown cluster_type(%s)", job.params.ClusterType)
 		job.runtime.Logger.Error("%s", err)
 		return err
@@ -337,8 +337,9 @@ func (job *RedisVersionUpdate) precheckSyncMasters() error {
 		if host == "" {
 			continue
 		}
-		if consts.IsClusterDbType(job.params.ClusterType) {
-			// cluster 架构的主从关系在 nodes.conf/rocksdb 里, 这里只当拉起后的校验期望用
+		if !redisconf.ReplicationStoredInConf(job.params.ClusterType) {
+			// cluster 架构(nodes.conf/catalog) 与 standalone TendisPlus(catalog RocksDB)
+			// 的主从关系都不存在 redis.conf 里, 不要求为写 replicaof 而下发 target version conf.
 			continue
 		}
 		item, ok := job.params.PortConfConfigs[strconv.Itoa(port)]
@@ -430,6 +431,15 @@ func (job *RedisVersionUpdate) precheckReplExpectation(ports []int) error {
 // 有停机前快照时以运行态为准; 没抓到快照(实例已被上游 switch act 关掉)时,
 // 退化成按元数据角色判断 —— master 的配置文件里不该有生效的 replicaof.
 func (job *RedisVersionUpdate) checkConfReplExpectation(port int, confData string) error {
+	if !redisconf.ReplicationStoredInConf(job.params.ClusterType) {
+		// TendisPlus(standalone/cluster) 不接受配置文件里的 slaveof/replicaof, 否则会 ERR_PARSEOPT 启动失败.
+		// 如果该端口要重建配置, 新配置由 redisconf.checkReplication 校验; 没下发新配置时必须校验磁盘旧配置无残留.
+		if item, ok := job.params.PortConfConfigs[strconv.Itoa(port)]; ok && len(item.ConfConfigs) > 0 {
+			job.runtime.Logger.Info("port(%d) skip old conf replication precheck,conf will be regenerated", port)
+			return nil
+		}
+		return redisconf.CheckTendisplusNoReplDirective(confData, job.params.ClusterType)
+	}
 	if host, _, _ := job.params.syncMasterAddr(port); host != "" {
 		// 这份配置马上会被整份重建, 里面的主从关系由 redisconf.StepReplicaOf 写定,
 		// 磁盘上的旧内容不影响结果; 渲染结果由重建时的 replication 不变量校验
@@ -439,10 +449,6 @@ func (job *RedisVersionUpdate) checkConfReplExpectation(port int, confData strin
 	snap := job.replSnapshots[port]
 	if snap.Captured() {
 		return snap.CheckConfMatchesExpectation(confData, job.params.ClusterType)
-	}
-	if consts.IsClusterDbType(job.params.ClusterType) {
-		// cluster 实例的配置文件里本来就没有 replicaof, 没什么可比的
-		return nil
 	}
 	if job.params.Role != consts.MetaRoleRedisMaster {
 		job.runtime.Logger.Warn(
@@ -912,7 +918,7 @@ func (job *RedisVersionUpdate) updateFileLink() (err error) {
 // checkAndBackupRedis 如果有必要先备份reids
 func (job *RedisVersionUpdate) checkAndBackupRedis(port int) (err error) {
 	addr := fmt.Sprintf("%s:%d", job.params.IP, port)
-	return backupCacheMasterBeforeStop(job.params.Role, addr, job.AddrMapCli[addr], job.runtime.Logger)
+	return backupCacheMasterBeforeStop(job.params.Role, job.params.ClusterType, addr, job.AddrMapCli[addr], job.runtime.Logger)
 }
 
 // flushDataAfterStart 在 startRedis 之后, 用于 old_master 升级:
@@ -1038,8 +1044,14 @@ func (job *RedisVersionUpdate) checkFlushAfterUpgradeResult(cli *myredis.RedisCl
 }
 
 // waitForLoadingFinish 轮询 INFO persistence 直到 loading=0; 期间容忍 LOADING 错误.
-// 用于 startRedis (升级到新版本) 后, 实例仍在加载老 AOF/RDB 时, 等待加载完成再发命令.
+// 用于 startRedis (升级到新版本) 后, cache 实例仍在加载老 AOF/RDB 时, 等待加载完成再发命令.
+// 非 cache 引擎(TendisSSD / TendisPlus)没有内存 load 阶段, 直接按 cluster_type 跳过, 不再靠字段缺失猜测.
 func (job *RedisVersionUpdate) waitForLoadingFinish(cli *myredis.RedisClient, timeout time.Duration) error {
+	if !consts.IsRedisInstanceDbType(job.params.ClusterType) {
+		job.runtime.Logger.Info("wait for loading: addr=%s cluster_type(%s) is not cache,skip",
+			cli.Addr, job.params.ClusterType)
+		return nil
+	}
 	deadline := time.Now().Add(timeout)
 	const sleepInterval = 2 * time.Second
 	logged := false
@@ -1056,9 +1068,11 @@ func (job *RedisVersionUpdate) waitForLoadingFinish(cli *myredis.RedisClient, ti
 			}
 			return nil
 		} else if info["loading"] == "" {
-			// loading 字段缺失视为非 cache redis (TendisSSD 没有 in-memory load 阶段), 直接通过.
-			job.runtime.Logger.Info("wait for loading: addr=%s loading field absent, assuming non-cache redis", cli.Addr)
-			return nil
+			if !logged {
+				job.runtime.Logger.Warn("wait for loading: addr=%s cache instance missing loading field in info persistence",
+					cli.Addr)
+				logged = true
+			}
 		} else {
 			// 仅在第一次发现仍在 loading 时打日志, 避免轮询期间刷屏.
 			if !logged {
@@ -1098,15 +1112,144 @@ func (job *RedisVersionUpdate) stopRedis(port int) (err error) {
 	return stopRedisViaScript(job.params.IP, port, job.runtime.Logger)
 }
 
+// tendisplusAttachRetryPause TendisPlus standalone SLAVEOF 命中 "store not empty" 后的重试间隔
+var tendisplusAttachRetryPause = 1 * time.Second
+
+func getConfigValIgnoreCase(m map[string]string, key string) string {
+	if v, ok := m[key]; ok {
+		return v
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v
+		}
+	}
+	return ""
+}
+
+// attachTendisplusSyncMasterIfNeeded 为 PredixyTendisplusInstance 旧主升级后挂载为新主从库.
+//
+// standalone TendisPlus 不从 redis.conf 读取 slaveof/replicaof, 而是由运行时命令
+// SLAVEOF 写入 catalog RocksDB 持久化; 且 SLAVEOF 要求全部 RocksDB store 为空,
+// 因此必须先通过 safety gate, 确保 masterauth 已就位, 再 cleanall + SLAVEOF.
+func (job *RedisVersionUpdate) attachTendisplusSyncMasterIfNeeded(
+	cli *myredis.RedisClient, port int, expect replSnapshot,
+) error {
+	if job.params.ClusterType != consts.TendisTypePredixyTendisplusInstance {
+		return nil
+	}
+	host, portStr, err := job.params.syncMasterAddr(port)
+	if err != nil {
+		return err
+	}
+	if host == "" {
+		return nil
+	}
+	return job.attachTendisplusSyncMaster(cli, host, portStr, expect)
+}
+
+func (job *RedisVersionUpdate) attachTendisplusSyncMaster(
+	cli *myredis.RedisClient, host, portStr string, expect replSnapshot,
+) error {
+	repls, err := infoReplicationRetry(func() (map[string]string, error) {
+		return cli.Info("replication")
+	}, infoReplicationAttempts, time.Second)
+	if err != nil {
+		return fmt.Errorf("tendisplus attach sync master: addr=%s info replication failed,err:%v", cli.Addr, err)
+	}
+	role := repls["role"]
+	if role == consts.RedisSlaveRole {
+		got := redisconf.NewReplState(cli.Addr, repls).MasterAddr()
+		if got == expect.MasterAddr() {
+			job.runtime.Logger.Info(
+				"tendisplus standalone(%s) already slave of %s,skip cleanall and slaveof",
+				cli.Addr, got)
+			return nil
+		}
+		return fmt.Errorf(
+			"tendisplus standalone(%s) is already slave of %s, want %s, refuse to re-attach",
+			cli.Addr, got, expect.MasterAddr())
+	}
+	if role != consts.RedisMasterRole {
+		return fmt.Errorf(
+			"tendisplus standalone(%s) unexpected role=%s before attach sync master",
+			cli.Addr, role)
+	}
+
+	if err := job.validateFlushAfterUpgradeSafety(cli); err != nil {
+		return err
+	}
+
+	reqMap, err := cli.ConfigGet("requirepass")
+	if err != nil {
+		return fmt.Errorf("tendisplus attach sync master: addr=%s config get requirepass failed,err:%v", cli.Addr, err)
+	}
+	requirepass := getConfigValIgnoreCase(reqMap, "requirepass")
+	if requirepass != "" {
+		authMap, err := cli.ConfigGet("masterauth")
+		if err != nil {
+			return fmt.Errorf("tendisplus attach sync master: addr=%s config get masterauth failed,err:%v", cli.Addr, err)
+		}
+		if getConfigValIgnoreCase(authMap, "masterauth") != requirepass {
+			if _, err := cli.ConfigSet("masterauth", requirepass); err != nil {
+				return fmt.Errorf("tendisplus attach sync master: addr=%s config set masterauth failed,err:%v", cli.Addr, err)
+			}
+			if _, err := cli.ConfigRewrite(); err != nil {
+				return fmt.Errorf("tendisplus attach sync master: addr=%s config rewrite after masterauth failed,err:%v",
+					cli.Addr, err)
+			}
+			job.runtime.Logger.Info("tendisplus standalone(%s) set and persisted masterauth before slaveof", cli.Addr)
+		}
+	}
+
+	const maxAttempts = 3
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		job.runtime.Logger.Info("tendisplus standalone(%s) attempt %d/%d: %s then SLAVEOF %s %s",
+			cli.Addr, attempt, maxAttempts, consts.TendisPlusFlushAllRename, host, portStr)
+		res, err := cli.DoCommand([]string{consts.TendisPlusFlushAllRename}, 0)
+		if err != nil {
+			return fmt.Errorf("tendisplus attach sync master: addr=%s %s failed,err:%v",
+				cli.Addr, consts.TendisPlusFlushAllRename, err)
+		}
+		if resStr, ok := res.(string); !ok || !strings.Contains(strings.ToUpper(resStr), "OK") {
+			return fmt.Errorf("tendisplus attach sync master: addr=%s %s result=%+v not OK",
+				cli.Addr, consts.TendisPlusFlushAllRename, res)
+		}
+
+		_, err = cli.SlaveOf(host, portStr)
+		if err == nil {
+			job.runtime.Logger.Info("tendisplus standalone(%s) SLAVEOF %s %s succeeded", cli.Addr, host, portStr)
+			return nil
+		}
+		if strings.Contains(strings.ToLower(err.Error()), "store not empty") && attempt < maxAttempts {
+			job.runtime.Logger.Warn("tendisplus standalone(%s) SLAVEOF hit store not empty (attempt %d/%d),retry after %s",
+				cli.Addr, attempt, maxAttempts, tendisplusAttachRetryPause)
+			time.Sleep(tendisplusAttachRetryPause)
+			continue
+		}
+		return fmt.Errorf("tendisplus attach sync master: addr=%s SLAVEOF %s %s failed,err:%v",
+			cli.Addr, host, portStr, err)
+	}
+	return nil
+}
+
 func (job *RedisVersionUpdate) startRedis(port int) (err error) {
-	cli, err := startRedisAndWaitRepl(job.params.IP, port, job.replExpectation(port),
-		job.params.Role, syncWaitTimeoutOrDefault(job.params.SyncWaitTimeoutSeconds), job.runtime.Logger)
+	cli, err := startRedisAndConnect(job.params.IP, port, job.runtime.Logger)
 	if cli != nil {
 		if job.AddrMapCli == nil {
 			job.AddrMapCli = make(map[string]*myredis.RedisClient)
 		}
 		job.AddrMapCli[fmt.Sprintf("%s:%d", job.params.IP, port)] = cli
 	}
+	if err != nil {
+		return err
+	}
+	expect := job.replExpectation(port)
+	if err = job.attachTendisplusSyncMasterIfNeeded(cli, port, expect); err != nil {
+		return err
+	}
+	err = settleReplication(cli, job.params.ClusterType, expect, job.params.Role,
+		syncWaitTimeoutOrDefault(job.params.SyncWaitTimeoutSeconds), job.runtime.Logger)
 	return wrapSyncWaitErr(err)
 }
 
@@ -1175,7 +1318,10 @@ func (job *RedisVersionUpdate) ensureInstanceSettled(port int) error {
 	}
 	cli := job.AddrMapCli[addr]
 	expect := job.replExpectation(port)
-	if err := settleReplication(cli, expect, job.params.Role,
+	if err := job.attachTendisplusSyncMasterIfNeeded(cli, port, expect); err != nil {
+		return err
+	}
+	if err := settleReplication(cli, job.params.ClusterType, expect, job.params.Role,
 		syncWaitTimeoutOrDefault(job.params.SyncWaitTimeoutSeconds), job.runtime.Logger); err != nil {
 		return wrapSyncWaitErr(err)
 	}

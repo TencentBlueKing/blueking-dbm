@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"dbm-services/redis/db-tools/dbactuator/pkg/consts"
 	"dbm-services/redis/db-tools/dbactuator/pkg/util"
 )
 
@@ -147,9 +146,10 @@ func (req Request) checkMasterAuth(_ string, oldDirs, newDirs Directives) error 
 }
 
 // checkReplicaHasMasterAuth 声明了从库身份就必须带着能用的凭据: 缺了主从同步会卡在 AUTH 上,
-// 而进程是好的, 只能等同步超时才暴露. cluster 的凭据不在配置文件里, 不参与.
+// 而进程是好的, 只能等同步超时才暴露. cluster 的凭据由切换流程管理, 不参与;
+// standalone TendisPlus (PredixyTendisplusInstance) 的 masterauth 仍在 conf 里, 按 Expect.IsSlave() 校验.
 func (req Request) checkReplicaHasMasterAuth(confData string, _, newDirs Directives) error {
-	if consts.IsClusterDbType(req.ClusterType) {
+	if !needsReplicaMasterAuth(req, confData) {
 		return nil
 	}
 	newPass := Unquote(newDirs.LastValue("requirepass"))
@@ -160,7 +160,8 @@ func (req Request) checkReplicaHasMasterAuth(confData string, _, newDirs Directi
 		return fmt.Errorf("port(%d) regenerated conf declares replication of %q but has no masterauth",
 			req.Port, replTarget)
 	}
-	return nil
+	return fmt.Errorf("port(%d) regenerated conf expects replica role(%s) but has no masterauth",
+		req.Port, req.Expect.MasterAddr())
 }
 
 // checkDir 数据目录不允许被改写; /data1 -> /data 这类软链下的两种写法算同一目录
@@ -230,6 +231,12 @@ func (req Request) checkBind(_ string, oldDirs, newDirs Directives) error {
 //     上游指定了新主库时, 期望换成新拓扑, 校验的是我们自己刚渲染进去的那条 replicaof
 //  2. 两者都没有时退化为新旧文件比对, 至少保证主从关系没被目标版本配置弄丢
 func (req Request) checkReplication(confData string, _, _ Directives) error {
+	if err := CheckTendisplusNoReplDirective(confData, req.ClusterType); err != nil {
+		return fmt.Errorf("port(%d) regenerated conf %v", req.Port, err)
+	}
+	if !ReplicationStoredInConf(req.ClusterType) {
+		return nil
+	}
 	newName, newValue := EffectiveReplicationOf(confData)
 	if req.Expect.Captured() {
 		if err := req.Expect.CheckConfMatchesExpectation(confData, req.ClusterType); err != nil {
