@@ -346,7 +346,7 @@ func filterBySupportedDbTypesForScan(
 		for name := range skippedClusters {
 			clusterNames = append(clusterNames, name)
 		}
-		logger.Info(
+		logger.Debug(
 			"filtered unsupported db types for scan, bizId: %d, total: %d, kept: %d, "+
 				"skipped: %d, supportedDbTypes: [%s], skippedDbTypes: [%s], skippedClusters: [%s]",
 			bizID, len(bizMeta.MetaInsts), len(keptMeta), skippedCount,
