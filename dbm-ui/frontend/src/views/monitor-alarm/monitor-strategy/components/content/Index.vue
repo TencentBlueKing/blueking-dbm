@@ -378,6 +378,7 @@
       :db-type="dbType"
       :existed-names="existedNames"
       :page-status="pageStatus"
+      :sibling-policies="siblingPolicies"
       @success="handleUpdatePolicySuccess" />
     <BatchEditNoticeGroupDialog
       v-model="batchEditNoticeGroupDialogShow"
@@ -468,6 +469,7 @@
 
   const isShowEditStrrategySideSilder = ref(false);
   const currentChoosedRow = ref({} as MonitorPolicyModel);
+  const siblingPolicies = shallowRef<MonitorPolicyModel[]>([]);
   const alarmGroupList = ref<SelectItem<number>[]>([]);
   const pageStatus = ref<ComponentProps<typeof EditStrategy>['pageStatus']>('edit');
   const clusterList = ref<SelectItem<string>[]>([]);
@@ -1015,6 +1017,7 @@
       if (row.isInnerFake) {
         runUpdatePolicy(row.id, {
           agg_info: row.agg_info,
+          config_mode: row.config_mode,
           custom_conditions: row.custom_conditions,
           detects_config: row.detects_config,
           get_data_time: appParentInfoMap.value[row.id].update_at,
@@ -1024,6 +1027,7 @@
           notify_groups: row.notify_groups,
           notify_rules: row.notify_rules,
           policy_tag: 'custom' as const,
+          tag_conditions: row.tag_conditions,
           targets: row.targets,
           test_rules: row.test_rules,
         });
@@ -1032,6 +1036,7 @@
         runClonePolicy({
           agg_info: row.agg_info,
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          config_mode: row.config_mode,
           custom_conditions: row.custom_conditions,
           detects_config: row.detects_config,
           get_data_time: row.update_at,
@@ -1043,6 +1048,7 @@
           notify_rules: row.notify_rules,
           parent_id: row.id,
           policy_tag: 'custom' as const,
+          tag_conditions: row.tag_conditions,
           targets: [
             {
               level: MonitorTargetLevel.BIZ,
@@ -1079,11 +1085,26 @@
     }
   };
 
+  const getSiblingPolicies = (row: MonitorPolicyModel, type: UnwrapRef<typeof pageStatus>) => {
+    const parentRow = row.isChild
+      ? tableOriginalData.value?.results.find((item) => item.child.some((child) => child.id === row.id))
+      : type === 'new'
+        ? row
+        : undefined;
+    if (!parentRow) {
+      return [];
+    }
+    // 编辑子策略时排除自身；克隆子策略时原策略仍是冲突校验对象
+    const excludeId = type === 'clone' ? undefined : row.id;
+    return parentRow.child.filter((child) => child.id !== excludeId);
+  };
+
   const handleOpenSliderCallback = (row: MonitorPolicyModel, type: UnwrapRef<typeof pageStatus>) => {
     existedNames.value = tableOriginalData.value!.results.flatMap((item) =>
       [item.name].concat(item.child.map((childItem) => childItem.name)),
     );
     pageStatus.value = type;
+    siblingPolicies.value = getSiblingPolicies(row, type);
     currentChoosedRow.value = row;
     isShowEditStrrategySideSilder.value = true;
   };
@@ -1173,20 +1194,20 @@
         }
       }
 
-      .child-row {
-        .t-table__cell-check {
-          &::before {
-            position: absolute;
-            top: 50%;
-            left: 0;
-            z-index: -1;
-            width: 11px;
-            border-top: 1px dashed #dcdee5;
-            content: '';
-            transform: translateY(-50%);
-          }
-        }
-      }
+      // .child-row {
+      //   .t-table__cell-check {
+      //     &::before {
+      //       position: absolute;
+      //       top: 50%;
+      //       left: 0;
+      //       z-index: -1;
+      //       width: 11px;
+      //       border-top: 1px dashed #dcdee5;
+      //       content: '';
+      //       transform: translateY(-50%);
+      //     }
+      //   }
+      // }
 
       .row-expand-content-box {
         text-align: center;
