@@ -27,6 +27,7 @@ package sink
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -53,7 +54,7 @@ type Message struct {
 }
 
 type mysql struct {
-	dbs               []*hamysql.GormDB
+	db                *hamysql.GormDB
 	writer            chunkWriter
 	batchChunkSize    int
 	chunkMaxBytes     int
@@ -71,7 +72,7 @@ type mysql struct {
 	recordStats func(topic string, stats WriteStats)
 }
 
-// openMySQLDB opens one endpoint pool. Tests replace it to simulate a later endpoint failing.
+// openMySQLDB opens the sink connection pool. Tests replace it to capture the dialed address.
 var openMySQLDB = hamysql.NewGormDB
 
 func newMySql(cfg config.SinkConfig) (*mysql, error) {
@@ -91,7 +92,7 @@ func newMySql(cfg config.SinkConfig) (*mysql, error) {
 		logger.Info("mysql sink omit data, db_types: %s", formatOmitDataTypes(omitData))
 	}
 
-	epoints, err := hanet.NewEndpoints(cfg.Endpoints)
+	epoint, err := parseSinkEndpoint(cfg.Endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -111,23 +112,54 @@ func newMySql(cfg config.SinkConfig) (*mysql, error) {
 
 	sessionVars := binlogSessionVariables(mode)
 	if mode != binlogModeServer {
-		for _, epoint := range epoints {
-			if err := preflightEndpoint(cfg, epoint, gormLogger, timeout, mode, sessionVars); err != nil {
-				msql.Close()
-				return nil, err
-			}
-		}
-	}
-
-	for _, epoint := range epoints {
-		db, err := openMySQLDB(buildMySQLOptions(cfg, epoint, gormLogger, timeout, sessionVars)...)
-		if err != nil {
+		if err := preflightEndpoint(cfg, epoint, gormLogger, timeout, mode, sessionVars); err != nil {
 			msql.Close()
 			return nil, err
 		}
-		msql.dbs = append(msql.dbs, db)
 	}
+
+	db, err := openMySQLDB(buildMySQLOptions(cfg, epoint, gormLogger, timeout, sessionVars)...)
+	if err != nil {
+		msql.Close()
+		return nil, err
+	}
+	msql.db = db
 	return msql, nil
+}
+
+// parseSinkEndpoint keeps the first address that parses. Blank segments are
+// ignored. A later or earlier unusable segment is counted, not connected.
+// It returns InvalidUrl when no segment parses. The error text does not include
+// the raw config.
+func parseSinkEndpoint(raw string) (*hanet.Endpoint, error) {
+	var selected *hanet.Endpoint
+	ignored := 0
+	for _, part := range strings.Split(raw, constant.Delimiter) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		ep, err := hanet.NewEndpoint(part)
+		if err != nil {
+			ignored++
+			continue
+		}
+		if selected == nil {
+			selected = ep
+			continue
+		}
+		ignored++
+	}
+	if selected == nil {
+		return nil, gerrors.New(gerrors.InvalidUrl, "sink endpoint has no usable address")
+	}
+	if ignored > 0 {
+		logger.Warn(
+			"mysql sink keeps the first valid endpoint, ip: %s, port: %d, ignored: %d",
+			selected.Host, selected.Port, ignored,
+		)
+	}
+	return selected, nil
 }
 
 func newMySQLGormLogger() logger.Logger {
@@ -141,13 +173,8 @@ func newMySQLGormLogger() logger.Logger {
 	})
 }
 
-func buildMySQLOptions(
-	cfg config.SinkConfig,
-	epoint *hanet.Endpoint,
-	gormLogger logger.Logger,
-	timeout time.Duration,
-	sessionVars map[string]string,
-) []hamysql.Option {
+func buildMySQLOptions(cfg config.SinkConfig, epoint *hanet.Endpoint, gormLogger logger.Logger,
+	timeout time.Duration, sessionVars map[string]string) []hamysql.Option {
 	maxIdleConns := resolvePositiveInt(cfg.MaxIdleConns, defaultMaxIdleConns)
 	connMaxLifetime := resolvePositiveDuration(cfg.ConnMaxLifetime, defaultConnMaxLifetime)
 	opts := []hamysql.Option{
@@ -250,52 +277,40 @@ func (s *mysql) saveOne(msg *Message) (error, WriteStats) {
 			msg.Topic, data.DbIp, data.DbPort, data.HarvestType), stats
 	}
 
-	s.writeSaveEndpoints(msg, data, &stats)
+	s.writeSaveEndpoint(msg, data, &stats)
 	s.countSaveVolume(msg)
 	return nil, stats
 }
 
-func (s *mysql) writeSaveEndpoints(msg *Message, data *hamodel.DbhaDataStatus, stats *WriteStats) {
+func (s *mysql) writeSaveEndpoint(msg *Message, data *hamodel.DbhaDataStatus, stats *WriteStats) {
 	dbType := string(data.DbTypeName)
-	var firstOK time.Time
-	okN, dataFails, otherFails := 0, 0, 0
-	for _, db := range s.dbs {
-		// A zero DeletedAt is written as 0000-00-00, which strict MySQL rejects. That failure skips
-		// the updated_at refresh, so the column stays unset and stores NULL.
-		err := db.DB().Session(&gorm.Session{FullSaveAssociations: true}).
-			Omit(hamodel.DbhaStatusFieldDeletedAt).
-			Clauses(clause.OnConflict{UpdateAll: true}).
-			Create(data).Error
-		if err != nil {
-			s.noteSaveEndpointError(msg.Topic, err, &dataFails, &otherFails)
-			continue
-		}
-		if okN == 0 {
-			firstOK = s.currentTime()
-		}
-		okN++
-	}
-	if okN > 0 {
-		stats.Written = 1
-		if ms, ok := DelayMillis(firstOK, data.ReportTimestamp); ok {
-			stats.Samples = append(stats.Samples, DelaySample{DbType: dbType, Ms: ms})
-		}
+	if s.db == nil {
+		stats.AddDrop(dbType, ReasonWriteError, 1)
 		return
 	}
-	reason := ReasonWriteError
-	if len(s.dbs) > 0 && otherFails == 0 && dataFails == len(s.dbs) {
-		reason = ReasonDataError
+	// A zero DeletedAt is written as 0000-00-00, which strict MySQL rejects. That failure skips
+	// the updated_at refresh, so the column stays unset and stores NULL.
+	err := s.db.DB().Session(&gorm.Session{FullSaveAssociations: true}).
+		Omit(hamodel.DbhaStatusFieldDeletedAt).
+		Clauses(clause.OnConflict{UpdateAll: true}).
+		Create(data).Error
+	if err != nil {
+		s.noteSaveError(msg.Topic, err)
+		reason := ReasonWriteError
+		if classifyMySQLError(err) == mysqlErrData {
+			reason = ReasonDataError
+		}
+		stats.AddDrop(dbType, reason, 1)
+		return
 	}
-	stats.AddDrop(dbType, reason, 1)
+	stats.Written = 1
+	if ms, ok := DelayMillis(s.currentTime(), data.ReportTimestamp); ok {
+		stats.Samples = append(stats.Samples, DelaySample{DbType: dbType, Ms: ms})
+	}
 }
 
-func (s *mysql) noteSaveEndpointError(topic string, err error, dataFails, otherFails *int) {
+func (s *mysql) noteSaveError(topic string, err error) {
 	logger.Warn("save the mysql metric failed, errmsg: %s", err)
-	if classifyMySQLError(err) == mysqlErrData {
-		*dataFails++
-	} else {
-		*otherFails++
-	}
 	if metricErr := apm.MySqlWriteErrorsTotal.IncWithLabels(map[string]string{
 		apm.MetricLabelMysql: topic,
 	}); metricErr != nil {
@@ -326,7 +341,7 @@ func (s *mysql) countSaveVolume(msg *Message) {
 
 func (s *mysql) Close() {
 	s.closed.Store(true)
-	for _, db := range s.dbs {
-		db.Close()
+	if s.db != nil {
+		s.db.Close()
 	}
 }

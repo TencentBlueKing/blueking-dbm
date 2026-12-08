@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"dbm-services/common/dbha-v2/internal/receiver/config"
 
@@ -77,6 +78,39 @@ func TestSinkConfigParsesBinlogMode(t *testing.T) {
 				t.Fatalf("binlogMode: got %q", cfg.Service.Sinks[0].BinlogMode)
 			}
 		})
+	}
+}
+
+func TestSinkConfigParsesEndpoint(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "receiver.yaml")
+	content := []byte("" +
+		"name: receiver\n" +
+		"service:\n" +
+		"  sink:\n" +
+		"    - name: mysql\n" +
+		"      enable: true\n" +
+		"      endpoint: 127.0.0.1:3306\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatalf("write config: %s", err)
+	}
+
+	v := viper.New()
+	v.SetConfigFile(path)
+	if err := v.ReadInConfig(); err != nil {
+		t.Fatalf("read config: %s", err)
+	}
+	var cfg config.Configuration
+	if err := v.Unmarshal(&cfg); err != nil {
+		t.Fatalf("unmarshal: %s", err)
+	}
+	if len(cfg.Service.Sinks) != 1 {
+		t.Fatalf("expected 1 sink, got %d", len(cfg.Service.Sinks))
+	}
+	if cfg.Service.Sinks[0].Endpoint != "127.0.0.1:3306" {
+		t.Fatalf("endpoint: got %q", cfg.Service.Sinks[0].Endpoint)
 	}
 }
 
@@ -141,5 +175,51 @@ func TestSinkConfigParsesOmitDataDbTypes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSinkConfigParsesTuningFields(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "receiver.yaml")
+	content := []byte("" +
+		"name: receiver\n" +
+		"service:\n" +
+		"  source:\n" +
+		"    - name: kafka\n" +
+		"      enable: true\n" +
+		"      maxMessageAge: -1s\n" +
+		"  sink:\n" +
+		"    - name: mysql\n" +
+		"      enable: true\n" +
+		"      omitDataDbTypes: []\n" +
+		"      interpolateParams: false\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatalf("write config: %s", err)
+	}
+
+	v := viper.New()
+	v.SetConfigFile(path)
+	if err := v.ReadInConfig(); err != nil {
+		t.Fatalf("read config: %s", err)
+	}
+	var cfg config.Configuration
+	if err := v.Unmarshal(&cfg); err != nil {
+		t.Fatalf("unmarshal: %s", err)
+	}
+	if len(cfg.Service.Sources) != 1 || len(cfg.Service.Sinks) != 1 {
+		t.Fatalf("sources: %d, sinks: %d", len(cfg.Service.Sources), len(cfg.Service.Sinks))
+	}
+	if cfg.Service.Sources[0].MaxMessageAge != -time.Second {
+		t.Fatalf("maxMessageAge: got %s", cfg.Service.Sources[0].MaxMessageAge)
+	}
+	omit := cfg.Service.Sinks[0].OmitDataDbTypes
+	if omit == nil || len(*omit) != 0 {
+		t.Fatalf("omitDataDbTypes: got %#v", omit)
+	}
+	interpolate := cfg.Service.Sinks[0].InterpolateParams
+	if interpolate == nil || *interpolate {
+		t.Fatalf("interpolateParams: got %#v", interpolate)
 	}
 }

@@ -69,8 +69,10 @@ type ApmConfig struct {
 }
 
 // SourceConfig define the information of data input stream.
-// Kafka-only fields (batchSize, batchMaxBytes, batchLinger, channelBufferSize,
-// maxProcessingTime) are ignored by the probe source.
+// name, enable, and endpoint are shared by Kafka and probe.
+// Kafka reads the net timeouts, user, password, mechanism, topics, maxMessageAge,
+// and the five batch fields (batchSize, batchMaxBytes, batchLinger, channelBufferSize,
+// maxProcessingTime). Probe reads bufferSize and the five gRPC fields.
 type SourceConfig struct {
 	Name                      string        `yaml:"name"                       mapstructure:"name"`
 	Enable                    bool          `yaml:"enable"                     mapstructure:"enable"`
@@ -97,6 +99,8 @@ type SourceConfig struct {
 }
 
 // SinkConfig Configuration related to data storage.
+// Endpoint is one MySQL address. A semicolon-separated list keeps the first
+// address that parses. The sink does not connect to the rest.
 // BinlogMode controls session binlog settings for t_dbha_status writes.
 // Empty or "statement" sets binlog_format=STATEMENT; "off" sets sql_log_bin=OFF;
 // "server" leaves the session unchanged.
@@ -105,7 +109,7 @@ type SourceConfig struct {
 type SinkConfig struct {
 	Name              string        `yaml:"name"              mapstructure:"name"`
 	Enable            bool          `yaml:"enable"            mapstructure:"enable"`
-	Endpoints         string        `yaml:"endpoint"          mapstructure:"endpoint"`
+	Endpoint          string        `yaml:"endpoint"          mapstructure:"endpoint"`
 	User              string        `yaml:"user"              mapstructure:"user"`
 	Password          string        `yaml:"password"          mapstructure:"password"`
 	SaveTimeout       time.Duration `yaml:"saveTimeout"       mapstructure:"saveTimeout"`
