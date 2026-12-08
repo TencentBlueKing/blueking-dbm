@@ -15,6 +15,7 @@
   <DbFormItem
     ref="formItem"
     class="monitor-targets-box mt-16 mb-16"
+    :class="{ 'object-mode': targetMode === MonitorPolicyModel.TargetMode.OBJECT }"
     property="targets"
     :rules="rules">
     <div class="monitor-targets-title mt-16">
@@ -23,9 +24,36 @@
     </div>
     <BkAlert
       class="mt-16"
-      theme="warning"
-      :title="t('子策略的监控目标优先级高于父策略，匹配到条件的对象将使用子策略的告警配置')" />
-    <div class="content-box">
+      theme="warning">
+      <template #title>
+        <div>{{ t('子策略的监控目标优先级高于父策略，匹配到条件的对象将使用子策略的告警配置') }}</div>
+        <div>{{ t('按对象条件优先于按集群标签；同一配置方式下按创建时间由新到旧生效') }}</div>
+      </template>
+    </BkAlert>
+    <div class="target-mode-box mt-16">
+      <div class="target-mode-title">{{ t('配置方式') }}<span class="required-mark">*</span></div>
+      <BkRadioGroup
+        v-model="targetMode"
+        type="card"
+        @change="handleModeChange">
+        <BkRadioButton :label="MonitorPolicyModel.TargetMode.OBJECT">
+          {{ t('按对象条件') }}
+        </BkRadioButton>
+        <BkRadioButton :label="MonitorPolicyModel.TargetMode.TAG">
+          {{ t('按集群标签') }}
+        </BkRadioButton>
+      </BkRadioGroup>
+    </div>
+    <TagConditionEditor
+      v-show="targetMode === MonitorPolicyModel.TargetMode.TAG"
+      ref="tagEditorRef"
+      :is-kafka="props.isKafka"
+      :tag-conditions="props.tagConditions"
+      :tag-status="props.tagStatus"
+      @change="handleChange" />
+    <div
+      v-show="targetMode === MonitorPolicyModel.TargetMode.OBJECT"
+      class="content-box">
       <div
         v-for="item in flowList"
         :key="item.id"
@@ -96,6 +124,10 @@
 
   import { MonitorTargetLevel } from '@common/const';
 
+  import TagConditionEditor from './TagConditionEditor.vue';
+
+  type MonitorTagCondition = MonitorPolicyModel['tag_conditions'][number];
+  type MonitorTagConditionStatus = NonNullable<MonitorPolicyModel['tag_condition_status']>;
   type TargetItem = MonitorPolicyModel['targets'][number];
   type CustomItem = MonitorPolicyModel['custom_conditions'][number];
 
@@ -117,20 +149,43 @@
 
   interface Props {
     clusterList: SelectItem<string>[];
+    configMode: MonitorPolicyModel['config_mode'];
     customs: CustomItem[];
+    isKafka?: boolean;
     isNew: boolean;
     isPromql: boolean;
+    tagConditions?: MonitorTagCondition[];
+    tagStatus?: MonitorTagConditionStatus;
     targets: TargetItem[];
   }
 
   type Emits = (e: 'change') => void;
 
+  interface MonitorTargetValue {
+    config_mode: MonitorPolicyModel['config_mode'];
+    custom_conditions: CustomItem[];
+    tag_conditions: MonitorTagCondition[];
+    targets: TargetItem[];
+  }
+
+  interface TagEditorExpose {
+    clearValidate: () => void;
+    getValue: () => Promise<MonitorTagCondition[]>;
+    markInvalidValues: (values: string[]) => void;
+    reset: () => void;
+  }
+
   interface Exposes {
-    getValue: () => any;
+    getValue: () => Promise<MonitorTargetValue>;
+    markInvalidValues: (values: string[]) => void;
     resetValue: () => void;
   }
 
-  const props = defineProps<Props>();
+  const props = withDefaults(defineProps<Props>(), {
+    isKafka: false,
+    tagConditions: () => [],
+    tagStatus: undefined,
+  });
   const emits = defineEmits<Emits>();
 
   const { t } = useI18n();
@@ -223,12 +278,22 @@
     return [...targetList, ...customList];
   };
 
+  const tagEditorRef = ref<TagEditorExpose>();
+
+  const flowList = ref<FlowListType>([]);
+  const targetMode = ref<MonitorPolicyModel['config_mode']>(props.configMode);
+  // 标签模式下后端会把命中的集群写回 targets，首次切到对象条件时需清掉这份编译结果
+  const shouldClearCompiledDomains = ref(props.configMode === MonitorPolicyModel.TargetMode.TAG);
+
   const rules = [
     {
       message: t('至少填写一个条件，子策略需通过条件匹配特定对象。'),
       required: true,
       trigger: 'change',
       validator: () => {
+        if (targetMode.value === MonitorPolicyModel.TargetMode.TAG) {
+          return true;
+        }
         return flowList.value.some((item) => {
           if (isFuzzyInput(item.method)) {
             return !!item.value;
@@ -241,8 +306,6 @@
   ];
 
   const formItemRef = useTemplateRef('formItem');
-
-  const flowList = ref<FlowListType>([]);
 
   // const displayFlowList = computed(() => flowList.value.filter((item) => item.isShow));
   // const isCustomExist = computed(() => props.customs.length > 0);
@@ -260,6 +323,33 @@
     },
   );
 
+  watch(
+    () => [props.configMode, props.tagConditions, props.tagStatus] as const,
+    () => {
+      targetMode.value = props.configMode;
+      shouldClearCompiledDomains.value = props.configMode === MonitorPolicyModel.TargetMode.TAG;
+      tagEditorRef.value?.reset();
+    },
+    { deep: true },
+  );
+
+  const handleModeChange = () => {
+    if (targetMode.value === MonitorPolicyModel.TargetMode.TAG) {
+      tagEditorRef.value?.clearValidate();
+    } else {
+      if (shouldClearCompiledDomains.value) {
+        const clusterDomainItem = flowList.value.find((item) => item.id === MonitorTargetLevel.CLUSTER);
+        if (clusterDomainItem) {
+          clusterDomainItem.value = '';
+          clusterDomainItem.valueList = [];
+        }
+        shouldClearCompiledDomains.value = false;
+      }
+      handleChange();
+    }
+    emits('change');
+  };
+
   const handleChange = () => {
     formItemRef.value!.validate();
     emits('change');
@@ -274,18 +364,8 @@
   //   }
   // };
 
-  const getFinalValue = () => {
-    const customs = flowList.value
-      .filter((item) => item.isCustom)
-      .map((row) => ({
-        condition: 'and',
-        dimension_name: /[\u4e00-\u9fa5]/.test(row.title) ? row.id : row.title,
-        key: row.id,
-        method: props.isPromql ? promqlDisplayOptionMap[row.method] : row.method,
-        value: isFuzzyInput(row.method) ? [row.value] : row.valueList,
-      }));
-
-    const defalutTarget = props.isNew
+  const getBaseTargets = (): TargetItem[] =>
+    props.isNew
       ? [
           {
             level: MonitorTargetLevel.BIZ,
@@ -299,6 +379,18 @@
       : props.targets.filter(
           (item) => ![MonitorTargetLevel.CLUSTER, MonitorTargetLevel.CUSTOM].includes(item.level as MonitorTargetLevel),
         );
+
+  const getObjectValue = (): MonitorTargetValue => {
+    const customs = flowList.value
+      .filter((item) => item.isCustom)
+      .map((row) => ({
+        condition: 'and',
+        dimension_name: /[\u4e00-\u9fa5]/.test(row.title) ? row.id : row.title,
+        key: row.id,
+        method: props.isPromql ? promqlDisplayOptionMap[row.method] : row.method,
+        value: isFuzzyInput(row.method) ? [row.value] : row.valueList,
+      }));
+
     const targetList = flowList.value
       .filter((item) => !item.isCustom)
       .map((row) => ({
@@ -309,30 +401,48 @@
           value: isFuzzyInput(row.method) ? [row.value] : row.valueList,
         },
       }));
-    const targets = [
-      ...defalutTarget,
-      ...targetList,
-      ...customs.map((customsItem) => ({
-        level: MonitorTargetLevel.CUSTOM,
-        rule: {
-          key: customsItem.key,
-          method: customsItem.method,
-          value: customsItem.value,
-        },
-      })),
-    ];
+
     return {
+      config_mode: MonitorPolicyModel.TargetMode.OBJECT,
       custom_conditions: customs,
-      targets,
+      tag_conditions: [],
+      targets: [
+        ...getBaseTargets(),
+        ...targetList,
+        ...customs.map((customsItem) => ({
+          level: MonitorTargetLevel.CUSTOM,
+          rule: {
+            key: customsItem.key,
+            method: customsItem.method,
+            value: customsItem.value,
+          },
+        })),
+      ],
+    };
+  };
+
+  const getTagValue = async (): Promise<MonitorTargetValue> => {
+    const tagConditions = await tagEditorRef.value!.getValue();
+    return {
+      config_mode: MonitorPolicyModel.TargetMode.TAG,
+      custom_conditions: [],
+      tag_conditions: tagConditions,
+      targets: getBaseTargets(),
     };
   };
 
   defineExpose<Exposes>({
     getValue() {
-      return getFinalValue();
+      return targetMode.value === MonitorPolicyModel.TargetMode.TAG ? getTagValue() : Promise.resolve(getObjectValue());
+    },
+    markInvalidValues: (values: string[]) => {
+      tagEditorRef.value?.markInvalidValues(values);
     },
     resetValue() {
+      targetMode.value = props.configMode;
+      shouldClearCompiledDomains.value = props.configMode === MonitorPolicyModel.TargetMode.TAG;
       flowList.value = initFlowList();
+      tagEditorRef.value?.reset();
     },
   });
 </script>
@@ -354,9 +464,11 @@
       }
     }
 
-    .bk-form-content {
-      .bk-form-error {
-        left: 200px;
+    &.object-mode {
+      .bk-form-content {
+        > .bk-form-error {
+          left: 200px;
+        }
       }
     }
 
@@ -368,6 +480,19 @@
 
       .sub-title {
         font-size: 12px;
+      }
+    }
+
+    .target-mode-box {
+      .target-mode-title {
+        margin-bottom: 8px;
+        font-weight: bolder;
+        color: #313238;
+
+        .required-mark {
+          margin-left: 4px;
+          color: #ea3636;
+        }
       }
     }
 

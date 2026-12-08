@@ -169,13 +169,21 @@ export const useStrategyQuickSearch = (isPlatform: boolean, dbType: DBTypes) => 
       }
 
       if (!isPlatform) {
-        if (
-          Object.prototype.hasOwnProperty.call(localSearchValue, 'target_keyword') &&
-          tableOriginalDataItem.targets.every((target) =>
-            target.rule.value.every((value) => !value.includes(localSearchValue.target_keyword)),
-          )
-        ) {
-          return false;
+        if (Object.prototype.hasOwnProperty.call(localSearchValue, 'target_keyword')) {
+          const keyword = localSearchValue.target_keyword;
+          const tagCondition = tableOriginalDataItem.tag_conditions?.[0];
+          const isMatched =
+            tableOriginalDataItem.targets.some((target) =>
+              target.rule.value.some((value) => value.includes(keyword)),
+            ) ||
+            (tableOriginalDataItem.target_summary ?? []).some((summary) => summary.includes(keyword)) ||
+            Boolean(
+              tagCondition &&
+              (tagCondition.key.includes(keyword) || tagCondition.values.some((value) => value.includes(keyword))),
+            );
+          if (!isMatched) {
+            return false;
+          }
         }
         if (Object.prototype.hasOwnProperty.call(localSearchValue, 'target_level')) {
           const targetLevels = localSearchValue.target_level.split(',') as TargetLevelFilter[];
