@@ -20,6 +20,7 @@
 - `devenv.rc`: 本地开发环境变量示例
 - `probe-sandbox-full.sh`: 本地 mock 全链路（gen-config → 采集 → 上报），见 [probe-sandbox-mock README](../tools/cmd/probe-sandbox-mock/README.md)
 - `migrate-mysql-smoke.sh`: 对两个环回 MySQL（默认 `127.0.0.1:13306` / `13307`）跑 `admin migrate` 全参数冒烟；需设置 `DBHA_TEST_MYSQL_PASSWORD`，目标实例上已有 `dbha_data` 时拒绝执行，只清理自己创建的库
+- `tune-linux-net-throughput.sh`: 调整本机 TCP 吞吐相关的内核参数，见下文同名章节
 
 ## compare_probe_config.py
 
@@ -586,6 +587,59 @@ source ./devenv.rc
 ```
 
 可根据你的本地环境修改其中的 etcd 地址、用户名和密码。
+
+## tune-linux-net-throughput.sh
+
+本脚本调整 Linux 内核里和 TCP 吞吐相关的 sysctl。它只改本机内核，不改 dbha 进程配置。
+
+`--dry-run` 只打印当前值和目标值，不需要 root。默认执行需要 root。脚本先改当前内核，再写入配置文件，并只加载该文件。`--apply-only` 需要 root，只改当前内核，不写文件。
+
+```bash
+./tune-linux-net-throughput.sh --dry-run
+sudo ./tune-linux-net-throughput.sh
+sudo ./tune-linux-net-throughput.sh --apply-only
+```
+
+默认写入 `/etc/sysctl.d/99-net-throughput.conf`。可用 `PERSIST_FILE` 换成同目录下的其他 `.conf`。路径必须是绝对路径，文件名只能包含字母、数字、点、下划线和连字符，并且不能包含 `..`。
+
+数值类环境变量只能是非负整数。单值参数写一段。`TCP_RMEM`、`TCP_WMEM`、`TCP_MEM` 写三段。`IP_LOCAL_PORT_RANGE` 写两段，起始端口不能小于 1024，默认是 `10000 65535`。
+
+| 变量 | 默认值 |
+| --- | --- |
+| `RMEM_MAX` | `16777216` |
+| `WMEM_MAX` | `16777216` |
+| `RMEM_DEFAULT` | `262144` |
+| `WMEM_DEFAULT` | `262144` |
+| `OPTMEM_MAX` | `20480` |
+| `TCP_RMEM` | `4096 262144 16777216` |
+| `TCP_WMEM` | `4096 262144 16777216` |
+| `TCP_MEM` | `945000 1415000 2120000` |
+| `NETDEV_MAX_BACKLOG` | `250000` |
+| `SOMAXCONN` | `65535` |
+| `TCP_MAX_SYN_BACKLOG` | `65535` |
+| `NETDEV_BUDGET` | `600` |
+| `NETDEV_BUDGET_USECS` | `8000` |
+| `IP_LOCAL_PORT_RANGE` | `10000 65535` |
+| `TCP_TW_REUSE` | `1` |
+| `TCP_FIN_TIMEOUT` | `15` |
+| `TCP_MAX_TW_BUCKETS` | `2000000` |
+| `TCP_SLOW_START_AFTER_IDLE` | `0` |
+| `TCP_MTU_PROBING` | `1` |
+| `GC_THRESH1` | `4096` |
+| `GC_THRESH2` | `8192` |
+| `GC_THRESH3` | `16384` |
+
+内核已经提供 `bbr` 时，脚本把 `net.core.default_qdisc` 设为 `fq`，并把 `net.ipv4.tcp_congestion_control` 设为 `bbr`。正式执行时如果还没有 `bbr`，脚本会尝试加载 `tcp_bbr`。加载失败则保持原来的拥塞控制。
+
+回滚使用第一次改写前留下的备份。目标文件已经存在且内容将要变化时，脚本把原文件复制为同名 `.bak`。这份 `.bak` 之后不会被覆盖。内容与将要写入的结果一致时，脚本不改文件，也不改 `.bak`。
+
+```bash
+sudo cp /etc/sysctl.d/99-net-throughput.conf.bak \
+  /etc/sysctl.d/99-net-throughput.conf
+sudo sysctl -p /etc/sysctl.d/99-net-throughput.conf
+```
+
+要重新记录基线，先手工删除对应的 `.bak`，再执行脚本。
 
 ## 推荐流程
 
