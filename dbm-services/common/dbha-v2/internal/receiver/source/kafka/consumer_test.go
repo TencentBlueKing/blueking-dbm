@@ -56,11 +56,8 @@ func newFakeConsumerGroup(
 	}
 }
 
-func (f *fakeConsumerGroup) Consume(
-	ctx context.Context,
-	topics []string,
-	handler sarama.ConsumerGroupHandler,
-) error {
+func (f *fakeConsumerGroup) Consume(ctx context.Context, topics []string,
+	handler sarama.ConsumerGroupHandler) error {
 	f.consumeCalls.Add(1)
 	if f.consumeFn == nil {
 		return nil

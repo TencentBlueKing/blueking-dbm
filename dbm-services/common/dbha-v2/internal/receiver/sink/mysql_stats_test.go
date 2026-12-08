@@ -74,7 +74,7 @@ func TestSaveBatchStatsMixedAndConserved(t *testing.T) {
 		}
 		return nil
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 10
 	fixed := time.Unix(1000, 0)
 	s.nowFn = func() time.Time { return fixed }
@@ -118,7 +118,7 @@ func rowsContainPort(rows []*hamodel.DbhaDataStatus, port int) bool {
 
 func TestSaveBatchFixedClockSample(t *testing.T) {
 	t.Parallel()
-	s := newTestMysql(t, 1, &fakeChunkWriter{})
+	s := newTestMysql(t, &fakeChunkWriter{})
 	s.nowFn = func() time.Time { return time.Unix(1000, 0) }
 	result, err := s.SaveBatch(context.Background(), []*Message{
 		sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 990),
@@ -141,7 +141,7 @@ func TestSaveBatchRetrySucceedsOnce(t *testing.T) {
 		}
 		return nil
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.writeRetryTimeout = time.Second
 	s.nowFn = func() time.Time { return time.Unix(1000, 0) }
 	result, err := s.SaveBatch(context.Background(), []*Message{
@@ -157,7 +157,7 @@ func TestSaveBatchRetrySucceedsOnce(t *testing.T) {
 
 func TestSaveBatchUnusableTimestampsStillWritten(t *testing.T) {
 	t.Parallel()
-	s := newTestMysql(t, 1, &fakeChunkWriter{})
+	s := newTestMysql(t, &fakeChunkWriter{})
 	s.nowFn = func() time.Time { return time.Unix(1000, 0) }
 	msgs := []*Message{
 		sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 0),
@@ -176,10 +176,10 @@ func TestSaveBatchUnusableTimestampsStillWritten(t *testing.T) {
 
 func TestSaveBatchEarlyReturnsDoNotCountFailed(t *testing.T) {
 	t.Parallel()
-	s := newTestMysql(t, 1, &fakeChunkWriter{})
+	s := newTestMysql(t, &fakeChunkWriter{})
 	msgs := []*Message{sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 1)}
 
-	closed := newTestMysql(t, 1, &fakeChunkWriter{})
+	closed := newTestMysql(t, &fakeChunkWriter{})
 	closed.closed.Store(true)
 	closedResult, err := closed.SaveBatch(context.Background(), msgs)
 	if err == nil || closedResult.Failed != 0 || closedResult.Stats.DropCount("", ReasonSinkClosed) != 1 {
@@ -202,7 +202,7 @@ func TestSaveBatchCtxDuringWriteIsCtxDoneNotFatal(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	result, err := s.SaveBatch(ctx, []*Message{
@@ -218,7 +218,7 @@ func TestSaveBatchCtxDuringWriteIsCtxDoneNotFatal(t *testing.T) {
 
 func TestSaveBatchReasons(t *testing.T) {
 	t.Parallel()
-	retry := newTestMysql(t, 1, &fakeChunkWriter{fn: func(
+	retry := newTestMysql(t, &fakeChunkWriter{fn: func(
 		ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus,
 	) error {
 		return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
@@ -231,7 +231,7 @@ func TestSaveBatchReasons(t *testing.T) {
 		t.Fatalf("retry: err=%v failed=%d stats=%+v", err, retryResult.Failed, retryResult.Stats)
 	}
 
-	fatal := newTestMysql(t, 1, &fakeChunkWriter{fn: func(
+	fatal := newTestMysql(t, &fakeChunkWriter{fn: func(
 		ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus,
 	) error {
 		return sql.ErrConnDone
@@ -251,7 +251,7 @@ func TestSaveBatchCanceledWhileCtxActiveIsFatal(t *testing.T) {
 		fmt.Errorf("driver: %w", context.Canceled),
 	}
 	for _, cause := range causes {
-		s := newTestMysql(t, 1, &fakeChunkWriter{fn: func(
+		s := newTestMysql(t, &fakeChunkWriter{fn: func(
 			ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus,
 		) error {
 			return cause
@@ -280,7 +280,7 @@ func TestSaveBatchFallbackCtxKeepsSuccessfulRow(t *testing.T) {
 		cancel()
 		return context.Canceled
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 10
 	s.nowFn = func() time.Time { return time.Unix(1000, 0) }
 	result, err := s.SaveBatch(ctx, []*Message{
@@ -301,7 +301,7 @@ func TestSaveBatchFallbackCtxKeepsSuccessfulRow(t *testing.T) {
 
 func TestSaveBatchDataErrorVersusRetryTimeout(t *testing.T) {
 	t.Parallel()
-	both := newTestMysql(t, 1, &fakeChunkWriter{fn: func(
+	both := newTestMysql(t, &fakeChunkWriter{fn: func(
 		ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus,
 	) error {
 		return &mysqldriver.MySQLError{Number: 1406, Message: "too long"}
@@ -311,24 +311,5 @@ func TestSaveBatchDataErrorVersusRetryTimeout(t *testing.T) {
 	})
 	if err != nil || bothResult.Stats.DropCount("mysql", ReasonDataError) != 1 {
 		t.Fatalf("data error: err=%v stats=%+v", err, bothResult.Stats)
-	}
-
-	mixed := newTestMysql(t, 2, nil)
-	badDB := mixed.dbs[0].DB()
-	mixed.writer = &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
-		if db == badDB {
-			return &mysqldriver.MySQLError{Number: 1406, Message: "too long"}
-		}
-		return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
-	}}
-	mixed.writeRetryTimeout = 150 * time.Millisecond
-	mixedResult, err := mixed.SaveBatch(context.Background(), []*Message{
-		sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 1),
-	})
-	if err != nil || mixedResult.Failed != 1 || mixedResult.Stats.DropCount("mysql", ReasonRetryTimeout) != 1 {
-		t.Fatalf("mixed: err=%v failed=%d stats=%+v", err, mixedResult.Failed, mixedResult.Stats)
-	}
-	if mixedResult.Stats.DropCount("mysql", ReasonDataError) != 0 {
-		t.Fatalf("partial data error must not win over retry timeout: %+v", mixedResult.Stats)
 	}
 }

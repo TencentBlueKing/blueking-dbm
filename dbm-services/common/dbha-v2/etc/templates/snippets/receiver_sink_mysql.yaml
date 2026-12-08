@@ -21,18 +21,18 @@
       # Set [] to store data for every type.
       # Only mysql is accepted. Any other value fails receiver startup.
       # While mysql is listed, the table has no raw MySQL snapshot for troubleshooting.
-      omitDataDbTypes: ["mysql"]
+      omitDataDbTypes: {{RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES}}
       # batch write defaults: batchChunkSize=200, chunkMaxBytes=1MB
-      batchChunkSize: 200
-      chunkMaxBytes: 1048576
+      batchChunkSize: {{RECEIVER_SINK_MYSQL_BATCH_CHUNK_SIZE}}
+      chunkMaxBytes: {{RECEIVER_SINK_MYSQL_CHUNK_MAX_BYTES}}
       # writeRetryTimeout starts after the first failed round. After it elapses,
       # no further backoff or round starts, but the round already running finishes.
       # saveTimeout is the read/write timeout of one SQL statement.
       # Kafka maxProcessingTime defaults to 1s; batch retry may run longer.
-      writeRetryTimeout: 30s
+      writeRetryTimeout: {{RECEIVER_SINK_MYSQL_WRITE_RETRY_TIMEOUT}}
       # interpolateParams defaults to true when omitted; set false to disable
-      interpolateParams: true
+      interpolateParams: {{RECEIVER_SINK_MYSQL_INTERPOLATE_PARAMS}}
       # maxOpenConns=0 keeps unlimited (probe path must not be starved)
-      maxOpenConns: 0
-      maxIdleConns: 16
-      connMaxLifetime: 5m
+      maxOpenConns: {{RECEIVER_SINK_MYSQL_MAX_OPEN_CONNS}}
+      maxIdleConns: {{RECEIVER_SINK_MYSQL_MAX_IDLE_CONNS}}
+      connMaxLifetime: {{RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME}}
