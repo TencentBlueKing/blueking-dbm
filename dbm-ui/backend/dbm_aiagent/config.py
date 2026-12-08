@@ -21,6 +21,12 @@ AGENT_APP_CODE = env.BK_AIDEV_AGENT_APP_CODE or env.APP_CODE
 AGENT_APP_SECRET = env.BK_AIDEV_AGENT_APP_SECRET or env.SECRET_KEY
 BK_AIDEV_APIGW_ENDPOINT = env.BK_AIDEV_APIGW_ENDPOINT
 
+# 对话投递配置，环境变量名与 aidev_bkplugin.settings 一致；SDK 只从 Django settings 读取
+# 未配置 MESSAGE_REDIS_URL 时 SDK 只有进程内存队列，无法投递 Celery，默认在当前进程执行
+BKAI_CHAT_USE_CELERY = os.environ.get("BKAPP_CHAT_USE_CELERY", "1" if env.MESSAGE_REDIS_URL else "0") == "1"
+BKAI_CHAT_QUEUE_TIMEOUT = int(os.environ.get("BKAPP_CHAT_QUEUE_TIMEOUT", "300"))
+BKAI_CHAT_WAIT_TIMEOUT = int(os.environ.get("BKAPP_CHAT_WAIT_TIMEOUT", "1800"))
+
 # 智能体客服渠道
 CHAT_GROUP_ENABLED = os.environ.get("CHAT_GROUP_ENABLED") == "1"
 CHAT_GROUP_STAFF = os.environ.get("CHAT_GROUP_STAFF")
@@ -862,6 +868,9 @@ __all__ = [
     "AGENT_APP_CODE",
     "AGENT_APP_SECRET",
     "BK_AIDEV_APIGW_ENDPOINT",
+    "BKAI_CHAT_USE_CELERY",
+    "BKAI_CHAT_QUEUE_TIMEOUT",
+    "BKAI_CHAT_WAIT_TIMEOUT",
     "CHAT_GROUP_ENABLED",
     "CHAT_GROUP_STAFF",
     "CHAT_GROUP_TYPE",

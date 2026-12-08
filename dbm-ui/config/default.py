@@ -600,6 +600,9 @@ CELERY_IMPORTS = (
     # TODO: 等celery service服务正式启动后，开启remote_tasks的注册
     # "backend.db_periodic_task.remote_tasks",
 )
+# AI 对话由 aidev 投递到 bkai_agent_task，worker 必须加载 aidev_bkplugin.tasks 才能消费。
+if env.ENABLE_DBM_AI:
+    CELERY_IMPORTS += ("aidev_bkplugin.tasks",)
 
 # celery 配置
 app.conf.enable_utc = False

@@ -22,7 +22,17 @@ class DbmAiagentConfig(AppConfig):
     name = "backend.dbm_aiagent"
 
     def ready(self):
-        pass
+        # Chat 生产任务在 worker 进程重建 resource manager，必须走 DBM 凭证而不是 SDK 默认实现。
+        from celery.signals import task_failure
+        from django.conf import settings
+
+        from backend.dbm_aiagent.agent.configs.chat_dispatch import (
+            build_chat_resource_manager,
+            record_chat_task_failure,
+        )
+
+        settings.BKAI_CHAT_RESOURCE_MANAGER_FACTORY = build_chat_resource_manager
+        task_failure.connect(record_chat_task_failure, weak=False, dispatch_uid="dbm_aiagent_chat_task_failure")
 
 
 class SafeAidevBkpluginConfig(AgentConfig):

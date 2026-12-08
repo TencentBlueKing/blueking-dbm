@@ -54,7 +54,7 @@ REDIS_DEV_BEST_PRACTICE_URL = get_type_env(key="REDIS_DEV_BEST_PRACTICE_URL", _t
 BROKER_URL = get_redis_url_env("BROKER_URL", BROKER_REDIS_DB)
 CACHE_URL = get_redis_url_env("CACHE_URL", CACHE_REDIS_DB)
 # aidev redis缓存配置
-MESSAGE_REDIS_URL = get_type_env(key="MESSAGE_REDIS_URL", _type=str, default=CACHE_URL)
+MESSAGE_REDIS_URL = get_type_env(key="MESSAGE_REDIS_URL", _type=str, default="")
 # Dispatch 队列 Redis 池：逗号分隔的 URL 列表；未配置则回落 CACHE_URL
 # 例：DISPATCH_REDIS_URLS=redis://:pwd@a:6379/0,redis://:pwd@b:6379/0
 # 密码含逗号需 URL 编码为 %2C；default Redis 仅保留 dispatch:registered
