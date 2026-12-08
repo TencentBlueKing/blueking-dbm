@@ -21,6 +21,7 @@ from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_install_dbmon import add_install_dbmon
 from backend.flow.engine.bamboo.scene.mongodb.sub_task.mongos_install import mongos_install
 from backend.flow.engine.bamboo.scene.mongodb.sub_task.replicaset_install import replicaset_install
+from backend.flow.plugins.components.collections.common.bind_cluster_tags import BindClusterTagsComponent
 from backend.flow.plugins.components.collections.common.install_nodeman_plugin import (
     InstallNodemanPluginServiceComponent,
 )
@@ -44,6 +45,59 @@ from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
 from backend.flow.utils.mongodb.version_utils import extract_mongodb_version_tuple
 
 logger = logging.getLogger("flow")
+
+
+def resolve_deploy_cluster_tags(tags) -> list:
+    """校验部署标签。空值表示不绑定。形状与单据 DeployClusterTagsField 一致。
+
+    在编排阶段失败，避免绕过单据校验的参数拖到部署中途才报错。
+    """
+
+    if not tags:
+        return []
+    if not isinstance(tags, list):
+        raise ValueError(_("集群标签必须是列表，例如 [{{'env': 'test'}}]，实际: {}").format(tags))
+
+    normalized = []
+    keys = set()
+    for tag in tags:
+        if not isinstance(tag, dict) or len(tag) != 1:
+            raise ValueError(_("每个标签必须包含一个键值对: {}").format(tag))
+        key, value = next(iter(tag.items()))
+        if not isinstance(key, str) or not key.strip() or len(key) > 64:
+            raise ValueError(_("标签键不能为空且不能超过64个字符: {}").format(key))
+        if not isinstance(value, str) or len(value) > 255:
+            raise ValueError(_("标签值必须是不超过255个字符的字符串: {}").format(value))
+        if key in keys:
+            raise ValueError(_("同一集群的标签键不能重复: {}").format(key))
+        keys.add(key)
+        normalized.append({key: value})
+    return normalized
+
+
+def bind_cluster_tags_kwargs(bk_biz_id, immute_domain: str, tags: list) -> dict:
+    """构造绑定集群标签节点参数。标签写入走 BindClusterTagsComponent，与 Redis 部署一致。"""
+
+    return {
+        "cluster": {
+            "bk_biz_id": int(bk_biz_id),
+            "immute_domain": immute_domain,
+            "tags": resolve_deploy_cluster_tags(tags),
+        }
+    }
+
+
+def _append_bind_cluster_tags_act(pipeline: Builder, bk_biz_id, immute_domain: str, tags, act_name: str):
+    """串行追加绑定节点。无标签则跳过。多个副本集不能并行 get_or_create 同一新标签。"""
+
+    tags = resolve_deploy_cluster_tags(tags)
+    if not tags:
+        return
+    pipeline.add_act(
+        act_name=act_name,
+        act_component_code=BindClusterTagsComponent.code,
+        kwargs=bind_cluster_tags_kwargs(bk_biz_id, immute_domain, tags),
+    )
 
 
 def mongodb_needs_sessions_balance(db_version: str) -> bool:
@@ -141,6 +195,10 @@ class MongoDBInstallFlow(object):
         multi replicaset install流程
         """
 
+        resolve_deploy_cluster_tags(self.data.get("tags"))
+        for replicaset_info in self.data.get("sets") or []:
+            resolve_deploy_cluster_tags(replicaset_info.get("tags"))
+
         # 创建流程实例
         pipeline = Builder(root_id=self.root_id, data=self.data)
 
@@ -190,6 +248,18 @@ class MongoDBInstallFlow(object):
             component_code=MongoReplicaSetApplySummaryComponent.code,
         )
 
+        # 摘要之后串行绑定。集群此时已 ONLINE，绑定失败不能挡住 dbmon 和摘要，
+        # 也不能并行 get_or_create 同一个新标签（唯一约束）。
+        for replicaset_info in self.data["sets"]:
+            domain = replicaset_info["nodes"][0]["domain"]
+            _append_bind_cluster_tags_act(
+                pipeline,
+                self.data["bk_biz_id"],
+                domain,
+                replicaset_info.get("tags") or self.data.get("tags"),
+                _("{}-绑定集群标签").format(domain),
+            )
+
         # 运行流程
         pipeline.run_pipeline()
 
@@ -197,6 +267,8 @@ class MongoDBInstallFlow(object):
         """
         cluster install流程
         """
+
+        resolve_deploy_cluster_tags(self.data.get("tags"))
 
         # 创建流程实例
         pipeline = Builder(root_id=self.root_id, data=self.data)
@@ -317,6 +389,15 @@ class MongoDBInstallFlow(object):
             region=self.data.get("city") or "",
             port=self.data["mongos"]["port"],
             component_code=MongoShardApplySummaryComponent.code,
+        )
+
+        # 放在默认用户、DNS、dbmon 和摘要之后。绑定失败时集群已经可用，节点可重试。
+        _append_bind_cluster_tags_act(
+            pipeline,
+            self.data["bk_biz_id"],
+            self.data["mongos"]["domain"],
+            self.data.get("tags"),
+            _("绑定集群标签"),
         )
 
         # 运行流程
