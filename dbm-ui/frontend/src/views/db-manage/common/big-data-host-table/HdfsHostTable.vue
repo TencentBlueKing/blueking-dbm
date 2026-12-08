@@ -64,7 +64,7 @@
           <PrimaryTable
             :bk-ui-settings="tableSetting"
             :columns="columns"
-            :data="data"
+            :data="pagedData"
             row-key="host_id">
             <template #empty>
               <EmptyStatus
@@ -292,8 +292,14 @@
     },
   );
 
-  const { data, handlePaginationCurrentChange, handlePaginationLimitChange, pagination, searchKey, serachList } =
-    useLocalPagination(localData);
+  const {
+    data: pagedData,
+    handlePaginationCurrentChange,
+    handlePaginationLimitChange,
+    pagination,
+    searchKey,
+    serachList,
+  } = useLocalPagination(localData);
 
   const handleClearSearch = () => {
     searchKey.value = '';
