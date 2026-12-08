@@ -22,6 +22,7 @@
 """Unit tests for receiver kafka and mysql sink tuning default injection."""
 
 import io
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,11 +45,6 @@ from render_configs import (  # noqa: E402
 _ROOT = Path(__file__).resolve().parent.parent
 _EXAMPLE_RC = _ROOT / "etc" / "dbha-v2.server.rc.example"
 _TEMPLATE_DIR = _ROOT / "etc" / "templates"
-_BLOCK_KEYS = {
-    "RECEIVER_SOURCE_PROBE_BLOCK",
-    "RECEIVER_SOURCE_KAFKA_BLOCK",
-    "RECEIVER_SINK_MYSQL_BLOCK",
-}
 _OTHER_RECEIVER_DEFAULTS = {
     "RECEIVER_APM_LISTEN_ADDRESS",
     "RECEIVER_SOURCE_PROBE_ENDPOINT",
@@ -102,40 +98,95 @@ class TestReceiverTuningDefaults(unittest.TestCase):
         self._assert_probe_has_no_dead_fields(rendered)
 
     def test_old_rc_without_tuning_keys_renders_defaults(self) -> None:
-        old_rc = _ROOT / "etc" / "dbha-v2.server.rc.tuning-test"
         kept = []
         for line in _EXAMPLE_RC.read_text(encoding="utf-8").splitlines(True):
             key = line.split("=", 1)[0].strip()
             if key in _RECEIVER_TUNING_DEFAULTS:
                 continue
             kept.append(line)
-        old_rc.write_text("".join(kept), encoding="utf-8")
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                rendered = self._render(old_rc, Path(tmp))
-        finally:
-            old_rc.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            old_rc = tmp_path / "old.rc"
+            old_rc.write_text("".join(kept), encoding="utf-8")
+            rendered = self._render(old_rc, tmp_path / "out")
         self._assert_tuning(rendered)
+
+    def test_nonempty_shard_file_keys_fail_before_write(self) -> None:
+        cases = (
+            (
+                "RECEIVER_SOURCE_KAFKA_SHARD_FILE",
+                "templates/snippets/receiver_source_kafka.yaml",
+            ),
+            (
+                "RECEIVER_SINK_MYSQL_SHARD_FILE",
+                "/tmp/custom-receiver-shard.yaml",
+            ),
+        )
+        base = _EXAMPLE_RC.read_text(encoding="utf-8")
+        for key, value in cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                rc = tmp_path / "server.rc"
+                rc.write_text("{}\n{}={}\n".format(base, key, value), encoding="utf-8")
+                out_dir = tmp_path / "out"
+                proc = self._run_render(rc, out_dir)
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertIn(key, proc.stderr)
+                wrote = list(out_dir.glob("*.yaml")) if out_dir.exists() else []
+                self.assertEqual(wrote, [])
+
+    def test_blank_shard_file_keys_still_render(self) -> None:
+        extra = (
+            'RECEIVER_SOURCE_PROBE_SHARD_FILE=""\n'
+            'RECEIVER_SOURCE_KAFKA_SHARD_FILE="   "\n'
+            "RECEIVER_SINK_MYSQL_SHARD_FILE=\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rc = tmp_path / "server.rc"
+            rc.write_text(_EXAMPLE_RC.read_text(encoding="utf-8") + extra, encoding="utf-8")
+            rendered = self._render(rc, tmp_path / "out")
+        self._assert_tuning(rendered)
+        self._assert_probe_has_no_dead_fields(rendered)
+
+    def test_receiver_template_shard_block_fails_before_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            template_dir = tmp_path / "templates"
+            shutil.copytree(_TEMPLATE_DIR, template_dir)
+            receiver = template_dir / "receiver.yaml"
+            receiver.write_text(
+                receiver.read_text(encoding="utf-8") + "\n{{RECEIVER_SOURCE_KAFKA_BLOCK}}\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp_path / "out"
+            proc = self._run_render(_EXAMPLE_RC, out_dir, template_dir)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            self.assertIn("unsupported shard blocks", proc.stderr)
+            self.assertIn("RECEIVER_SOURCE_KAFKA_BLOCK", proc.stderr)
+            self.assertEqual(list(out_dir.glob("*.yaml")), [])
 
     def test_receiver_placeholders_are_backed(self) -> None:
         rc_keys = set(load_rc(_EXAMPLE_RC))
         backed = rc_keys | set(_RECEIVER_TUNING_DEFAULTS) | _OTHER_RECEIVER_DEFAULTS
-        paths = [
-            _TEMPLATE_DIR / "receiver.yaml",
-            _TEMPLATE_DIR / "snippets" / "receiver_source_probe.yaml",
-            _TEMPLATE_DIR / "snippets" / "receiver_source_kafka.yaml",
-            _TEMPLATE_DIR / "snippets" / "receiver_sink_mysql.yaml",
+        path = _TEMPLATE_DIR / "receiver.yaml"
+        missing = [
+            "{}: {}".format(path.name, key)
+            for key in _PLACEHOLDER_RE.findall(path.read_text(encoding="utf-8"))
+            if key not in backed
         ]
-        missing = []
-        for path in paths:
-            for key in _PLACEHOLDER_RE.findall(path.read_text(encoding="utf-8")):
-                if key in _BLOCK_KEYS or key in backed:
-                    continue
-                missing.append("{}: {}".format(path.name, key))
         self.assertEqual(missing, [])
+        for name in (
+            "receiver_source_probe.yaml",
+            "receiver_source_kafka.yaml",
+            "receiver_sink_mysql.yaml",
+        ):
+            self.assertFalse((_TEMPLATE_DIR / "snippets" / name).exists())
 
-    def _render(self, rc: Path, out_dir: Path) -> dict:
-        proc = subprocess.run(
+    def _run_render(
+        self, rc: Path, out_dir: Path, template_dir: Path = _TEMPLATE_DIR,
+    ) -> subprocess.CompletedProcess:
+        return subprocess.run(
             [
                 sys.executable,
                 str(_ROOT / "scripts" / "render_configs.py"),
@@ -144,7 +195,7 @@ class TestReceiverTuningDefaults(unittest.TestCase):
                 "--rc",
                 str(rc),
                 "--template-dir",
-                str(_TEMPLATE_DIR),
+                str(template_dir),
                 "--out-dir",
                 str(out_dir),
                 "--ip-detect-udp-connect-host",
@@ -155,6 +206,9 @@ class TestReceiverTuningDefaults(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def _render(self, rc: Path, out_dir: Path) -> dict:
+        proc = self._run_render(rc, out_dir)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = (out_dir / "receiver.yaml").read_text(encoding="utf-8")
         self.assertEqual(find_missing_placeholders(text), [])
