@@ -368,8 +368,22 @@ func (job *RedisClusterFailover) checkAllSlaveLinkStatus() (err error) {
 				job.runtime.Logger.Error("checkAllSlaveLinkStatus failed,err:%v", err)
 				return err
 			}
+			if consts.IsTendisplusInstanceDbType(job.params.ClusterType) {
+				expectedStores := queryTendisplusStoreCount(rc, job.params.ClusterType, job.runtime.Logger)
+				if ok, reason := checkReplCaughtUp(infoRepl, job.params.ClusterType, ms.Master.Addr(), expectedStores, 10, 10); !ok {
+					err = fmt.Errorf("slave:%s tendisplus repl not caught up: %s", ms.Slave.Addr(), reason)
+					job.runtime.Logger.Error("checkAllSlaveLinkStatus failed,err:%v", err)
+					return err
+				}
+				continue
+			}
 			if replLinkStatus != consts.MasterLinkStatusUP {
 				err = fmt.Errorf("slave:%s master link status:%s not equal to up", ms.Slave.Addr(), replLinkStatus)
+				job.runtime.Logger.Error("checkAllSlaveLinkStatus failed,err:%v", err)
+				return err
+			}
+			if infoRepl["master_sync_in_progress"] == "1" {
+				err = fmt.Errorf("slave:%s master_sync_in_progress=1", ms.Slave.Addr())
 				job.runtime.Logger.Error("checkAllSlaveLinkStatus failed,err:%v", err)
 				return err
 			}

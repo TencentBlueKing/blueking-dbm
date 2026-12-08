@@ -2655,7 +2655,7 @@ class RedisActPayload(object):
     def redis_cluster_version_update_online_payload(self, **kwargs) -> dict:
         params = kwargs["params"]
         db_version = params["db_version"]
-        cluster_type = params.get("cluster_type", "")
+        cluster_type = params["cluster_type"]
         upgrade_target = RedisUpgradeTarget.from_dict(params.get("upgrade_target"))
         redis_pkg = get_latest_redis_package_by_version(db_version, upgrade_target=upgrade_target)
         payload = {
@@ -2672,7 +2672,8 @@ class RedisActPayload(object):
             payload["sync_masters"] = params["sync_masters"]
         if params.get("discard_local_data_on_restart"):
             payload["discard_local_data_on_restart"] = True
-            payload["sync_wait_timeout_seconds"] = params.get("sync_wait_timeout_seconds", 0)
+        if params.get("sync_wait_timeout_seconds"):
+            payload["sync_wait_timeout_seconds"] = params["sync_wait_timeout_seconds"]
         # 目标版本配置文件重建: conf_redispatch_infos 缺省时 actuator 保持旧行为(只换二进制)
         conf_redispatch_infos = params.get("conf_redispatch_infos") or []
         if conf_redispatch_infos:

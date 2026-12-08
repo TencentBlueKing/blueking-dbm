@@ -690,3 +690,152 @@ func TestWriteRedisConfFileKeepsExistingPerm(t *testing.T) {
 		t.Errorf("perm=%v, want 0755", info.Mode().Perm())
 	}
 }
+
+func TestReplicationStoredInConf(t *testing.T) {
+	cases := []struct {
+		clusterType string
+		want        bool
+	}{
+		{consts.TendisTypeTwemproxyRedisInstance, true},
+		{consts.TendisTypeRedisInstance, true},
+		{consts.TendisTypeTwemproxyTendisSSDInstance, true},
+		{consts.TendisTypePredixyRedisCluster, false},
+		{consts.TendisTypeRedisCluster, false},
+		{consts.TendisTypePredixyTendisplusCluster, false},
+		{consts.TendisTypePredixyTendisplusInstance, false},
+	}
+	for _, tc := range cases {
+		if got := ReplicationStoredInConf(tc.clusterType); got != tc.want {
+			t.Errorf("ReplicationStoredInConf(%q) = %v, want %v", tc.clusterType, got, tc.want)
+		}
+	}
+}
+
+func TestPredixyTendisplusInstanceConfRegenSemantics(t *testing.T) {
+	t.Run("old slave regen omits slaveof and ensures masterauth", func(t *testing.T) {
+		oldConf := "bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\ndir /data/redis/30000/data/db\n"
+		req := newRegenReqForTest(consts.TendisTypePredixyTendisplusInstance, ReplState{
+			Addr: "1.1.1.1:30000", Role: consts.RedisSlaveRole, MasterHost: "2.2.2.2", MasterPort: "30000",
+		})
+		req.PkgBaseName = "tendisplus-2.8.0"
+		req.OldConfData = oldConf
+		req.ConfFile = "/data/redis/30000/redis.conf"
+		req.Steps = UpgradeSteps
+		req.Item = RenderItem{
+			ConfConfigs: map[string]string{
+				"bind":        "{{address}}",
+				"port":        "{{port}}",
+				"requirepass": "{{password}}",
+				"dir":         "{{redis_data_dir}}/data/db",
+			},
+		}
+		plan, err := req.Plan()
+		if err != nil {
+			t.Fatalf("Plan err:%v", err)
+		}
+		if _, repl := EffectiveReplicationOf(plan.NewConf); repl != "" {
+			t.Errorf("tendisplus conf must not declare slaveof/replicaof, got %q:\n%s", repl, plan.NewConf)
+		}
+		if got := lastDirective(plan.NewConf, "masterauth"); got != "xxxxpasswd" {
+			t.Errorf("masterauth = %q, want xxxxpasswd:\n%s", got, plan.NewConf)
+		}
+	})
+
+	t.Run("old master becoming new slave omits slaveof and writes masterauth", func(t *testing.T) {
+		oldConf := "bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\ndir /data/redis/30000/data/db\n"
+		req := newRegenReqForTest(
+			consts.TendisTypePredixyTendisplusInstance,
+			ExpectSyncMaster("1.1.1.1:30000", "2.2.2.2", "30000"),
+		)
+		req.PkgBaseName = "tendisplus-2.8.0"
+		req.OldConfData = oldConf
+		req.ConfFile = "/data/redis/30000/redis.conf"
+		req.Steps = UpgradeSteps
+		req.Item = RenderItem{
+			ConfConfigs: map[string]string{
+				"bind":        "{{address}}",
+				"port":        "{{port}}",
+				"requirepass": "{{password}}",
+				"dir":         "{{redis_data_dir}}/data/db",
+			},
+		}
+		plan, err := req.Plan()
+		if err != nil {
+			t.Fatalf("Plan err:%v", err)
+		}
+		if _, repl := EffectiveReplicationOf(plan.NewConf); repl != "" {
+			t.Errorf("tendisplus conf must not declare slaveof/replicaof, got %q:\n%s", repl, plan.NewConf)
+		}
+		if got := lastDirective(plan.NewConf, "masterauth"); got != "xxxxpasswd" {
+			t.Errorf("masterauth = %q, want xxxxpasswd:\n%s", got, plan.NewConf)
+		}
+	})
+
+	t.Run("stray slaveof in old conf is not carried over", func(t *testing.T) {
+		oldConf := "bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\nmasterauth xxxxpasswd\nslaveof 2.2.2.2 30000\ndir /data/redis/30000/data/db\n"
+		req := newRegenReqForTest(consts.TendisTypePredixyTendisplusInstance, ReplState{
+			Addr: "1.1.1.1:30000", Role: consts.RedisSlaveRole, MasterHost: "2.2.2.2", MasterPort: "30000",
+		})
+		req.OldConfData = oldConf
+		req.ConfFile = "/data/redis/30000/redis.conf"
+		req.Steps = RefreshSteps
+		req.Item = RenderItem{
+			ConfConfigs: map[string]string{
+				"bind":        "{{address}}",
+				"port":        "{{port}}",
+				"requirepass": "{{password}}",
+				"dir":         "{{redis_data_dir}}/data/db",
+			},
+		}
+		plan, err := req.Plan()
+		if err != nil {
+			t.Fatalf("Plan err:%v", err)
+		}
+		if _, repl := EffectiveReplicationOf(plan.NewConf); repl != "" {
+			t.Errorf("stray slaveof must not be carried over, got %q:\n%s", repl, plan.NewConf)
+		}
+		if got := lastDirective(plan.NewConf, "masterauth"); got != "xxxxpasswd" {
+			t.Errorf("masterauth = %q, want xxxxpasswd", got)
+		}
+	})
+
+	t.Run("master without sync target does not inject masterauth", func(t *testing.T) {
+		oldConf := "bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\ndir /data/redis/30000/data/db\n"
+		req := newRegenReqForTest(consts.TendisTypePredixyTendisplusInstance, ReplState{
+			Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole,
+		})
+		req.OldConfData = oldConf
+		req.ConfFile = "/data/redis/30000/redis.conf"
+		req.Steps = UpgradeSteps
+		req.Item = RenderItem{
+			ConfConfigs: map[string]string{
+				"bind":        "{{address}}",
+				"port":        "{{port}}",
+				"requirepass": "{{password}}",
+				"dir":         "{{redis_data_dir}}/data/db",
+			},
+		}
+		plan, err := req.Plan()
+		if err != nil {
+			t.Fatalf("Plan err:%v", err)
+		}
+		if got := lastDirective(plan.NewConf, "masterauth"); got != "" {
+			t.Errorf("master should not get masterauth injected, got %q", got)
+		}
+	})
+
+	t.Run("validate rejects missing masterauth on replica and rejects slaveof directive", func(t *testing.T) {
+		req := newRegenReqForTest(consts.TendisTypePredixyTendisplusInstance, ReplState{
+			Addr: "1.1.1.1:30000", Role: consts.RedisSlaveRole, MasterHost: "2.2.2.2", MasterPort: "30000",
+		})
+		req.OldConfData = "bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\ndir /data/redis/30000/data/db\n"
+		err := req.Validate("bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\ndir /data/redis/30000/data/db\n")
+		if err == nil || !strings.Contains(err.Error(), "no masterauth") {
+			t.Errorf("expected missing masterauth error, got %v", err)
+		}
+		err = req.Validate("bind 1.1.1.1\nport 30000\nrequirepass xxxxpasswd\nmasterauth xxxxpasswd\nslaveof 2.2.2.2 30000\ndir /data/redis/30000/data/db\n")
+		if err == nil || !strings.Contains(err.Error(), "tendisplus conf must not declare") {
+			t.Errorf("expected tendisplus slaveof rejection error, got %v", err)
+		}
+	})
+}
