@@ -49,7 +49,7 @@ func TestCreateSinkersConfigErrorFails(t *testing.T) {
 		Name:       "mysql",
 		Enable:     true,
 		BinlogMode: "row",
-		Endpoints:  "127.0.0.1:1",
+		Endpoint:   "127.0.0.1:1",
 	}}
 
 	svc := &Service{}
@@ -70,7 +70,7 @@ func TestCreateSinkersConfigErrorClosesExisting(t *testing.T) {
 		Name:       "mysql",
 		Enable:     true,
 		BinlogMode: "row",
-		Endpoints:  "127.0.0.1:1",
+		Endpoint:   "127.0.0.1:1",
 	}}
 
 	existing := &closeTrackSinker{}
@@ -102,7 +102,7 @@ func TestCreateSinkersPlainErrorSkips(t *testing.T) {
 		Name:       "mysql",
 		Enable:     true,
 		BinlogMode: "server",
-		Endpoints:  addr,
+		Endpoint:   addr,
 		User:       "u",
 		Password:   "p",
 	}}

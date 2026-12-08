@@ -319,11 +319,8 @@ func offSessionVars() map[string]string {
 	return map[string]string{"sql_log_bin": "OFF"}
 }
 
-func stubPreflight(
-	exec preflightExecFunc,
-	queryInt preflightQueryIntFunc,
-	queryString preflightQueryStringFunc,
-) func() {
+func stubPreflight(exec preflightExecFunc, queryInt preflightQueryIntFunc,
+	queryString preflightQueryStringFunc) func() {
 	oldExec, oldInt, oldString := preflightExec, preflightQueryInt, preflightQueryString
 	if exec != nil {
 		preflightExec = exec

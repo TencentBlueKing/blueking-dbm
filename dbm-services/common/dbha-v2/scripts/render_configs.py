@@ -57,6 +57,27 @@ _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 # receiver MySQL sink session binlog mode. Empty or missing rc values become statement.
 _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "statement"
 
+# Receiver kafka batch and mysql sink tuning. Values match the previous template
+# literals. maxMessageAge had no literal; 1m matches the runtime treatment of 0.
+# Existing server rc files predate these keys. Filling them silently keeps upgrade
+# renders from failing and does not change receiver runtime behavior.
+_RECEIVER_TUNING_DEFAULTS = {
+    "RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE": "1m",
+    "RECEIVER_SOURCE_KAFKA_BATCH_SIZE": "500",
+    "RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES": "4194304",
+    "RECEIVER_SOURCE_KAFKA_BATCH_LINGER": "0s",
+    "RECEIVER_SOURCE_KAFKA_CHANNEL_BUFFER_SIZE": "256",
+    "RECEIVER_SOURCE_KAFKA_MAX_PROCESSING_TIME": "1s",
+    "RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES": '["mysql"]',
+    "RECEIVER_SINK_MYSQL_BATCH_CHUNK_SIZE": "200",
+    "RECEIVER_SINK_MYSQL_CHUNK_MAX_BYTES": "1048576",
+    "RECEIVER_SINK_MYSQL_WRITE_RETRY_TIMEOUT": "30s",
+    "RECEIVER_SINK_MYSQL_INTERPOLATE_PARAMS": "true",
+    "RECEIVER_SINK_MYSQL_MAX_OPEN_CONNS": "0",
+    "RECEIVER_SINK_MYSQL_MAX_IDLE_CONNS": "16",
+    "RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME": "5m",
+}
+
 # analysis workflow.retention defaults. Values match DefaultRetentionConfig. An rc written
 # before the retention placeholders existed would otherwise fail rendering.
 _RETENTION_DEFAULTS = {
@@ -230,6 +251,20 @@ def apply_receiver_sink_mysql_binlog_mode_default(values: Dict[str, str]) -> Non
         sys.stderr.write(
             "RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement\n"
         )
+
+
+def apply_receiver_tuning_defaults(values: Dict[str, str]) -> None:
+    """Fill receiver kafka and mysql sink tuning placeholders when the rc omits them.
+
+    The snippets now reference these placeholders. Existing server rc files predate
+    the keys; without defaults the placeholders would stay unrendered and
+    render_configs.py would exit 1. Filled values match the previous template
+    literals, except maxMessageAge, which the receiver treats as 1m when unset.
+    A key the rc already sets is left unchanged, and nothing is written to stderr.
+    """
+    for key, default in _RECEIVER_TUNING_DEFAULTS.items():
+        if not values.get(key, "").strip():
+            values[key] = default
 
 
 def apply_probe_health_disk_write_dirs_default(values: Dict[str, str]) -> None:
@@ -573,6 +608,7 @@ def main() -> None:
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
+        apply_receiver_tuning_defaults(values)
     else:
         apply_probe_reporter_local_socket_port_default(values)
         apply_probe_admin_sync_defaults(values, ip_detect_host)

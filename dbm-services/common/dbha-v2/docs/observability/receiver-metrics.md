@@ -34,7 +34,7 @@ Histogram 在抓取结果里展开为 `_bucket`、`_sum`、`_count`，下表写�
 | MySQL | `mysql_write_messages_total` | Counter | `mysql` | 写入 MySQL 的消息累计数 |
 | MySQL | `mysql_write_bytes_total` | Counter | `mysql` | receiver 收到的原始消息字节累计数 |
 | MySQL | `mysql_write_duration_ms` | Histogram | `mysql` | 单条写入耗时，单位 ms |
-| MySQL | `mysql_batch_write_duration_ms` | Histogram | `mysql` | 按端点的批量写入耗时，单位 ms |
+| MySQL | `mysql_batch_write_duration_ms` | Histogram | `mysql` | 一批写入的累计耗时，单位 ms，每批观测一次 |
 | MySQL | `mysql_write_batch_size` | Histogram | `mysql` | 去重后每批行数 |
 | MySQL | `mysql_write_errors_total` | Counter | `mysql` | 写入错误累计数 |
 | MySQL | `mysql_read_errors_total` | Counter | `mysql` | 读取错误累计数 |

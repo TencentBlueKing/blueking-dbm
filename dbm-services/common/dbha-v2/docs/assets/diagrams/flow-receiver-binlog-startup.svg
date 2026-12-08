@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1220" viewBox="0 0 1180 1220" preserveAspectRatio="xMidYMid meet" style="max-width:100%;height:auto;background-color:#ffffff;">
   <title>Receiver MySQL sink 启动与预检流程</title>
-  <desc>Receiver 启动时按 binlogMode 决定是否预检每个存储端点，配置错误导致启动失败，普通错误则告警并跳过该 sink。</desc>
+  <desc>Receiver 启动时按 binlogMode 决定是否预检选中的存储端点，配置错误导致启动失败，普通错误则告警并跳过该 sink。</desc>
   <rect id="background" x="0" y="0" width="1180" height="1220" fill="#ffffff"/>
   <defs>
     <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
@@ -19,7 +19,7 @@
     <rect id="cluster-preflight-box" x="370" y="300" width="786" height="640" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="6 4"/>
     <g id="cluster-title" font-family="Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="bold" fill="#0f172a">
       <rect class="text-bg" x="640" y="308" width="250" height="20" fill="#ffffff"/>
-      <text x="765" y="324" text-anchor="middle">预检每个端点，通过后才建池</text>
+      <text x="765" y="324" text-anchor="middle">预检选中端点，通过后才建池</text>
     </g>
   </g>
 
@@ -156,12 +156,12 @@
     </g>
     <g id="node-done">
       <rect x="390" y="884" width="300" height="36" rx="6" fill="#f8fafc" stroke="#334155"/>
-      <text x="540" y="907" text-anchor="middle">全部端点通过</text>
+      <text x="540" y="907" text-anchor="middle">选中端点通过</text>
     </g>
     <g id="node-pool">
       <rect x="24" y="948" width="716" height="48" rx="6" fill="#f8fafc" stroke="#334155"/>
-      <text x="382" y="968" text-anchor="middle">循环 NewGormDB 建池</text>
-      <text x="382" y="986" text-anchor="middle">中途失败先 Close，再按普通错误返回</text>
+      <text x="382" y="968" text-anchor="middle">对选中地址调用一次 NewGormDB</text>
+      <text x="382" y="986" text-anchor="middle">拨号失败按普通错误返回</text>
     </g>
     <g id="node-out-ok">
       <rect x="24" y="1020" width="352" height="52" rx="6" fill="#f8fafc" stroke="#334155"/>

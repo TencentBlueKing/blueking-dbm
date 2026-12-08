@@ -185,6 +185,21 @@ python3 scripts/render_configs.py --module server \
   - 「本机检测 IPv4」依赖必填参数 `--ip-detect-udp-connect-host`（UDP connect 对端；与上列 (1)–(6) 同一策略）。
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入与 `DefaultRetentionConfig` 相同的值，不写 stderr，rc 里已有的值保持不动）：`ANALYSIS_WORKFLOW_RETENTION_ENABLED=true`、`METADATA_RETENTION=336h`、`STATUS_RETENTION=336h`、`INTERVAL=6h`、`DRAIN_INTERVAL=5m`、`SCAN_WINDOW_ROWS=20000`、`MAX_ROWS_PER_ROUND=10000`、`BATCH_SIZE=500`、`BATCH_SLEEP=200ms`、`SCAN_TIMEOUT=10s`、`HEALTH_CHECK_TIMEOUT=10s`、`DELETE_TIMEOUT=10s`、`SLOW_DELETE_THRESHOLD=1s`、`ROUND_TIME_BUDGET=60s`、`METADATA_HEALTH_WINDOW=10m`、`STATUS_HEALTH_WINDOW=5m`、`STALL_ALERT_AFTER=24h`。键名均带前缀 `ANALYSIS_WORKFLOW_RETENTION_`。
   - **例外**（仅 server 模块；下列键未设置或留空时填入默认值，并在 stderr 提示）：`RECEIVER_SINK_MYSQL_BINLOG_MODE=statement`。该默认值会改变已有部署对 `t_dbha_status` 的 binlog 写入方式，详见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md#21-配置项模式映射与渲染默认值)。
+  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）。除 `MAX_MESSAGE_AGE` 外，这些值与改成占位符之前的模板字面量相同。`MAX_MESSAGE_AGE` 填 `1m`，与运行时把 `0s` 当成 `1m` 相同：
+    - `RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE=1m`（小于 0 才关闭过期跳过）
+    - `RECEIVER_SOURCE_KAFKA_BATCH_SIZE=500`
+    - `RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES=4194304`
+    - `RECEIVER_SOURCE_KAFKA_BATCH_LINGER=0s`
+    - `RECEIVER_SOURCE_KAFKA_CHANNEL_BUFFER_SIZE=256`
+    - `RECEIVER_SOURCE_KAFKA_MAX_PROCESSING_TIME=1s`
+    - `RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES=["mysql"]`（`[]` 表示各库类型都写入 `data`）
+    - `RECEIVER_SINK_MYSQL_BATCH_CHUNK_SIZE=200`
+    - `RECEIVER_SINK_MYSQL_CHUNK_MAX_BYTES=1048576`
+    - `RECEIVER_SINK_MYSQL_WRITE_RETRY_TIMEOUT=30s`
+    - `RECEIVER_SINK_MYSQL_INTERPOLATE_PARAMS=true`
+    - `RECEIVER_SINK_MYSQL_MAX_OPEN_CONNS=0`
+    - `RECEIVER_SINK_MYSQL_MAX_IDLE_CONNS=16`
+    - `RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME=5m`
 - **Scan 白名单接口检查（server）**：`ANALYSIS_WORKFLOW_ENABLE_WHITE_LIST_FOR_SCAN` 为 `true`（或留空，沿用 analysis 默认值 `true`）而 `COMMON_DBHAV1_API_BLACK_WHITELIST_GET_API` 为空时，脚本在 stderr 打 warning 并继续渲染；analysis 启动时 `config.Load()` 会拒绝该组合。填写接口或把开关设为 `false` 即可消除。
 - **receiver `service.source` 分片（server）**：`RECEIVER_SOURCE_PROBE_SHARD_FILE` / `RECEIVER_SOURCE_KAFKA_SHARD_FILE` 各对应一类 source 列表项（默认见 `templates/snippets/receiver_source_probe.yaml`、`receiver_source_kafka.yaml`），占位符与 rc 中 `RECEIVER_SOURCE_PROBE_*` / `RECEIVER_SOURCE_KAFKA_*` 一致。
 - **probe client（probe）**：`probe.yaml` 的 `client.*` 可配置 probe 侧 gRPC client 的 keepalive/msg size，以及 receiver client 的重连参数；未设置时回退到内置默认值。

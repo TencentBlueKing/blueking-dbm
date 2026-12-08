@@ -26,16 +26,14 @@ package sink
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"sort"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"dbm-services/common/dbha-v2/internal/receiver/apm"
 	"dbm-services/common/dbha-v2/pkg/logger"
-	"dbm-services/common/dbha-v2/pkg/safe"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
 
@@ -54,6 +52,9 @@ const (
 	retryBackoffMax          = 5 * time.Second
 )
 
+// ensure mysql implements BatchSinker
+var _ BatchSinker = (*mysql)(nil)
+
 type chunkWriter interface {
 	write(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error
 }
@@ -61,6 +62,9 @@ type chunkWriter interface {
 type gormChunkWriter struct{}
 
 func (gormChunkWriter) write(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
+	if db == nil {
+		return sql.ErrConnDone
+	}
 	// A zero DeletedAt is written as 0000-00-00, which strict MySQL rejects. That failure skips
 	// the updated_at refresh, so the column stays unset and stores NULL.
 	return db.Session(&gorm.Session{SkipDefaultTransaction: true}).
@@ -75,7 +79,7 @@ type preparedRow struct {
 	size int
 }
 
-type endpointChunkResult struct {
+type chunkResult struct {
 	attempted    []bool
 	rowOK        []bool
 	rowOKAt      []time.Time
@@ -89,13 +93,13 @@ type chunkWriteOutcome struct {
 	exit   string
 	rowOK  [][]bool
 	rowAt  [][]time.Time
-	perm   [][][]bool
+	perm   [][]bool
 }
 
 // SaveBatch writes msgs with parse-once, dedup, chunked upsert and bounded retry.
-// Panic in an endpoint goroutine is re-raised on the caller after wait, so the
-// handler can degrade to per-message writes. Metrics counted before a panic may
-// be counted again on degrade; upsert is idempotent.
+// A panic in the writer propagates to the caller, so the handler can degrade to
+// per-message writes. Metrics counted before a panic may be counted again on
+// degrade; upsert is idempotent.
 func (s *mysql) SaveBatch(ctx context.Context, msgs []*Message) (BatchResult, error) {
 	if s.closed.Load() {
 		return BatchResult{Stats: dropAll(len(msgs), ReasonSinkClosed)}, context.Canceled
@@ -257,17 +261,18 @@ func splitChunks(rows []preparedRow, chunkSize, maxBytes int) [][]*hamodel.DbhaD
 	return chunks
 }
 
-func (s *mysql) writeChunks(
-	ctx context.Context,
-	topic string,
-	chunks [][]*hamodel.DbhaDataStatus,
-) (chunkWriteOutcome, error) {
-	rowOK, rowNeed := newRowState(len(s.dbs), chunks)
+func (s *mysql) writeChunks(ctx context.Context, topic string,
+	chunks [][]*hamodel.DbhaDataStatus) (chunkWriteOutcome, error) {
+	rowOK, rowNeed := newRowState(chunks)
 	rowAt := newRowTimes(chunks)
-	perm := newPermState(len(s.dbs), chunks)
-	elapsed := make([]int64, len(s.dbs))
-	ran := make([]bool, len(s.dbs))
-	defer s.flushBatchDurations(topic, elapsed, ran)
+	perm := newPermState(chunks)
+	var elapsed int64
+	var ran bool
+	defer func() {
+		if ran {
+			s.observeBatchDuration(topic, float64(elapsed))
+		}
+	}()
 
 	deadline := time.Time{}
 	backoff := retryBackoffStart
@@ -275,7 +280,7 @@ func (s *mysql) writeChunks(
 		if err := ctx.Err(); err != nil {
 			return newChunkOutcome(rowOK, rowAt, perm, ReasonCtxDone), err
 		}
-		results, fatal := s.writeRound(ctx, topic, chunks, rowNeed, elapsed, ran)
+		results, fatal := s.writeRound(ctx, topic, chunks, rowNeed, &elapsed, &ran)
 		updateRowOutcomes(results, rowOK, rowNeed, rowAt)
 		accumulatePermanent(results, perm)
 		if fatal != nil {
@@ -315,98 +320,53 @@ func (s *mysql) writeChunks(
 	}
 }
 
-func newRowState(nEp int, chunks [][]*hamodel.DbhaDataStatus) ([][]bool, [][][]bool) {
+func newRowState(chunks [][]*hamodel.DbhaDataStatus) ([][]bool, [][]bool) {
 	rowOK := make([][]bool, len(chunks))
-	rowNeed := make([][][]bool, nEp)
-	for i := range rowNeed {
-		rowNeed[i] = make([][]bool, len(chunks))
-	}
+	rowNeed := make([][]bool, len(chunks))
 	for c, chunk := range chunks {
 		rowOK[c] = make([]bool, len(chunk))
-		for i := 0; i < nEp; i++ {
-			rowNeed[i][c] = make([]bool, len(chunk))
-			for j := range chunk {
-				rowNeed[i][c][j] = true
-			}
+		rowNeed[c] = make([]bool, len(chunk))
+		for j := range chunk {
+			rowNeed[c][j] = true
 		}
 	}
 	return rowOK, rowNeed
 }
 
-func (s *mysql) writeRound(
-	ctx context.Context,
-	topic string,
-	chunks [][]*hamodel.DbhaDataStatus,
-	rowNeed [][][]bool,
-	elapsed []int64,
-	ran []bool,
-) ([][]endpointChunkResult, error) {
-	nEp := len(s.dbs)
-	results := make([][]endpointChunkResult, nEp)
-	for i := range results {
-		results[i] = make([]endpointChunkResult, len(chunks))
+func (s *mysql) writeRound(ctx context.Context, topic string, chunks [][]*hamodel.DbhaDataStatus,
+	rowNeed [][]bool, elapsed *int64, ran *bool) ([]chunkResult, error) {
+	results := make([]chunkResult, len(chunks))
+	var db *gorm.DB
+	if s.db != nil {
+		db = s.db.DB()
 	}
+	start := time.Now()
+	*ran = true
+	defer func() {
+		*elapsed += time.Since(start).Milliseconds()
+	}()
 
-	var (
-		panicOnce sync.Once
-		panicInfo safe.PanicInfo
-		sawPanic  bool
-	)
-	fns := make([]func(), 0, nEp)
-	for i := 0; i < nEp; i++ {
-		i := i
-		db := s.dbs[i].DB()
-		fns = append(fns, func() {
-			start := time.Now()
-			ran[i] = true
-			defer func() {
-				atomic.AddInt64(&elapsed[i], time.Since(start).Milliseconds())
-			}()
-			for c, chunk := range chunks {
-				if !anyTrue(rowNeed[i][c]) {
-					continue
-				}
-				results[i][c] = s.writeChunkOnEndpoint(ctx, topic, db, chunk, rowNeed[i][c])
-			}
-		})
-	}
-
-	wait := safe.GoWaits(fns,
-		safe.WithLabel("mysql-batch-endpoint"),
-		safe.WithOnPanic(func(pi safe.PanicInfo) {
-			panicOnce.Do(func() {
-				panicInfo = pi
-				sawPanic = true
-			})
-		}),
-	)
-	wait()
-	if sawPanic {
-		panic(panicInfo.Reason)
+	var fatal error
+	for c, chunk := range chunks {
+		if !anyTrue(rowNeed[c]) {
+			continue
+		}
+		results[c] = s.writeChunk(ctx, topic, db, chunk, rowNeed[c])
+		if results[c].fatal && fatal == nil {
+			fatal = results[c].err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return results, err
 	}
-	for i := range results {
-		for c := range results[i] {
-			if results[i][c].fatal {
-				return results, results[i][c].err
-			}
-		}
-	}
-	return results, nil
+	return results, fatal
 }
 
-func (s *mysql) writeChunkOnEndpoint(
-	ctx context.Context,
-	topic string,
-	db *gorm.DB,
-	chunk []*hamodel.DbhaDataStatus,
-	mask []bool,
-) endpointChunkResult {
+func (s *mysql) writeChunk(ctx context.Context, topic string, db *gorm.DB,
+	chunk []*hamodel.DbhaDataStatus, mask []bool) chunkResult {
 	indexes := maskedIndexes(mask)
 	if len(indexes) == 0 {
-		return endpointChunkResult{}
+		return chunkResult{}
 	}
 	if err := ctx.Err(); err != nil {
 		return fatalResult(len(chunk), indexes, err)
@@ -415,14 +375,8 @@ func (s *mysql) writeChunkOnEndpoint(
 	return s.writeSelected(ctx, topic, db, chunk, indexes, rows)
 }
 
-func (s *mysql) writeSelected(
-	ctx context.Context,
-	topic string,
-	db *gorm.DB,
-	chunk []*hamodel.DbhaDataStatus,
-	indexes []int,
-	rows []*hamodel.DbhaDataStatus,
-) endpointChunkResult {
+func (s *mysql) writeSelected(ctx context.Context, topic string, db *gorm.DB,
+	chunk []*hamodel.DbhaDataStatus, indexes []int, rows []*hamodel.DbhaDataStatus) chunkResult {
 	var lastErr error
 	for attempt := 0; attempt <= deadlockMaxRetries; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -444,16 +398,9 @@ func (s *mysql) writeSelected(
 	return transientResult(len(chunk), indexes, lastErr)
 }
 
-func (s *mysql) classifyChunkWrite(
-	ctx context.Context,
-	topic string,
-	db *gorm.DB,
-	chunk []*hamodel.DbhaDataStatus,
-	indexes []int,
-	rows []*hamodel.DbhaDataStatus,
-	err error,
-	attempt int,
-) (endpointChunkResult, bool) {
+func (s *mysql) classifyChunkWrite(ctx context.Context, topic string, db *gorm.DB,
+	chunk []*hamodel.DbhaDataStatus, indexes []int, rows []*hamodel.DbhaDataStatus,
+	err error, attempt int) (chunkResult, bool) {
 	kind := classifyMySQLError(err)
 	s.incWriteErrors(topic, len(rows))
 	switch kind {
@@ -468,19 +415,14 @@ func (s *mysql) classifyChunkWrite(
 		if !waitCtx(ctx, time.Duration(attempt+1)*20*time.Millisecond) {
 			return fatalResult(len(chunk), indexes, ctx.Err()), true
 		}
-		return endpointChunkResult{}, false
+		return chunkResult{}, false
 	default:
 		return transientResult(len(chunk), indexes, err), true
 	}
 }
 
-func (s *mysql) fallbackPerRow(
-	ctx context.Context,
-	topic string,
-	db *gorm.DB,
-	chunk []*hamodel.DbhaDataStatus,
-	indexes []int,
-) endpointChunkResult {
+func (s *mysql) fallbackPerRow(ctx context.Context, topic string, db *gorm.DB,
+	chunk []*hamodel.DbhaDataStatus, indexes []int) chunkResult {
 	if err := apm.MySqlBatchFallbackTotal.IncWithLabels(map[string]string{
 		apm.MetricLabelMysql: topic,
 	}); err != nil {
@@ -531,15 +473,6 @@ func (s *mysql) incWriteErrors(topic string, n int) {
 	}
 }
 
-func (s *mysql) flushBatchDurations(topic string, elapsed []int64, ran []bool) {
-	for i := range ran {
-		if !ran[i] {
-			continue
-		}
-		s.observeBatchDuration(topic, float64(atomic.LoadInt64(&elapsed[i])))
-	}
-}
-
 func (s *mysql) observeBatchDuration(topic string, ms float64) {
 	if s.recordDuration != nil {
 		s.recordDuration(topic, ms)
@@ -552,81 +485,45 @@ func (s *mysql) observeBatchDuration(topic string, ms float64) {
 	}
 }
 
-func updateRowOutcomes(
-	results [][]endpointChunkResult,
-	rowOK [][]bool,
-	rowNeed [][][]bool,
-	rowAt [][]time.Time,
-) {
+func updateRowOutcomes(results []chunkResult, rowOK [][]bool, rowNeed [][]bool, rowAt [][]time.Time) {
 	for c := range rowOK {
+		r := results[c]
 		for j := range rowOK[c] {
 			if rowOK[c][j] {
 				continue
 			}
-			ok, at := firstSuccess(results, c, j)
-			if !ok {
+			if r.rowOK == nil || j >= len(r.rowOK) || !r.rowOK[j] {
 				continue
 			}
 			rowOK[c][j] = true
-			if !at.IsZero() {
-				rowAt[c][j] = at
+			if r.rowOKAt != nil && j < len(r.rowOKAt) && !r.rowOKAt[j].IsZero() {
+				rowAt[c][j] = r.rowOKAt[j]
 			}
 		}
-		applyRowNeed(results, rowOK[c], rowNeed, c)
+		applyRowNeed(r, rowOK[c], rowNeed, c)
 	}
 }
 
-func firstSuccess(results [][]endpointChunkResult, c, j int) (bool, time.Time) {
-	var earliest time.Time
-	saw := false
-	for i := range results {
-		r := results[i][c]
-		if r.rowOK == nil || j >= len(r.rowOK) || !r.rowOK[j] {
-			continue
-		}
-		saw = true
-		if r.rowOKAt == nil || j >= len(r.rowOKAt) || r.rowOKAt[j].IsZero() {
-			continue
-		}
-		at := r.rowOKAt[j]
-		if earliest.IsZero() || at.Before(earliest) {
-			earliest = at
-		}
-	}
-	return saw, earliest
-}
-
-func applyRowNeed(results [][]endpointChunkResult, rowOK []bool, rowNeed [][][]bool, c int) {
+func applyRowNeed(result chunkResult, rowOK []bool, rowNeed [][]bool, c int) {
 	for j := range rowOK {
 		if rowOK[j] {
-			for i := range results {
-				rowNeed[i][c][j] = false
-			}
+			rowNeed[c][j] = false
 			continue
 		}
-		for i := range results {
-			r := results[i][c]
-			if r.attempted == nil || !r.attempted[j] {
-				continue
-			}
-			if r.fatal || (r.rowPermanent != nil && r.rowPermanent[j]) {
-				rowNeed[i][c][j] = false
-			}
+		if result.attempted == nil || !result.attempted[j] {
+			continue
+		}
+		if result.fatal || (result.rowPermanent != nil && result.rowPermanent[j]) {
+			rowNeed[c][j] = false
 		}
 	}
 }
 
-func pendingChunkCount(rowNeed [][][]bool) int {
-	if len(rowNeed) == 0 {
-		return 0
-	}
+func pendingChunkCount(rowNeed [][]bool) int {
 	n := 0
-	for c := range rowNeed[0] {
-		for i := range rowNeed {
-			if anyTrue(rowNeed[i][c]) {
-				n++
-				break
-			}
+	for _, rows := range rowNeed {
+		if anyTrue(rows) {
+			n++
 		}
 	}
 	return n
@@ -671,8 +568,8 @@ func anyTrue(flags []bool) bool {
 	return false
 }
 
-func blankResult(n int, indexes []int) endpointChunkResult {
-	res := endpointChunkResult{
+func blankResult(n int, indexes []int) chunkResult {
+	res := chunkResult{
 		attempted:    make([]bool, n),
 		rowOK:        make([]bool, n),
 		rowOKAt:      make([]time.Time, n),
@@ -684,7 +581,7 @@ func blankResult(n int, indexes []int) endpointChunkResult {
 	return res
 }
 
-func successResult(n int, indexes []int, at time.Time) endpointChunkResult {
+func successResult(n int, indexes []int, at time.Time) chunkResult {
 	res := blankResult(n, indexes)
 	for _, idx := range indexes {
 		res.rowOK[idx] = true
@@ -693,14 +590,14 @@ func successResult(n int, indexes []int, at time.Time) endpointChunkResult {
 	return res
 }
 
-func fatalResult(n int, indexes []int, err error) endpointChunkResult {
+func fatalResult(n int, indexes []int, err error) chunkResult {
 	res := blankResult(n, indexes)
 	res.fatal = true
 	res.err = err
 	return res
 }
 
-func transientResult(n int, indexes []int, err error) endpointChunkResult {
+func transientResult(n int, indexes []int, err error) chunkResult {
 	res := blankResult(n, indexes)
 	res.err = err
 	return res
@@ -720,7 +617,7 @@ func waitCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func newChunkOutcome(rowOK [][]bool, rowAt [][]time.Time, perm [][][]bool, exit string) chunkWriteOutcome {
+func newChunkOutcome(rowOK [][]bool, rowAt [][]time.Time, perm [][]bool, exit string) chunkWriteOutcome {
 	return chunkWriteOutcome{
 		failed: countFailedRows(rowOK),
 		exit:   exit,
@@ -748,39 +645,29 @@ func newRowTimes(chunks [][]*hamodel.DbhaDataStatus) [][]time.Time {
 	return rowAt
 }
 
-func newPermState(nEp int, chunks [][]*hamodel.DbhaDataStatus) [][][]bool {
-	perm := make([][][]bool, nEp)
-	for i := range perm {
-		perm[i] = make([][]bool, len(chunks))
-		for c, chunk := range chunks {
-			perm[i][c] = make([]bool, len(chunk))
-		}
+func newPermState(chunks [][]*hamodel.DbhaDataStatus) [][]bool {
+	perm := make([][]bool, len(chunks))
+	for c, chunk := range chunks {
+		perm[c] = make([]bool, len(chunk))
 	}
 	return perm
 }
 
-func accumulatePermanent(results [][]endpointChunkResult, perm [][][]bool) {
-	for i := range results {
-		for c := range results[i] {
-			r := results[i][c]
-			if r.rowPermanent == nil {
-				continue
-			}
-			for j, on := range r.rowPermanent {
-				if on {
-					perm[i][c][j] = true
-				}
+func accumulatePermanent(results []chunkResult, perm [][]bool) {
+	for c, r := range results {
+		if r.rowPermanent == nil {
+			continue
+		}
+		for j, on := range r.rowPermanent {
+			if on {
+				perm[c][j] = true
 			}
 		}
 	}
 }
 
-func applyWriteStats(
-	result *BatchResult,
-	rows []preparedRow,
-	chunks [][]*hamodel.DbhaDataStatus,
-	outcome chunkWriteOutcome,
-) {
+func applyWriteStats(result *BatchResult, rows []preparedRow,
+	chunks [][]*hamodel.DbhaDataStatus, outcome chunkWriteOutcome) {
 	idx := 0
 	for c, chunk := range chunks {
 		for j := range chunk {
@@ -806,23 +693,9 @@ func noteRowStat(stats *WriteStats, row preparedRow, outcome chunkWriteOutcome, 
 }
 
 func rowFailReason(outcome chunkWriteOutcome, c, j int) string {
-	if allEndpointsPermanent(outcome.perm, c, j) || outcome.exit == "" {
+	permanent := c < len(outcome.perm) && j < len(outcome.perm[c]) && outcome.perm[c][j]
+	if permanent || outcome.exit == "" {
 		return ReasonDataError
 	}
 	return outcome.exit
 }
-
-func allEndpointsPermanent(perm [][][]bool, c, j int) bool {
-	if len(perm) == 0 {
-		return false
-	}
-	for i := range perm {
-		if c >= len(perm[i]) || j >= len(perm[i][c]) || !perm[i][c][j] {
-			return false
-		}
-	}
-	return true
-}
-
-// ensure mysql implements BatchSinker
-var _ BatchSinker = (*mysql)(nil)

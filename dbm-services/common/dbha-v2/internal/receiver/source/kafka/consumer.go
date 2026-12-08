@@ -227,13 +227,8 @@ func (k *consumer) runHarvestLoop(ctx context.Context, handler *consumerHandler)
 	}
 }
 
-func (k *consumer) handleConsumeFailure(
-	group sarama.ConsumerGroup,
-	panicked bool,
-	err error,
-	failures int,
-	backoff time.Duration,
-) int {
+func (k *consumer) handleConsumeFailure(group sarama.ConsumerGroup, panicked bool,
+	err error, failures int, backoff time.Duration) int {
 	immediateRebuild := panicked || errors.Is(err, sarama.ErrClosedConsumerGroup)
 	if !immediateRebuild {
 		logger.Warn("kafka consumer failed, retry after: %s, errmsg: %s", backoff, err)
@@ -245,10 +240,8 @@ func (k *consumer) handleConsumeFailure(
 	return failures
 }
 
-func (k *consumer) runOnce(
-	ctx context.Context,
-	handler *consumerHandler,
-) (group sarama.ConsumerGroup, lived time.Duration, panicked bool, err error) {
+func (k *consumer) runOnce(ctx context.Context, handler *consumerHandler) (
+	group sarama.ConsumerGroup, lived time.Duration, panicked bool, err error) {
 	safe.Run(func() {
 		var innerErr error
 		group, innerErr = k.ensureGroup()

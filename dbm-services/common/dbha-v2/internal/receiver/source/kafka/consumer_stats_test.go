@@ -239,9 +239,7 @@ type panicThenBlockSinker struct {
 
 func (p *panicThenBlockSinker) Save(msg *sink.Message) error { return nil }
 func (p *panicThenBlockSinker) Close()                       {}
-func (p *panicThenBlockSinker) SaveBatch(
-	ctx context.Context, msgs []*sink.Message,
-) (sink.BatchResult, error) {
+func (p *panicThenBlockSinker) SaveBatch(ctx context.Context, msgs []*sink.Message) (sink.BatchResult, error) {
 	p.mu.Lock()
 	p.calls++
 	call := p.calls
