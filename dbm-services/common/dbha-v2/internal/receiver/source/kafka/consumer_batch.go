@@ -74,10 +74,8 @@ func (t *staleSkipTracker) flush(claim sarama.ConsumerGroupClaim) {
 	flushStaleSkipLog(claim, t.count, t.lastOff, t.lastAge)
 }
 
-func (h *consumerHandler) consumeClaimBatched(
-	session sarama.ConsumerGroupSession,
-	claim sarama.ConsumerGroupClaim,
-) error {
+func (h *consumerHandler) consumeClaimBatched(session sarama.ConsumerGroupSession,
+	claim sarama.ConsumerGroupClaim) error {
 	var stale staleSkipTracker
 	messages := claim.Messages()
 	for {
@@ -104,11 +102,8 @@ func (h *consumerHandler) consumeClaimBatched(
 	}
 }
 
-func (h *consumerHandler) drainBatch(
-	sessionCtx context.Context,
-	messages <-chan *sarama.ConsumerMessage,
-	first *sarama.ConsumerMessage,
-) []*sarama.ConsumerMessage {
+func (h *consumerHandler) drainBatch(sessionCtx context.Context, messages <-chan *sarama.ConsumerMessage,
+	first *sarama.ConsumerMessage) []*sarama.ConsumerMessage {
 	batchSize := h.batchSize
 	if batchSize <= 0 {
 		batchSize = defaultBatchSize
@@ -141,12 +136,8 @@ func (h *consumerHandler) drainBatch(
 	return batch
 }
 
-func (h *consumerHandler) drainWithLinger(
-	sessionCtx context.Context,
-	messages <-chan *sarama.ConsumerMessage,
-	batch []*sarama.ConsumerMessage,
-	batchSize, batchMaxBytes, totalBytes int,
-) []*sarama.ConsumerMessage {
+func (h *consumerHandler) drainWithLinger(sessionCtx context.Context, messages <-chan *sarama.ConsumerMessage,
+	batch []*sarama.ConsumerMessage, batchSize, batchMaxBytes, totalBytes int) []*sarama.ConsumerMessage {
 	timer := time.NewTimer(h.batchLinger)
 	defer timer.Stop()
 	for len(batch) < batchSize && totalBytes < batchMaxBytes {
@@ -166,11 +157,8 @@ func (h *consumerHandler) drainWithLinger(
 	return batch
 }
 
-func (h *consumerHandler) flushBatch(
-	session sarama.ConsumerGroupSession,
-	claim sarama.ConsumerGroupClaim,
-	batch []*sarama.ConsumerMessage,
-) (skipped int, lastSkipOff int64, lastSkipAge time.Duration) {
+func (h *consumerHandler) flushBatch(session sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim,
+	batch []*sarama.ConsumerMessage) (skipped int, lastSkipOff int64, lastSkipAge time.Duration) {
 	kept, toWrite, skipped, lastSkipOff, lastSkipAge, stats := h.partitionBatch(batch, claim.HighWaterMarkOffset())
 	h.recordReadMetrics(kept)
 
@@ -192,17 +180,9 @@ func (h *consumerHandler) flushBatch(
 	return skipped, lastSkipOff, lastSkipAge
 }
 
-func (h *consumerHandler) partitionBatch(
-	batch []*sarama.ConsumerMessage,
-	hwm int64,
-) (
-	kept []*sarama.ConsumerMessage,
-	toWrite []*sink.Message,
-	skipped int,
-	lastSkipOff int64,
-	lastSkipAge time.Duration,
-	stats sink.WriteStats,
-) {
+func (h *consumerHandler) partitionBatch(batch []*sarama.ConsumerMessage, hwm int64) (kept []*sarama.ConsumerMessage,
+	toWrite []*sink.Message, skipped int, lastSkipOff int64, lastSkipAge time.Duration,
+	stats sink.WriteStats) {
 	for _, msg := range batch {
 		if h.shouldSkipStale(msg, hwm) {
 			skipped++
@@ -234,14 +214,9 @@ func (h *consumerHandler) hasBatchSinker() bool {
 	return false
 }
 
-func (h *consumerHandler) flushViaBatchSinker(
-	session sarama.ConsumerGroupSession,
-	claim sarama.ConsumerGroupClaim,
-	batch []*sarama.ConsumerMessage,
-	keptMsgs []*sarama.ConsumerMessage,
-	toWrite []*sink.Message,
-	stats *sink.WriteStats,
-) {
+func (h *consumerHandler) flushViaBatchSinker(session sarama.ConsumerGroupSession, claim sarama.ConsumerGroupClaim,
+	batch []*sarama.ConsumerMessage, keptMsgs []*sarama.ConsumerMessage, toWrite []*sink.Message,
+	stats *sink.WriteStats) {
 	var (
 		batchPanicked bool
 		errCount      int
@@ -266,11 +241,8 @@ func (h *consumerHandler) flushViaBatchSinker(
 	}
 }
 
-func (h *consumerHandler) logBatchPanic(
-	claim sarama.ConsumerGroupClaim,
-	batch []*sarama.ConsumerMessage,
-	pi safe.PanicInfo,
-) {
+func (h *consumerHandler) logBatchPanic(claim sarama.ConsumerGroupClaim, batch []*sarama.ConsumerMessage,
+	pi safe.PanicInfo) {
 	firstOff, lastOff := int64(0), int64(0)
 	if len(batch) > 0 {
 		firstOff = batch[0].Offset
@@ -282,11 +254,8 @@ func (h *consumerHandler) logBatchPanic(
 	)
 }
 
-func (h *consumerHandler) flushViaOneByOne(
-	session sarama.ConsumerGroupSession,
-	keptMsgs []*sarama.ConsumerMessage,
-	stats *sink.WriteStats,
-) {
+func (h *consumerHandler) flushViaOneByOne(session sarama.ConsumerGroupSession, keptMsgs []*sarama.ConsumerMessage,
+	stats *sink.WriteStats) {
 	if len(h.savers) == 0 {
 		stats.AddDrop("", sink.ReasonNoSink, len(keptMsgs))
 		return
@@ -299,10 +268,8 @@ func (h *consumerHandler) flushViaOneByOne(
 	}
 }
 
-func (h *consumerHandler) writeBatchSinkers(
-	session sarama.ConsumerGroupSession,
-	msgs []*sink.Message,
-) (int, sink.WriteStats) {
+func (h *consumerHandler) writeBatchSinkers(session sarama.ConsumerGroupSession, msgs []*sink.Message) (
+	int, sink.WriteStats) {
 	var stats sink.WriteStats
 	if len(msgs) == 0 {
 		return 0, stats
@@ -323,11 +290,8 @@ func (h *consumerHandler) writeBatchSinkers(
 	return errCount, stats
 }
 
-func (h *consumerHandler) writeOneBatchSaver(
-	session sarama.ConsumerGroupSession,
-	saver sink.Sinker,
-	msgs []*sink.Message,
-) (int, sink.WriteStats) {
+func (h *consumerHandler) writeOneBatchSaver(session sarama.ConsumerGroupSession, saver sink.Sinker,
+	msgs []*sink.Message) (int, sink.WriteStats) {
 	bs, ok := saver.(sink.BatchSinker)
 	if !ok {
 		return 0, h.saveBatchOneByOne(session, saver, msgs)
@@ -339,11 +303,8 @@ func (h *consumerHandler) writeOneBatchSaver(
 	return result.Invalid + result.Failed, result.Stats
 }
 
-func (h *consumerHandler) saveBatchOneByOne(
-	session sarama.ConsumerGroupSession,
-	saver sink.Sinker,
-	msgs []*sink.Message,
-) sink.WriteStats {
+func (h *consumerHandler) saveBatchOneByOne(session sarama.ConsumerGroupSession, saver sink.Sinker,
+	msgs []*sink.Message) sink.WriteStats {
 	var stats sink.WriteStats
 	for _, msg := range msgs {
 		if session.Context().Err() != nil {
@@ -360,11 +321,8 @@ func (h *consumerHandler) saveBatchOneByOne(
 	return stats
 }
 
-func (h *consumerHandler) degradeWriteOneByOne(
-	session sarama.ConsumerGroupSession,
-	msgs []*sarama.ConsumerMessage,
-	stats *sink.WriteStats,
-) {
+func (h *consumerHandler) degradeWriteOneByOne(session sarama.ConsumerGroupSession, msgs []*sarama.ConsumerMessage,
+	stats *sink.WriteStats) {
 	timeout := h.degradeTimeout
 	if timeout <= 0 {
 		timeout = defaultDegradeTimeout
@@ -397,11 +355,8 @@ func (h *consumerHandler) addUntouchedDegrade(stats *sink.WriteStats, msgs []*sa
 	}
 }
 
-func (h *consumerHandler) handleOneMessage(
-	session sarama.ConsumerGroupSession,
-	writeCtx context.Context,
-	msg *sarama.ConsumerMessage,
-) sink.WriteStats {
+func (h *consumerHandler) handleOneMessage(session sarama.ConsumerGroupSession, writeCtx context.Context,
+	msg *sarama.ConsumerMessage) sink.WriteStats {
 	var stats sink.WriteStats
 	done := 0
 	panicked := false
@@ -421,13 +376,8 @@ func (h *consumerHandler) handleOneMessage(
 	return stats
 }
 
-func (h *consumerHandler) writeMessageSavers(
-	session sarama.ConsumerGroupSession,
-	writeCtx context.Context,
-	msg *sarama.ConsumerMessage,
-	stats *sink.WriteStats,
-	done *int,
-) {
+func (h *consumerHandler) writeMessageSavers(session sarama.ConsumerGroupSession, writeCtx context.Context,
+	msg *sarama.ConsumerMessage, stats *sink.WriteStats, done *int) {
 	if len(h.savers) == 0 {
 		stats.AddDrop("", sink.ReasonNoSink, 1)
 		return
@@ -449,13 +399,8 @@ func (h *consumerHandler) writeMessageSavers(
 	}
 }
 
-func (h *consumerHandler) writeOneSaver(
-	writeCtx context.Context,
-	topic string,
-	data *sink.Message,
-	saver sink.Sinker,
-	stats *sink.WriteStats,
-) {
+func (h *consumerHandler) writeOneSaver(writeCtx context.Context, topic string, data *sink.Message, saver sink.Sinker,
+	stats *sink.WriteStats) {
 	if bs, ok := saver.(sink.BatchSinker); ok {
 		result, err := bs.SaveBatch(writeCtx, []*sink.Message{data})
 		if err != nil {

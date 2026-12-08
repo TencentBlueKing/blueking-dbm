@@ -62,7 +62,7 @@
     <g id="node-w7">
       <rect x="40" y="512" width="520" height="80" rx="6" fill="#f8fafc" stroke="#334155"/>
       <text x="300" y="536" text-anchor="middle">同一连接池写 t_dbha_status</text>
-      <text x="300" y="556" text-anchor="middle">单条 Save 走 writeSaveEndpoints</text>
+      <text x="300" y="556" text-anchor="middle">单条 Save 走 writeSaveEndpoint</text>
       <text x="300" y="576" text-anchor="middle">批量 SaveBatch 走 gormChunkWriter.write</text>
     </g>
     <g id="node-analysis">

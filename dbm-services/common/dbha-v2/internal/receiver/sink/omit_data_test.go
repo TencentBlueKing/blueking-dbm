@@ -91,7 +91,7 @@ func TestNewMySqlRejectsOmitDataBeforeOpen(t *testing.T) {
 
 	bad := []string{"redis"}
 	_, err := newMySql(config.SinkConfig{
-		Endpoints:       "127.0.0.1:3306",
+		Endpoint:        "127.0.0.1:3306",
 		BinlogMode:      binlogModeServer,
 		OmitDataDbTypes: &bad,
 	})
@@ -162,7 +162,7 @@ func TestSaveBatchOmitsMySQLData(t *testing.T) {
 func TestSaveOmitsMySQLDataStillWrites(t *testing.T) {
 	t.Parallel()
 
-	s := newTestMysql(t, 1, &fakeChunkWriter{})
+	s := newTestMysql(t, &fakeChunkWriter{})
 	s.omitData = map[haprobe.DbType]struct{}{haprobe.DbTypeMySql: {}}
 	var stats WriteStats
 	s.recordStats = func(_ string, got WriteStats) { stats = got }
@@ -206,7 +206,7 @@ func saveBatchWithOmit(t *testing.T, raw *[]string, msgs ...*Message) []*hamodel
 		rows = append(rows, got...)
 		return nil
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	parsed, err := parseOmitDataDbTypes(raw)
 	if err != nil {
 		t.Fatalf("parse omit data, errmsg: %s", err)

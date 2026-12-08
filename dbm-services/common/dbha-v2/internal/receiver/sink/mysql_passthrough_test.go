@@ -32,7 +32,7 @@ import (
 
 // TestMySQLSaveUnknownClusterTypeOK asserts Save does not reject probe payloads whose
 // cluster_type is unregistered; receiver storage is db-type agnostic and only needs
-// valid HarvestData JSON (dbs may be nil — no DB write is required for this check).
+// valid HarvestData JSON (db may be nil — no DB write is required for this check).
 func TestMySQLSaveUnknownClusterTypeOK(t *testing.T) {
 	payload := []byte(`{
 		"harvest_type":"default",

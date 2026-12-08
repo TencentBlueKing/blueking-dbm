@@ -67,13 +67,13 @@ func openPoolDB(t *testing.T, pool gorm.ConnPool) *hamysql.GormDB {
 	return hamysql.WithGormDB(gdb, nil)
 }
 
-func mysqlWithPool(t *testing.T, pools ...gorm.ConnPool) *mysql {
+func mysqlWithPool(t *testing.T, pool gorm.ConnPool) *mysql {
 	t.Helper()
-	s := &mysql{writer: &fakeChunkWriter{}, writeRetryTimeout: time.Second}
-	for _, pool := range pools {
-		s.dbs = append(s.dbs, openPoolDB(t, pool))
+	return &mysql{
+		db:                openPoolDB(t, pool),
+		writer:            &fakeChunkWriter{},
+		writeRetryTimeout: time.Second,
 	}
-	return s
 }
 
 func captureSave(t *testing.T, s *mysql, msg *Message) (error, WriteStats) {
@@ -109,16 +109,16 @@ func TestSaveStatsSuccessAndInvalid(t *testing.T) {
 	}
 }
 
-func TestSaveStatsEndpointErrors(t *testing.T) {
+func TestSaveStatsErrors(t *testing.T) {
 	t.Parallel()
 	dataErr := &mysqldriver.MySQLError{Number: 1406, Message: "too long"}
-	s := mysqlWithPool(t, &errConnPool{err: dataErr}, &errConnPool{err: dataErr})
+	s := mysqlWithPool(t, &errConnPool{err: dataErr})
 	_, stats := captureSave(t, s, sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 1))
 	if stats.Written != 0 || stats.DropCount("mysql", ReasonDataError) != 1 {
 		t.Fatalf("expected data_error, got %+v", stats)
 	}
 
-	transient := mysqlWithPool(t, &errConnPool{err: errors.New("readonly")}, &errConnPool{err: errors.New("readonly")})
+	transient := mysqlWithPool(t, &errConnPool{err: errors.New("readonly")})
 	err, stats := captureSave(t, transient, sampleAt(t, 3306, "default", haprobe.DbTypeMySql, 1))
 	if err != nil || stats.DropCount("mysql", ReasonWriteError) != 1 {
 		t.Fatalf("expected write_error and nil error, err=%v stats=%+v", err, stats)

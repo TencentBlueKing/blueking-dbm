@@ -83,14 +83,8 @@ func defaultPreflightQueryString(ctx context.Context, db *gorm.DB, sql string) (
 	return value, err
 }
 
-func preflightEndpoint(
-	cfg config.SinkConfig,
-	epoint *hanet.Endpoint,
-	gormLogger logger.Logger,
-	timeout time.Duration,
-	mode string,
-	sessionVars map[string]string,
-) error {
+func preflightEndpoint(cfg config.SinkConfig, epoint *hanet.Endpoint, gormLogger logger.Logger,
+	timeout time.Duration, mode string, sessionVars map[string]string) error {
 	opts := buildMySQLOptions(cfg, epoint, gormLogger, timeout, nil)
 	opts = append(opts,
 		hamysql.OptionTimeout(timeout),
@@ -115,13 +109,8 @@ func preflightEndpoint(
 	})
 }
 
-func runPreflightChecks(
-	ctx context.Context,
-	tx *gorm.DB,
-	epoint *hanet.Endpoint,
-	mode string,
-	sessionVars map[string]string,
-) error {
+func runPreflightChecks(ctx context.Context, tx *gorm.DB, epoint *hanet.Endpoint,
+	mode string, sessionVars map[string]string) error {
 	if err := preflightSetSessionVars(ctx, tx, epoint, sessionVars); err != nil {
 		return err
 	}
@@ -137,12 +126,8 @@ func runPreflightChecks(
 	return preflightCheckUniqueIndexes(ctx, tx, epoint)
 }
 
-func preflightSetSessionVars(
-	ctx context.Context,
-	tx *gorm.DB,
-	epoint *hanet.Endpoint,
-	sessionVars map[string]string,
-) error {
+func preflightSetSessionVars(ctx context.Context, tx *gorm.DB, epoint *hanet.Endpoint,
+	sessionVars map[string]string) error {
 	if len(sessionVars) == 0 {
 		return nil
 	}
