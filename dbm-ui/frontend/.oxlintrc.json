@@ -1,6 +1,21 @@
 {
-  "rules": {
-    "no-unused-vars": "error"
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["import", "unicorn", "typescript", "oxc", "vue"],
+  "categories": {
+    "correctness": "error"
   },
-  "plugins": ["import", "unicorn", "typescript", "oxc"]
+  "ignorePatterns": ["patch/**", "lib/**", "public/**", "dist/**"],
+  "rules": {
+    "no-unused-vars": "error",
+    "no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+    "import/namespace": "off"
+  },
+  "overrides": [
+    {
+      "files": ["src/components/bkui-vue/**"],
+      "rules": {
+        "vue/no-reserved-component-names": "off"
+      }
+    }
+  ]
 }
