@@ -10,7 +10,9 @@ specific language governing permissions and limitations under the License.
 """
 from typing import Optional
 
+from aidev_agent.config import settings as agent_settings
 from aidev_agent.packages.resource_manager import ResourceManagerProtocol
+from aidev_bkplugin.services.agent_session import SessionManager
 from aidev_bkplugin.views.agent import AgentInfoViewSet
 from aidev_bkplugin.views.chat import ChatCompletionViewSet
 from aidev_bkplugin.views.chat_group import ChatGroupViewSet
@@ -29,6 +31,7 @@ from backend import env
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
 from backend.dbm_aiagent.agent.commands import CommandProcessor
+from backend.dbm_aiagent.agent.configs.chat_dispatch import chat_dispatch_context, prepare_chat_dispatch
 from backend.dbm_aiagent.agent.configs.manager import build_resource_manager
 
 
@@ -80,9 +83,28 @@ class AIChatSessionContentViewSet(AgentCodeResourceManagerMixin, ChatSessionCont
         return super().create(request)
 
 
+class _ChatSpecAppCodeProxy:
+    """投递 Celery 时 spec.app_code 必须是宿主智能体，凭证仍使用原来的 resource manager。"""
+
+    def __init__(self, resource_manager, app_code: str):
+        self._resource_manager = resource_manager
+        self.app_code = app_code
+
+    def __getattr__(self, name):
+        return getattr(self._resource_manager, name)
+
+
 class AIChatCompletionViewSet(AgentCodeResourceManagerMixin, ChatCompletionViewSet):
-    def create(self, request):
-        return super().create(request)
+    def _dispatch_chat(self, data, username, resources, session_code, turn_id):
+        agent_code = resources.get_agent_code()
+        dispatch_session_code = session_code
+        if data.get("thread_id") and data["execute_kwargs"].stream_mode != "attach":
+            # thread_id 会话在 SDK 内部才落库，但 session_code 由三元组确定，投递前即可打标
+            dispatch_session_code = SessionManager.generate_session_code(username, agent_code, data["thread_id"])
+        prepare_chat_dispatch(resources, username, dispatch_session_code)
+        resources = _ChatSpecAppCodeProxy(resources, agent_settings.APP_CODE or "")
+        with chat_dispatch_context(agent_code, dispatch_session_code):
+            return super()._dispatch_chat(data, username, resources, session_code, turn_id)
 
 
 class AIChatSessionContentFeedbackViewSet(AgentCodeResourceManagerMixin, ChatSessionContentFeedbackViewSet):

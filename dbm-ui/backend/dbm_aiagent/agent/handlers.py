@@ -13,22 +13,19 @@ import logging
 import re
 import uuid
 
+from aidev_agent.config import settings as agent_settings
+from aidev_agent.enums import ChannelType
 from aidev_agent.pydantic_models import ExecuteKwargs
 from aidev_agent.utils.tracing import get_current_trace_id, trace_headers
-from aidev_bkplugin.services.agent_builder import AgentBuilder
-from aidev_bkplugin.services.agent_execution import AgentExecutor
 from aidev_bkplugin.services.agent_helpers import AgentHelper
-from aidev_bkplugin.services.agent_session import SessionManager
+from aidev_bkplugin.services.producer_dispatch import ChatExecutionSpec
 from django.conf import settings
 from django.http import StreamingHttpResponse
 from django.utils.translation import gettext_lazy as _
 
 from backend.dbm_aiagent.agent.commands import CommandProcessor
-from backend.dbm_aiagent.agent.configs.manager import (
-    DBMAgentResourceManager,
-    build_resource_manager,
-    build_session_manager,
-)
+from backend.dbm_aiagent.agent.configs.chat_dispatch import dispatch_chat, prepare_chat_dispatch
+from backend.dbm_aiagent.agent.configs.manager import DBMAgentResourceManager, build_resource_manager
 from backend.dbm_aiagent.agent.constants import DEFAULT_AGENT_CHAT_TIMEOUT, RISK_COMPARE_PROMPT, DBMAgentCode
 from backend.env import DEFAULT_USERNAME
 
@@ -66,13 +63,6 @@ class AgentHandler:
         以及最终装配 agent 时使用的模型配置。
         """
         return build_resource_manager(agent_code, username, model)
-
-    @staticmethod
-    def __build_session_manager(agent_code, username) -> SessionManager:
-        """创建session manager
-        session manager 只负责会话及会话内容的增删查，不参与 agent 装配，因此无需模型信息。
-        """
-        return build_session_manager(agent_code, username)
 
     @classmethod
     def __build_client(cls, agent_code, username):
@@ -141,17 +131,20 @@ class AgentHandler:
             # 无有效 span 时 inject 不写入任何 header，这里拿到空 dict
             caller_trace_context=trace_headers() or None,
         )
-        # 模型覆盖挂在 resource manager 上，agent 装配时经 get_agent_config 生效
+        # 默认投递 bkai_agent_task，由 worker 按 agent_code 重建 resource manager；BKAI_CHAT_USE_CELERY=0 时在当前进程执行。
         rm = cls.__build_resource_manager(agent_code, username, model)
-        sm = cls.__build_session_manager(agent_code, username)
-        agent_instance = AgentBuilder(
-            resource_manager=rm,
-            session_manager=sm,
-            username=username,
+        spec = ChatExecutionSpec(
+            app_code=agent_settings.APP_CODE or "",
+            tenant_id=getattr(rm, "tenant_id", "") or "",
+            username=username or "",
             agent_code=rm.get_agent_code(),
-        ).by_session_code(session_code, version=execute_kwargs.version)
-        # 非流式 ainvoke 不走 AG-UI 事件落库，必须经 execute_with_save 回写 assistant
-        return AgentExecutor(sm).execute_with_save(agent_instance, execute_kwargs, session_code)
+            session_code=session_code,
+            model=model or "",
+            version=execute_kwargs.version,
+            channel_type=ChannelType.API.value,
+        )
+        prepare_chat_dispatch(rm, username, session_code)
+        return dispatch_chat(spec, execute_kwargs)
 
     @classmethod
     def ask_agent_with_content(

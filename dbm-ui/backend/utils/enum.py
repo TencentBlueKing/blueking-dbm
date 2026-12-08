@@ -9,10 +9,28 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import abc
-from enum import Enum
+from enum import Enum, ReprEnum
 from typing import Any, Dict, List, Tuple
 
+from blue_krill.data_types.enum import StructuredEnum
+
 from ..utils.cache import class_member_cache
+
+
+class FloatStructuredEnum(float, StructuredEnum, ReprEnum):
+    """
+    FloatStructuredEnum ensures the literals in f-string / str.format() is real_value
+
+    Important: Use XEnum(FloatStructuredEnum) instead of XEnum(float, StructuredEnum) since python 3.11
+    """
+
+
+class ListStructuredEnum(list, StructuredEnum, ReprEnum):
+    """
+    ListStructuredEnum ensures the literals in f-string / str.format() is real_value
+
+    Important: Use XEnum(ListStructuredEnum) instead of XEnum(list, StructuredEnum) since python 3.11
+    """
 
 
 class EnhanceEnum(Enum):
