@@ -240,7 +240,7 @@ def apply_probe_reporter_local_socket_port_default(values: Dict[str, str]) -> No
 def apply_receiver_sink_mysql_binlog_mode_default(values: Dict[str, str]) -> None:
     """Inject statement for RECEIVER_SINK_MYSQL_BINLOG_MODE when the rc omits it.
 
-    receiver_sink_mysql.yaml now references this placeholder. Existing server rc
+    receiver.yaml now references this placeholder. Existing server rc
     files predate the key; without a default the placeholder would stay
     unrendered and render_configs.py would treat it as an undefined placeholder
     and exit 1, breaking upgrades. Injecting statement matches the receiver
@@ -256,7 +256,7 @@ def apply_receiver_sink_mysql_binlog_mode_default(values: Dict[str, str]) -> Non
 def apply_receiver_tuning_defaults(values: Dict[str, str]) -> None:
     """Fill receiver kafka and mysql sink tuning placeholders when the rc omits them.
 
-    The snippets now reference these placeholders. Existing server rc files predate
+    receiver.yaml now references these placeholders. Existing server rc files predate
     the keys; without defaults the placeholders would stay unrendered and
     render_configs.py would exit 1. Filled values match the previous template
     literals, except maxMessageAge, which the receiver treats as 1m when unset.
@@ -424,40 +424,6 @@ def apply_admin_web_listen_address_default(values: Dict[str, str], ip_detect_hos
     )
 
 
-def apply_receiver_source_probe_block(values: Dict[str, str], rc_path: Path) -> None:
-    """Load receiver service.source probe entry from shard YAML (path relative to rc)."""
-    _apply_shard_block(
-        values, rc_path,
-        file_key="RECEIVER_SOURCE_PROBE_SHARD_FILE",
-        block_key="RECEIVER_SOURCE_PROBE_BLOCK",
-        default_rel="templates/snippets/receiver_source_probe.yaml",
-        err_label="receiver probe source shard file",
-    )
-
-
-def apply_receiver_source_kafka_block(values: Dict[str, str], rc_path: Path) -> None:
-    """Load receiver service.source kafka entry from shard YAML (path relative to rc)."""
-    _apply_shard_block(
-        values, rc_path,
-        file_key="RECEIVER_SOURCE_KAFKA_SHARD_FILE",
-        block_key="RECEIVER_SOURCE_KAFKA_BLOCK",
-        default_rel="templates/snippets/receiver_source_kafka.yaml",
-        err_label="receiver kafka source shard file",
-        prefix="\n",
-    )
-
-
-def apply_receiver_sink_mysql_block(values: Dict[str, str], rc_path: Path) -> None:
-    """Load receiver service.sink mysql entry from shard YAML (path relative to rc)."""
-    _apply_shard_block(
-        values, rc_path,
-        file_key="RECEIVER_SINK_MYSQL_SHARD_FILE",
-        block_key="RECEIVER_SINK_MYSQL_BLOCK",
-        default_rel="templates/snippets/receiver_sink_mysql.yaml",
-        err_label="receiver sink mysql shard file",
-    )
-
-
 def apply_probe_mysql_shard_block(values: Dict[str, str], rc_path: Path) -> None:
     """Load mysql harvester shard YAML and substitute placeholders (after *_YAML_FILE)."""
     _apply_shard_block(
@@ -533,6 +499,45 @@ def try_parse_yaml(path: Path, text: str) -> None:
         sys.exit(1)
 
 
+_RECEIVER_SHARD_FILE_KEYS = (
+    "RECEIVER_SOURCE_PROBE_SHARD_FILE",
+    "RECEIVER_SOURCE_KAFKA_SHARD_FILE",
+    "RECEIVER_SINK_MYSQL_SHARD_FILE",
+)
+_RECEIVER_SHARD_BLOCK_TOKENS = (
+    "RECEIVER_SOURCE_PROBE_BLOCK",
+    "RECEIVER_SOURCE_KAFKA_BLOCK",
+    "RECEIVER_SINK_MYSQL_BLOCK",
+)
+
+
+def reject_receiver_shard_file_keys(values: Dict[str, str]) -> None:
+    """Exit when a server rc still points at a receiver shard file."""
+    found = [key for key in _RECEIVER_SHARD_FILE_KEYS if values.get(key, "").strip()]
+    if not found:
+        return
+    sys.stderr.write(
+        "receiver shard files are not supported, keys: {}; "
+        "receiver uses etc/templates/receiver.yaml only\n".format(", ".join(found))
+    )
+    sys.exit(1)
+
+
+def reject_receiver_shard_blocks(template_name: str, template_text: str) -> None:
+    """Exit when receiver.yaml still contains removed shard block placeholders."""
+    found = [
+        token for token in _RECEIVER_SHARD_BLOCK_TOKENS if "{{" + token + "}}" in template_text
+    ]
+    if not found:
+        return
+    sys.stderr.write(
+        "receiver template still uses unsupported shard blocks, file: {}, blocks: {}\n".format(
+            template_name, ", ".join(found)
+        )
+    )
+    sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Render dbha-v2 YAML configs from templates using an rc file.",
@@ -595,6 +600,7 @@ def main() -> None:
     # Module-scoped default injection and shard expansion: only touch the keys
     # that the selected module's templates actually consume.
     if args.module == _MODULE_SERVER:
+        reject_receiver_shard_file_keys(values)
         apply_admin_apm_listen_address_default(values, ip_detect_host)
         apply_receiver_apm_listen_address_default(values, ip_detect_host)
         apply_analysis_apm_listen_address_default(values, ip_detect_host)
@@ -618,13 +624,9 @@ def main() -> None:
     apply_yaml_snippet_files(values, rc_resolved)
 
     # Phase 2: render shard blocks — each block may reference keys populated in
-    #          earlier phases or in the rc itself.  Only render blocks needed by
-    #          the selected module to avoid forcing the other module's keys.
-    if args.module == _MODULE_SERVER:
-        apply_receiver_source_probe_block(values, rc_resolved)
-        apply_receiver_source_kafka_block(values, rc_resolved)
-        apply_receiver_sink_mysql_block(values, rc_resolved)
-    else:
+    #          earlier phases or in the rc itself.  Only the probe module uses
+    #          shard blocks; receiver is a single complete template.
+    if args.module != _MODULE_SERVER:
         apply_probe_mysql_shard_block(values, rc_resolved)
         apply_probe_redis_shard_block(values, rc_resolved)
 
@@ -645,6 +647,8 @@ def main() -> None:
     rendered_results: List[Tuple[Path, str]] = []
     for tpl in templates:
         text = tpl.read_text(encoding="utf-8")
+        if args.module == _MODULE_SERVER and tpl.name == "receiver.yaml":
+            reject_receiver_shard_blocks(tpl.name, text)
         rendered = render_template(text, values)
         for token in find_missing_placeholders(rendered):
             missing_report.append("{}: {}".format(tpl.name, token))

@@ -201,14 +201,16 @@ python3 scripts/render_configs.py --module server \
     - `RECEIVER_SINK_MYSQL_MAX_OPEN_CONNS=0`
     - `RECEIVER_SINK_MYSQL_MAX_IDLE_CONNS=16`
     - `RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME=5m`
+  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT=0`、`ADMIN_PROBE_METADATA_CACHE_MAX_AGE=10m`、`ADMIN_PROBE_METADATA_TOMBSTONE_AGE=24h`、`ADMIN_PROBE_HEALTH_DISK_WRITE_DIRS=[]`。
+  - **例外**（仅 probe 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`PROBE_REPORTER_LOCAL_SOCKET_PORT=0`、`PROBE_ADMIN_BK_CLOUD_ID=0`、`PROBE_ADMIN_SYNC_INTERVAL=0s`、`PROBE_ADMIN_ENDPOINTS` 为空列表、`PROBE_ADMIN_LOCAL_IP` 为本机检测 IPv4、`PROBE_HEALTH_DISK_WRITE_DIRS=[]`。`PROBE_ADMIN_SYNC_INTERVAL=0s` 表示不开启周期同步。
 - **Scan 白名单接口检查（server）**：`ANALYSIS_WORKFLOW_ENABLE_WHITE_LIST_FOR_SCAN` 为 `true`（或留空，沿用 analysis 默认值 `true`）而 `COMMON_DBHAV1_API_BLACK_WHITELIST_GET_API` 为空时，脚本在 stderr 打 warning 并继续渲染；analysis 启动时 `config.Load()` 会拒绝该组合。填写接口或把开关设为 `false` 即可消除。
-- **receiver `service.source` 分片（server）**：`RECEIVER_SOURCE_PROBE_SHARD_FILE` / `RECEIVER_SOURCE_KAFKA_SHARD_FILE` 各对应一类 source 列表项（默认见 `templates/snippets/receiver_source_probe.yaml`、`receiver_source_kafka.yaml`），占位符与 rc 中 `RECEIVER_SOURCE_PROBE_*` / `RECEIVER_SOURCE_KAFKA_*` 一致。
+- **receiver 完整模板（server）**：`etc/templates/receiver.yaml` 直接包含 probe 与 Kafka 两个 source 和 MySQL sink，不再使用 receiver 分片。占位符与 rc 中 `RECEIVER_*`、`COMMON_*` 一致。`--module server` 遇到非空的 `RECEIVER_SOURCE_PROBE_SHARD_FILE`、`RECEIVER_SOURCE_KAFKA_SHARD_FILE`、`RECEIVER_SINK_MYSQL_SHARD_FILE`，或模板里仍有 `{{RECEIVER_*_BLOCK}}`，直接报错退出。这三个键留空或不写则通过。`--module probe` 不检查这三个键。
 - **probe client（probe）**：`probe.yaml` 的 `client.*` 可配置 probe 侧 gRPC client 的 keepalive/msg size，以及 receiver client 的重连参数；未设置时回退到内置默认值。
 - **probe harvester 凭据由 admin 下发（server）**：admin 通过 `GetProbeConfig` 把 `probeMysql` / `probeRedis` 段返回给 probe，probe 侧 `genconfig` 不再硬编码用户名/密码/采集间隔；只有当请求 probe 的元数据包含对应集群家族时才下发对应段。
   - `ADMIN_PROBE_MYSQL_USER` / `ADMIN_PROBE_MYSQL_PASSWORD` / `ADMIN_PROBE_MYSQL_INTERVAL`：仅当 probe 元数据包含 MySQL 系列（`tendbha` / `tendbcluster`）时返回。
   - `ADMIN_PROBE_REDIS_USER` / `ADMIN_PROBE_REDIS_PASSWORD` / `ADMIN_PROBE_REDIS_INTERVAL` / `ADMIN_PROBE_REDIS_TIMEOUT`：仅当 probe 元数据包含 Redis 系列（`redis` / `twemproxy*` / `predixy*`）时返回。
   - 留空或 `0` 视为未设置，将以零值（空字符串）渲染入 `probe.yaml`。
-- **receiver `service.sink` mysql 分片（server）**：`RECEIVER_SINK_MYSQL_SHARD_FILE`（默认 `templates/snippets/receiver_sink_mysql.yaml`），占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
+- **receiver MySQL sink（server）**：在 `etc/templates/receiver.yaml` 的 `service.sink` 中配置，占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
 - **probe 分片（probe）**：`PROBE_MYSQL_SHARD_FILE` / `PROBE_REDIS_SHARD_FILE` 分别描述 `harvester.mysql` / `harvester.redis`（默认见 `templates/snippets/`）。MySQL / Redis 的 `endpoints[0]` 字段通过 `PROBE_MYSQL_EP_*` / `PROBE_REDIS_EP_*` 在 rc 中配置并由分片模板渲染；`PROBE_REDIS_SHARD_ENABLED=0` 时不生成 `redis:` 段。
 - 若已安装 PyYAML，渲染后会做语法校验；可用 `--no-validate-yaml` 跳过。
 
@@ -236,7 +238,11 @@ python3 scripts/render_configs.py --module server \
 
 - `server`:
   - 安装/更新 `dbha-admin`、`dbha-receiver`、`dbha-analysis`
-  - 安装/更新 `admin.yaml`、`receiver.yaml`、`analysis.yaml`（仅 `install` 下发；`update` 跳过）
+  - 安装/更新 `admin.yaml`、`receiver.yaml`、`analysis.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）
+  - 源包带 `etc/` 时，`install` 与 `update` 都会先检查模板和示例 rc，再同步 `etc/templates/` 与 `etc/dbha-v2.server.rc.example`。无 `etc/` 的最小源包仍然允许
+  - 源包检查失败的情况：缺模板或示例 rc，`receiver.yaml` 仍含 `{{RECEIVER_*_BLOCK}}`，示例 rc 含非空 `RECEIVER_*_SHARD_FILE`，或仍带 `receiver_*.yaml` 分片
+  - 目标机已有 `etc/` 时，残留的 receiver 分片文件或非空 `RECEIVER_*_SHARD_FILE` 会使部署在停服前失败。报错给出完整路径。先删除分片文件或清空这些键，再重新执行
+  - 源包不带 `etc/` 时，目标机上仍含 `{{RECEIVER_*_BLOCK}}` 的 `etc/templates/receiver.yaml` 同样失败
   - install 时下发 `etc/cluster.yaml`、`etc/bwmgr.yaml`（toolkit 配置模板）
   - 安装/更新 `toolkits/dbha-cluster`、`toolkits/dbha-bwmgr`（`install` 与 `update` 均更新二进制）
   - 安装 `setup.sh`、`start-server.sh`、`stop-server.sh`、`deploy.sh`
@@ -245,7 +251,8 @@ python3 scripts/render_configs.py --module server \
   - **存量环境**：仅执行 `deploy update` 会更新 toolkit 二进制，不会自动新增或覆盖 `etc/cluster.yaml` / `etc/bwmgr.yaml`；需从包内手工复制或在新装时确认覆盖
 - `probe`:
   - 安装/更新 `dbha-probe`
-  - 安装/更新 `probe.yaml`
+  - 安装/更新 `probe.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）
+  - 源包带 `etc/` 时，`install` 与 `update` 都会检查并同步 `etc/templates/probe.yaml`、两个 probe 分片和 `etc/dbha-v2.probe.rc.example`。缺任何一个直接失败。无 `etc/` 的最小源包仍然允许
   - 安装 `start-probe.sh`、`stop-probe.sh`、`start-probe-keepalive.sh`、`stop-probe-keepalive.sh`、`deploy.sh`、`compare_probe_config.py`
   - 不安装 `setup.sh`，不处理 `toolkits/`
   - 依赖 `lib/guard-utils.sh`，发布包需包含 `scripts/lib/` 目录
