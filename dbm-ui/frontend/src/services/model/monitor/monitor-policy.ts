@@ -42,6 +42,11 @@ export default class MonitorPolicy {
     value: item,
   }));
 
+  static TargetMode = {
+    OBJECT: 'object',
+    TAG: 'tag',
+  } as const;
+
   /**
    * @param name - 策略名称
    */
@@ -71,6 +76,7 @@ export default class MonitorPolicy {
   }[];
   bk_biz_id: number; // 所属业务，等于0则属于平台策略
   child: MonitorPolicy[];
+  config_mode: (typeof MonitorPolicy.TargetMode)[keyof typeof MonitorPolicy.TargetMode];
   create_at: string;
   creator: string;
   custom_conditions: {
@@ -143,9 +149,19 @@ export default class MonitorPolicy {
   policy_status: string; // 策略状态：valid(正常)|invalid（异常）
   policy_tag: 'inner' | 'custom' | 'subord'; // 内置、自定义、子策略
   sync_at: string;
+  tag_condition_status?: {
+    invalid_values?: string[];
+    status: 'valid' | 'partial' | 'invalid';
+  };
+  tag_conditions: {
+    key: string;
+    match_type: 'eq' | 'in' | 'exists';
+    values: string[];
+  }[];
   target_keyword: string;
   target_level: MonitorTargetLevel;
   target_priority: number;
+  target_summary: string[];
   targets: {
     level: string;
     rule: {
@@ -173,6 +189,7 @@ export default class MonitorPolicy {
     this.bk_biz_id = payload.bk_biz_id;
     this.creator = payload.creator;
     this.child = payload.child || [];
+    this.config_mode = payload.config_mode || MonitorPolicy.TargetMode.OBJECT;
     this.create_at = payload.create_at;
     this.custom_conditions = payload.custom_conditions;
     this.details = payload.details;
@@ -197,7 +214,10 @@ export default class MonitorPolicy {
     this.parent_id = payload.parent_id;
     this.permission = payload.permission || {};
     this.sync_at = payload.sync_at;
+    this.tag_condition_status = payload.tag_condition_status;
+    this.tag_conditions = payload.tag_conditions || [];
     this.targets = payload.targets;
+    this.target_summary = payload.target_summary || [];
     this.target_level = payload.target_level;
     this.target_priority = payload.target_priority;
     this.target_keyword = payload.target_keyword;
@@ -207,6 +227,18 @@ export default class MonitorPolicy {
   }
   get expression() {
     return this.details.items[0].expression;
+  }
+
+  get invalidTagReason(): 'key' | 'values' | '' {
+    if (this.tagInvalidState !== 'invalid') {
+      return '';
+    }
+    const values = this.tag_conditions[0]?.values ?? [];
+    return values.length === 0 || this.invalidTagValues.length < values.length ? 'key' : 'values';
+  }
+
+  get invalidTagValues() {
+    return this.tag_condition_status?.invalid_values ?? [];
   }
 
   get isChild() {
@@ -257,6 +289,14 @@ export default class MonitorPolicy {
       return MonitorPolicy.MULTI;
     }
     return MonitorPolicy.SINGLE;
+  }
+
+  get tagInvalidState() {
+    return this.tag_condition_status?.status ?? 'valid';
+  }
+
+  get targetMode() {
+    return this.config_mode;
   }
 
   get timeRangesDisplay() {
