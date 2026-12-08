@@ -10,10 +10,11 @@ specific language governing permissions and limitations under the License.
 """
 from rest_framework.routers import DefaultRouter
 
-from .views import flow, redis
+from .views import doctor, flow, redis
 
 routers = DefaultRouter(trailing_slash=True)
 
+routers.register("doctor", doctor.StuckDoctorViewSet, basename="taskflow_doctor")
 routers.register("", flow.TaskFlowViewSet, basename="taskflow")
 routers.register("redis", redis.KeyOpsViewSet, basename="redis_key_ops")
 
