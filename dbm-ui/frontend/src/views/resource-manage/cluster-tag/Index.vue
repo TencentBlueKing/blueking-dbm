@@ -478,17 +478,19 @@
     }, new Set());
 
     const keysMergeMap: typeof rowMergeCountMap.value = {};
+    const nextToggleInfoMap: Record<string, boolean> = {};
     dataList.forEach((item, index) => {
       if (keysMergeMap[item.key]) {
         keysMergeMap[item.key].count += 1;
       } else {
-        toggleInfoMap.value[item.key] = false;
+        nextToggleInfoMap[item.key] = false;
         keysMergeMap[item.key] = {
           count: 1,
           index,
         };
       }
     });
+    toggleInfoMap.value = nextToggleInfoMap;
     rowMergeCountMap.value = keysMergeMap;
     // 删除 / 追加后列表刷新，已不存在或已被应用（不可删除）的标签键要从选中里剔除，
     // 否则「批量删除」仍可点，且会按残留的键发出空删除请求、提示成功却什么都没删
@@ -498,7 +500,12 @@
   };
 
   const handleToggleRowExpand = (key: string) => {
-    toggleInfoMap.value[key] = !toggleInfoMap.value[key];
+    toggleInfoMap.value = {
+      ...toggleInfoMap.value,
+      [key]: !toggleInfoMap.value[key],
+    };
+    // tdesign 只在 data / columns 变化时重算 rowspan，需重建表格让展开态生效
+    nextTick(() => tableRef.value?.updateTableKey());
   };
 
   const fetchData = () => {

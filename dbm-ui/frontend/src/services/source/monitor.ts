@@ -21,6 +21,7 @@ import type { DBTypes } from '@common/const';
 
 interface UpdatePolicyParams {
   agg_info: MonitorPolicyModel['agg_info'];
+  config_mode: MonitorPolicyModel['config_mode'];
   custom_conditions: MonitorPolicyModel['custom_conditions'];
   detects_config: MonitorPolicyModel['detects_config'];
   get_data_time?: string;
@@ -30,6 +31,7 @@ interface UpdatePolicyParams {
   notify_groups: number[];
   notify_rules: string[];
   policy_tag: MonitorPolicyModel['policy_tag'];
+  tag_conditions?: MonitorPolicyModel['tag_conditions'];
   targets: MonitorPolicyModel['targets'];
   test_rules: MonitorPolicyModel['test_rules'];
 }

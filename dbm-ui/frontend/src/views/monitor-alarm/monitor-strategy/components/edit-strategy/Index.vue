@@ -91,9 +91,13 @@
             v-if="isMonitorTargetsShow"
             ref="monitorTargetRef"
             :cluster-list="clusterList"
+            :config-mode="data.config_mode"
             :customs="data.custom_conditions"
+            :is-kafka="props.dbType === DBTypes.KAFKA"
             :is-new="isChildNew"
             :is-promql="props.data.isPolicyTypePromQL"
+            :tag-conditions="data.tag_conditions"
+            :tag-status="data.tag_condition_status"
             :targets="data.targets"
             @change="handleDataChange" />
         </BkCard>
@@ -247,7 +251,7 @@
   import NoticeInterval from '@views/monitor-alarm/common/notice-interval/Index.vue';
   import TestRules from '@views/monitor-alarm/common/test-rules/Index.vue';
 
-  import { messageSuccess } from '@utils';
+  import { messageSuccess, messageWarn } from '@utils';
 
   import { getDbaLabel } from '../../../common/utils';
   import VoiceNotice from '../common/VoiceNotice.vue';
@@ -271,6 +275,7 @@
     // 子策略 编辑 -》 edit
     // 子策略 克隆 -》 clone
     pageStatus: 'edit' | 'clone' | 'new';
+    siblingPolicies?: MonitorPolicyModel[];
   }
 
   interface Emits {
@@ -280,6 +285,7 @@
 
   const props = withDefaults(defineProps<Props>(), {
     existedNames: () => [],
+    siblingPolicies: () => [],
   });
   const emits = defineEmits<Emits>();
   const isShow = defineModel<boolean>({
@@ -458,8 +464,16 @@
     manual: true,
   });
 
+  const handlePolicyError = (error: unknown) => {
+    const invalidValues = (error as { data?: { invalid_values?: string[] } })?.data?.invalid_values ?? [];
+    if (invalidValues.length > 0) {
+      monitorTargetRef.value?.markInvalidValues(invalidValues);
+    }
+  };
+
   const { loading: cloneLoading, run: runClonePolicy } = useRequest(clonePolicy, {
     manual: true,
+    onError: handlePolicyError,
     onSuccess: (cloneResponse) => {
       if (cloneResponse.bkm_id) {
         messageSuccess(t('操作成功'));
@@ -471,6 +485,7 @@
 
   const { loading: updateLoading, run: runUpdatePolicy } = useRequest(updatePolicy, {
     manual: true,
+    onError: handlePolicyError,
     onSuccess: (updateResponse) => {
       if (updateResponse.bkm_id) {
         messageSuccess(t('操作成功'));
@@ -518,6 +533,8 @@
     return data;
   };
 
+  const getVoiceNotice = () => props.data.notify_config.voice_notice || 'parallel';
+
   const setChangedInfo = () => {
     setTimeout(() => {
       const { aggInfo, detectsConfig, notifyConfig, testRules } = getConfirmValue();
@@ -541,7 +558,7 @@
         no_data_config: deepNumberToStringSafe(_.cloneDeep(formModel.noDataConfig)),
         notify_config: deepNumberToStringSafe({
           ...notifyConfig,
-          voice_notice: props.data.notify_config.voice_notice, // 语音拨打顺序，不作为自定义修改的判断条件
+          voice_notice: getVoiceNotice(), // 语音拨打顺序，不作为自定义修改的判断条件
         }),
         notify_rules: deepNumberToStringSafe(_.cloneDeep(formModel.notifyRules)),
         test_rules: deepNumberToStringSafe(testRules),
@@ -581,9 +598,10 @@
           no_data_config: deepNumberToStringSafe(
             _.cloneDeep(props.data.no_data_config),
           ) as MonitorPolicyModel['no_data_config'],
-          notify_config: deepNumberToStringSafe(
-            _.cloneDeep(props.data.notify_config),
-          ) as MonitorPolicyModel['notify_config'],
+          notify_config: deepNumberToStringSafe({
+            ..._.cloneDeep(props.data.notify_config),
+            voice_notice: getVoiceNotice(),
+          }) as MonitorPolicyModel['notify_config'],
           notify_rules: deepNumberToStringSafe(
             _.cloneDeep(props.data.notify_rules),
           ) as MonitorPolicyModel['notify_rules'],
@@ -599,7 +617,7 @@
             ? getBizDefaultGroupIds()
             : props.data.notify_groups.filter((id) => id in props.alarmGroupNameMap);
         formModel.noDataConfig = _.cloneDeep(props.data.no_data_config);
-        formModel.voiceNotice = props.data.notify_config.voice_notice || 'parallel';
+        formModel.voiceNotice = getVoiceNotice();
 
         const detectsConfig = _.cloneDeep(props.data.detects_config) as unknown as UnwrapRef<
           typeof formModel
@@ -724,6 +742,36 @@
     return true;
   };
 
+  const validateTagConflict = (tagConditions: MonitorPolicyModel['tag_conditions']) => {
+    const current = tagConditions[0];
+    if (!current) {
+      return true;
+    }
+    const conflict = props.siblingPolicies.find((sibling) => {
+      if (sibling.config_mode !== MonitorPolicyModel.TargetMode.TAG) {
+        return false;
+      }
+      const other = sibling.tag_conditions[0];
+      if (!other || other.key !== current.key) {
+        return false;
+      }
+      if (current.match_type === 'exists' || other.match_type === 'exists') {
+        return true;
+      }
+      return current.values.some((value) => other.values.includes(value));
+    });
+    if (conflict) {
+      messageWarn(
+        t('标签键 {key} 的值域与子策略 {name} 重叠，请调整', {
+          key: current.key,
+          name: conflict.nameDisplay,
+        }),
+      );
+      return false;
+    }
+    return true;
+  };
+
   // 点击确定
   const handleConfirm = async () => {
     // 预检测对应全局策略的最新数据，对比更新时间
@@ -737,21 +785,37 @@
     await formRef.value.validate();
 
     const { aggInfo, detectsConfig, notifyConfig, testRules } = getConfirmValue();
-    const { custom_conditions, targets } = isMonitorTargetsShow.value
-      ? monitorTargetRef.value.getValue()
-      : {
-          custom_conditions: props.data.custom_conditions,
-          targets: [
-            {
-              level: MonitorTargetLevel.BIZ,
-              rule: {
-                key: MonitorTargetLevel.BIZ,
-                method: props.data.isPolicyTypePromQL ? '=' : 'eq',
-                value: [currentBizId],
+    let targetValue: {
+      config_mode: MonitorPolicyModel['config_mode'];
+      custom_conditions: MonitorPolicyModel['custom_conditions'];
+      tag_conditions: MonitorPolicyModel['tag_conditions'];
+      targets: MonitorPolicyModel['targets'];
+    };
+    try {
+      targetValue = isMonitorTargetsShow.value
+        ? await monitorTargetRef.value.getValue()
+        : {
+            config_mode: props.data.config_mode,
+            custom_conditions: props.data.custom_conditions,
+            tag_conditions: [],
+            targets: [
+              {
+                level: MonitorTargetLevel.BIZ,
+                rule: {
+                  key: MonitorTargetLevel.BIZ,
+                  method: props.data.isPolicyTypePromQL ? '=' : 'eq',
+                  value: [currentBizId],
+                },
               },
-            },
-          ],
-        };
+            ],
+          };
+    } catch {
+      return;
+    }
+    if (!validateTagConflict(targetValue.tag_conditions)) {
+      return;
+    }
+    const { config_mode, custom_conditions, tag_conditions, targets } = targetValue;
 
     const getPolicyTag = (): MonitorPolicyModel['policy_tag'] => {
       // 继承时
@@ -777,6 +841,7 @@
 
     const reqParams = {
       agg_info: aggInfo,
+      config_mode,
       custom_conditions,
       detects_config: detectsConfig,
       is_enabled: formModel.isEnabled,
@@ -786,6 +851,7 @@
       notify_groups: formModel.notifyTarget,
       notify_rules: formModel.notifyRules,
       policy_tag: getPolicyTag(),
+      tag_conditions,
       targets,
       test_rules: testRules,
     };
