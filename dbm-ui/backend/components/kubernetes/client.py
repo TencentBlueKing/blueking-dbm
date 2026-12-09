@@ -70,6 +70,9 @@ class _KubernetesApi(BaseApi):
             url="/v4/dbs/opsRequest/restart",
             description=_("重启组件"),
         )
+        self.ops_request_status = self.generate_data_api(
+            method="POST", url="/v4/dbs/opsRequest/status", description=_("查询运维任务状态")
+        )
         self.hscaling_component = self.generate_data_api(
             method="POST",
             url="/v4/dbs/opsRequest/hscaling",

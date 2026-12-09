@@ -12,11 +12,14 @@ import logging
 
 from django.utils.translation import gettext_lazy as _
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.components.kubernetes.client import KubernetesApi
+from backend.db_meta.enums import ClusterType
+from backend.db_meta.models import Cluster
 from backend.db_services.kubernetes.surrealdb.toolbox.serializers import (
     GetAddonSpecPlanSerializer,
     GetAddonVersionsSerializer,
@@ -29,7 +32,13 @@ from backend.db_services.kubernetes.surrealdb.toolbox.serializers import (
     KubernetesVscalingSerializer,
 )
 from backend.db_services.kubernetes.utils import get_deploy_params_from_request, offset_to_page
+from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query import (
+    VictoriaMetricsClusterListRetrieveResource,
+)
+from backend.flow.engine.controller.k8s_vm import K8sVmController
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
+from backend.ticket.constants import TicketType
+from backend.utils.basic import generate_root_id
 
 logger = logging.getLogger("root")
 
@@ -99,6 +108,41 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     def hscaling_component(self, request, *args, **kwargs):
         """组件水平扩容"""
         validated_data = self.params_validate(self.get_serializer_class())
+        if any(
+            item.get("componentName") == "vmstorage" and item.get("scaleOut")
+            for item in validated_data["horizontalScaling"]
+        ):
+            query = VictoriaMetricsClusterListRetrieveResource
+            clusters = Cluster.objects.filter(
+                name=validated_data["clusterName"], cluster_type=ClusterType.K8sVictoriametricsCluster.value
+            )
+            matches = []
+            for cluster in clusters:
+                context = query.get_cluster_context(cluster)
+                if (
+                    context["k8s_cluster_name"] == validated_data["k8sClusterName"]
+                    and context["namespace"] == validated_data["namespace"]
+                ):
+                    matches.append((cluster, context))
+            if len(matches) != 1:
+                raise ValidationError(_("无法唯一定位 VM 存储集群"))
+            cluster, context = matches[0]
+            root_id = generate_root_id()
+            K8sVmController(
+                root_id=root_id,
+                ticket_data={
+                    "ticket_type": TicketType.K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_UP.value,
+                    "cluster_id": cluster.id,
+                    "bk_biz_id": cluster.bk_biz_id,
+                    "bk_cloud_id": cluster.bk_cloud_id,
+                    "created_by": request.user.username,
+                    "cluster_name": context["cluster_name"],
+                    "k8s_cluster_name": context["k8s_cluster_name"],
+                    "clb_id": query.get_source_load_balancer(context),
+                    "scaling_params": {**validated_data, "bk_username": request.user.username},
+                },
+            ).vmstorage_scale_up_scene()
+            return Response({"root_id": root_id})
         return Response(KubernetesApi.hscaling_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
