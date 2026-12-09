@@ -103,7 +103,10 @@ class TestTaskFlowHandler:
         FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
 
     def test_revoke_pipeline_pending(self):
-        """测试撤销流程 - 待创建状态"""
+        """测试撤销流程 - 待创建状态，且不读取/重写 FlowTree.tree 大字段"""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
         tree = FlowTree.objects.create(
             uid=999,
             tree=taskflow.TREE_DATA,
@@ -114,11 +117,16 @@ class TestTaskFlowHandler:
         )
 
         handler = TaskFlowHandler(root_id="pending_root_id")
-        result = handler.revoke_pipeline(operator="admin")
+        with CaptureQueriesContext(connection) as ctx:
+            result = handler.revoke_pipeline(operator="admin")
 
         assert result.result
+        flow_tree_sqls = [q["sql"] for q in ctx.captured_queries if "flow_tree" in q["sql"].lower()]
+        assert flow_tree_sqls
+        assert all('"tree"' not in sql and "`tree`" not in sql for sql in flow_tree_sqls)
         tree.refresh_from_db()
         assert tree.status == StateType.REVOKED
+        assert tree.tree == taskflow.TREE_DATA
         # 清理
         FlowNodeOperateRecord.objects.filter(root_id="pending_root_id").delete()
         tree.delete()

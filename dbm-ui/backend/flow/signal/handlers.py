@@ -45,7 +45,7 @@ def post_set_state_signal_handler(sender, node_id, to_state, version, root_id, *
         version_id=version, status=to_state, updated_at=now
     )
     try:
-        tree = FlowTree.objects.get(root_id=root_id)
+        tree = FlowTree.objects.defer("tree").get(root_id=root_id)
     except FlowTree.DoesNotExist:
         logger.debug(_("【状态信号捕获】未查找到FlowTree root_id={}").format(root_id))
         return
@@ -70,9 +70,9 @@ def post_set_state_signal_handler(sender, node_id, to_state, version, root_id, *
     # 如果状态发生改变，则触发单据回调和污点池转移
     if origin_tree_status != target_tree_status:
         try:
-            # 更新flow tree和inner flow的状态
+            # 更新flow tree和inner flow的状态，仅更新状态字段避免重写大体积 tree JSON
             tree.updated_at, tree.status = now, target_tree_status
-            tree.save()
+            tree.save(update_fields=["status", "updated_at"])
             callback_ticket(tree.uid, root_id)
         except Exception as e:  # pylint: disable=broad-except
             logger.debug(_("【状态信号捕获】污点池处理/回调单据 发生错误，错误信息{}").format(e))

@@ -101,14 +101,14 @@ class TaskFlowHandler:
         # 不管是否成功，优先插入操作记录
         FlowNodeOperateRecord.insert_root_record(self.root_id, operator, FlowNodeOperateType.PIPELINE_TERMINATE)
 
-        tree = FlowTree.objects.get(root_id=self.root_id)
+        tree = FlowTree.objects.defer("tree").get(root_id=self.root_id)
         if tree.status == StateType.REVOKED:
             return EngineAPIResult(result=True, message=_("pipeline已撤销"))
 
         # 如果当前的pipeline未被创建，则直接更新FlowTree的状态为撤销态
         if tree.status in PENDING_STATES:
             tree.status = StateType.REVOKED
-            tree.save()
+            tree.save(update_fields=["status", "updated_at"])
             result = EngineAPIResult(result=True, message=_("pipeline未创建，仅更新FlowTree"))
         # 撤销pipeline
         else:

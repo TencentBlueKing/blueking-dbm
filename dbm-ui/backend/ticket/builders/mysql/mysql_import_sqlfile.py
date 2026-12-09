@@ -198,10 +198,10 @@ class MysqlSqlImportFlowBuilder(BaseMySQLTicketFlowBuilder):
         handler = SQLHandler(bk_biz_id=ticket.bk_biz_id, context={"user": ticket.creator}, cluster_type=cluster_type)
         handler.delete_user_semantic_tasks(task_ids=[root_id])
 
-        # 为语义执行的FlowTree关联单据
-        flow_tree = FlowTree.objects.get(root_id=root_id)
+        # 为语义执行的FlowTree关联单据，仅更新 uid 避免重写大体积 tree JSON
+        flow_tree = FlowTree.objects.defer("tree").get(root_id=root_id)
         flow_tree.uid = ticket.id
-        flow_tree.save()
+        flow_tree.save(update_fields=["uid", "updated_at"])
 
         # 获取语义执行的details的输入数据
         first_act_node_id = FlowNode.objects.filter(root_id=root_id).first().node_id

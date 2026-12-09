@@ -53,7 +53,7 @@ class BambooEngine:
         insensitive_data = self.hide_sensitive_data(pipeline_copy)
         # 考虑到有些任务没有单据关联，因此uid一般为root_id，此时创建FlowTree的时候uid应该为null
         uid = self.data.get("uid") if isinstance(self.data.get("uid"), int) else None
-        tree = FlowTree.objects.create(
+        FlowTree.objects.create(
             uid=uid,
             ticket_type=self.data["ticket_type"],
             root_id=self.root_id,
@@ -63,7 +63,6 @@ class BambooEngine:
             created_by=self.data["created_by"],
             db_type=TicketType.get_db_type_by_ticket(self.data["ticket_type"]),
         )
-        tree.save()
         result = api.run_pipeline(runtime=self.runtime, pipeline=pipeline)
         return result
 
