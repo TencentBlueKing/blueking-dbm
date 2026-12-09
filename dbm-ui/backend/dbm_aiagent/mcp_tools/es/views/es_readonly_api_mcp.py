@@ -56,6 +56,9 @@ class EsReadonlyApiMcpToolsViewSet(McpToolsViewSet):
                 "/_segments、/{index}/_segments、/_shard_stores、/{index}/_shard_stores、"
                 "/_settings、/{index}/_settings、/_mapping、/{index}/_mapping、/_alias、/{index}/_alias。"
                 "_cat 接口未显式指定 format 时会默认追加 format=json，便于外部系统解析。"
+                "为避免大响应被截断，查询 /_cluster/state、/_nodes/stats、/_mapping、/_stats 等大结果接口时，"
+                "请优先在 query_params 中使用 filter_path 过滤必要字段；查询 _cat 接口时建议通过 h 指定返回列；"
+                "查询索引相关接口时应尽量限定具体 index/path，避免直接查询全量 /_mapping 或 /_stats。"
             )
         ),
         request_slz=EsReadonlyApiInputSerializer,
@@ -77,6 +80,6 @@ class EsReadonlyApiMcpToolsViewSet(McpToolsViewSet):
             execute_role=validated_params.get("execute_role", "auto"),
             timeout=validated_params.get("timeout", 30),
             connect_timeout=validated_params.get("connect_timeout", 5),
-            max_response_bytes=validated_params.get("max_response_bytes", 1024 * 1024),
+            max_response_bytes=validated_params.get("max_response_bytes", 5 * 1024 * 1024),
         )
         return Response(result)
