@@ -631,7 +631,7 @@ class ListRetrieveResource(BaseListRetrieveResource, CommonExportQueryResourceMi
         @param offset: 分页起始
         """
 
-        count = cluster_queryset.count()
+        count = cluster_queryset.order_by().values("id").distinct().count()
         limit = count if limit == -1 else limit
         if count == 0:
             return ResourceList(count=0, data=[])
