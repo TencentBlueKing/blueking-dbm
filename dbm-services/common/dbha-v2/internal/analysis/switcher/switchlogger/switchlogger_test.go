@@ -26,8 +26,11 @@ package switchlogger
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,6 +50,24 @@ var testConfig = struct {
 	Passwd: getEnvWithDefault("DB_TEST_PASSWD", "test_password"),
 }
 
+// stressResult collects the result of one switch task or one switch goroutine inside a task
+type stressResult struct {
+	openCost      time.Duration
+	openErr       error
+	appendCosts   []time.Duration
+	appendErrs    []error
+	appendSuccCnt int
+	appendFailCnt int
+}
+
+// merge accumulates another result into r, callers must guard it with a mutex
+func (r *stressResult) merge(other *stressResult) {
+	r.appendCosts = append(r.appendCosts, other.appendCosts...)
+	r.appendErrs = append(r.appendErrs, other.appendErrs...)
+	r.appendSuccCnt += other.appendSuccCnt
+	r.appendFailCnt += other.appendFailCnt
+}
+
 // Helper function to get environment variable with default value
 func getEnvWithDefault(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
@@ -63,6 +84,27 @@ func getEnvAsIntWithDefault(key string, defaultValue int) int {
 		}
 	}
 	return defaultValue
+}
+
+// summarizeDurations returns avg/p50/p99/max of the durations
+func summarizeDurations(costs []time.Duration) string {
+	if len(costs) == 0 {
+		return "no samples"
+	}
+
+	sorted := slices.Clone(costs)
+	slices.Sort(sorted)
+
+	var sum time.Duration
+	for _, c := range sorted {
+		sum += c
+	}
+	percentile := func(p float64) time.Duration {
+		idx := int(float64(len(sorted)-1) * p)
+		return sorted[idx]
+	}
+	return fmt.Sprintf("avg=%s, p50=%s, p99=%s, max=%s",
+		sum/time.Duration(len(sorted)), percentile(0.50), percentile(0.99), sorted[len(sorted)-1])
 }
 
 // TestLogToDbHandler tests complete open-close cycle
@@ -104,7 +146,7 @@ func TestLogToDbHandler(t *testing.T) {
 			}
 			t.Logf("Append succeeded on iteration %d", i)
 
-			// Close connection
+			// Close drains the buffered record to database
 			handler.Close()
 		})
 	}
@@ -140,4 +182,152 @@ func TestLogToStdHandler(t *testing.T) {
 	}
 
 	t.Log("test finished, please check if there are 3 test records in the console")
+}
+
+// TestLogToDbHandlerConcurrentStress simulates concurrent switch tasks. A switch task owns exactly
+// one switch logger, just like a real switch request; the goroutines inside a task share it and
+// each of them keeps writing records with a random interval in between.
+func TestLogToDbHandlerConcurrentStress(t *testing.T) {
+	// stress test configuration
+	const (
+		switchTaskNum             = 10
+		switchGoroutineNumPerTask = 128
+		recordsPerGoroutine       = 50
+		maxAppendInterval         = 100 * time.Millisecond
+		maxReportedErrorsNum      = 10
+	)
+
+	if testing.Short() {
+		t.Skip("skip stress test in short mode")
+	}
+
+	runID := time.Now().UnixNano()
+	taskResults := make([]stressResult, switchTaskNum)
+
+	startC := make(chan struct{})
+	var wg sync.WaitGroup
+	for taskIdx := 0; taskIdx < switchTaskNum; taskIdx++ {
+		wg.Add(1)
+		go func(taskIdx int) {
+			defer wg.Done()
+			taskRes := &taskResults[taskIdx]
+
+			// one switch task owns one handler, opened once and shared by its goroutines
+			handler := NewLogToDbHandler("tcp",
+				testConfig.IP,
+				testConfig.Port,
+				testConfig.User,
+				testConfig.Passwd,
+				SwitchLogDefaultDbWriteTimeout,
+				SwitchLogDefaultDbConnectTimeout,
+				SwitchLogDefaultDbOpenCheckTimeout)
+
+			// all tasks start at the same time
+			<-startC
+
+			openStart := time.Now()
+			taskRes.openErr = handler.Open()
+			taskRes.openCost = time.Since(openStart)
+			if taskRes.openErr != nil {
+				return
+			}
+			defer handler.Close()
+
+			var taskWg sync.WaitGroup
+			var mu sync.Mutex
+			for g := 0; g < switchGoroutineNumPerTask; g++ {
+				taskWg.Add(1)
+				go func(g int) {
+					defer taskWg.Done()
+
+					local := stressResult{}
+					for seq := 1; seq <= recordsPerGoroutine; seq++ {
+						if seq > 1 {
+							time.Sleep(rand.N(maxAppendInterval))
+						}
+
+						record := &hamodel.DbSwitchingLog{
+							BkBizID:     123,
+							BkCloudID:   0,
+							DbIP:        "127.0.0.1",
+							DbPort:      20000 + taskIdx*switchGoroutineNumPerTask + g,
+							ClusterName: "stress-test-cluster",
+							DbTypeName:  "mysql",
+							Level:       "info",
+							Content: fmt.Sprintf("stress run %d task %d goroutine %d record %d",
+								runID, taskIdx, g, seq),
+							CreatedTime: time.Now(),
+						}
+
+						appendStart := time.Now()
+						err := handler.Append(record)
+						local.appendCosts = append(local.appendCosts, time.Since(appendStart))
+						if err != nil {
+							local.appendFailCnt++
+							local.appendErrs = append(local.appendErrs,
+								fmt.Errorf("task %d goroutine %d record %d: %w", taskIdx, g, seq, err))
+							continue
+						}
+						local.appendSuccCnt++
+					}
+
+					mu.Lock()
+					taskRes.merge(&local)
+					mu.Unlock()
+				}(g)
+			}
+			taskWg.Wait()
+		}(taskIdx)
+	}
+
+	begin := time.Now()
+	close(startC)
+	wg.Wait()
+	totalCost := time.Since(begin)
+
+	var (
+		openFailCnt   int
+		appendSuccCnt int
+		appendFailCnt int
+		openCosts     []time.Duration
+		appendCosts   []time.Duration
+		errs          []error
+	)
+	for i := range taskResults {
+		res := &taskResults[i]
+		if res.openErr != nil {
+			openFailCnt++
+			errs = append(errs, fmt.Errorf("task %d open: %w", i, res.openErr))
+			continue
+		}
+		openCosts = append(openCosts, res.openCost)
+		appendSuccCnt += res.appendSuccCnt
+		appendFailCnt += res.appendFailCnt
+		appendCosts = append(appendCosts, res.appendCosts...)
+		errs = append(errs, res.appendErrs...)
+	}
+
+	t.Logf("stress run id: %d, switch tasks: %d, goroutines per task: %d, records per goroutine: %d, "+
+		"total records: %d, total cost: %s",
+		runID, switchTaskNum, switchGoroutineNumPerTask, recordsPerGoroutine,
+		appendSuccCnt+appendFailCnt, totalCost)
+	t.Logf("open:   total=%d, fail=%d, %s",
+		switchTaskNum, openFailCnt, summarizeDurations(openCosts))
+	t.Logf("append: total=%d, success=%d, fail=%d, %s",
+		appendSuccCnt+appendFailCnt, appendSuccCnt, appendFailCnt, summarizeDurations(appendCosts))
+
+	for i, err := range errs {
+		if i >= maxReportedErrorsNum {
+			t.Logf("... %d more errors omitted", len(errs)-maxReportedErrorsNum)
+			break
+		}
+		t.Logf("error: %v", err)
+	}
+
+	expected := switchTaskNum * switchGoroutineNumPerTask * recordsPerGoroutine
+	if openFailCnt > 0 || appendSuccCnt != expected {
+		t.Fatalf("stress test failed, open failures: %d, append success: %d/%d", openFailCnt, appendSuccCnt, expected)
+	}
+	t.Logf("stress test finished, please check if there are %d records whose content contains 'stress run %d'",
+		expected, runID)
 }
