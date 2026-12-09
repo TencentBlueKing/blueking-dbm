@@ -107,6 +107,8 @@ class ClusterType(StrStructuredEnum):
             DBType.Hdfs.value: [cls.Hdfs],
             DBType.Pulsar.value: [cls.Pulsar],
             DBType.MongoDB.value: [cls.MongoShardedCluster, cls.MongoReplicaSet],
+            # 执行机不是业务集群，回收主机时仍要能从 cluster_type 反查 db type。
+            cls.ExecHost.value: [cls.ExecHost],
             DBType.Riak.value: [cls.Riak],
             DBType.Sqlserver.value: [cls.SqlserverHA, cls.SqlserverSingle],
             DBType.Doris.value: [cls.Doris],
