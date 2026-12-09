@@ -49,6 +49,9 @@ harvester:
     # The time interval for each data collection from MySQL.
     interval: {{PROBE_MYSQL_INTERVAL}}
     heartbeatInterval: {{PROBE_MYSQL_HEARTBEAT_INTERVAL}}
+    # Minimum 5s. A smaller value falls back to 20s in the collector.
+    # The repldelay harvest group is not started, so this value is stored only.
+    replDelayInterval: {{PROBE_MYSQL_REPL_DELAY_INTERVAL}}
     timeout: {{PROBE_MYSQL_TIMEOUT}}
 
     endpoints:
@@ -63,6 +66,34 @@ harvester:
         # (e.g. [3306, 10000-10010], begin <= port <= end). Commas inside a quoted item are not split.
         ports: {{PROBE_MYSQL_EP_PORTS}}
         adminPorts: {{PROBE_MYSQL_EP_ADMIN_PORTS}}
+        clusterID: {{PROBE_MYSQL_EP_CLUSTER_ID}}
+        # Empty user and password keep the block-level account.
+        user: "{{PROBE_MYSQL_EP_USER}}"
+        password: "{{PROBE_MYSQL_EP_PASSWORD}}"
+
+  # TendbHA mysql-proxy admin ports. Empty port lists build no collectors.
+  mysqlProxyAdmin:
+    user: "{{PROBE_MYSQL_PROXY_ADMIN_USER}}"
+    password: "{{PROBE_MYSQL_PROXY_ADMIN_PASSWORD}}"
+    interval: {{PROBE_MYSQL_PROXY_ADMIN_INTERVAL}}
+    heartbeatInterval: {{PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL}}
+    # Minimum 5s. A smaller value falls back to 20s in the collector.
+    # The repldelay harvest group is not started, so this value is stored only.
+    replDelayInterval: {{PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL}}
+    timeout: {{PROBE_MYSQL_PROXY_ADMIN_TIMEOUT}}
+
+    endpoints:
+      - proto: "{{PROBE_MYSQL_PROXY_ADMIN_EP_PROTO}}"
+        clusterType: "{{PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_TYPE}}"
+        machineType: "{{PROBE_MYSQL_PROXY_ADMIN_EP_MACHINE_TYPE}}"
+        instanceRole: "{{PROBE_MYSQL_PROXY_ADMIN_EP_INSTANCE_ROLE}}"
+        accessLayer: "{{PROBE_MYSQL_PROXY_ADMIN_EP_ACCESS_LAYER}}"
+        ip: "{{PROBE_MYSQL_PROXY_ADMIN_EP_IP}}"
+        ports: {{PROBE_MYSQL_PROXY_ADMIN_EP_PORTS}}
+        adminPorts: {{PROBE_MYSQL_PROXY_ADMIN_EP_ADMIN_PORTS}}
+        clusterID: {{PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_ID}}
+        user: "{{PROBE_MYSQL_PROXY_ADMIN_EP_USER}}"
+        password: "{{PROBE_MYSQL_PROXY_ADMIN_EP_PASSWORD}}"
 
   # dbha:redis-harvester-start
   redis:
@@ -76,6 +107,7 @@ harvester:
         instanceRole: "{{PROBE_REDIS_EP_INSTANCE_ROLE}}"
         accessLayer: "{{PROBE_REDIS_EP_ACCESS_LAYER}}"
         ip: "{{PROBE_REDIS_EP_IP}}"
+        clusterID: {{PROBE_REDIS_EP_CLUSTER_ID}}
         user: "{{PROBE_REDIS_EP_USER}}"
         password: "{{PROBE_REDIS_EP_PASSWORD}}"
         # YAML list of port items; each item is a single port or a 'begin-end' range
