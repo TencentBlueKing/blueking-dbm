@@ -86,7 +86,15 @@ var Cfg = Configuration{
 				AllowedMaxSecondsBehindMaster: 600,
 			},
 			Redis: SwitchFlowRedisConfig{
-				CommandTimeout: 10 * time.Second,
+				CommandTimeout:                       10 * time.Second,
+				TwemproxyBackendSwitchDialTimeout:    3 * time.Second,
+				TwemproxyBackendSwitchCommandTimeout: 3 * time.Second,
+				TwemproxyBackendSwitchMaxRetry:       3,
+				TwemproxyBackendSwitchRetryWait:      200 * time.Millisecond,
+				PredixyBackendSwitchDialTimeout:      3 * time.Second,
+				PredixyBackendSwitchCommandTimeout:   3 * time.Second,
+				PredixyBackendSwitchMaxRetry:         3,
+				PredixyBackendSwitchRetryWait:        200 * time.Millisecond,
 			},
 		},
 		Retention: DefaultRetentionConfig(),
@@ -156,43 +164,51 @@ type SwitchFlowMysqlConfig struct {
 
 // SwitchFlowRedisConfig holds Redis switch-flow settings.
 type SwitchFlowRedisConfig struct {
-	CommandTimeout time.Duration `yaml:"commandTimeout" mapstructure:"commandTimeout"`
+	CommandTimeout                       time.Duration `yaml:"commandTimeout"                       mapstructure:"commandTimeout"`
+	TwemproxyBackendSwitchDialTimeout    time.Duration `yaml:"twemproxyBackendSwitchDialTimeout"    mapstructure:"twemproxyBackendSwitchDialTimeout"`
+	TwemproxyBackendSwitchCommandTimeout time.Duration `yaml:"twemproxyBackendSwitchCommandTimeout" mapstructure:"twemproxyBackendSwitchCommandTimeout"`
+	TwemproxyBackendSwitchMaxRetry       int           `yaml:"twemproxyBackendSwitchMaxRetry"       mapstructure:"twemproxyBackendSwitchMaxRetry"`
+	TwemproxyBackendSwitchRetryWait      time.Duration `yaml:"twemproxyBackendSwitchRetryWait"      mapstructure:"twemproxyBackendSwitchRetryWait"`
+	PredixyBackendSwitchDialTimeout      time.Duration `yaml:"predixyBackendSwitchDialTimeout"      mapstructure:"predixyBackendSwitchDialTimeout"`
+	PredixyBackendSwitchCommandTimeout   time.Duration `yaml:"predixyBackendSwitchCommandTimeout"   mapstructure:"predixyBackendSwitchCommandTimeout"`
+	PredixyBackendSwitchMaxRetry         int           `yaml:"predixyBackendSwitchMaxRetry"         mapstructure:"predixyBackendSwitchMaxRetry"`
+	PredixyBackendSwitchRetryWait        time.Duration `yaml:"predixyBackendSwitchRetryWait"        mapstructure:"predixyBackendSwitchRetryWait"`
 }
 
 // WorkflowConfig workflow's configuration
 type WorkflowConfig struct {
-	WorkerBusinessCount          int              `yaml:"workerBusinessCount"        mapstructure:"workerBusinessCount"`
-	LockBusinessWaitTimeout      time.Duration    `yaml:"lockBusinessWaitTimeout"    mapstructure:"lockBusinessWaitTimeout"`
-	ScanTimeout                  time.Duration    `yaml:"scanTimeout"                mapstructure:"scanTimeout"`
-	ScanInterval                 time.Duration    `yaml:"scanInterval"               mapstructure:"scanInterval"`
-	UpdateDbmCacheInterval       time.Duration    `yaml:"updateDbmCacheInterval"     mapstructure:"updateDbmCacheInterval"`
-	ReadDbMetaOffsetDuration     time.Duration    `yaml:"readDbMetaOffsetDuration"   mapstructure:"readDbMetaOffsetDuration"`
-	ReadDbMetricOffsetDuration   time.Duration    `yaml:"readDbMetricOffsetDuration" mapstructure:"readDbMetricOffsetDuration"`
-	ReadDbEventOffsetDuration    time.Duration    `yaml:"readDbEventOffsetDuration"  mapstructure:"readDbEventOffsetDuration"`
-	EnableSwitching              bool             `yaml:"enableSwitching"            mapstructure:"enableSwitching"`
-	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"   mapstructure:"enableWhiteListForSwitch"`
-	EnableWhiteListForScan       bool             `yaml:"enableWhiteListForScan"     mapstructure:"enableWhiteListForScan"`
-	WindowDuration               time.Duration    `yaml:"windowDuration"             mapstructure:"windowDuration"`
-	PopInterval                  time.Duration    `yaml:"popInterval"                mapstructure:"popInterval"`
-	PopSwitchSemSize             int              `yaml:"popSwitchSemSize"           mapstructure:"popSwitchSemSize"`
-	InflightTTL                  time.Duration    `yaml:"inflightTTL"                mapstructure:"inflightTTL"`
-	ReportedInstanceTTL          time.Duration    `yaml:"reportedInstanceTTL"         mapstructure:"reportedInstanceTTL"`
-	SwitchTimeout                time.Duration    `yaml:"switchTimeout"              mapstructure:"switchTimeout"`
-	DbmApiMetadataHashCnt        int              `yaml:"dbmApiMetadataHashCnt"      mapstructure:"dbmApiMetadataHashCnt"`
-	SwitchFlow                   SwitchFlowConfig `yaml:"switchflow"                 mapstructure:"switchflow"`
-	Retention                    RetentionConfig  `yaml:"retention"                  mapstructure:"retention"`
-	DbmApiMetadata               DbmApi           `yaml:"dbmApiMetadata"             mapstructure:"dbmApiMetadata"`
-	DbmApiUpdateStatus           DbmApi           `yaml:"dbmApiUpdateStatus"         mapstructure:"dbmApiUpdateStatus"`
+	WorkerBusinessCount          int              `yaml:"workerBusinessCount"          mapstructure:"workerBusinessCount"`
+	LockBusinessWaitTimeout      time.Duration    `yaml:"lockBusinessWaitTimeout"      mapstructure:"lockBusinessWaitTimeout"`
+	ScanTimeout                  time.Duration    `yaml:"scanTimeout"                  mapstructure:"scanTimeout"`
+	ScanInterval                 time.Duration    `yaml:"scanInterval"                 mapstructure:"scanInterval"`
+	UpdateDbmCacheInterval       time.Duration    `yaml:"updateDbmCacheInterval"       mapstructure:"updateDbmCacheInterval"`
+	ReadDbMetaOffsetDuration     time.Duration    `yaml:"readDbMetaOffsetDuration"     mapstructure:"readDbMetaOffsetDuration"`
+	ReadDbMetricOffsetDuration   time.Duration    `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
+	ReadDbEventOffsetDuration    time.Duration    `yaml:"readDbEventOffsetDuration"    mapstructure:"readDbEventOffsetDuration"`
+	EnableSwitching              bool             `yaml:"enableSwitching"              mapstructure:"enableSwitching"`
+	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"     mapstructure:"enableWhiteListForSwitch"`
+	EnableWhiteListForScan       bool             `yaml:"enableWhiteListForScan"       mapstructure:"enableWhiteListForScan"`
+	WindowDuration               time.Duration    `yaml:"windowDuration"               mapstructure:"windowDuration"`
+	PopInterval                  time.Duration    `yaml:"popInterval"                  mapstructure:"popInterval"`
+	PopSwitchSemSize             int              `yaml:"popSwitchSemSize"             mapstructure:"popSwitchSemSize"`
+	InflightTTL                  time.Duration    `yaml:"inflightTTL"                  mapstructure:"inflightTTL"`
+	ReportedInstanceTTL          time.Duration    `yaml:"reportedInstanceTTL"          mapstructure:"reportedInstanceTTL"`
+	SwitchTimeout                time.Duration    `yaml:"switchTimeout"                mapstructure:"switchTimeout"`
+	DbmApiMetadataHashCnt        int              `yaml:"dbmApiMetadataHashCnt"        mapstructure:"dbmApiMetadataHashCnt"`
+	SwitchFlow                   SwitchFlowConfig `yaml:"switchflow"                   mapstructure:"switchflow"`
+	Retention                    RetentionConfig  `yaml:"retention"                    mapstructure:"retention"`
+	DbmApiMetadata               DbmApi           `yaml:"dbmApiMetadata"               mapstructure:"dbmApiMetadata"`
+	DbmApiUpdateStatus           DbmApi           `yaml:"dbmApiUpdateStatus"           mapstructure:"dbmApiUpdateStatus"`
 	DbmApiSetMachinesUnavailable DbmApi           `yaml:"dbmApiSetMachinesUnavailable" mapstructure:"dbmApiSetMachinesUnavailable"`
-	DbmApiSwapMysqlRole          DbmApi           `yaml:"dbmApiSwapMysqlRole"        mapstructure:"dbmApiSwapMysqlRole"`
-	DbmApiSwapTendisCluster      DbmApi           `yaml:"dbmApiSwapTendisCluster"    mapstructure:"dbmApiSwapTendisCluster"`
-	DbmApiDomainGet              DbmApi           `yaml:"dbmApiDomainGet"            mapstructure:"dbmApiDomainGet"`
-	DbmApiDomainDelete           DbmApi           `yaml:"dbmApiDomainDelete"         mapstructure:"dbmApiDomainDelete"`
-	DbmApiCLBDeregister          DbmApi           `yaml:"dbmApiCLBDeregister"        mapstructure:"dbmApiCLBDeregister"`
-	DbmApiPolarisUnbind          DbmApi           `yaml:"dbmApiPolarisUnbind"        mapstructure:"dbmApiPolarisUnbind"`
-	DbmApiDumperSwitch           DbmApi           `yaml:"dbmApiDumperSwitch"         mapstructure:"dbmApiDumperSwitch"`
-	DbmApiQueryRedisPassword     DbmApi           `yaml:"dbmApiQueryRedisPassword"   mapstructure:"dbmApiQueryRedisPassword"`
-	Dbhav1ApiBlackWhitelistGet   DbmApi           `yaml:"dbhav1ApiBlackWhitelistGet" mapstructure:"dbhav1ApiBlackWhitelistGet"`
+	DbmApiSwapMysqlRole          DbmApi           `yaml:"dbmApiSwapMysqlRole"          mapstructure:"dbmApiSwapMysqlRole"`
+	DbmApiSwapTendisCluster      DbmApi           `yaml:"dbmApiSwapTendisCluster"      mapstructure:"dbmApiSwapTendisCluster"`
+	DbmApiDomainGet              DbmApi           `yaml:"dbmApiDomainGet"              mapstructure:"dbmApiDomainGet"`
+	DbmApiDomainDelete           DbmApi           `yaml:"dbmApiDomainDelete"           mapstructure:"dbmApiDomainDelete"`
+	DbmApiCLBDeregister          DbmApi           `yaml:"dbmApiCLBDeregister"          mapstructure:"dbmApiCLBDeregister"`
+	DbmApiPolarisUnbind          DbmApi           `yaml:"dbmApiPolarisUnbind"          mapstructure:"dbmApiPolarisUnbind"`
+	DbmApiDumperSwitch           DbmApi           `yaml:"dbmApiDumperSwitch"           mapstructure:"dbmApiDumperSwitch"`
+	DbmApiQueryRedisPassword     DbmApi           `yaml:"dbmApiQueryRedisPassword"     mapstructure:"dbmApiQueryRedisPassword"`
+	Dbhav1ApiBlackWhitelistGet   DbmApi           `yaml:"dbhav1ApiBlackWhitelistGet"   mapstructure:"dbhav1ApiBlackWhitelistGet"`
 }
 
 // MysqlDatabaseConfig mysql's configuration
