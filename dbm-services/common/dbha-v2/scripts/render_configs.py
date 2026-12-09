@@ -21,6 +21,7 @@ except ImportError:
     fcntl = None
 
 _PLACEHOLDER_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+_UNQUOTED_VALUE_PLACEHOLDER_RE = re.compile(r":\s*\{\{([A-Z0-9_]+)\}\}\s*(?:#.*)?$", re.MULTILINE)
 _KEY_LINE_RE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 
 # APM listen defaults (server: admin/receiver/analysis).
@@ -106,7 +107,7 @@ _DEFAULT_LOOPBACK_IPV4 = "127.0.0.1"
 _FALLBACK_NET_IFACE = "eth1"
 
 # rc parsing helpers.
-_RC_SNIPPET_FILE_SUFFIX = "_YAML_FILE"
+_YAML_FILE_SUFFIX = "_YAML_FILE"
 
 _MODULE_SERVER = "server"
 _MODULE_PROBE = "probe"
@@ -424,56 +425,6 @@ def apply_admin_web_listen_address_default(values: Dict[str, str], ip_detect_hos
     )
 
 
-def apply_probe_mysql_shard_block(values: Dict[str, str], rc_path: Path) -> None:
-    """Load mysql harvester shard YAML and substitute placeholders (after *_YAML_FILE)."""
-    _apply_shard_block(
-        values, rc_path,
-        file_key="PROBE_MYSQL_SHARD_FILE",
-        block_key="PROBE_MYSQL_SHARD_BLOCK",
-        default_rel="templates/snippets/probe_mysql_shard.yaml",
-        err_label="mysql shard file",
-    )
-
-
-def apply_probe_redis_shard_block(values: Dict[str, str], rc_path: Path) -> None:
-    """Load redis shard YAML and substitute placeholders."""
-    if not _redis_shard_enabled(values):
-        values["PROBE_REDIS_SHARD_BLOCK"] = ""
-        return
-
-    _apply_shard_block(
-        values, rc_path,
-        file_key="PROBE_REDIS_SHARD_FILE",
-        block_key="PROBE_REDIS_SHARD_BLOCK",
-        default_rel="templates/snippets/probe_redis_shard.yaml",
-        err_label="redis shard file",
-        prefix="\n",
-    )
-
-
-def apply_yaml_snippet_files(values: Dict[str, str], rc_path: Path) -> None:
-    """Expand KEY ending in _YAML_FILE into KEY without _FILE, with file body."""
-    for k in list(values.keys()):
-        if not k.endswith(_RC_SNIPPET_FILE_SUFFIX):
-            continue
-        rel = values[k].strip()
-        if not rel:
-            del values[k]
-            continue
-
-        target_key = k[: -len("_FILE")]
-        path = _resolve_rc_relative_path(rc_path, rel)
-        if not path.is_file():
-            sys.stderr.write(
-                "snippet file not found for {}: {}\n".format(k, path)
-            )
-            sys.exit(1)
-
-        text = path.read_text(encoding="utf-8").rstrip("\n")
-        values[target_key] = text
-        del values[k]
-
-
 def render_template(template_text: str, values: Dict[str, str]) -> str:
     # Use regex one-pass substitution to avoid secondary expansion when a value
     # itself contains {{ANOTHER_KEY}} literals.
@@ -482,6 +433,15 @@ def render_template(template_text: str, values: Dict[str, str]) -> str:
 
 def find_missing_placeholders(text: str) -> List[str]:
     return sorted(set(_PLACEHOLDER_RE.findall(text)))
+
+
+def find_blank_unquoted_placeholders(template_text: str, values: Dict[str, str]) -> List[str]:
+    """Return sorted placeholder names that sit in unquoted YAML scalar/sequence slots and are blank in *values*."""
+    blank = set()
+    for key in _UNQUOTED_VALUE_PLACEHOLDER_RE.findall(template_text):
+        if key in values and not values[key].strip():
+            blank.add(key)
+    return sorted(blank)
 
 
 def try_parse_yaml(path: Path, text: str) -> None:
@@ -509,6 +469,30 @@ _RECEIVER_SHARD_BLOCK_TOKENS = (
     "RECEIVER_SOURCE_KAFKA_BLOCK",
     "RECEIVER_SINK_MYSQL_BLOCK",
 )
+_PROBE_SHARD_FILE_KEYS = (
+    "PROBE_MYSQL_SHARD_FILE",
+    "PROBE_REDIS_SHARD_FILE",
+)
+_PROBE_SHARD_BLOCK_TOKENS = (
+    "PROBE_MYSQL_SHARD_BLOCK",
+    "PROBE_REDIS_SHARD_BLOCK",
+)
+_PROBE_REDIS_START_MARKER = "# dbha:redis-harvester-start"
+_PROBE_REDIS_END_MARKER = "# dbha:redis-harvester-end"
+
+
+def reject_yaml_snippet_file_keys(values: Dict[str, str]) -> None:
+    """Exit when an rc still sets any non-empty *_YAML_FILE key."""
+    found = sorted(
+        key for key in values if key.endswith(_YAML_FILE_SUFFIX) and values.get(key, "").strip()
+    )
+    if not found:
+        return
+    sys.stderr.write(
+        "yaml snippet files are not supported, keys: {}; "
+        "inline values into the template instead\n".format(", ".join(found))
+    )
+    sys.exit(1)
 
 
 def reject_receiver_shard_file_keys(values: Dict[str, str]) -> None:
@@ -536,6 +520,57 @@ def reject_receiver_shard_blocks(template_name: str, template_text: str) -> None
         )
     )
     sys.exit(1)
+
+
+def reject_probe_shard_file_keys(values: Dict[str, str]) -> None:
+    """Exit when a probe rc still points at a probe shard file."""
+    found = [key for key in _PROBE_SHARD_FILE_KEYS if values.get(key, "").strip()]
+    if not found:
+        return
+    sys.stderr.write(
+        "probe shard files are not supported, keys: {}; "
+        "probe uses etc/templates/probe.yaml only\n".format(", ".join(found))
+    )
+    sys.exit(1)
+
+
+def reject_probe_shard_blocks(template_name: str, template_text: str) -> None:
+    """Exit when probe.yaml still contains removed shard block placeholders."""
+    found = [
+        token for token in _PROBE_SHARD_BLOCK_TOKENS if "{{" + token + "}}" in template_text
+    ]
+    if not found:
+        return
+    sys.stderr.write(
+        "probe template still uses unsupported shard blocks, file: {}, blocks: {}\n".format(
+            template_name, ", ".join(found)
+        )
+    )
+    sys.exit(1)
+
+
+def apply_probe_redis_section(template_name: str, template_text: str, enabled: bool) -> str:
+    """Unwrap or remove the marked harvester.redis section in probe.yaml."""
+    lines = template_text.splitlines(True)
+    starts = [idx for idx, line in enumerate(lines) if line.strip() == _PROBE_REDIS_START_MARKER]
+    ends = [idx for idx, line in enumerate(lines) if line.strip() == _PROBE_REDIS_END_MARKER]
+    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+        sys.stderr.write(
+            "probe template has missing or invalid redis harvester markers, file: {}\n".format(
+                template_name
+            )
+        )
+        sys.exit(1)
+
+    start_idx, end_idx = starts[0], ends[0]
+    if enabled:
+        return "".join(lines[:start_idx] + lines[start_idx + 1 : end_idx] + lines[end_idx + 1 :])
+
+    before = lines[:start_idx]
+    after = lines[end_idx + 1 :]
+    while before and not before[-1].strip() and after and not after[0].strip():
+        before.pop()
+    return "".join(before + after)
 
 
 def main() -> None:
@@ -595,10 +630,11 @@ def main() -> None:
 
     values = load_rc(args.rc)
     ip_detect_host = args.ip_detect_udp_connect_host
-    rc_resolved = args.rc.resolve()
 
-    # Module-scoped default injection and shard expansion: only touch the keys
-    # that the selected module's templates actually consume.
+    reject_yaml_snippet_file_keys(values)
+
+    # Module-scoped validation and default injection: only touch the keys that
+    # the selected module's templates actually consume.
     if args.module == _MODULE_SERVER:
         reject_receiver_shard_file_keys(values)
         apply_admin_apm_listen_address_default(values, ip_detect_host)
@@ -616,21 +652,10 @@ def main() -> None:
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
     else:
+        reject_probe_shard_file_keys(values)
         apply_probe_reporter_local_socket_port_default(values)
         apply_probe_admin_sync_defaults(values, ip_detect_host)
         apply_probe_health_disk_write_dirs_default(values)
-
-    # Phase 1: expand _YAML_FILE keys into raw YAML text (no placeholder rendering).
-    apply_yaml_snippet_files(values, rc_resolved)
-
-    # Phase 2: render shard blocks — each block may reference keys populated in
-    #          earlier phases or in the rc itself.  Only the probe module uses
-    #          shard blocks; receiver is a single complete template.
-    if args.module != _MODULE_SERVER:
-        apply_probe_mysql_shard_block(values, rc_resolved)
-        apply_probe_redis_shard_block(values, rc_resolved)
-
-    args.out_dir.mkdir(parents=True, exist_ok=True)
 
     selected_names = _MODULE_TEMPLATES[args.module]
     templates = [args.template_dir / name for name in selected_names]
@@ -644,11 +669,17 @@ def main() -> None:
         sys.exit(1)
 
     missing_report: List[str] = []
+    blank_report: List[str] = []
     rendered_results: List[Tuple[Path, str]] = []
     for tpl in templates:
         text = tpl.read_text(encoding="utf-8")
         if args.module == _MODULE_SERVER and tpl.name == "receiver.yaml":
             reject_receiver_shard_blocks(tpl.name, text)
+        if args.module == _MODULE_PROBE and tpl.name == "probe.yaml":
+            reject_probe_shard_blocks(tpl.name, text)
+            text = apply_probe_redis_section(tpl.name, text, _redis_shard_enabled(values))
+            for token in find_blank_unquoted_placeholders(text, values):
+                blank_report.append("{}: {}".format(tpl.name, token))
         rendered = render_template(text, values)
         for token in find_missing_placeholders(rendered):
             missing_report.append("{}: {}".format(tpl.name, token))
@@ -660,6 +691,13 @@ def main() -> None:
             sys.stderr.write("  {}\n".format(line))
         sys.exit(1)
 
+    if blank_report:
+        sys.stderr.write("blank required placeholders:\n")
+        for line in blank_report:
+            sys.stderr.write("  {}\n".format(line))
+        sys.exit(1)
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     for out_path, rendered in rendered_results:
         out_path.write_text(rendered, encoding="utf-8")
         if not args.no_validate_yaml:
@@ -754,55 +792,28 @@ def _parse_double_quoted_line(s: str) -> str:
 
 
 def _redis_shard_enabled(values: Dict[str, str]) -> bool:
-    """When false, omit redis harvester (no redis shard). Value must be set in rc."""
+    """When false, omit harvester.redis from probe.yaml. Value must be set in rc."""
     raw = values.get("PROBE_REDIS_SHARD_ENABLED", "").strip()
     if not raw:
         sys.stderr.write("missing rc key: PROBE_REDIS_SHARD_ENABLED\n")
         sys.exit(1)
 
     v = raw.lower()
-    return v not in ("0", "false", "no", "off")
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
 
-
-def _resolve_rc_relative_path(rc_path: Path, rel: str) -> Path:
-    rel = rel.strip()
-    p = Path(rel)
-    if p.is_absolute():
-        return p
-    cand = rc_path.parent / p
-    if cand.is_file():
-        return cand
-
-    fallback = Path.cwd() / p
     sys.stderr.write(
-        "warning: {} not found relative to rc, falling back to cwd: {}\n".format(cand, fallback)
+        "invalid rc value for PROBE_REDIS_SHARD_ENABLED, value: {}; "
+        "use 1, true, yes, on, 0, false, no, or off\n".format(raw)
     )
-    return fallback
+    sys.exit(1)
 
 
 def _placeholder_replace(m: Match, values: Dict[str, str]) -> str:
     key = m.group(1)
     return values[key] if key in values else m.group(0)
-
-
-def _apply_shard_block(
-    values: Dict[str, str],
-    rc_path: Path,
-    file_key: str,
-    block_key: str,
-    default_rel: str,
-    err_label: str,
-    prefix: str = "",
-) -> None:
-    """Load a shard YAML snippet, render placeholders, and store in *values*."""
-    rel = values.get(file_key, "").strip() or default_rel
-    path = _resolve_rc_relative_path(rc_path, rel)
-    if not path.is_file():
-        sys.stderr.write("{} not found: {}\n".format(err_label, path))
-        sys.exit(1)
-
-    text = path.read_text(encoding="utf-8").rstrip("\n")
-    values[block_key] = prefix + render_template(text, values)
 
 
 if __name__ == "__main__":
