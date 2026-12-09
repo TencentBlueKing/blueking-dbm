@@ -29,6 +29,7 @@ from backend.db_services.kubernetes.surrealdb.toolbox.serializers import (
     KubernetesVscalingSerializer,
 )
 from backend.db_services.kubernetes.utils import get_deploy_params_from_request, offset_to_page
+from backend.db_services.kubernetes.victoriametrics.scaling import scale_out_vmstorage
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 
 logger = logging.getLogger("root")
@@ -99,6 +100,10 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     def hscaling_component(self, request, *args, **kwargs):
         """组件水平扩容"""
         validated_data = self.params_validate(self.get_serializer_class())
+        scaling = validated_data["horizontalScaling"]
+        storage = [item for item in scaling if item.get("componentName") == "vmstorage"]
+        if storage:
+            return Response(scale_out_vmstorage(validated_data, request.user.username))
         return Response(KubernetesApi.hscaling_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
