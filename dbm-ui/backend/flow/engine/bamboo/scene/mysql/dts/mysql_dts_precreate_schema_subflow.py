@@ -29,6 +29,7 @@ from backend.flow.utils.mysql.dts.migrate_plan import DtsMigratePlan, DtsTaskSpe
 from backend.flow.utils.mysql.mysql_act_dataclass import DownloadMediaKwargs, ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.spider.spider_bk_config import get_spider_version_and_charset
+from backend.ticket.constants import TicketType
 
 # import-sql-file 的执行入口库：平台 tdbctl 实例必然存在 test 库，
 # 且系统库过滤（GetGcsSystemDatabasesIgnoreTest）保留 test 可匹配
@@ -74,6 +75,8 @@ def mysql_dts_precreate_schema_subflow(
             "creator": creator,
             "created_by": creator,
             "root_id": root_id,
+            # 复用 TENDBCLUSTER_IMPORT_SQLFILE 规则，仅对目标集群 tdbctl primary 创建/回收 J_{root_id} 临时账号
+            "ticket_type": TicketType.TENDBCLUSTER_IMPORT_SQLFILE.value,
             # 以下键供 get_import_sqlfile_payload 从 global_data(ticket_data) 读取
             "sql_path": sql_path,
             "file_path_suffix": file_path_suffix,
@@ -89,6 +92,7 @@ def mysql_dts_precreate_schema_subflow(
                 }
             ],
         },
+        need_random_pass_cluster_ids=[cluster.id],
     )
 
     # 下发 dbactuator + 表结构文件到 ctl primary
@@ -127,4 +131,6 @@ def mysql_dts_precreate_schema_subflow(
             )
         ),
     )
+    # 预建表完成后立即回收 tdbctl primary 上的临时作业账号，避免高权限账号在长周期迁移期间滞留
+    sub.reduce_random_pass_act()
     return sub
