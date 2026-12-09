@@ -46,6 +46,16 @@ const (
 
 	defaultDbConnectTimeout   = 10 * time.Second
 	defaultClusterLockTimeout = 60 * time.Second
+
+	defaultTwemproxyBackendSwitchDialTimeout    = 3 * time.Second
+	defaultTwemproxyBackendSwitchCommandTimeout = 3 * time.Second
+	defaultTwemproxyBackendSwitchMaxRetry       = 3
+	defaultTwemproxyBackendSwitchRetryWait      = 200 * time.Millisecond
+
+	defaultPredixyBackendSwitchDialTimeout    = 3 * time.Second
+	defaultPredixyBackendSwitchCommandTimeout = 3 * time.Second
+	defaultPredixyBackendSwitchMaxRetry       = 3
+	defaultPredixyBackendSwitchRetryWait      = 200 * time.Millisecond
 )
 
 // HostLevelSwitchMaxHostConcurrency returns a positive cap for
@@ -122,6 +132,78 @@ func ClusterLockTimeout() time.Duration {
 	d := config.Cfg.Workflow.SwitchFlow.Common.ClusterLockTimeout
 	if d <= 0 {
 		return defaultClusterLockTimeout
+	}
+	return d
+}
+
+// TwemproxyBackendSwitchDialTimeout returns the dial timeout for twemproxy backend rewrite.
+func TwemproxyBackendSwitchDialTimeout() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.TwemproxyBackendSwitchDialTimeout
+	if d <= 0 {
+		return defaultTwemproxyBackendSwitchDialTimeout
+	}
+	return d
+}
+
+// TwemproxyBackendSwitchCommandTimeout returns the command timeout for twemproxy backend rewrite.
+func TwemproxyBackendSwitchCommandTimeout() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.TwemproxyBackendSwitchCommandTimeout
+	if d <= 0 {
+		return defaultTwemproxyBackendSwitchCommandTimeout
+	}
+	return d
+}
+
+// TwemproxyBackendSwitchMaxRetry returns the retry cap for twemproxy backend rewrite.
+func TwemproxyBackendSwitchMaxRetry() int {
+	n := config.Cfg.Workflow.SwitchFlow.Redis.TwemproxyBackendSwitchMaxRetry
+	if n <= 0 {
+		return defaultTwemproxyBackendSwitchMaxRetry
+	}
+	return n
+}
+
+// TwemproxyBackendSwitchRetryWait returns the wait between twemproxy backend rewrite retries.
+func TwemproxyBackendSwitchRetryWait() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.TwemproxyBackendSwitchRetryWait
+	if d < 0 {
+		return defaultTwemproxyBackendSwitchRetryWait
+	}
+	return d
+}
+
+// PredixyBackendSwitchDialTimeout returns the dial timeout for predixy backend rewrite.
+func PredixyBackendSwitchDialTimeout() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.PredixyBackendSwitchDialTimeout
+	if d <= 0 {
+		return defaultPredixyBackendSwitchDialTimeout
+	}
+	return d
+}
+
+// PredixyBackendSwitchCommandTimeout returns the command timeout for predixy backend rewrite.
+func PredixyBackendSwitchCommandTimeout() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.PredixyBackendSwitchCommandTimeout
+	if d <= 0 {
+		return defaultPredixyBackendSwitchCommandTimeout
+	}
+	return d
+}
+
+// PredixyBackendSwitchMaxRetry returns the retry cap for predixy backend rewrite.
+func PredixyBackendSwitchMaxRetry() int {
+	n := config.Cfg.Workflow.SwitchFlow.Redis.PredixyBackendSwitchMaxRetry
+	if n <= 0 {
+		return defaultPredixyBackendSwitchMaxRetry
+	}
+	return n
+}
+
+// PredixyBackendSwitchRetryWait returns the wait between predixy backend rewrite retries.
+func PredixyBackendSwitchRetryWait() time.Duration {
+	d := config.Cfg.Workflow.SwitchFlow.Redis.PredixyBackendSwitchRetryWait
+	if d < 0 {
+		return defaultPredixyBackendSwitchRetryWait
 	}
 	return d
 }
