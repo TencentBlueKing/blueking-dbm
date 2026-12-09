@@ -32,11 +32,11 @@ type LogicalBackup struct {
 	// NoView Do not dump VIEWs
 	//NoViews bool `ini:"NoViews"`
 	// Triggers Dump triggers. By default, it do not dump triggers
-	Triggers bool `ini:"Triggers"`
+	Triggers *bool `ini:"Triggers"`
 	// Events Dump events. By default, it do not dump events
-	Events bool `ini:"Events"`
+	Events *bool `ini:"Events"`
 	// Routines Dump stored procedures and functions. By default, it do not dump stored procedures nor functions
-	Routines bool `ini:"Routines"`
+	Routines *bool `ini:"Routines"`
 
 	// UseMysqldump yes means used, no means disabled, auto depends on glibc version. The default value is no
 	UseMysqldump string `ini:"UseMysqldump"`

@@ -13,6 +13,7 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 
 	"dbm-services/common/go-pubpkg/mysqlcomm"
+	"dbm-services/common/go-pubpkg/strutil"
 	reversemysqlapi "dbm-services/common/reverseapi/apis/mysql"
 	reversemysqldef "dbm-services/common/reverseapi/define/mysql"
 	"dbm-services/common/reverseapi/pkg"
@@ -139,10 +140,10 @@ func generateOneFilter(cfg *reversemysqldef.DBBackupConfig) (*db_table_filter.Db
 		return nil, errors.WithMessagef(err, "failed to decode LogicalBackup template")
 	}
 
-	dbList := strings.Split(logicalBackup.Databases, ",")
-	tbList := strings.Split(logicalBackup.Tables, ",")
-	dbListExclude := strings.Split(logicalBackup.ExcludeDatabases, ",")
-	tbListExclude := strings.Split(logicalBackup.ExcludeTables, ",")
+	dbList := strutil.SplitAndTrim(logicalBackup.Databases, ",")
+	tbList := strutil.SplitAndTrim(logicalBackup.Tables, ",")
+	dbListExclude := strutil.SplitAndTrim(logicalBackup.ExcludeDatabases, ",")
+	tbListExclude := strutil.SplitAndTrim(logicalBackup.ExcludeTables, ",")
 	filter, err := db_table_filter.NewFilter(dbList, tbList, dbListExclude, tbListExclude)
 	if err != nil {
 		return nil, err

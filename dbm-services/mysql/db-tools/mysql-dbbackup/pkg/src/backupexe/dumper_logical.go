@@ -40,6 +40,8 @@ type LogicalDumper struct {
 	dbbackupHome    string
 	backupStartTime time.Time
 	backupEndTime   time.Time
+	// skipTriggers 实例上没有触发器，跳过 --triggers（由 BackupRunner 统一检测）
+	skipTriggers bool
 }
 
 func (l *LogicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) error {
@@ -135,19 +137,20 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 	}
 
 	if l.cnf.Public.DataSchemaGrant == "" {
+		// 目前不支持这个路径，DataSchemaGrant 必填
 		if l.cnf.LogicalBackup.NoData {
 			args = append(args, "--no-data")
 		}
 		if l.cnf.LogicalBackup.NoSchemas {
 			args = append(args, "--no-schemas")
 		}
-		if l.cnf.LogicalBackup.Events {
+		if l.cnf.LogicalBackup.Events == nil || *l.cnf.LogicalBackup.Events {
 			args = append(args, "--events")
 		}
-		if l.cnf.LogicalBackup.Routines {
+		if l.cnf.LogicalBackup.Routines == nil || *l.cnf.LogicalBackup.Routines {
 			args = append(args, "--routines")
 		}
-		if l.cnf.LogicalBackup.Triggers {
+		if l.cnf.LogicalBackup.Triggers == nil || *l.cnf.LogicalBackup.Triggers { // 明确要备份 triggers了，加选项
 			args = append(args, "--triggers")
 		}
 		if l.cnf.LogicalBackup.InsertMode == "replace" {
@@ -157,17 +160,21 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 		}
 	} else {
 		if l.cnf.Public.IfBackupSchema() && !l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--no-data", "--events", "--routines", "--triggers",
-			}...)
+			args = append(args, "--no-data", "--events", "--routines")
 		} else if !l.cnf.Public.IfBackupSchema() && l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--no-schemas", "--no-views",
-			}...)
+			args = append(args, "--no-schemas", "--no-views")
 		} else if l.cnf.Public.IfBackupSchema() && l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--events", "--routines", "--triggers",
-			}...)
+			args = append(args, "--events", "--routines")
+		}
+		if l.cnf.LogicalBackup.Triggers == nil {
+			// 自适应是否加 --triggers
+			if l.cnf.Public.IfBackupSchema() && !l.skipTriggers {
+				// mydumper do not dump triggers by default
+				args = append(args, "--triggers")
+			}
+		} else if *l.cnf.LogicalBackup.Triggers {
+			// 明确要备份 triggers了，加选项
+			args = append(args, "--triggers")
 		}
 	}
 	if l.cnf.LogicalBackup.ExtraOpt != "" {

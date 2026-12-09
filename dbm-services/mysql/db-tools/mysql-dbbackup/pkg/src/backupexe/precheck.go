@@ -14,11 +14,11 @@ package backupexe
 import (
 	"context"
 	"database/sql"
-	"strings"
 
 	"github.com/pkg/errors"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util/db_table_filter"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
@@ -125,11 +125,9 @@ func calPartialDatabasesSize(cnf *config.BackupConfig, dbh *sql.DB) (uint64, err
 	if tf.Databases == "" || tf.Databases == "*" {
 		databases = []string{"*"}
 	} else {
-		databases = strings.Split(tf.Databases, ",")
+		databases = strutil.SplitAndTrim(tf.Databases, ",")
 	}
-	if tf.ExcludeDatabases != "" {
-		excludeDatabases = strings.Split(tf.ExcludeDatabases, ",")
-	}
+	excludeDatabases = strutil.SplitAndTrim(tf.ExcludeDatabases, ",")
 	filter, err := db_table_filter.NewFilter(databases, []string{"*"}, excludeDatabases, []string{})
 	if err != nil {
 		return 0, errors.WithMessage(err, "build db filter for partial backup")

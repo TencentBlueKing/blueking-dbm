@@ -65,14 +65,16 @@ func (r *BackupRunner) BuildDumper(cnf *config.BackupConfig, metaInfo *dbareport
 				return nil, err
 			}
 			dumper = &LogicalDumper{
-				cnf: cnf,
+				cnf:          cnf,
+				skipTriggers: r.skipTriggers,
 			}
 		} else if cnf.LogicalBackup.UseMysqldump == cst.LogicalMysqldumpYes {
 			if err := validate.GoValidateStructTag(cnf.LogicalBackupMysqldump, "ini"); err != nil {
 				return nil, err
 			}
 			dumper = &LogicalDumperMysqldump{
-				cnf: cnf,
+				cnf:          cnf,
+				skipTriggers: r.skipTriggers,
 			}
 		} else {
 			return nil, errors.Errorf("unknown LogicalBackup.UseMysqldump %s", cnf.LogicalBackup.UseMysqldump)
