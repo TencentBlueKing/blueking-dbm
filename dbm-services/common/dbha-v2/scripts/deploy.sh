@@ -73,6 +73,20 @@ readonly RECEIVER_SHARD_FILES=(
     receiver_sink_mysql.yaml
 )
 
+# Probe is one template. These keys and snippet files are no longer valid.
+readonly PROBE_SHARD_KEYS=(
+    PROBE_MYSQL_SHARD_FILE
+    PROBE_REDIS_SHARD_FILE
+)
+readonly PROBE_SHARD_BLOCKS=(
+    '{{PROBE_MYSQL_SHARD_BLOCK}}'
+    '{{PROBE_REDIS_SHARD_BLOCK}}'
+)
+readonly PROBE_SHARD_FILES=(
+    probe_mysql_shard.yaml
+    probe_redis_shard.yaml
+)
+
 #---------------------------------------------------------------
 # Helpers
 #---------------------------------------------------------------
@@ -209,9 +223,16 @@ trim_ws() {
 
 # Match parse_rc: ignore blanks and comments, KEY= immediately after indent.
 # A quoted value is unwrapped once, then trimmed. Empty means the key is unset.
-rc_nonempty_shard_keys() {
-    local rc="$1" line key rest value shard matched
+# Rejects module shard keys and any *_YAML_FILE key.
+rc_nonempty_unsupported_keys() {
+    local rc="$1" module="$2" line key rest value shard matched
+    local shard_keys=()
     [ -f "${rc}" ] || return 0
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        shard_keys=("${RECEIVER_SHARD_KEYS[@]}")
+    else
+        shard_keys=("${PROBE_SHARD_KEYS[@]}")
+    fi
     while IFS= read -r line || [ -n "${line}" ]; do
         line="$(trim_ws "${line}")"
         [ -z "${line}" ] && continue
@@ -224,12 +245,17 @@ rc_nonempty_shard_keys() {
         esac
         key="${line%%=*}"
         matched=0
-        for shard in "${RECEIVER_SHARD_KEYS[@]}"; do
-            if [ "${key}" = "${shard}" ]; then
-                matched=1
-                break
-            fi
-        done
+        case "${key}" in
+            *_YAML_FILE) matched=1 ;;
+        esac
+        if [ "${matched}" -eq 0 ]; then
+            for shard in "${shard_keys[@]}"; do
+                if [ "${key}" = "${shard}" ]; then
+                    matched=1
+                    break
+                fi
+            done
+        fi
         [ "${matched}" -eq 1 ] || continue
         rest="$(trim_ws "${line#*=}")"
         if [ "${#rest}" -ge 2 ] && [ "${rest:0:1}" = '"' ] \
@@ -243,10 +269,12 @@ rc_nonempty_shard_keys() {
     done < "${rc}"
 }
 
-receiver_template_has_shard_block() {
-    local path="$1" token
+template_has_shard_block() {
+    local path="$1"
+    shift
+    local token
     [ -f "${path}" ] || return 1
-    for token in "${RECEIVER_SHARD_BLOCKS[@]}"; do
+    for token in "$@"; do
         if grep -F -q -- "${token}" "${path}"; then
             return 0
         fi
@@ -267,8 +295,6 @@ validate_source_templates() {
     else
         required=(
             etc/templates/probe.yaml
-            etc/templates/snippets/probe_mysql_shard.yaml
-            etc/templates/snippets/probe_redis_shard.yaml
             etc/dbha-v2.probe.rc.example
         )
     fi
@@ -278,20 +304,36 @@ validate_source_templates() {
     if [ ${#missing[@]} -gt 0 ]; then
         error "source package missing required files: ${missing[*]}"
     fi
-    if [ "${module}" != "${MODULE_SERVER}" ]; then
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        if template_has_shard_block "${src}/etc/templates/receiver.yaml" \
+            "${RECEIVER_SHARD_BLOCKS[@]}"; then
+            error "source receiver template still uses shard blocks: ${src}/etc/templates/receiver.yaml"
+        fi
+        hits="$(rc_nonempty_unsupported_keys "${src}/etc/dbha-v2.server.rc.example" "${MODULE_SERVER}")"
+        if [ -n "${hits}" ]; then
+            error "source example rc has unsupported keys: ${hits}"
+        fi
+        for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+            path="${src}/etc/templates/snippets/${shard}"
+            if [ -f "${path}" ]; then
+                error "source package still contains receiver shard template: ${path}"
+            fi
+        done
         return 0
     fi
-    if receiver_template_has_shard_block "${src}/etc/templates/receiver.yaml"; then
-        error "source receiver template still uses shard blocks: ${src}/etc/templates/receiver.yaml"
+
+    if template_has_shard_block "${src}/etc/templates/probe.yaml" \
+        "${PROBE_SHARD_BLOCKS[@]}"; then
+        error "source probe template still uses shard blocks: ${src}/etc/templates/probe.yaml"
     fi
-    hits="$(rc_nonempty_shard_keys "${src}/etc/dbha-v2.server.rc.example")"
+    hits="$(rc_nonempty_unsupported_keys "${src}/etc/dbha-v2.probe.rc.example" "${MODULE_PROBE}")"
     if [ -n "${hits}" ]; then
-        error "source example rc has unsupported receiver shard keys: ${hits}"
+        error "source example rc has unsupported keys: ${hits}"
     fi
-    for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+    for shard in "${PROBE_SHARD_FILES[@]}"; do
         path="${src}/etc/templates/snippets/${shard}"
         if [ -f "${path}" ]; then
-            error "source package still contains receiver shard template: ${path}"
+            error "source package still contains probe shard template: ${path}"
         fi
     done
 }
@@ -299,28 +341,47 @@ validate_source_templates() {
 validate_target_layout() {
     local src="$1" tgt="$2" module="$3"
     local shard path hits tpl
-    if [ "${module}" != "${MODULE_SERVER}" ]; then
-        return 0
-    fi
     if [ ! -d "${tgt}/etc" ]; then
         return 0
     fi
-    for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        for shard in "${RECEIVER_SHARD_FILES[@]}"; do
+            path="${tgt}/etc/templates/snippets/${shard}"
+            if [ -f "${path}" ]; then
+                error "target still has receiver shard template: ${path}; delete it and rerun deploy"
+            fi
+        done
+        if [ -f "${tgt}/etc/dbha-v2.server.rc" ]; then
+            hits="$(rc_nonempty_unsupported_keys "${tgt}/etc/dbha-v2.server.rc" "${MODULE_SERVER}")"
+            if [ -n "${hits}" ]; then
+                error "target rc has unsupported keys: ${hits}"
+            fi
+        fi
+        if [ ! -d "${src}/etc" ]; then
+            tpl="${tgt}/etc/templates/receiver.yaml"
+            if [ -f "${tpl}" ] && template_has_shard_block "${tpl}" "${RECEIVER_SHARD_BLOCKS[@]}"; then
+                error "target receiver template still uses shard blocks: ${tpl}"
+            fi
+        fi
+        return 0
+    fi
+
+    for shard in "${PROBE_SHARD_FILES[@]}"; do
         path="${tgt}/etc/templates/snippets/${shard}"
         if [ -f "${path}" ]; then
-            error "target still has receiver shard template: ${path}; delete it and rerun deploy"
+            error "target still has probe shard template: ${path}; delete it and rerun deploy"
         fi
     done
-    if [ -f "${tgt}/etc/dbha-v2.server.rc" ]; then
-        hits="$(rc_nonempty_shard_keys "${tgt}/etc/dbha-v2.server.rc")"
+    if [ -f "${tgt}/etc/dbha-v2.probe.rc" ]; then
+        hits="$(rc_nonempty_unsupported_keys "${tgt}/etc/dbha-v2.probe.rc" "${MODULE_PROBE}")"
         if [ -n "${hits}" ]; then
-            error "target rc has unsupported receiver shard keys: ${hits}"
+            error "target rc has unsupported keys: ${hits}"
         fi
     fi
     if [ ! -d "${src}/etc" ]; then
-        tpl="${tgt}/etc/templates/receiver.yaml"
-        if [ -f "${tpl}" ] && receiver_template_has_shard_block "${tpl}"; then
-            error "target receiver template still uses shard blocks: ${tpl}"
+        tpl="${tgt}/etc/templates/probe.yaml"
+        if [ -f "${tpl}" ] && template_has_shard_block "${tpl}" "${PROBE_SHARD_BLOCKS[@]}"; then
+            error "target probe template still uses shard blocks: ${tpl}"
         fi
     fi
 }
@@ -508,11 +569,8 @@ deploy_templates() {
             "${tgt}/etc/templates/"
         cp -f "${src}/etc/dbha-v2.server.rc.example" "${tgt}/etc/"
     else
-        mkdir -p "${tgt}/etc/templates/snippets"
+        mkdir -p "${tgt}/etc/templates"
         cp -f "${src}/etc/templates/probe.yaml" "${tgt}/etc/templates/"
-        cp -f "${src}/etc/templates/snippets/probe_mysql_shard.yaml" \
-            "${src}/etc/templates/snippets/probe_redis_shard.yaml" \
-            "${tgt}/etc/templates/snippets/"
         cp -f "${src}/etc/dbha-v2.probe.rc.example" "${tgt}/etc/"
     fi
     info "templates deployed to ${tgt}/etc/templates/"

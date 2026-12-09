@@ -19,8 +19,6 @@ client:
   pingTimeout: {{PROBE_CLIENT_PING_TIMEOUT}}
   maxReceiveMessageSize: {{PROBE_CLIENT_MAX_RECEIVE_MESSAGE_SIZE}}
   maxSendMessageSize: {{PROBE_CLIENT_MAX_SEND_MESSAGE_SIZE}}
-  receiverReconnectInterval: {{PROBE_CLIENT_RECEIVER_RECONNECT_INTERVAL}}
-  receiverMaxReconnectAttempts: {{PROBE_CLIENT_RECEIVER_MAX_RECONNECT_ATTEMPTS}}
 
 # Where this probe refreshes its own configuration from, and how often. Each round asks admin
 # for this machine's config and rewrites the reporter / harvester sections of this file when
@@ -39,14 +37,51 @@ admin:
 # collectTaskGoroutines: hard cap on how many instances this machine collects at
 # the same time (the resident pool worker count).
 # hostMetricInterval: how often the process-wide host metric sampler refreshes
-# its snapshot;
+# its snapshot.
 collect:
-  collectTaskGoroutines: 8
-  hostMetricInterval: 10s
+  collectTaskGoroutines: {{PROBE_COLLECT_TASK_GOROUTINES}}
+  hostMetricInterval: {{PROBE_COLLECT_HOST_METRIC_INTERVAL}}
 
 harvester:
-{{PROBE_MYSQL_SHARD_BLOCK}}
-{{PROBE_REDIS_SHARD_BLOCK}}
+  mysql:
+    user: "{{PROBE_MYSQL_USER}}"
+    password: "{{PROBE_MYSQL_PASSWORD}}"
+    # The time interval for each data collection from MySQL.
+    interval: {{PROBE_MYSQL_INTERVAL}}
+    heartbeatInterval: {{PROBE_MYSQL_HEARTBEAT_INTERVAL}}
+    timeout: {{PROBE_MYSQL_TIMEOUT}}
+
+    endpoints:
+      # If this 'proto' is not set, the default value is 'tcp'.
+      - proto: "{{PROBE_MYSQL_EP_PROTO}}"
+        clusterType: "{{PROBE_MYSQL_EP_CLUSTER_TYPE}}"
+        machineType: "{{PROBE_MYSQL_EP_MACHINE_TYPE}}"
+        instanceRole: "{{PROBE_MYSQL_EP_INSTANCE_ROLE}}"
+        accessLayer: "{{PROBE_MYSQL_EP_ACCESS_LAYER}}"
+        ip: "{{PROBE_MYSQL_EP_IP}}"
+        # YAML list of port items; each item is a single port or a 'begin-end' range
+        # (e.g. [3306, 10000-10010], begin <= port <= end). Commas inside a quoted item are not split.
+        ports: {{PROBE_MYSQL_EP_PORTS}}
+        adminPorts: {{PROBE_MYSQL_EP_ADMIN_PORTS}}
+
+  # dbha:redis-harvester-start
+  redis:
+    interval: {{PROBE_REDIS_INTERVAL}}
+    timeout: {{PROBE_REDIS_TIMEOUT}}
+
+    endpoints:
+      - proto: "{{PROBE_REDIS_EP_PROTO}}"
+        clusterType: "{{PROBE_REDIS_EP_CLUSTER_TYPE}}"
+        machineType: "{{PROBE_REDIS_EP_MACHINE_TYPE}}"
+        instanceRole: "{{PROBE_REDIS_EP_INSTANCE_ROLE}}"
+        accessLayer: "{{PROBE_REDIS_EP_ACCESS_LAYER}}"
+        ip: "{{PROBE_REDIS_EP_IP}}"
+        user: "{{PROBE_REDIS_EP_USER}}"
+        password: "{{PROBE_REDIS_EP_PASSWORD}}"
+        # YAML list of port items; each item is a single port or a 'begin-end' range
+        # (e.g. [6379, 10000-12000], begin <= port <= end). Commas inside a quoted item are not split.
+        ports: {{PROBE_REDIS_EP_PORTS}}
+  # dbha:redis-harvester-end
 
 health:
   diskWriteDirs: {{PROBE_HEALTH_DISK_WRITE_DIRS}}

@@ -140,12 +140,10 @@ func TestLocalFields_SurviveRoundTrip(t *testing.T) {
 		PidFile:   "/tmp/custom/probe.pid",
 		Reporter:  &ReporterConfig{BkCloudID: 7},
 		Client: ClientConfig{
-			PingTime:                     30 * time.Second,
-			PingTimeout:                  5 * time.Second,
-			MaxReceiveMessageSize:        1024,
-			MaxSendMessageSize:           2048,
-			ReceiverReconnectInterval:    3 * time.Second,
-			ReceiverMaxReconnectAttempts: 9,
+			PingTime:              30 * time.Second,
+			PingTimeout:           5 * time.Second,
+			MaxReceiveMessageSize: 1024,
+			MaxSendMessageSize:    2048,
 		},
 		Admin: AdminConfig{
 			Endpoints:    []string{"127.0.0.1:19001", "127.0.0.1:19002"},
