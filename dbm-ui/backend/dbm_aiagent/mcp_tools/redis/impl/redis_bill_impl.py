@@ -102,6 +102,26 @@ def generate_custom_id():
     return f"{part1}_{part2}_{part3}"
 
 
+def _validate_new_cluster_name(new_cluster_name, field_name="new_cluster_name"):
+    """校验申请单据传入的新集群名，不合法时返回 error dict，合法返回 None。
+
+    集群名最终会被拼成域名 {prefix}.{cluster_name}.{db_app_abbr}.db，
+    调用方容易误把"新集群域名"直接当作集群名传进来（如 cache.abc.dba.db），
+    这种情况下生成的域名是错的，且单据要到后续校验才报错，这里提前拦掉。
+
+    @param field_name: 出参提示里使用的参数名，不同入口的参数名不一样（new_cluster_name / cluster_name）
+    """
+    name = (new_cluster_name or "").strip()
+    if not name:
+        return {"error": "{} 不能为空".format(field_name)}
+    if "." in name:
+        return {
+            "error": "{} {} 不能包含'.'字符，请传入集群名而不是集群域名"
+            "（域名由系统按 {{前缀}}.{{集群名}}.{{业务缩写}}.db 自动生成）".format(field_name, new_cluster_name)
+        }
+    return None
+
+
 def _build_redis_cluster_apply_details(
     bk_cloud_id,
     db_app_abbr,
@@ -183,11 +203,17 @@ def redis_cluster_apply(request, bk_biz_id, cluster_domain, new_cluster_name, ke
     """
     参照已有集群的部署参数，克隆申请一个新的redis集群
     new_cluster_name为新集群名，由调用方传入，不能与已有集群重名；机器来源固定为资源池，规格/分片数/组数/容灾级别/城市等均与原集群保持一致
+    注意：new_cluster_name 必须是"集群名"而不是"集群域名"，不能包含"."字符；
+         新集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成
     仅支持带proxy层的架构：TwemproxyRedisInstance、TwemproxyTendisSSDInstance、
     PredixyRedisCluster、PredixyTendisplusCluster、PredixyTendisplusInstance
     @param keep_source_password: 新集群的proxy密码是否与源集群保持一致，默认 False（生成新随机密码）；
                                  设置为 True 时将复用源集群的proxy密码；若源集群无proxy密码则回退到生成新随机密码
     """
+    name_err = _validate_new_cluster_name(new_cluster_name)
+    if name_err:
+        return name_err
+
     cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
     if cluster_obj.cluster_type not in REDIS_CLUSTER_APPLY_SUPPORTED_TYPES:
         return {
@@ -303,7 +329,14 @@ def redis_cluster_new_apply(
     @param group_num: 后端机器组数（master去重后的机器对数）
     @param shard_num: 集群总分片数；RedisCluster/Tendisplus集群协议类型要求 >= 3，且不能小于group_num
     @param proxy_pwd: 不传则自动生成满足密码强度策略的随机密码
+
+    注意：cluster_name 必须是"集群名"而不是"集群域名"，不能包含"."字符；
+         集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成
     """
+    name_err = _validate_new_cluster_name(cluster_name, field_name="cluster_name")
+    if name_err:
+        return name_err
+
     if cluster_type not in REDIS_CLUSTER_APPLY_SUPPORTED_TYPES:
         return {
             "error": "集群类型{}暂不支持通过该工具申请，仅支持: {}".format(
@@ -397,6 +430,8 @@ def redis_ins_apply(
     参照已有主从，克隆申请一个新的redis主从（TendisRedisInstance, REDIS_INS_APPLY）
 
     新集群的单据参数（db_version/port/容灾级别/城市/db数量）与克隆目标实例保持一致。
+    注意：new_cluster_name 必须是"集群名"而不是"集群域名"，不能包含"."字符；
+         新集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成
     @param spec_id: 全新机器部署（资源池）时使用的机器规格id；当传入 master_ip 走追加部署模式时本参数忽略
     @param keep_source_password: 新集群的redis密码是否与源集群保持一致，默认 False（生成新随机密码）；
                                  设置为 True 时将复用源集群的redis密码；若源集群无redis密码则回退到生成新随机密码
@@ -404,6 +439,10 @@ def redis_ins_apply(
                       在该master及其对应slave所在的主机对上追加部署新的redis主从实例，不占用新机器；
                       不传时默认使用资源池全新机器部署
     """
+    name_err = _validate_new_cluster_name(new_cluster_name)
+    if name_err:
+        return name_err
+
     cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
     if cluster_obj.cluster_type not in REDIS_INS_APPLY_SUPPORTED_TYPES:
         return {

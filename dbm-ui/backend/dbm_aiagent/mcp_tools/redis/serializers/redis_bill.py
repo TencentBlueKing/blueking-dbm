@@ -58,7 +58,9 @@ class SubmitBillRedisBaseInputSerializer(serializers.Serializer):
 class SubmitBillRedisClusterApplyInputSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 id, bk_biz_id"))
     cluster_domain = serializers.CharField(help_text=_("参照部署参数的已有集群域名，格式为xx.xx.xx.db"))
-    new_cluster_name = serializers.CharField(help_text=_("新集群名（英文数字及连字符，不能与已有集群重名）"))
+    new_cluster_name = serializers.CharField(
+        help_text=_("新集群名（英文数字及连字符，不能与已有集群重名）。" "注意：这里要填集群名而不是集群域名，不能包含'.'字符；" "新集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成")
+    )
     keep_source_password = serializers.BooleanField(
         help_text=_("新集群密码是否与源集群保持一致，默认 False（生成新随机密码）"),
         default=False,
@@ -68,7 +70,11 @@ class SubmitBillRedisClusterApplyInputSerializer(serializers.Serializer):
 
 class SubmitBillRedisClusterNewApplyInputSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 id, bk_biz_id"))
-    cluster_name = serializers.CharField(help_text=_("新集群名（英文数字及连字符，不能与同类型的已有集群重名）"))
+    cluster_name = serializers.CharField(
+        help_text=_(
+            "新集群名（英文数字及连字符，不能与同类型的已有集群重名）。" "注意：这里要填集群名而不是集群域名，不能包含'.'字符；" "集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成"
+        )
+    )
     cluster_alias = serializers.CharField(help_text=_("集群别名，用于页面展示，不传默认与cluster_name一致"), required=False, default=None)
     cluster_type = serializers.ChoiceField(
         choices=ClusterType.get_choices(),
@@ -134,7 +140,9 @@ class SubmitBillRedisClusterNewApplyInputSerializer(serializers.Serializer):
 class SubmitBillRedisInsApplyInputSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 id, bk_biz_id"))
     cluster_domain = serializers.CharField(help_text=_("参照部署参数的已有主从集群域名，格式为xx.xx.xx.db"))
-    new_cluster_name = serializers.CharField(help_text=_("新集群名（英文数字及连字符，不能与已有集群重名）"))
+    new_cluster_name = serializers.CharField(
+        help_text=_("新集群名（英文数字及连字符，不能与已有集群重名）。" "注意：这里要填集群名而不是集群域名，不能包含'.'字符；" "新集群域名由系统按 {前缀}.{集群名}.{业务缩写}.db 自动生成")
+    )
     spec_id = serializers.IntegerField(
         help_text=_("全新机器部署（资源池）时使用的机器规格id；当传入 master_ip 走追加部署模式时本参数忽略"),
         required=False,
