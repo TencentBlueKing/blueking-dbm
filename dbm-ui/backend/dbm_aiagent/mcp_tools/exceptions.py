@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from django.utils.translation import gettext_lazy as _
 
 from backend.exceptions import AppBaseException, ErrorCode
@@ -129,3 +130,9 @@ class DBMMcpOracleQueryException(DBMMcpBaseException):
     ERROR_CODE = "019"
     MESSAGE = _("Oracle 查询异常")
     MESSAGE_TPL = _("{msg}")
+
+
+class DBMMcpTicketTypeNotAllowedException(DBMMcpBaseException):
+    ERROR_CODE = "020"
+    MESSAGE = _("单据类型不在白名单")
+    MESSAGE_TPL = _("ticket_type {ticket_type} is not allowed for team2admin-mcp")
