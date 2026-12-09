@@ -10,13 +10,13 @@ package config
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/exp/slices"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 )
 
@@ -112,8 +112,7 @@ func (c *Public) SetCnfFileName(filename string) {
 }
 
 func (c *Public) splitDataSchemaGrant() []string {
-	pattern := regexp.MustCompile(`\s*,\s*`)
-	return pattern.Split(c.DataSchemaGrant, -1)
+	return strutil.SplitAndTrim(c.DataSchemaGrant, ",")
 }
 
 func (c *Public) IfBackupData() bool {

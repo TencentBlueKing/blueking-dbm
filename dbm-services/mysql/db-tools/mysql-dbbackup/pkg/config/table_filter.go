@@ -10,10 +10,10 @@ package config
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/pkg/errors"
 
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util/db_table_filter"
 )
 
@@ -84,10 +84,10 @@ func (f *TableFilter) ValidateFilter() error {
 	if f.Databases != "" || f.Tables != "" || f.ExcludeDatabases != "" || f.ExcludeTables != "" { // FilterTypeForm
 		if f.Regex == "" {
 			filter, err := db_table_filter.NewFilter(
-				strings.Split(f.Databases, ","),
-				strings.Split(f.Tables, ","),
-				strings.Split(f.ExcludeDatabases, ","),
-				strings.Split(f.ExcludeTables, ","),
+				strutil.SplitAndTrim(f.Databases, ","),
+				strutil.SplitAndTrim(f.Tables, ","),
+				strutil.SplitAndTrim(f.ExcludeDatabases, ","),
+				strutil.SplitAndTrim(f.ExcludeTables, ","),
 			)
 			if err != nil {
 				return err
@@ -117,10 +117,10 @@ func (f *TableFilter) BuildArgsTableFilterForMydumper() (args []string, err erro
 			databases = "*"
 		}
 
-		dbList := strings.Split(databases, ",")
-		tbList := strings.Split(tables, ",")
-		dbListExclude := strings.Split(excludeDatabases, ",")
-		tbListExclude := strings.Split(excludeTables, ",")
+		dbList := strutil.SplitAndTrim(databases, ",")
+		tbList := strutil.SplitAndTrim(tables, ",")
+		dbListExclude := strutil.SplitAndTrim(excludeDatabases, ",")
+		tbListExclude := strutil.SplitAndTrim(excludeTables, ",")
 		filter, err := db_table_filter.NewFilter(dbList, tbList, dbListExclude, tbListExclude)
 		if err != nil {
 			return nil, err
@@ -129,7 +129,7 @@ func (f *TableFilter) BuildArgsTableFilterForMydumper() (args []string, err erro
 		args = append(args, []string{"-x", fmt.Sprintf(`'%s'`, regexStr)}...)
 		//logger.Log.Error("myloader regex: ", regexStr)
 	} else if filterType == FilterTypeTablesList {
-		return nil, errors.Errorf("loader unsupport filter type '%s' yet", filterType)
+		return nil, errors.Errorf("loader does not support filter type '%s' yet", filterType)
 	} else if f.Regex != "" { //
 		args = append(args, []string{"-x", fmt.Sprintf(`'%s'`, f.Regex)}...)
 	} else {

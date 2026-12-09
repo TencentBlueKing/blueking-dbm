@@ -22,6 +22,7 @@ import (
 
 // prepareBackup 获取backupId 和 需要备份的 servers
 // servers 从 tdbctl master 获取，因为它的是全的， spider节点的 mysql.servers 没有 remote slave 信息
+// spider 运维节点的权限最好也要备一下 @TODO
 func (g GlobalBackup) prepareBackup(tdbctlInst mysqlconn.InsObject) (
 	backupId string, backupServers []MysqlServer, backupServerSlave []MysqlServer, err error) {
 	dbw, err := tdbctlInst.Conn()

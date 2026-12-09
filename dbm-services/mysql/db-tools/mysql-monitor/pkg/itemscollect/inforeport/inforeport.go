@@ -10,10 +10,11 @@
 package inforeport
 
 import (
-	"dbm-services/mysql/db-tools/mysql-monitor/pkg"
 	"fmt"
 	"log/slog"
 	"strings"
+
+	"dbm-services/mysql/db-tools/mysql-monitor/pkg"
 
 	"github.com/samber/lo"
 
@@ -37,6 +38,12 @@ type infoReport struct {
 // Run TODO
 func (c *infoReport) Run() (warnDB *pkg.MySQLMonitorDBH, msg string, err error) {
 	dbPort := config.MonitorConfig.Port
+	if err := configreport.ReportMonitorItemsConfig(dbPort, c.db); err != nil {
+		slog.Warn("config-report", slog.String("error", err.Error()))
+	}
+	if config.MonitorConfig.MachineType == "proxy" {
+		return nil, "", nil
+	}
 	if err := configreport.ReportDbbackupConfig(dbPort, c.db); err != nil {
 		slog.Warn("config-report", slog.String("error", err.Error()))
 	}
@@ -47,9 +54,6 @@ func (c *infoReport) Run() (warnDB *pkg.MySQLMonitorDBH, msg string, err error) 
 		slog.Warn("config-report", slog.String("error", err.Error()))
 	}
 	if err := configreport.ReportChecksumConfig(dbPort, c.db); err != nil {
-		slog.Warn("config-report", slog.String("error", err.Error()))
-	}
-	if err := configreport.ReportMonitorItemsConfig(dbPort, c.db); err != nil {
 		slog.Warn("config-report", slog.String("error", err.Error()))
 	}
 	if err := pkgversion.CollectPkgVersion(); err != nil {

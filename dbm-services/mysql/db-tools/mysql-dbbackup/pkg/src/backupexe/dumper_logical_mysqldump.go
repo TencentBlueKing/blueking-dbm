@@ -29,6 +29,7 @@ import (
 
 	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/mysqlcomm"
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util/db_table_filter"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
@@ -45,6 +46,8 @@ type LogicalDumperMysqldump struct {
 	dbbackupHome   string
 	logBinDisabled bool
 	serverVersion  string
+	// skipTriggers 实例上没有触发器，跳过 --triggers（由 BackupRunner 统一检测）
+	skipTriggers bool
 
 	masterStatus *dbareport.StatusInfo
 	slaveStatus  *dbareport.StatusInfo
@@ -68,10 +71,10 @@ func (l *LogicalDumperMysqldump) initConfig(serverVersion string, logBinDisabled
 }
 
 func (l *LogicalDumperMysqldump) buildArgsTableFilter() (args []string, err error) {
-	dbList := strings.Split(l.cnf.LogicalBackup.Databases, ",")
-	tbList := strings.Split(l.cnf.LogicalBackup.Tables, ",")
-	dbListExclude := strings.Split(l.cnf.LogicalBackup.ExcludeDatabases, ",")
-	tbListExclude := strings.Split(l.cnf.LogicalBackup.ExcludeTables, ",")
+	dbList := strutil.SplitAndTrim(l.cnf.LogicalBackup.Databases, ",")
+	tbList := strutil.SplitAndTrim(l.cnf.LogicalBackup.Tables, ",")
+	dbListExclude := strutil.SplitAndTrim(l.cnf.LogicalBackup.ExcludeDatabases, ",")
+	tbListExclude := strutil.SplitAndTrim(l.cnf.LogicalBackup.ExcludeTables, ",")
 	// 把默认排除的系统库补充进去
 	var dbListExcludeNew []string
 	for _, db := range cst.SysDbsExcludeForFull {
@@ -132,13 +135,13 @@ func (l *LogicalDumperMysqldump) buildArgsObjectFilter() (args []string) {
 		if l.cnf.LogicalBackup.NoSchemas {
 			args = append(args, "--no-create-info --no-create-db") // -t -n
 		}
-		if l.cnf.LogicalBackup.Events {
+		if l.cnf.LogicalBackup.Events == nil || *l.cnf.LogicalBackup.Events {
 			args = append(args, "-E") // --events
 		}
-		if l.cnf.LogicalBackup.Routines {
+		if l.cnf.LogicalBackup.Routines == nil || *l.cnf.LogicalBackup.Routines {
 			args = append(args, "-R") // --routines
 		}
-		if l.cnf.LogicalBackup.Triggers {
+		if l.cnf.LogicalBackup.Triggers == nil || *l.cnf.LogicalBackup.Triggers { // 明确指定了选项
 			args = append(args, "--triggers")
 		} else {
 			args = append(args, "--skip-triggers")
@@ -150,17 +153,27 @@ func (l *LogicalDumperMysqldump) buildArgsObjectFilter() (args []string) {
 		}
 	} else {
 		if l.cnf.Public.IfBackupSchema() && !l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--no-data", "--events", "--routines", "--triggers",
-			}...)
+			args = append(args, "--no-data", "--events", "--routines")
 		} else if !l.cnf.Public.IfBackupSchema() && l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--no-create-info", "--no-create-db",
-			}...)
+			args = append(args, "--no-create-info", "--no-create-db")
 		} else if l.cnf.Public.IfBackupSchema() && l.cnf.Public.IfBackupData() {
-			args = append(args, []string{
-				"--events", "--routines", "--triggers",
-			}...)
+			args = append(args, "--events", "--routines")
+		}
+		if l.cnf.LogicalBackup.Triggers == nil {
+			// 自适应用是否加 --triggers
+			if l.cnf.Public.IfBackupSchema() {
+				if l.skipTriggers {
+					args = append(args, "--skip-triggers")
+				} else {
+					args = append(args, "--triggers")
+				}
+			}
+		} else if *l.cnf.LogicalBackup.Triggers {
+			// 明确指定了选项
+			args = append(args, "--triggers")
+		} else {
+			// mysqldump 默认会导出触发器，需要显式指定 --skip-triggers 才能跳过
+			args = append(args, "--skip-triggers")
 		}
 	}
 	return args
