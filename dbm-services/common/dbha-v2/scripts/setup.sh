@@ -397,6 +397,14 @@ workflow:
       slaveAllowedMaxSecondsBehindMaster: 600
     redis:
       commandTimeout: 10s
+      twemproxyBackendSwitchDialTimeout: 3s
+      twemproxyBackendSwitchCommandTimeout: 3s
+      twemproxyBackendSwitchMaxRetry: 3
+      twemproxyBackendSwitchRetryWait: 200ms
+      predixyBackendSwitchDialTimeout: 3s
+      predixyBackendSwitchCommandTimeout: 3s
+      predixyBackendSwitchMaxRetry: 3
+      predixyBackendSwitchRetryWait: 200ms
 
   dbmApiMetadata:
     api: ${DBM_API_BASE}/apis/proxypass/dbmeta/dbha/instances
