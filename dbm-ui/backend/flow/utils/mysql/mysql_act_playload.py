@@ -1505,8 +1505,9 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         }
 
     def mysql_backup_demand_payload(self, **kwargs):
-        port = self.ticket_data["port"]
-        if self.cluster.get("is_ctl"):
+        cluster = self.cluster or {}
+        port = cluster.get("port") or self.ticket_data["port"]
+        if cluster.get("is_ctl"):
             port = port + 1000
 
         return {
@@ -1515,7 +1516,7 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             "payload": {
                 "general": {"runtime_account": self.account},
                 "extend": {
-                    "host": self.ticket_data["ip"],
+                    "host": cluster.get("ip") or self.ticket_data["ip"],
                     "port": port,
                     "role": self.ticket_data["role"],
                     "backup_type": self.ticket_data["backup_type"],
