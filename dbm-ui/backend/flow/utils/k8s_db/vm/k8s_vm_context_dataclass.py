@@ -8,7 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 
@@ -38,6 +38,25 @@ class K8sVmApplyContext:
     namespace: Optional[str] = None
     k8s_cluster_name: Optional[str] = None
     cluster_name: Optional[str] = None
+
+
+@dataclass()
+class K8sVmStorageScaleOutContext(K8sVmApplyContext):
+    """存量 VM 标准集群的 vmstorage 扩容上下文；提交标记不代表远端操作已成功。"""
+
+    original_replicas: int = 0
+    target_replicas: int = 0
+    replica_changes: int = 0
+    scale_out_ops_request_name: Optional[str] = None
+    expose_ops_request_name: Optional[str] = None
+    scale_out_submitted: bool = False
+    expose_submitted: bool = False
+    scale_out_succeeded: bool = False
+    expose_succeeded: bool = False
+    scale_out_verified: bool = False
+    expose_verified: bool = False
+    target_pod_names: list = field(default_factory=list)
+    target_ordinals: list = field(default_factory=list)
 
 
 @dataclass()
