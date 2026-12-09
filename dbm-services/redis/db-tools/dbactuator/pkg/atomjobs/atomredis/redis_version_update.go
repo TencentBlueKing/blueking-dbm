@@ -826,7 +826,7 @@ func (job *RedisVersionUpdate) isAllInstanceSlave(ports []int) (err error) {
 		}
 		if repls["master_link_status"] != consts.MasterLinkStatusUP {
 			logTailNData, _ = cli.TailRedisLogFile(40)
-			if strings.Contains(logTailNData, "Can't handle RDB format") {
+			if isRDBIncompatibleLog(logTailNData) {
 				// RDB格式不兼容,忽略
 				job.runtime.Logger.Warn(
 					"redis instance(%s) master_link_status:%s is not UP, but RDB format is not compatible,ignore", cli.Addr,
@@ -1364,23 +1364,56 @@ func (job *RedisVersionUpdate) ensurePortConnected(port int) error {
 	return nil
 }
 
+func runtimeEngineAndVersion(info map[string]string) (engine, version string) {
+	if strings.EqualFold(strings.TrimSpace(info["server_name"]), "valkey") {
+		engine = "valkey"
+		version = strings.TrimSpace(info["valkey_version"])
+		if version == "" {
+			version = strings.TrimSpace(info["redis_version"])
+		}
+		return engine, version
+	}
+	return "redis", strings.TrimSpace(info["redis_version"])
+}
+
+func targetEngineFromPkg(pkgBaseName string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(pkgBaseName)), "valkey") {
+		return "valkey"
+	}
+	return "redis"
+}
+
+// runtimeMatchesTargetPkg 运行态引擎和版本都要与目标包一致.
+// Valkey 的 redis_version 固定报兼容号 7.2.4, 真实版本在 valkey_version.
+func runtimeMatchesTargetPkg(info map[string]string, targetPkgBaseName string) (bool, error) {
+	engine, version := runtimeEngineAndVersion(info)
+	runtimeBaseVer, runtimeSubVer, err := util.VersionParse(version)
+	if err != nil {
+		return false, err
+	}
+	pkgBaseVer, pkgSubVer, err := util.VersionParse(targetPkgBaseName)
+	if err != nil {
+		return false, err
+	}
+	if engine != targetEngineFromPkg(targetPkgBaseName) {
+		return false, nil
+	}
+	return runtimeBaseVer == pkgBaseVer && runtimeSubVer == pkgSubVer, nil
+}
+
+// isRDBIncompatibleLog Redis 从库连上更高版本主库做全量同步时的预期失败日志.
+// Valkey 9 写出 VALKEY 头, Redis 报 Wrong signature; 更高的 REDIS00xx 报 Can't handle RDB format.
+func isRDBIncompatibleLog(logTail string) bool {
+	return strings.Contains(logTail, "Can't handle RDB format") ||
+		strings.Contains(logTail, "Wrong signature trying to load DB from file")
+}
+
 func (job *RedisVersionUpdate) isRedisRuntimeVersionOK(cli *myredis.RedisClient) (ok bool, err error) {
 	repls, err := cli.Info("server")
 	if err != nil {
 		return false, err
 	}
-	runtimeBaseVer, runtimeSubVer, err := util.VersionParse(repls["redis_version"])
-	if err != nil {
-		return false, err
-	}
-	pkgBaseVer, pkgSubVer, err := util.VersionParse(job.params.GePkgBaseName())
-	if err != nil {
-		return false, err
-	}
-	if runtimeBaseVer != pkgBaseVer || runtimeSubVer != pkgSubVer {
-		return false, nil
-	}
-	return true, nil
+	return runtimeMatchesTargetPkg(repls, job.params.GePkgBaseName())
 }
 
 // Retry times

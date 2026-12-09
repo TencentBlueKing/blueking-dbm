@@ -728,3 +728,67 @@ func TestAttachTendisplusSyncMaster(t *testing.T) {
 		}
 	})
 }
+
+func TestRuntimeMatchesTargetPkg(t *testing.T) {
+	cases := []struct {
+		name    string
+		info    map[string]string
+		pkg     string
+		want    bool
+		wantErr bool
+	}{
+		{
+			name: "valkey reports compatibility redis_version",
+			info: map[string]string{"server_name": "valkey", "valkey_version": "9.0.8", "redis_version": "7.2.4"},
+			pkg:  "valkey-9.0.8",
+			want: true,
+		},
+		{
+			name: "redis 7.2.4 is not valkey 7.2.4",
+			info: map[string]string{"redis_version": "7.2.4"},
+			pkg:  "valkey-7.2.4",
+			want: false,
+		},
+		{
+			name: "valkey patch must match",
+			info: map[string]string{"server_name": "valkey", "valkey_version": "8.0.1", "redis_version": "7.2.4"},
+			pkg:  "valkey-9.0.8",
+			want: false,
+		},
+		{
+			name: "same redis version matches",
+			info: map[string]string{"redis_version": "6.2.14"},
+			pkg:  "redis-6.2.14",
+			want: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := runtimeMatchesTargetPkg(tc.info, tc.pkg)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("runtimeMatchesTargetPkg() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsRDBIncompatibleLog(t *testing.T) {
+	if !isRDBIncompatibleLog("Can't handle RDB format version 12") {
+		t.Fatal("expected REDIS RDB version mismatch to match")
+	}
+	if !isRDBIncompatibleLog("Wrong signature trying to load DB from file: VALKEY080") {
+		t.Fatal("expected VALKEY magic rejection to match")
+	}
+	if isRDBIncompatibleLog("MASTER <-> REPLICA sync: Finished with success") {
+		t.Fatal("unrelated log must not match")
+	}
+}

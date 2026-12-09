@@ -16,7 +16,7 @@ from backend.flow.engine.controller.redis import RedisController
 from backend.flow.utils.redis.redis_package_resolver import (
     RedisUpgradeTargetError,
     compare_db_version,
-    is_cross_engine,
+    is_compatible_upgrade_engine,
     resolve_ticket_upgrade_targets,
 )
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -67,11 +67,12 @@ class RedisVersionUpdateDetailSerializer(
                 raise serializers.ValidationError(_("当前版本列表不能为空"))
             for db_version_id in {t["db_version_id"] for t in info["target_versions"]}:
                 db_version = db_versions[db_version_id]
-                if any(is_cross_engine(db_version, v) for v in current_versions):
+                if any(not is_compatible_upgrade_engine(db_version, v) for v in current_versions):
                     raise serializers.ValidationError(
-                        _("当前版本 {} 与目标版本 {} 引擎不同(Redis/Valkey), 不支持跨引擎版本升级, 请使用 DTS 数据迁移").format(
-                            sorted(current_versions), db_version.name
-                        )
+                        _(
+                            "当前版本 {} 与目标版本 {} 不支持在线跨引擎升级"
+                            "(仅 Redis 7.4 以下可升级到 Valkey, Redis 7.4 及以上与 Valkey 回退 Redis 请使用 DTS 数据迁移)"
+                        ).format(sorted(current_versions), db_version.name)
                     )
                 if all(compare_db_version(db_version, v) == -1 for v in current_versions):
                     raise serializers.ValidationError(

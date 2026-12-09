@@ -71,7 +71,7 @@ from backend.flow.utils.redis.redis_proxy_util import (
     get_redis_version_by_ip,
     get_twemproxy_cluster_server_shards,
 )
-from backend.flow.utils.redis.redis_util import version_ge
+from backend.flow.utils.redis.redis_util import get_redis_engine_family, version_parse
 from backend.flow.utils.redis.redis_version_upgrade_validate import register_pair_entry, validate_pair_buckets
 
 logger = logging.getLogger("flow")
@@ -1509,7 +1509,7 @@ class RedisClusterVersionUpdateOnline(object):
         anchor_cm = ctx.anchor_meta
         newest_version = (
             target_major_version
-            if version_ge(target_major_version, anchor_cm["major_version"])
+            if self._is_major_version_ge(target_major_version, anchor_cm["major_version"])
             else anchor_cm["major_version"]
         )
         cluster_meta_list = [per_cluster_meta[cid] for cid in cluster_ids]
@@ -1528,11 +1528,24 @@ class RedisClusterVersionUpdateOnline(object):
         )
 
     @staticmethod
-    def _get_newest_version(current_version: str, target_versions: List[str]) -> str:
+    def _major_version_rank(version: str) -> Tuple[int, int, int]:
+        """主版本序: 数字优先, 同数字时 Valkey 高于 Redis."""
+        base, sub, err = version_parse(version or "")
+        if err:
+            base, sub = 0, 0
+        engine_rank = 1 if get_redis_engine_family(version) == "valkey" else 0
+        return base, sub, engine_rank
+
+    @classmethod
+    def _is_major_version_ge(cls, candidate: str, current: str) -> bool:
+        return cls._major_version_rank(candidate) >= cls._major_version_rank(current)
+
+    @classmethod
+    def _get_newest_version(cls, current_version: str, target_versions: List[str]) -> str:
         """从当前版本和本次目标版本中取最大主版本."""
         newest_version = current_version
         for target_version in target_versions:
-            if version_ge(target_version, newest_version):
+            if cls._is_major_version_ge(target_version, newest_version):
                 newest_version = target_version
         return newest_version
 
