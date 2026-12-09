@@ -267,7 +267,7 @@ def test_validate_rejects_downgrade(monkeypatch, db_versions):
         _validate(pair_buckets, ip_index, cluster_meta, db_versions)
 
 
-def test_validate_rejects_redis_to_valkey(monkeypatch, db_versions):
+def test_validate_allows_redis_below_74_to_valkey(monkeypatch, db_versions):
     pair_buckets, ip_index, cluster_meta = _register([(_fake_cluster(), "valkey-8.0.1", [SLAVE_IP])], db_versions)
     _stub_db(
         monkeypatch,
@@ -276,6 +276,20 @@ def test_validate_rejects_redis_to_valkey(monkeypatch, db_versions):
             (SLAVE_IP, InstanceRole.REDIS_SLAVE.value): {1},
         },
         current_version="redis-6.2.14",
+    )
+
+    _validate(pair_buckets, ip_index, cluster_meta, db_versions)
+
+
+def test_validate_rejects_redis_74_to_valkey(monkeypatch, db_versions):
+    pair_buckets, ip_index, cluster_meta = _register([(_fake_cluster(), "valkey-8.0.1", [SLAVE_IP])], db_versions)
+    _stub_db(
+        monkeypatch,
+        {
+            (MASTER_IP, InstanceRole.REDIS_MASTER.value): {1},
+            (SLAVE_IP, InstanceRole.REDIS_SLAVE.value): {1},
+        },
+        current_version="redis-7.4.7",
     )
 
     with pytest.raises(Exception, match="请使用 DTS 数据迁移"):

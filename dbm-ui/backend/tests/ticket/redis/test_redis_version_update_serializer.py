@@ -50,12 +50,23 @@ class TestValidateBackendTargets:
     @pytest.mark.parametrize(
         "current, target_name, target_full, series",
         [
-            ("redis-6.2.14", "valkey-8.0.1", "8.0.1.0.0.0", "Valkey-8"),
-            ("valkey-8.0.1", "redis-7.2.4", "7.2.4.0.0.0", "Redis-7"),
+            (["redis-6.2.14"], "valkey-8.0.1", "8.0.1.0.0.0", "Valkey-8"),
+            (["redis-7.2.4"], "valkey-9.0.8", "9.0.8.0.0.0", "Valkey-9"),
+            (["redis-7.2.4", "valkey-9.0.8"], "valkey-9.0.8", "9.0.8.0.0.0", "Valkey-9"),
         ],
     )
-    def test_rejects_cross_engine(self, current, target_name, target_full, series):
-        attrs = _backend_attrs([current], _version(target_name, target_full, series))
+    def test_allows_redis_below_74_to_valkey(self, current, target_name, target_full, series):
+        _validate_targets(_backend_attrs(current, _version(target_name, target_full, series)))
+
+    @pytest.mark.parametrize(
+        "current, target_name, target_full, series",
+        [
+            (["redis-7.4.7"], "valkey-9.0.8", "9.0.8.0.0.0", "Valkey-9"),
+            (["valkey-8.0.1"], "redis-8.0.1", "8.0.1.0.0.0", "Redis-8"),
+        ],
+    )
+    def test_rejects_incompatible_cross_engine(self, current, target_name, target_full, series):
+        attrs = _backend_attrs(current, _version(target_name, target_full, series))
 
         with pytest.raises(ValidationError, match="请使用 DTS 数据迁移"):
             _validate_targets(attrs)

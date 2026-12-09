@@ -55,6 +55,7 @@ from backend.flow.utils.redis.redis_package_resolver import (
     RedisUpgradePackageResolver,
     RedisUpgradeTargetError,
     compare_db_version,
+    is_compatible_upgrade_engine,
     is_cross_engine,
     proxy_pkg_type,
     storage_pkg_type,
@@ -443,7 +444,9 @@ def build_upgrade_version_item(db_version: DBVersion, running_versions: List[str
         "phase": db_version.phase or "",
         "series_name": series.name if series else "",
         "recommend": bool(db_version.recommend),
-        "is_current": any(compare_db_version(db_version, v) == 0 for v in running_versions),
+        "is_current": any(
+            not is_cross_engine(db_version, v) and compare_db_version(db_version, v) == 0 for v in running_versions
+        ),
     }
 
 
@@ -464,7 +467,7 @@ def get_cluster_storage_versions_for_upgrade(cluster_id: int, ip: str = None) ->
             # TendisSSD 不支持跨版本, 只能原版本重装
             if cmp != 0:
                 continue
-        elif is_cross_engine(db_version, online_redis_ver) or cmp not in (0, 1):
+        elif not is_compatible_upgrade_engine(db_version, online_redis_ver) or cmp not in (0, 1):
             continue
         versions.append(build_upgrade_version_item(db_version, [online_redis_ver]))
     return versions

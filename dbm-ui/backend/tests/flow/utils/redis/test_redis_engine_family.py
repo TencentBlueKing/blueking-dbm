@@ -110,7 +110,7 @@ class TestStorageUpgradeCandidates:
 
         assert proxy_mod.get_cluster_storage_versions_for_upgrade(1) == []
 
-    def test_hides_valkey_and_lower_versions_and_marks_current(self, monkeypatch):
+    def test_includes_valkey_for_redis_below_74_and_marks_current(self, monkeypatch):
         _stub_cluster(monkeypatch, online_version="redis-6.2.14")
         make_pkg("redis-6.2.7.tar.gz")
         make_pkg("redis-7.2.4.tar.gz", series="Redis-7")
@@ -120,9 +120,28 @@ class TestStorageUpgradeCandidates:
         got = proxy_mod.get_cluster_storage_versions_for_upgrade(1, "1.1.1.1")
 
         assert [(item["version_name"], item["is_current"]) for item in got] == [
+            ("valkey-8.0.1", False),
             ("redis-7.2.4", False),
             ("redis-6.2.14", True),
         ]
+
+    def test_same_number_valkey_is_not_current_and_redis_74_excludes_valkey(self, monkeypatch):
+        _stub_cluster(monkeypatch, online_version="redis-7.2.4")
+        make_pkg("redis-7.2.4.tar.gz", series="Redis-7")
+        make_pkg("valkey-7.2.4.tar.gz", series="Valkey-7", distribution="test-valkey")
+
+        got = proxy_mod.get_cluster_storage_versions_for_upgrade(1)
+
+        assert [(item["version_name"], item["series_name"], item["is_current"]) for item in got] == [
+            ("redis-7.2.4", "Redis-7", True),
+            ("valkey-7.2.4", "Valkey-7", False),
+        ]
+
+        _stub_cluster(monkeypatch, online_version="redis-7.4.7")
+        make_pkg("redis-7.4.7.tar.gz", series="Redis-7")
+        make_pkg("valkey-9.0.8.tar.gz", series="Valkey-9", distribution="test-valkey")
+
+        assert _names(proxy_mod.get_cluster_storage_versions_for_upgrade(1)) == ["redis-7.4.7"]
 
     def test_hides_redis_when_online_is_valkey(self, monkeypatch):
         _stub_cluster(monkeypatch, online_version="valkey-8.0.1")

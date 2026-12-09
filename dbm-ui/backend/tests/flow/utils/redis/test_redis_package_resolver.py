@@ -12,6 +12,7 @@ from backend.flow.utils.redis.redis_package_resolver import (
     RedisUpgradeTargetError,
     compare_db_version,
     db_version_engine_family,
+    is_compatible_upgrade_engine,
     is_cross_engine,
     resolve_ticket_upgrade_targets,
     upgrade_db_versions,
@@ -106,11 +107,30 @@ class TestValidateUpgrade:
         with pytest.raises(RedisUpgradeTargetError, match="不支持降级"):
             validate_storage_upgrade(_dbv(pkg), REDIS_CLUSTER, "a.b", {"1.1.1.1": "redis-7.0.0"})
 
-    def test_storage_rejects_cross_engine(self):
-        pkg = _redis_pkg("valkey-8.0.1.tar.gz", "8.0.1.0.0.0", series="Valkey-8")
+    @pytest.mark.parametrize(
+        "running, target_name, target_full, series",
+        [
+            ("redis-6.2.14", "valkey-7.2.4.tar.gz", "7.2.4.0.0.0", "Valkey-7"),
+            ("redis-7.0.15", "valkey-8.0.1.tar.gz", "8.0.1.0.0.0", "Valkey-8"),
+            ("redis-7.2.12", "valkey-9.0.8.tar.gz", "9.0.8.0.0.0", "Valkey-9"),
+        ],
+    )
+    def test_storage_accepts_redis_below_74_to_valkey(self, running, target_name, target_full, series):
+        pkg = _redis_pkg(target_name, target_full, series=series)
 
-        with pytest.raises(RedisUpgradeTargetError, match="引擎不同"):
-            validate_storage_upgrade(_dbv(pkg), REDIS_CLUSTER, "a.b", {"1.1.1.1": "redis-7.0.0"})
+        assert is_compatible_upgrade_engine(_dbv(pkg), running)
+        validate_storage_upgrade(_dbv(pkg), REDIS_CLUSTER, "a.b", {"1.1.1.1": running})
+
+    def test_storage_rejects_redis_74_and_valkey_to_redis(self):
+        valkey = _redis_pkg("valkey-9.0.8.tar.gz", "9.0.8.0.0.0", series="Valkey-9")
+        redis = _redis_pkg("redis-8.0.1.tar.gz", "8.0.1.0.0.0", series="Redis-8")
+
+        assert not is_compatible_upgrade_engine(_dbv(valkey), "redis-7.4.7")
+        assert not is_compatible_upgrade_engine(_dbv(redis), "valkey-8.0.1")
+        with pytest.raises(RedisUpgradeTargetError, match="DTS 数据迁移"):
+            validate_storage_upgrade(_dbv(valkey), REDIS_CLUSTER, "a.b", {"1.1.1.1": "redis-7.4.7"})
+        with pytest.raises(RedisUpgradeTargetError, match="DTS 数据迁移"):
+            validate_storage_upgrade(_dbv(redis), REDIS_CLUSTER, "a.b", {"1.1.1.1": "valkey-8.0.1"})
 
     def test_storage_rejects_mismatched_pkg_type(self):
         pkg = _redis_pkg("redis-7.2.5.tar.gz", "7.2.5.0.0.0")
