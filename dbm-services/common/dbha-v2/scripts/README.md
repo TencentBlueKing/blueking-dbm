@@ -203,6 +203,22 @@ python3 scripts/render_configs.py --module server \
     - `RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME=5m`
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT=0`、`ADMIN_PROBE_METADATA_CACHE_MAX_AGE=10m`、`ADMIN_PROBE_METADATA_TOMBSTONE_AGE=24h`、`ADMIN_PROBE_HEALTH_DISK_WRITE_DIRS=[]`。
   - **例外**（仅 probe 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`PROBE_REPORTER_LOCAL_SOCKET_PORT=0`、`PROBE_ADMIN_BK_CLOUD_ID=0`、`PROBE_ADMIN_SYNC_INTERVAL=0s`、`PROBE_ADMIN_ENDPOINTS` 为空列表、`PROBE_ADMIN_LOCAL_IP` 为本机检测 IPv4、`PROBE_HEALTH_DISK_WRITE_DIRS=[]`。`PROBE_ADMIN_SYNC_INTERVAL=0s` 表示不开启周期同步。
+  - **例外**（仅 probe 模块）：下列采集键在 rc 里不存在时静默填入，不写 stderr。rc 里已有的值保持不动。显式留空的未加引号占位符仍报错。
+    - `PROBE_MYSQL_REPL_DELAY_INTERVAL=20s`
+    - `PROBE_MYSQL_EP_CLUSTER_ID=0`
+    - `PROBE_MYSQL_EP_USER` 与 `PROBE_MYSQL_EP_PASSWORD` 为空串
+    - `PROBE_REDIS_EP_CLUSTER_ID=0`
+    - `PROBE_MYSQL_PROXY_ADMIN_INTERVAL=20s`
+    - `PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL=3s`
+    - `PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL=20s`
+    - `PROBE_MYSQL_PROXY_ADMIN_TIMEOUT=5s`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_PROTO=tcp`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_IP=127.0.0.1`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_ID=0`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_PORTS=[]`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_ADMIN_PORTS=[]`
+    - proxy-admin 的块级账号与 endpoint 账号为空串
+    - proxy-admin endpoint 的 cluster、machine、role、access 为空串
 - **Scan 白名单接口检查（server）**：`ANALYSIS_WORKFLOW_ENABLE_WHITE_LIST_FOR_SCAN` 为 `true`（或留空，沿用 analysis 默认值 `true`）而 `COMMON_DBHAV1_API_BLACK_WHITELIST_GET_API` 为空时，脚本在 stderr 打 warning 并继续渲染；analysis 启动时 `config.Load()` 会拒绝该组合。填写接口或把开关设为 `false` 即可消除。
 - **receiver 完整模板（server）**：`etc/templates/receiver.yaml` 直接包含 probe 与 Kafka 两个 source 和 MySQL sink，不再使用 receiver 分片。占位符与 rc 中 `RECEIVER_*`、`COMMON_*` 一致。`--module server` 遇到非空的 `RECEIVER_SOURCE_PROBE_SHARD_FILE`、`RECEIVER_SOURCE_KAFKA_SHARD_FILE`、`RECEIVER_SINK_MYSQL_SHARD_FILE`、非空 `*_YAML_FILE`，或模板里仍有 `{{RECEIVER_*_BLOCK}}`，直接报错退出。分片键留空或不写则通过。`--module probe` 不检查 receiver 分片键。
 - **probe client（probe）**：`probe.yaml` 的 `client.*` 配置 probe 侧 gRPC keepalive 参数与单消息大小上限；未设置时回退到内置默认值。
@@ -212,7 +228,10 @@ python3 scripts/render_configs.py --module server \
   - `ADMIN_PROBE_REDIS_*`：用于 Redis 系列实例（含 `twemproxy` 与 `predixy`）。
   - 各采集块的间隔与超时须为合法 Go duration（如 `20s`、`3s`）。留空会使 `admin` 加载配置失败；零值或低于下限的值会在加载时抬升到下限。
 - **receiver MySQL sink（server）**：在 `etc/templates/receiver.yaml` 的 `service.sink` 中配置，占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
-- **probe 完整模板（probe）**：`etc/templates/probe.yaml` 直接包含 `harvester.mysql` 与 `harvester.redis`，不再使用 probe 分片。`PROBE_REDIS_SHARD_ENABLED` 为 `1`、`true`、`yes`、`on` 时输出 `harvester.redis`。设为 `0`、`false`、`no`、`off` 时裁掉该段，且不要求提供 `PROBE_REDIS_*` 占位符。其他值会使渲染报错退出。`--module probe` 遇到非空 `PROBE_MYSQL_SHARD_FILE`、`PROBE_REDIS_SHARD_FILE`、非空 `*_YAML_FILE`，或模板里仍有 `{{PROBE_*_SHARD_BLOCK}}`，直接报错退出。未加引号的标量或列表占位符赋空白值同样报错退出。分片键留空或不写则通过。
+- **probe 完整模板（probe）**：`etc/templates/probe.yaml` 直接包含 `harvester.mysql`、`harvester.mysqlProxyAdmin` 与 `harvester.redis`，不再使用 probe 分片。
+  `mysqlProxyAdmin` 的 `ports` 与 `adminPorts` 默认为空列表，默认渲染不会为该块建立采集连接。
+  `PROBE_REDIS_SHARD_ENABLED` 为 `1`、`true`、`yes`、`on` 时输出 `harvester.redis`。设为 `0`、`false`、`no`、`off` 时裁掉该段，且不要求提供 `PROBE_REDIS_*` 占位符。其他值会使渲染报错退出。
+  `--module probe` 遇到非空 `PROBE_MYSQL_SHARD_FILE`、`PROBE_REDIS_SHARD_FILE`、非空 `*_YAML_FILE`，或模板里仍有 `{{PROBE_*_SHARD_BLOCK}}`，直接报错退出。未加引号的标量或列表占位符赋空白值同样报错退出。分片键留空或不写则通过。
 - 若已安装 PyYAML，渲染后会做语法校验；可用 `--no-validate-yaml` 跳过。
 
 发布包：

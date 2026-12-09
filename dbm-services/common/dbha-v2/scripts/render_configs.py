@@ -50,6 +50,36 @@ _DEFAULT_ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT = "0"
 _DEFAULT_PROBE_ADMIN_SYNC_INTERVAL = "0s"
 _DEFAULT_PROBE_ADMIN_BK_CLOUD_ID = "0"
 
+# Harvest fields added to probe.yaml after existing deployments were rendered.
+# An rc that omits a key keeps the previous effective behavior: repl delay 20s,
+# cluster id 0, empty endpoint accounts, and a mysqlProxyAdmin block with no ports.
+# A key the rc already sets, including an explicit blank, is left unchanged so
+# unquoted blanks still fail the blank check instead of being rewritten.
+_PROBE_HARVEST_FIELD_DEFAULTS = {
+    "PROBE_MYSQL_REPL_DELAY_INTERVAL": "20s",
+    "PROBE_MYSQL_EP_CLUSTER_ID": "0",
+    "PROBE_MYSQL_EP_USER": "",
+    "PROBE_MYSQL_EP_PASSWORD": "",
+    "PROBE_REDIS_EP_CLUSTER_ID": "0",
+    "PROBE_MYSQL_PROXY_ADMIN_USER": "",
+    "PROBE_MYSQL_PROXY_ADMIN_PASSWORD": "",
+    "PROBE_MYSQL_PROXY_ADMIN_INTERVAL": "20s",
+    "PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL": "3s",
+    "PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL": "20s",
+    "PROBE_MYSQL_PROXY_ADMIN_TIMEOUT": "5s",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_PROTO": "tcp",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_TYPE": "",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_MACHINE_TYPE": "",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_INSTANCE_ROLE": "",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_ACCESS_LAYER": "",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_IP": "127.0.0.1",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_PORTS": "[]",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_ADMIN_PORTS": "[]",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_ID": "0",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_USER": "",
+    "PROBE_MYSQL_PROXY_ADMIN_EP_PASSWORD": "",
+}
+
 # Admin metadata cache freshness defaults. Empty means the admin binary applies its own
 # defaults (10m / 24h), so the rendered file does not pin values the code may revise.
 _DEFAULT_ADMIN_PROBE_METADATA_CACHE_MAX_AGE = "10m"
@@ -265,6 +295,19 @@ def apply_receiver_tuning_defaults(values: Dict[str, str]) -> None:
     """
     for key, default in _RECEIVER_TUNING_DEFAULTS.items():
         if not values.get(key, "").strip():
+            values[key] = default
+
+
+def apply_probe_harvest_field_defaults(values: Dict[str, str]) -> None:
+    """Fill harvest placeholders added to probe.yaml when the rc omits them.
+
+    Existing probe rc files predate these keys. Without a default the placeholder
+    stays unrendered and render_configs.py exits 1. Filled values match
+    dbha-v2.probe.rc.example. A key the rc already sets, including an explicit
+    blank, is left unchanged, and nothing is written to stderr.
+    """
+    for key, default in _PROBE_HARVEST_FIELD_DEFAULTS.items():
+        if key not in values:
             values[key] = default
 
 
@@ -656,6 +699,7 @@ def main() -> None:
         apply_probe_reporter_local_socket_port_default(values)
         apply_probe_admin_sync_defaults(values, ip_detect_host)
         apply_probe_health_disk_write_dirs_default(values)
+        apply_probe_harvest_field_defaults(values)
 
     selected_names = _MODULE_TEMPLATES[args.module]
     templates = [args.template_dir / name for name in selected_names]
