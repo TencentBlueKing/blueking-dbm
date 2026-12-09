@@ -65,7 +65,7 @@ class HDFSListRetrieveResource(BigDataBaseListRetrieveResource, HDFSExportQueryR
     def _filter_cluster_hook(
         cls, bk_biz_id, cluster_queryset, proxy_queryset, storage_queryset, limit: int, offset: int, **kwargs
     ):
-        count = cluster_queryset.count()
+        count = cluster_queryset.order_by().values("id").distinct().count()
         limit = count if limit == -1 else limit
         cluster_ids = list(cluster_queryset.values_list("id", flat=True)[offset : limit + offset])
         kwargs["active_namenode_map"] = cls.get_clusters_master(bk_biz_id, cluster_ids)

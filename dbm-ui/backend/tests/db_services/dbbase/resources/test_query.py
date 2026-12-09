@@ -477,3 +477,64 @@ class TestCommonQueryResourceMixinExport:
 
         # 即使没有数据也应该能导出
         assert mock_excel_response.called
+
+
+class TestListRetrieveResourceCount:
+    """测试集群列表 count 仅按主键去重且保持多入口去重语义"""
+
+    @patch("backend.db_services.ipchooser.query.resource.ResourceQueryHelper.search_cc_cloud")
+    def test_filter_cluster_hook_count_distinct_id_only(self, mock_cc_cloud, test_cluster_with_entries):
+        mock_cc_cloud.return_value = {"0": {"bk_cloud_name": "Default Area"}}
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from backend.db_meta.models import Cluster, ClusterEntry
+        from backend.db_services.dbbase.resources.query import ListRetrieveResource
+
+        cluster = test_cluster_with_entries
+        # 为同一集群再挂一条同样前缀的入口，验证多入口 JOIN 后仍去重为 1 个集群
+        ClusterEntry.objects.create(
+            cluster=cluster,
+            cluster_entry_type=ClusterEntryType.DNS.value,
+            entry=f"extra.{cluster.immute_domain}",
+        )
+
+        class _DummyClusterResource(ListRetrieveResource):
+            cluster_types = [ClusterType.TenDBHA]
+
+            @classmethod
+            def _to_cluster_representation(cls, cluster, cluster_entry, db_module_names_map, **kwargs):
+                return {"id": cluster.id}
+
+        cluster_qs = (
+            Cluster.objects.filter(
+                bk_biz_id=cluster.bk_biz_id,
+                cluster_type__in=[ClusterType.TenDBHA],
+                clusterentry__entry__icontains=cluster.immute_domain,
+            )
+            .distinct()
+            .order_by("-create_at")
+        )
+        proxy_qs = ProxyInstance.objects.filter(cluster=cluster)
+        storage_qs = StorageInstance.objects.filter(cluster=cluster)
+
+        with CaptureQueriesContext(connection) as ctx:
+            res = _DummyClusterResource._filter_cluster_hook(
+                bk_biz_id=cluster.bk_biz_id,
+                cluster_queryset=cluster_qs,
+                proxy_queryset=proxy_qs,
+                storage_queryset=storage_qs,
+                limit=10,
+                offset=0,
+            )
+
+        assert res.count == 1
+        assert [row["id"] for row in res.data] == [cluster.id]
+        count_sqls = [
+            q["sql"]
+            for q in ctx.captured_queries
+            if "COUNT(*)" in q["sql"].upper() and "db_meta_cluster" in q["sql"].lower()
+        ]
+        assert len(count_sqls) == 1
+        assert "apply_snapshot" not in count_sqls[0]
+        assert "DISTINCT" in count_sqls[0].upper()
