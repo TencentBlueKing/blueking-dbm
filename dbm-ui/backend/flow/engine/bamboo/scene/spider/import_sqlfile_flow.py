@@ -49,6 +49,7 @@ from backend.flow.plugins.components.collections.spider.check_remote_master_var_
 from backend.flow.plugins.components.collections.spider.check_rocksdb_ghost_collation import (
     CheckRocksDBGhostCollationComponent,
 )
+from backend.flow.utils.mysql.act_payload.mysql.semantic_dump_schema import SemanticDumpSchemaPayload
 from backend.flow.utils.mysql.mysql_act_dataclass import DownloadMediaKwargs, ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_bk_config import get_cluster_config, get_engine_from_bk_mysql_config
@@ -290,7 +291,8 @@ class ImportSQLFlow(object):
                     bk_cloud_id=cluster["bk_cloud_id"],
                     exec_ip=cluster["master_ctl_ip"],
                     cluster=cluster,
-                    get_mysql_payload_func=MysqlActPayload.get_semantic_dump_schema_payload.__name__,
+                    payload_class=SemanticDumpSchemaPayload.payload_class_path(),
+                    get_mysql_payload_func=SemanticDumpSchemaPayload.get_semantic_dump_schema_payload.__name__,
                     job_timeout=LONG_JOB_TIMEOUT,
                 )
             ),

@@ -40,6 +40,7 @@ from backend.flow.plugins.components.collections.mysql.exec_actuator_script_with
 )
 from backend.flow.plugins.components.collections.mysql.semantic_check import SemanticCheckComponent
 from backend.flow.plugins.components.collections.mysql.trans_flies import TransFileComponent
+from backend.flow.utils.mysql.act_payload.mysql.semantic_dump_schema import SemanticDumpSchemaPayload
 from backend.flow.utils.mysql.mysql_act_dataclass import DownloadMediaKwargs, ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_commom_query import (
@@ -224,7 +225,8 @@ class ImportSQLFlow(object):
                     bk_cloud_id=bk_cloud_id,
                     exec_ip=backend_ip,
                     cluster=template_cluster,
-                    get_mysql_payload_func=MysqlActPayload.get_semantic_dump_schema_payload.__name__,
+                    payload_class=SemanticDumpSchemaPayload.payload_class_path(),
+                    get_mysql_payload_func=SemanticDumpSchemaPayload.get_semantic_dump_schema_payload.__name__,
                     job_timeout=LONG_JOB_TIMEOUT,
                 )
             ),
