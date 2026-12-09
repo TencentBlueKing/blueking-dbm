@@ -196,6 +196,22 @@ func GetDatabases(like string, dbh *sql.DB) ([]string, error) {
 	return databases, err
 }
 
+// HasTriggersInDb 判断指定库是否存在触发器
+// mydumper/mysqldump 带 --triggers 时会对每个表检查触发器，没有触发器时没必要带上该参数
+// 按库执行 SHOW TRIGGERS：5.7 的 information_schema.TRIGGERS 不带库条件会打开实例上所有表
+// 查询异常时返回 err，由调用方保守处理
+func HasTriggersInDb(db *sql.DB, database string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rows, err := db.QueryContext(ctx, "SHOW TRIGGERS FROM `"+strings.ReplaceAll(database, "`", "``")+"`")
+	if err != nil {
+		return false, errors.WithMessagef(err, "SHOW TRIGGERS FROM %s", database)
+	}
+	defer rows.Close()
+	hasTriggers := rows.Next()
+	return hasTriggers, rows.Err()
+}
+
 // TestEngineTablesNum 判断指定的标引擎数量，是否超过允许值
 // 注意，这里是为了避免 count information_schema.tables 全表，导致打开所有表
 // 比如 MyISAM, 10, 返回 true 表示 myisam 表的数量超过 10个，false表示少于 10个
@@ -229,9 +245,7 @@ func TestEngineTablesNum(engine string, greaterThenNum int, dbh *sql.DB) (bool, 
 // GetAllMysqlCharset Get charset of mysql server
 func GetAllMysqlCharset(server, db, table, column bool, dbh *sql.DB) ([]string, error) {
 	var mysqlCharsets []string
-	excludeDbs := []string{"mysql", "information_schema", "performance_schema", "sys", "test",
-		"db_infobase", "infodba_schema"}
-	notInClause, _ := mysqlcomm.UnsafeBuilderStringIn(excludeDbs, "'")
+	notInClause, _ := mysqlcomm.UnsafeBuilderStringIn(cst.SysDbsExcludeForFull, "'")
 
 	// server charset
 	if server {
