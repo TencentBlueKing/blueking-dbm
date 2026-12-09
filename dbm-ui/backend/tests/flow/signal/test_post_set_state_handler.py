@@ -23,6 +23,7 @@ from backend.flow.signal.handlers import post_set_state_signal_handler
 from backend.tests.mock_data import constant
 from backend.ticket.builders.mysql.mysql_import_sqlfile import MysqlSqlImportFlowBuilder
 from backend.ticket.constants import TicketType
+from backend.ticket.flow_manager.inner import InnerFlow
 
 pytestmark = pytest.mark.django_db
 
@@ -159,3 +160,34 @@ def test_patch_sqlimport_ticket_detail_updates_only_uid(mock_delete_tasks, mock_
     )
     with pytest.raises(FlowTree.DoesNotExist):
         MysqlSqlImportFlowBuilder.patch_sqlimport_ticket_detail(ticket=missing_ticket, cluster_type=DBType.MySQL)
+
+
+def test_inner_flow_tree_does_not_load_tree_json():
+    """InnerFlow 读取流程树时不加载 tree JSON，状态与时间字段可正常使用，且只查询一次"""
+    root_id = "inner_flow_defer_root_001"
+    FlowTree.objects.create(
+        bk_biz_id=constant.BK_BIZ_ID,
+        uid="2741705",
+        db_type=DBType.MySQL.value,
+        ticket_type=TicketType.MYSQL_SINGLE_APPLY.value,
+        root_id=root_id,
+        tree={"id": root_id, "activities": {"n1": {}}},
+        status=StateType.FINISHED.value,
+        created_by="admin",
+    )
+    inner_flow = InnerFlow.__new__(InnerFlow)
+    inner_flow.root_id = root_id
+
+    with CaptureQueriesContext(connection) as ctx:
+        flow_tree = inner_flow.flow_tree
+        assert flow_tree.status == StateType.FINISHED
+        assert flow_tree.created_at and flow_tree.updated_at
+        assert inner_flow.flow_tree is flow_tree
+
+    select_sqls = _flow_tree_queries(ctx, "SELECT")
+    assert len(select_sqls) == 1
+    assert '"tree"' not in select_sqls[0] and "`tree`" not in select_sqls[0]
+
+    missing_flow = InnerFlow.__new__(InnerFlow)
+    missing_flow.root_id = "non_existent_root_id"
+    assert missing_flow.flow_tree is None
