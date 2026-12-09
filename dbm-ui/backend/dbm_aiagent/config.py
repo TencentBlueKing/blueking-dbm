@@ -829,6 +829,22 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         # 自动发现并填充该 MCP 服务器对应的工具
         "tools": [],
     },
+    {
+        "name": "team2admin-mcp",
+        "description": """Team2 DBA admin MCP tools, including:
+        1. generic ticket submission for whitelisted ticket types (REDIS_CLUSTER_APPLY, REDIS_SCALE_UPDOWN)
+        2. inspection report queries by db_type (redis/mongodb), supporting platform-wide queries and pagination
+        3. cluster tag management (update/add/remove)""",
+        # 主动授权 app_code
+        "target_app_codes": [env.APP_CODE, "ai-dbm"],
+        "labels": ["team2admin-mcp"],
+        # 是否启用：1-启用，0-停止
+        "status": 1,
+        # 是否公开
+        "is_public": False,
+        # 自动发现并填充该 MCP 服务器对应的工具
+        "tools": [],
+    },
 ]
 
 __all__ = [
