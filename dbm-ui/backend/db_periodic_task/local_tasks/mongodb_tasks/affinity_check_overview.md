@@ -48,15 +48,17 @@
 
 - `SAME_SUBZONE` / `SAME_SUBZONE_CROSS_SWTICH`：
   - `zone_list` 必填且仅 1 个值（配置错误）
+  - 需与非 backup 节点的实际 `sub_zone` 集合一致（backup 节点允许在指定 `zone_list` 之外）
 - 其他非 `NONE`：
   - `zone_list` 可为空
-  - 若不为空，需与实际 `sub_zone` 集合一致
+  - 若不为空，需与非 backup 节点的实际 `sub_zone` 集合一致（backup 节点允许在指定 `zone_list` 之外）
 
 ## 7. 各亲和性等级口径
 
 ### SAME_SUBZONE
 
-- 单 `sub_zone`
+- 非 backup 必须单 `sub_zone`
+- backup 可在 `zone_list` 指定 sub_zone 之外
 
 ### SAME_SUBZONE_CROSS_SWTICH
 

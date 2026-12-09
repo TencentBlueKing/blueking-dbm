@@ -216,9 +216,6 @@ def check_affinity_rules(  # noqa: C901
         )
 
     if is_same_subzone:
-        expected_zone_set = (
-            non_backup_sub_zone_set if disaster_tolerance_level == SAME_SUBZONE_CROSS_SWTICH else actual_sub_zone_set
-        )
         if len(zone_list) != 1:
             errors.append(
                 err(
@@ -227,19 +224,19 @@ def check_affinity_rules(  # noqa: C901
                     f"actual={sorted(zone_list)}",
                 )
             )
-        elif zone_list != expected_zone_set:
+        elif zone_list != non_backup_sub_zone_set:
             errors.append(
                 err(
                     "zone_list_mismatch",
-                    f"zone_list mismatch, expected={sorted(zone_list)}, actual={sorted(expected_zone_set)}",
+                    f"zone_list mismatch, expected={sorted(zone_list)}, actual={sorted(non_backup_sub_zone_set)}",
                 )
             )
     elif not is_none:
-        if zone_list and zone_list != actual_sub_zone_set:
+        if zone_list and zone_list != non_backup_sub_zone_set:
             errors.append(
                 err(
                     "zone_list_mismatch",
-                    f"zone_list mismatch, expected={sorted(zone_list)}, actual={sorted(actual_sub_zone_set)}",
+                    f"zone_list mismatch, expected={sorted(zone_list)}, actual={sorted(non_backup_sub_zone_set)}",
                 )
             )
 
@@ -266,11 +263,12 @@ def check_affinity_rules(  # noqa: C901
         }
 
     if disaster_tolerance_level == SAME_SUBZONE:
-        if len(actual_sub_zone_set) != 1:
+        if len(non_backup_sub_zone_set) != 1:
             errors.append(
                 err(
                     "same_subzone_violation",
-                    f"affinity {affinity_name} requires single sub_zone, actual={sorted(actual_sub_zone_set)}",
+                    f"affinity {affinity_name} requires single sub_zone for non-backup nodes, "
+                    f"actual={sorted(non_backup_sub_zone_set)}",
                 )
             )
     elif disaster_tolerance_level == SAME_SUBZONE_CROSS_SWTICH:
