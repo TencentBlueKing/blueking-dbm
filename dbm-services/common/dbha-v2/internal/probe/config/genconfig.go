@@ -800,12 +800,10 @@ func WithClient(client ClientConfig) GenOption {
 			return
 		}
 		cfg.Client = &probeClientYAML{
-			PingTime:                     durationToYAML(client.PingTime),
-			PingTimeout:                  durationToYAML(client.PingTimeout),
-			MaxReceiveMessageSize:        client.MaxReceiveMessageSize,
-			MaxSendMessageSize:           client.MaxSendMessageSize,
-			ReceiverReconnectInterval:    durationToYAML(client.ReceiverReconnectInterval),
-			ReceiverMaxReconnectAttempts: client.ReceiverMaxReconnectAttempts,
+			PingTime:              durationToYAML(client.PingTime),
+			PingTimeout:           durationToYAML(client.PingTimeout),
+			MaxReceiveMessageSize: client.MaxReceiveMessageSize,
+			MaxSendMessageSize:    client.MaxSendMessageSize,
 		}
 	}
 }
