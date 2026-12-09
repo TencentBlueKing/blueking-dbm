@@ -844,6 +844,7 @@ func (e *ExecuteSQLFileObj) ParseIgnoreDbParamRe() (s []string) {
 func changeToMatch(input []string) []string {
 	var result []string
 	for _, str := range input {
+		str = strings.ReplaceAll(str, "$", `\$`)
 		str = strings.ReplaceAll(str, "?", ".")
 		str = strings.ReplaceAll(str, "%", ".*")
 		str = `^` + str + `$`

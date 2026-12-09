@@ -299,7 +299,7 @@ func (c *SemanticDumpSchemaComp) DumpSchema() (err error) {
 	case c.Params.JustDumpSpecialTbls:
 		return c.DumpSpecialTables(dumpOption)
 	default:
-		dumper = &mysqlutil.MySQLDumperTogether{
+		dumper = &mysqlutil.MySQLDumperTogetherExec{
 			MySQLDumper: mysqlutil.MySQLDumper{
 				DumpDir:         c.Params.BackupDir,
 				Ip:              c.Params.Host,
@@ -326,7 +326,7 @@ func (c *SemanticDumpSchemaComp) DumpSchema() (err error) {
 // DumpSpecialTables dump zhi special tables
 func (c *SemanticDumpSchemaComp) DumpSpecialTables(dumpOption mysqlutil.MySQLDumpOption) (err error) {
 	dumpOption.Force = true
-	dumper := &mysqlutil.MySQLDumperAppend{
+	dumper := &mysqlutil.MySQLDumperAppendExec{
 		MySQLDumper: mysqlutil.MySQLDumper{
 			DumpDir:         c.Params.BackupDir,
 			Ip:              c.Params.Host,
