@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dbm-services/common/dbha-v2/internal/analysis/config"
@@ -47,9 +48,24 @@ const (
 	// Bound for schema/table checks executed during Open (information_schema + USE + HasTable).
 	SwitchLogDefaultDbOpenCheckTimeout = 10 * time.Second
 	SwitchLogDefaultDbWriteTimeout     = 1 * time.Second
+
+	// switchLogDefaultBatchSize is the buffer length that immediately triggers a flush.
+	switchLogDefaultBatchSize = 64
+	// switchLogDefaultFlushInterval bounds how long a record stays buffered when the buffer
+	// never reaches switchLogDefaultBatchSize.
+	switchLogDefaultFlushInterval = 200 * time.Millisecond
+	// switchLogDefaultQueueSize caps the buffer. Records beyond it are dropped instead of
+	// blocking the switching flow. A record is roughly a few hundred bytes (the struct itself
+	// plus its content string), so the cap costs about 2MB in the worst case.
+	switchLogDefaultQueueSize = 4096
 )
 
-// LogToDbHandler writes switch log to database
+// LogToDbHandler writes switch log to database.
+//
+// Records are not written synchronously: Append only buffers the record in memory, and a single
+// flusher goroutine writes them to database in batches, either when the buffer reaches batchSize
+// or when flushInterval elapses. So Append reports whether the record was accepted, not whether
+// it is already persisted; close and Flush drain the buffer.
 type LogToDbHandler struct {
 	// the connection information of the switch log database
 
@@ -61,8 +77,25 @@ type LogToDbHandler struct {
 
 	// the mysql instance for writing switch log
 	logDb *storage.DbhaData
-	// the mutex for concurrent write to database
-	mu sync.Mutex
+
+	// mu guards buf, closed and the two signal channels below. It is only held for in-memory
+	// operations, never across a database write.
+	mu     sync.Mutex
+	buf    []*hamodel.DbSwitchingLog
+	closed bool
+
+	// writeMu serializes database writes between the flusher goroutine and Flush.
+	writeMu sync.Mutex
+	// flusherWg waits for the flusher goroutine to exit on close.
+	flusherWg sync.WaitGroup
+	// notifyC wakes the flusher up when the buffer reaches batchSize. It carries a signal only,
+	// never the records, so a full channel simply means "already scheduled".
+	notifyC chan struct{}
+	// closeC stops the flusher after it drains the buffer.
+	closeC chan struct{}
+
+	// droppedCnt counts the records rejected because the buffer was full.
+	droppedCnt atomic.Int64
 
 	// the timeout for writing switch log to database
 	writeTimeout time.Duration
@@ -70,6 +103,13 @@ type LogToDbHandler struct {
 	connectTimeout time.Duration
 	// the timeout for checking if the switch log table exists
 	openCheckTimeout time.Duration
+
+	// batchSize triggers a flush as soon as the buffer reaches it
+	batchSize int
+	// flushInterval triggers a flush when batchSize is not reached in time
+	flushInterval time.Duration
+	// queueSize is the upper bound of the buffer
+	queueSize int
 }
 
 // NewLogToDbHandler creates a LogToDbHandler by the connection information
@@ -92,6 +132,9 @@ func NewLogToDbHandler(
 		writeTimeout:     writeTimeout,
 		connectTimeout:   connectTimeout,
 		openCheckTimeout: openCheckTimeout,
+		batchSize:        switchLogDefaultBatchSize,
+		flushInterval:    switchLogDefaultFlushInterval,
+		queueSize:        switchLogDefaultQueueSize,
 	}
 }
 
@@ -103,11 +146,14 @@ func NewLogToDbHandlerFromConfig() (*LogToDbHandler, error) {
 	}
 
 	hdl := &LogToDbHandler{
-		Proto:  epoint.Proto,
-		Ip:     epoint.Host,
-		Port:   epoint.Port,
-		User:   config.Cfg.Storage.User,
-		Passwd: config.Cfg.Storage.Password,
+		Proto:         epoint.Proto,
+		Ip:            epoint.Host,
+		Port:          epoint.Port,
+		User:          config.Cfg.Storage.User,
+		Passwd:        config.Cfg.Storage.Password,
+		batchSize:     switchLogDefaultBatchSize,
+		flushInterval: switchLogDefaultFlushInterval,
+		queueSize:     switchLogDefaultQueueSize,
 	}
 
 	hdl.writeTimeout = config.Cfg.Workflow.SwitchFlow.Common.SwitchLogWriteTimeout
@@ -175,6 +221,7 @@ func (hdl *LogToDbHandler) Open() error {
 		hamysql.OptionUser(hdl.User),
 		hamysql.OptionPassword(hdl.Passwd),
 		hamysql.OptionTimeout(hdl.connectTimeout),
+		hamysql.OptionInterpolateParams(true),
 	)
 	if err != nil {
 		errMsg := fmt.Sprintf("failed to connect mysql(%s:%d), %s", hdl.Ip, hdl.Port, err.Error())
@@ -198,39 +245,188 @@ func (hdl *LogToDbHandler) Open() error {
 		return gerrors.New(gerrors.MysqlFailure, errMsg)
 	}
 
+	hdl.startFlusher()
 	return nil
 }
 
-// Close closes the connection to database
+// startFlusher resets the buffer state and starts the batch flusher goroutine
+func (hdl *LogToDbHandler) startFlusher() {
+	hdl.mu.Lock()
+	// guard against handlers built without NewLogToDbHandler, a non-positive flushInterval
+	// would panic in time.NewTicker and a non-positive queueSize would drop every record
+	if hdl.batchSize <= 0 {
+		hdl.batchSize = switchLogDefaultBatchSize
+	}
+	if hdl.flushInterval <= 0 {
+		hdl.flushInterval = switchLogDefaultFlushInterval
+	}
+	if hdl.queueSize <= 0 {
+		hdl.queueSize = switchLogDefaultQueueSize
+	}
+
+	hdl.buf = nil
+	hdl.closed = false
+	hdl.notifyC = make(chan struct{}, 1)
+	hdl.closeC = make(chan struct{})
+	flushInterval := hdl.flushInterval
+	hdl.mu.Unlock()
+
+	hdl.flusherWg.Add(1)
+	go hdl.flushLoop(flushInterval)
+}
+
+// Close drains the buffered records and closes the connection to database
 func (hdl *LogToDbHandler) Close() {
+	hdl.mu.Lock()
+	if hdl.closed {
+		hdl.mu.Unlock()
+		return
+	}
+	hdl.closed = true
+	closeC := hdl.closeC
+	hdl.mu.Unlock()
+
+	// stop the flusher only after it has written the remaining records
+	if closeC != nil {
+		close(closeC)
+		hdl.flusherWg.Wait()
+	}
+
+	hdl.writeMu.Lock()
+	defer hdl.writeMu.Unlock()
+
 	if hdl.logDb == nil {
 		return
 	}
-
 	if hdl.logDb.DB != nil {
 		hdl.logDb.DB.Close()
 	}
 	hdl.logDb = nil
 }
 
-// Append appends a switch log record
-func (hdl *LogToDbHandler) Append(record *hamodel.DbSwitchingLog) error {
-	if hdl.logDb == nil {
-		return gerrors.New(gerrors.Failure, "mysql instance for writing switch log is nil")
+// Flush writes all records buffered so far to database synchronously.
+// It is meant for tests and graceful shutdown, switching itself never needs it.
+func (hdl *LogToDbHandler) Flush(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// a caller without a deadline must not be able to block here (and therefore block Close)
+	// forever on a hung database
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, hdl.writeTimeout)
+		defer cancel()
 	}
 
+	batch := hdl.takeBuffer()
+	if len(batch) == 0 {
+		// nothing buffered, still wait for a possible in-flight write to finish
+		hdl.writeMu.Lock()
+		hdl.writeMu.Unlock()
+		return nil
+	}
+
+	return hdl.writeBatch(ctx, batch)
+}
+
+// Append appends a switch log record to the buffer, it never blocks on the database
+func (hdl *LogToDbHandler) Append(record *hamodel.DbSwitchingLog) error {
 	if record == nil {
 		return gerrors.New(gerrors.InvalidParameter, "switch log record for db is nil")
 	}
 
-	// avoid concurrent write to database
 	hdl.mu.Lock()
-	defer hdl.mu.Unlock()
+	if hdl.closed || hdl.logDb == nil {
+		hdl.mu.Unlock()
+		return gerrors.New(gerrors.Failure, "mysql instance for writing switch log is nil")
+	}
+	if len(hdl.buf) >= hdl.queueSize {
+		hdl.mu.Unlock()
+		dropped := hdl.droppedCnt.Add(1)
+		return gerrors.Newf(gerrors.Failure,
+			"switch log buffer is full(%d), record dropped, dropped total: %d", hdl.queueSize, dropped)
+	}
+	hdl.buf = append(hdl.buf, record)
+	reachBatchSize := len(hdl.buf) >= hdl.batchSize
+	hdl.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), hdl.writeTimeout)
-	defer cancel()
+	if reachBatchSize {
+		// non-blocking: a pending signal is enough, the flusher takes the whole buffer anyway
+		select {
+		case hdl.notifyC <- struct{}{}:
+		default:
+		}
+	}
 
-	err := hdl.logDb.SaveSwitchingLog(ctx, record)
+	return nil
+}
+
+// flushLoop writes the buffer to database in batches until Close is called
+func (hdl *LogToDbHandler) flushLoop(flushInterval time.Duration) {
+	defer hdl.flusherWg.Done()
+
+	ticker := time.NewTicker(flushInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-hdl.notifyC:
+		case <-ticker.C:
+		case <-hdl.closeC:
+			// drain the records left in the buffer before exiting
+			hdl.flushPending()
+			return
+		}
+
+		hdl.flushPending()
+	}
+}
+
+// flushPending writes all buffered records chunk by chunk, each chunk with its own write timeout.
+func (hdl *LogToDbHandler) flushPending() {
+	batch := hdl.takeBuffer()
+	total := len(batch)
+
+	var failedCnt int
+	var lastErr error
+	for len(batch) > 0 {
+		n := min(len(batch), hdl.batchSize)
+
+		ctx, cancel := context.WithTimeout(context.Background(), hdl.writeTimeout)
+		if err := hdl.writeBatch(ctx, batch[:n]); err != nil {
+			failedCnt += n
+			lastErr = err
+		}
+		cancel()
+
+		batch = batch[n:]
+	}
+
+	if failedCnt > 0 {
+		logger.Warn("failed to flush switch log records, mysql: %s:%d, failed: %d, total: %d, errmsg: %s",
+			hdl.Ip, hdl.Port, failedCnt, total, lastErr)
+	}
+}
+
+// takeBuffer swaps the buffer out, callers get everything buffered so far
+func (hdl *LogToDbHandler) takeBuffer() []*hamodel.DbSwitchingLog {
+	hdl.mu.Lock()
+	batch := hdl.buf
+	hdl.buf = nil
+	hdl.mu.Unlock()
+	return batch
+}
+
+// writeBatch writes one batch to database, only one writer runs at a time
+func (hdl *LogToDbHandler) writeBatch(ctx context.Context, batch []*hamodel.DbSwitchingLog) error {
+	hdl.writeMu.Lock()
+	defer hdl.writeMu.Unlock()
+
+	if hdl.logDb == nil {
+		return gerrors.New(gerrors.Failure, "mysql instance for writing switch log is nil")
+	}
+
+	err := hdl.logDb.SaveSwitchingLog(ctx, batch...)
 	if ctx.Err() == context.DeadlineExceeded {
 		return gerrors.Newf(gerrors.Failure, "switch log write timeout after %s", hdl.writeTimeout)
 	}
