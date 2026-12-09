@@ -22,9 +22,11 @@ import (
 	"github.com/spf13/viper"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/errno"
 	"dbm-services/common/go-pubpkg/logger"
 	"dbm-services/mysql/db-simulation/app/syntax"
 	"dbm-services/mysql/db-simulation/app/tmysqlver"
+	"dbm-services/mysql/db-simulation/pkg/util"
 )
 
 var tmysqlParserBin string
@@ -73,6 +75,7 @@ func (s *SyntaxHandler) RegisterRouter(engine *gin.Engine) {
 		r.POST("/parse/file/statement", s.ParseSQLFileStatement)
 		r.POST("/parse/file/queries", s.ParseFileQueries)
 		r.POST("/parse/file/schema/tables", s.ParseFileSchemaTables)
+		r.POST("/parse/file/schema/shardkey", s.ParseFileSchemaShardKey)
 		r.POST("/parse/set/dumpall", s.SetDumpAll)
 	}
 }
@@ -148,6 +151,13 @@ func (p ParseSQLFileStatementParam) includeSQLText() bool {
 type ParseSQLTablesParam struct {
 	SyntaxCheckParam
 	Sql string `json:"sql" binding:"required"`
+}
+
+// ParseFileSchemaShardKeyParam 解析单文件库表、shard_key 及行号请求参数
+type ParseFileSchemaShardKeyParam struct {
+	Path     string   `json:"path" binding:"required"`
+	File     string   `json:"file" binding:"required"`
+	Versions []string `json:"versions"`
 }
 
 // SetDumpAll set dump all
@@ -703,6 +713,46 @@ func (s *SyntaxHandler) ParseFileSchemaTables(r *gin.Context) {
 	}
 	defer p.DelTempDir()
 	result, err := p.ParseSchemaDbTables("")
+	if err != nil {
+		s.SendResponse(r, err, nil)
+		return
+	}
+	s.SendResponse(r, nil, result)
+}
+
+// ParseFileSchemaShardKey 解析制品库单个表结构 SQL 文件，按库返回表名、shard_key 及行号
+func (s *SyntaxHandler) ParseFileSchemaShardKey(r *gin.Context) {
+	var param ParseFileSchemaShardKeyParam
+	if err := s.Prepare(r, &param); err != nil {
+		logger.Error("ShouldBind failed %s", err)
+		return
+	}
+	if err := util.ValidateBkRepoPath(param.Path); err != nil {
+		s.SendResponse(r, errno.ErrInputParameter.Add(err.Error()), nil)
+		return
+	}
+	if err := util.ValidateSQLFileName(param.File); err != nil {
+		s.SendResponse(r, errno.ErrInputParameter.Add(err.Error()), nil)
+		return
+	}
+	version := ""
+	if len(param.Versions) > 0 {
+		if rebuilt := tmysqlver.Rebuild(param.Versions); len(rebuilt) > 0 {
+			version = rebuilt[0]
+		}
+	}
+	p := &syntax.TmysqlParseFile{
+		TmysqlParse: syntax.TmysqlParse{
+			TmysqlParseBinPath: tmysqlParserBin,
+			BaseWorkdir:        workdir,
+		},
+		Param: syntax.CheckSQLFileParam{
+			BkRepoBasePath: param.Path,
+			FileNames:      []string{param.File},
+		},
+	}
+	defer p.DelTempDir()
+	result, err := p.ParseSchemaShardKeys(version)
 	if err != nil {
 		s.SendResponse(r, err, nil)
 		return
