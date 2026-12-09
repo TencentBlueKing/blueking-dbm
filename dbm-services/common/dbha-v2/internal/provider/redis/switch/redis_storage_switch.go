@@ -48,10 +48,6 @@ import (
 const (
 	maxLastIOSecondsAgo      = 600
 	maxHeartbeatDelaySeconds = 600
-	twemproxySwitchMaxRetry  = 10
-	twemproxySwitchRetryWait = 500 * time.Millisecond
-	predixySwitchMaxRetry    = 10
-	predixySwitchRetryWait   = 500 * time.Millisecond
 )
 
 var (
@@ -222,23 +218,30 @@ func (ins *RedisStorageSwitchInstance) GetTwemProxyBackends(
 
 // buildPredixyConn connects to a predixy data port.
 // admin selects the admin password; otherwise the data-port password is used.
-func (ins *RedisStorageSwitchInstance) buildPredixyConn(ip string, port int, admin bool) (*haredis.Client, error) {
+// dialTimeout and cmdTimeout override the connection timeouts; non-positive values fall back to defaults.
+func (ins *RedisStorageSwitchInstance) buildPredixyConn(
+	ip string, port int, admin bool, dialTimeout, cmdTimeout time.Duration,
+) (*haredis.Client, error) {
 	if err := ins.ensureProxyPassword(); err != nil {
 		return nil, err
 	}
 
 	passwd, _ := ins.proxyPasswd.get(admin)
 
-	cmdTimeout := ins.Timeout
 	if cmdTimeout <= 0 {
 		cmdTimeout = redisCommandTimeout()
 	}
+
+	if dialTimeout <= 0 {
+		dialTimeout = switchcore.DbConnectTimeout()
+	}
+
 	return haredis.NewClient(
 		haredis.OptionIP(ip),
 		haredis.OptionPort(port),
 		haredis.OptionPassword(passwd),
 		haredis.OptionDB(redisSwitchDB),
-		haredis.OptionDialTimeout(switchcore.DbConnectTimeout()),
+		haredis.OptionDialTimeout(dialTimeout),
 		haredis.OptionReadWriteTimeout(cmdTimeout),
 	)
 }
@@ -247,7 +250,7 @@ func (ins *RedisStorageSwitchInstance) buildPredixyConn(ip string, port int, adm
 func (ins *RedisStorageSwitchInstance) GetPredixyBackends(
 	ip string, port int,
 ) (haredis.PredixyServerList, error) {
-	cli, err := ins.buildPredixyConn(ip, port, false)
+	cli, err := ins.buildPredixyConn(ip, port, false, 0, 0)
 	if err != nil {
 		return nil, gerrors.Newf(gerrors.Failure,
 			"failed to connect predixy, ip:%s, port:%d, err:%s", ip, port, err.Error())
@@ -1007,15 +1010,15 @@ func (ins *RedisStorageSwitchInstance) CheckBeforeSwitch() (switchcore.SwitchChe
 
 // DoSwitchTwemproxyBackends sends "change nosqlproxy $from $to" and retries on send/read errors.
 func (ins *RedisStorageSwitchInstance) DoSwitchTwemproxyBackends(
-	ip string, port int, from, to string, maxRetry int,
+	ip string, port int, from, to string,
 ) (string, error) {
-	if maxRetry <= 0 {
-		maxRetry = twemproxySwitchMaxRetry
-	}
+	maxRetry := switchcore.TwemproxyBackendSwitchMaxRetry()
 
 	cli, err := haredis.NewTwemproxyAdminClient(
 		haredis.OptionIP(ip),
 		haredis.OptionPort(port),
+		haredis.OptionDialTimeout(switchcore.TwemproxyBackendSwitchDialTimeout()),
+		haredis.OptionReadWriteTimeout(switchcore.TwemproxyBackendSwitchCommandTimeout()),
 	)
 	if err != nil {
 		return "", gerrors.Newf(gerrors.Failure,
@@ -1033,7 +1036,7 @@ func (ins *RedisStorageSwitchInstance) DoSwitchTwemproxyBackends(
 			"failed to switch twemproxy backends, ip:%s, port:%d, from:%s, to:%s, retry:%d, err:%s",
 			ip, port, from, to, i+1, err.Error())
 		if i+1 < maxRetry {
-			time.Sleep(twemproxySwitchRetryWait)
+			time.Sleep(switchcore.TwemproxyBackendSwitchRetryWait())
 		}
 	}
 	return rsp, err
@@ -1067,7 +1070,7 @@ func (ins *RedisStorageSwitchInstance) SwitchTwemproxyBackends(
 			switchInfo := fmt.Sprintf("%s -> %s", masterAddr, slaveAddr)
 
 			rsp, err := ins.DoSwitchTwemproxyBackends(
-				proxyInfo.Ip, proxyInfo.AdminPort, masterAddr, slaveAddr, twemproxySwitchMaxRetry)
+				proxyInfo.Ip, proxyInfo.AdminPort, masterAddr, slaveAddr)
 
 			proxyLock.Lock()
 			defer proxyLock.Unlock()
@@ -1123,15 +1126,15 @@ func (ins *RedisStorageSwitchInstance) SwitchTwemproxyBackends(
 
 // DoSwitchPredixyBackend sends "admin change $from $to" and retries on send/read errors.
 func (ins *RedisStorageSwitchInstance) DoSwitchPredixyBackend(
-	ip string, port int, from, to string, maxRetry int,
+	ip string, port int, from, to string,
 ) error {
-	if maxRetry <= 0 {
-		maxRetry = predixySwitchMaxRetry
-	}
+	maxRetry := switchcore.PredixyBackendSwitchMaxRetry()
+	dialTimeout := switchcore.PredixyBackendSwitchDialTimeout()
+	cmdTimeout := switchcore.PredixyBackendSwitchCommandTimeout()
 
 	var err error
 	for i := 0; i < maxRetry; i++ {
-		cli, connErr := ins.buildPredixyConn(ip, port, true)
+		cli, connErr := ins.buildPredixyConn(ip, port, true, dialTimeout, cmdTimeout)
 		if connErr != nil {
 			err = connErr
 		} else {
@@ -1146,7 +1149,7 @@ func (ins *RedisStorageSwitchInstance) DoSwitchPredixyBackend(
 			"failed to switch predixy backends, ip:%s, port:%d, from:%s, to:%s, retry:%d, err:%s",
 			ip, port, from, to, i+1, err.Error())
 		if i+1 < maxRetry {
-			time.Sleep(predixySwitchRetryWait)
+			time.Sleep(switchcore.PredixyBackendSwitchRetryWait())
 		}
 	}
 	return err
@@ -1180,7 +1183,7 @@ func (ins *RedisStorageSwitchInstance) SwitchPredixyBackends(
 			switchInfo := fmt.Sprintf("%s -> %s", masterAddr, slaveAddr)
 
 			switchErr := ins.DoSwitchPredixyBackend(
-				proxyInfo.Ip, proxyInfo.Port, masterAddr, slaveAddr, predixySwitchMaxRetry)
+				proxyInfo.Ip, proxyInfo.Port, masterAddr, slaveAddr)
 
 			proxyLock.Lock()
 			defer proxyLock.Unlock()
