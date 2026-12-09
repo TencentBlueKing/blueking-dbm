@@ -85,7 +85,8 @@ class InnerFlow(BaseTicketFlow):
             return self._flow_tree
 
         try:
-            _flow_tree = FlowTree.objects.get(root_id=self.root_id, is_expired=False)
+            # 仅使用状态与时间字段，不加载大体积 tree JSON
+            _flow_tree = FlowTree.objects.defer("tree").get(root_id=self.root_id, is_expired=False)
         except FlowTree.DoesNotExist:
             _flow_tree = None
 
