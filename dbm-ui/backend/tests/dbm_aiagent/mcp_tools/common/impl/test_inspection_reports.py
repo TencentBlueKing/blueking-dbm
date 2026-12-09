@@ -113,3 +113,31 @@ class TestMongoInspectionReports:
                 bk_biz_ids=[3],
                 subtypes=["not_a_real_subtype"],
             )
+
+    @patch.object(mod, "query_redis_reports_by_biz")
+    def test_all_biz_and_pagination_redis(self, mock_redis):
+        mock_redis.return_value = {
+            "total": 3,
+            "items": [{"cluster": "c1.db"}, {"cluster": "c2.db"}, {"cluster": "c3.db"}],
+        }
+        result = mod.query_inspection_reports_by_biz(
+            db_type=DBType.Redis.value,
+            bk_biz_ids=[],
+            offset=1,
+            limit=2,
+        )
+        assert result == {"total": 2, "items": [{"cluster": "c2.db"}, {"cluster": "c3.db"}]}
+        assert mock_redis.call_args.kwargs["bk_biz_ids"] == []
+        assert mock_redis.call_args.kwargs["limit"] == 3
+
+    def test_by_biz_serializer_allows_all_biz_and_large_limit(self):
+        from backend.dbm_aiagent.mcp_tools.common.serializers.inspection_reports import (
+            InspectionReportsByBizInputSerializer,
+        )
+
+        slz = InspectionReportsByBizInputSerializer(
+            data={"db_type": DBType.MongoDB.value, "offset": 200, "limit": 1000}
+        )
+        assert slz.is_valid(), slz.errors
+        assert slz.validated_data["offset"] == 200
+        assert slz.validated_data["limit"] == 1000

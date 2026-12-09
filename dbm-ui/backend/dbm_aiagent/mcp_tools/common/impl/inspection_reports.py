@@ -97,6 +97,7 @@ def _query_mongodb_reports(
     states: Optional[List[str]] = None,
     start_time: Optional[datetime] = None,
     end_time: Optional[datetime] = None,
+    offset: int = 0,
     limit: int = 100,
 ) -> dict:
     subtype_values = _resolve_mongodb_subtypes(subtypes)
@@ -115,38 +116,45 @@ def _query_mongodb_reports(
         queryset = queryset.filter(create_at__gte=start_time)
     if end_time:
         queryset = queryset.filter(create_at__lte=end_time)
-    queryset = queryset.order_by("-create_at")[:limit]
+    fetch_size = offset + limit
+    queryset = queryset.order_by("-create_at")[:fetch_size]
     rows = _deduplicate_latest_per_group(list(queryset.values(*COMMON_OUTPUT_FIELDS)))
-    items = sorted(rows, key=lambda x: x["create_at"], reverse=True)[:limit]
+    sorted_rows = sorted(rows, key=lambda x: x["create_at"], reverse=True)
+    items = sorted_rows[offset:fetch_size]
     return {"total": len(items), "items": items}
 
 
 def query_inspection_reports_by_biz(
     *,
     db_type: str,
-    bk_biz_ids: List[int],
+    bk_biz_ids: Optional[List[int]] = None,
     subtypes: Optional[List[str]] = None,
     states: Optional[List[str]] = None,
     start_time: Optional[datetime] = None,
     end_time: Optional[datetime] = None,
+    offset: int = 0,
     limit: int = 100,
 ) -> dict:
     assert_db_type_supported(db_type)
     if db_type == DBType.Redis.value:
-        return query_redis_reports_by_biz(
-            bk_biz_ids=bk_biz_ids,
+        fetch_size = offset + limit
+        res = query_redis_reports_by_biz(
+            bk_biz_ids=bk_biz_ids or [],
             subtypes=subtypes,
             states=states,
             start_time=start_time,
             end_time=end_time,
-            limit=limit,
+            limit=fetch_size,
         )
+        items = res["items"][offset:fetch_size]
+        return {"total": len(items), "items": items}
     return _query_mongodb_reports(
         bk_biz_ids=bk_biz_ids,
         subtypes=subtypes,
         states=states,
         start_time=start_time,
         end_time=end_time,
+        offset=offset,
         limit=limit,
     )
 
@@ -159,24 +167,29 @@ def query_inspection_reports_by_cluster(
     states: Optional[List[str]] = None,
     start_time: Optional[datetime] = None,
     end_time: Optional[datetime] = None,
+    offset: int = 0,
     limit: int = 100,
 ) -> dict:
     assert_db_type_supported(db_type)
     if db_type == DBType.Redis.value:
-        return query_redis_reports_by_cluster(
+        fetch_size = offset + limit
+        res = query_redis_reports_by_cluster(
             cluster_domain=cluster_domain,
             subtypes=subtypes,
             states=states,
             start_time=start_time,
             end_time=end_time,
-            limit=limit,
+            limit=fetch_size,
         )
+        items = res["items"][offset:fetch_size]
+        return {"total": len(items), "items": items}
     return _query_mongodb_reports(
         cluster_domain=cluster_domain,
         subtypes=subtypes,
         states=states,
         start_time=start_time,
         end_time=end_time,
+        offset=offset,
         limit=limit,
     )
 

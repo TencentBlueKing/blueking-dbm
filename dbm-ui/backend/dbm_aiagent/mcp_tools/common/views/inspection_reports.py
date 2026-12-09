@@ -41,7 +41,8 @@ class InspectionReportMcpToolsViewSet(McpToolsViewSet):
     @mcp_tools_api_decorator(
         description=str(
             _(
-                "按业务查询巡检报告。db_type=redis 或 mongodb。"
+                "按业务或全平台查询巡检报告。db_type=redis 或 mongodb。"
+                "不传 bk_biz_id/bk_biz_abbr 时查全平台所有业务；支持 offset/limit 分页（limit 最大 2000）。"
                 "redis 覆盖 RedisCheckReport 与 MetaCheckReport；"
                 "mongodb 查询 MongodbBackupCheckReport（full_backup/incr_backup/mongodb_up/cluster_affinity）。"
             )
@@ -65,6 +66,7 @@ class InspectionReportMcpToolsViewSet(McpToolsViewSet):
                 states=p.get("states"),
                 start_time=p.get("start_time"),
                 end_time=p.get("end_time"),
+                offset=p.get("offset") or 0,
                 limit=p.get("limit") or 100,
             )
         )
@@ -89,6 +91,7 @@ class InspectionReportMcpToolsViewSet(McpToolsViewSet):
                 states=p.get("states"),
                 start_time=p.get("start_time"),
                 end_time=p.get("end_time"),
+                offset=p.get("offset") or 0,
                 limit=p.get("limit") or 100,
             )
         )
@@ -114,6 +117,7 @@ class InspectionReportMcpToolsViewSet(McpToolsViewSet):
                 states=p.get("states"),
                 start_time=p.get("start_time"),
                 end_time=p.get("end_time"),
+                offset=p.get("offset") or 0,
                 limit=p.get("limit") or 100,
             )
         )

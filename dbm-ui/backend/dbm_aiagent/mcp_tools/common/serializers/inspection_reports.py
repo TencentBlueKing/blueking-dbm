@@ -25,9 +25,14 @@ class InspectionReportsByBizInputSerializer(serializers.Serializer):
         choices=_DB_TYPE_CHOICES,
         help_text=_("数据库类型：redis 或 mongodb"),
     )
-    bk_biz_id = serializers.IntegerField(help_text=_("业务 ID"), required=False, default=None, allow_null=True)
+    bk_biz_id = serializers.IntegerField(
+        help_text=_("业务 ID（与 bk_biz_abbr 均不传时查询全平台所有业务）"),
+        required=False,
+        default=None,
+        allow_null=True,
+    )
     bk_biz_abbr = serializers.CharField(
-        help_text=_("业务英文缩写（与 bk_biz_id 二选一）"),
+        help_text=_("业务英文缩写（与 bk_biz_id 二选一；均不传时查询全平台所有业务）"),
         required=False,
         default=None,
         allow_null=True,
@@ -52,11 +57,10 @@ class InspectionReportsByBizInputSerializer(serializers.Serializer):
     )
     start_time = serializers.DateTimeField(help_text=_("开始时间"), required=False, default=None, allow_null=True)
     end_time = serializers.DateTimeField(help_text=_("结束时间"), required=False, default=None, allow_null=True)
-    limit = serializers.IntegerField(help_text=_("返回条数上限"), min_value=1, max_value=200, default=100)
+    offset = serializers.IntegerField(help_text=_("分页偏移量，默认 0"), min_value=0, required=False, default=0)
+    limit = serializers.IntegerField(help_text=_("返回条数上限（最大 2000）"), min_value=1, max_value=2000, default=100)
 
     def validate(self, attrs):
-        if not attrs.get("bk_biz_id") and not attrs.get("bk_biz_abbr"):
-            raise serializers.ValidationError(_("bk_biz_id or bk_biz_abbr is required"))
         if attrs.get("start_time") and attrs.get("end_time") and attrs["start_time"] >= attrs["end_time"]:
             raise serializers.ValidationError(_("Start time must be earlier than end time"))
         self._validate_subtypes(attrs)
@@ -100,7 +104,8 @@ class InspectionReportsByClusterInputSerializer(serializers.Serializer):
     )
     start_time = serializers.DateTimeField(help_text=_("开始时间"), required=False, default=None, allow_null=True)
     end_time = serializers.DateTimeField(help_text=_("结束时间"), required=False, default=None, allow_null=True)
-    limit = serializers.IntegerField(help_text=_("返回条数上限"), min_value=1, max_value=200, default=100)
+    offset = serializers.IntegerField(help_text=_("分页偏移量，默认 0"), min_value=0, required=False, default=0)
+    limit = serializers.IntegerField(help_text=_("返回条数上限（最大 2000）"), min_value=1, max_value=2000, default=100)
 
     def validate(self, attrs):
         if attrs.get("start_time") and attrs.get("end_time") and attrs["start_time"] >= attrs["end_time"]:
@@ -130,7 +135,8 @@ class InspectionReportsByMyBizsInputSerializer(serializers.Serializer):
     )
     start_time = serializers.DateTimeField(help_text=_("开始时间"), required=False, default=None, allow_null=True)
     end_time = serializers.DateTimeField(help_text=_("结束时间"), required=False, default=None, allow_null=True)
-    limit = serializers.IntegerField(help_text=_("返回条数上限"), min_value=1, max_value=200, default=100)
+    offset = serializers.IntegerField(help_text=_("分页偏移量，默认 0"), min_value=0, required=False, default=0)
+    limit = serializers.IntegerField(help_text=_("返回条数上限（最大 2000）"), min_value=1, max_value=2000, default=100)
 
     def validate(self, attrs):
         if attrs.get("start_time") and attrs.get("end_time") and attrs["start_time"] >= attrs["end_time"]:
