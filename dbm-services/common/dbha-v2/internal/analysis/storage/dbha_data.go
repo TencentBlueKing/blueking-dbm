@@ -33,6 +33,8 @@ import (
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 	"dbm-services/common/dbha-v2/pkg/storage/hamysql"
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
+
+	"gorm.io/gorm"
 )
 
 // DbInstance represents a database instance identified by cloud ID, IP, and port.
@@ -159,9 +161,15 @@ func (ha *DbhaData) ReadDbStatusWithDbInstances(dbInstances []*DbInstance,
 	return
 }
 
-// SaveSwitchingLog save switching log into database
+// SaveSwitchingLog save switching log into database.
+// SkipDefaultTransaction is set because a switch log write is a single-row insert that does not
+// need atomicity across statements; skipping it removes a BEGIN/COMMIT round trip per call.
 func (ha *DbhaData) SaveSwitchingLog(ctx context.Context, records ...*hamodel.DbSwitchingLog) error {
-	err := ha.DB.DB().WithContext(ctx).Model(&hamodel.DbSwitchingLog{}).CreateInBatches(records, 100).Error
+	err := ha.DB.DB().
+		Session(&gorm.Session{SkipDefaultTransaction: true}).
+		WithContext(ctx).
+		Model(&hamodel.DbSwitchingLog{}).
+		CreateInBatches(records, 100).Error
 	if err != nil {
 		return gerrors.NewE(gerrors.MysqlFailure, err)
 	}
