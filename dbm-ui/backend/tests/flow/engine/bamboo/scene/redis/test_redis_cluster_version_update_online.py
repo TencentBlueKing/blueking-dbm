@@ -25,6 +25,20 @@ CURRENT_VERSION = "redis-5.0.9"
 UNKNOWN_CLUSTER_IP = "not-in-cluster-ip"
 
 
+@pytest.mark.parametrize(
+    "current, targets, expected",
+    [
+        ("Redis-7", ["Valkey-7", "Redis-7"], "Valkey-7"),
+        ("Redis-7", ["Redis-7", "Valkey-7"], "Valkey-7"),
+        ("Valkey-7", ["Redis-7"], "Valkey-7"),
+        ("Redis-6", ["Valkey-9"], "Valkey-9"),
+        ("Redis-6", ["Redis-7"], "Redis-7"),
+    ],
+)
+def test_get_newest_version_ranks_valkey_ahead_of_redis_at_equal_major(current, targets, expected):
+    assert RedisClusterVersionUpdateOnline._get_newest_version(current, targets) == expected
+
+
 @pytest.fixture
 def db_versions(db):
     """version_name -> DBVersion, 预检校验用的真实版本管理V2版本"""
@@ -450,12 +464,22 @@ def test_validate_backend_target_pair_rejects_downgrade(monkeypatch, db_versions
         flow._validate_backend_target_pair(cluster, db_versions["redis-6.2.14"].id, {"1.1.1.2"})
 
 
-def test_validate_backend_target_pair_rejects_redis_to_valkey(monkeypatch, db_versions):
+def test_validate_backend_target_pair_allows_redis_below_74_to_valkey(monkeypatch, db_versions):
     flow = _new_flow()
     flow.target_db_versions = {v.id: v for v in db_versions.values()}
     cluster = _FakeCluster(cluster_type=ClusterType.TendisPredixyRedisCluster)
     flow.cluster_cache[cluster.id] = _cluster_meta(cluster.cluster_type)
     monkeypatch.setattr(mod, "get_redis_version_by_ip", lambda *args, **kwargs: "redis-6.2.14")
+
+    flow._validate_backend_target_pair(cluster, db_versions["valkey-8.0.1"].id, {"1.1.1.2"})
+
+
+def test_validate_backend_target_pair_rejects_redis_74_to_valkey(monkeypatch, db_versions):
+    flow = _new_flow()
+    flow.target_db_versions = {v.id: v for v in db_versions.values()}
+    cluster = _FakeCluster(cluster_type=ClusterType.TendisPredixyRedisCluster)
+    flow.cluster_cache[cluster.id] = _cluster_meta(cluster.cluster_type)
+    monkeypatch.setattr(mod, "get_redis_version_by_ip", lambda *args, **kwargs: "redis-7.4.7")
 
     with pytest.raises(Exception, match="请使用 DTS 数据迁移"):
         flow._validate_backend_target_pair(cluster, db_versions["valkey-8.0.1"].id, {"1.1.1.2"})

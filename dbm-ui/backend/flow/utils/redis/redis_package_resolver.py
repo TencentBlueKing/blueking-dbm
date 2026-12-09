@@ -154,17 +154,38 @@ def is_cross_engine(db_version: DBVersion, running_version: str) -> bool:
     return db_version_engine_family(db_version) != get_redis_engine_family(running_version)
 
 
+# Redis CE 7.4.0 起 RDB 升到 12, Valkey 默认拒收. version_parse: major*1000000+minor*1000+patch
+_REDIS_TO_VALKEY_MAX_EXCLUSIVE = 7_004_000
+
+
+def is_compatible_upgrade_engine(db_version: DBVersion, running_version: str) -> bool:
+    """同引擎允许; cache redis < 7.4.0 可升到 valkey; redis >= 7.4 与 valkey -> redis 不允许."""
+    target_family = db_version_engine_family(db_version)
+    running_family = get_redis_engine_family(running_version)
+    if target_family == running_family:
+        return True
+    if target_family != "valkey" or running_family != "redis":
+        return False
+    if db_version_pkg_type(db_version) != MediumEnum.Redis.value:
+        return False
+    base, _, err = version_parse(running_version or "")
+    if err or not base:
+        return False
+    return base < _REDIS_TO_VALKEY_MAX_EXCLUSIVE
+
+
 def validate_storage_upgrade(db_version: DBVersion, cluster_type: str, domain: str, ip_versions: Dict[str, str]):
-    """存储层目标版本校验: 介质类型匹配集群架构, 每个 IP 同引擎且不降级"""
+    """存储层目标版本校验: 介质类型匹配集群架构, 每个 IP 引擎兼容且不降级"""
     expected = storage_pkg_type(cluster_type)
     if db_version_pkg_type(db_version) != expected:
         raise RedisUpgradeTargetError(_("Redis集群 {} 目标版本 {} 不是 {} 介质版本").format(domain, db_version.name, expected))
     for ip, cur_ver in ip_versions.items():
-        if is_cross_engine(db_version, cur_ver):
+        if not is_compatible_upgrade_engine(db_version, cur_ver):
             raise RedisUpgradeTargetError(
-                _("集群 {} IP {} 当前版本 {} 与目标版本 {} 引擎不同(Redis/Valkey), 不支持跨引擎版本升级, 请使用 DTS 数据迁移").format(
-                    domain, ip, cur_ver, db_version.name
-                )
+                _(
+                    "集群 {} IP {} 当前版本 {} 与目标版本 {} 不支持在线跨引擎升级"
+                    "(仅 Redis 7.4 以下可升级到 Valkey, Redis 7.4 及以上与 Valkey 回退 Redis 请使用 DTS 数据迁移)"
+                ).format(domain, ip, cur_ver, db_version.name)
             )
         if compare_db_version(db_version, cur_ver) == -1:
             raise RedisUpgradeTargetError(

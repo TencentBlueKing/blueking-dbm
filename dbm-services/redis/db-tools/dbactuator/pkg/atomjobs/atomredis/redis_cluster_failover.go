@@ -627,7 +627,7 @@ func (task *redisFailOverTask) WaitReplicateStateOK() {
 			task.Err = err
 			return
 		}
-		if strings.Contains(logTailNData, "Can't handle RDB format") {
+		if isRDBIncompatibleLog(logTailNData) {
 			// RDB格式不兼容,忽略
 			slaveVer, _ := task.slaveCli.GetTendisVersion()
 			masterVer, _ := masterCli.GetTendisVersion()
