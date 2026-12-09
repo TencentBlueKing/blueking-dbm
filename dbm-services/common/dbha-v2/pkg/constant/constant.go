@@ -28,22 +28,20 @@ package constant
 import "time"
 
 const (
-	Delimiter                         = ";"
-	DbmApiNameMetadata                = "metadata"
-	DefaultLocalIPInterface           = "eth1"
-	DefaultClientPingTime             = 5 * time.Second
-	DefaultServerPingTime             = 5 * time.Minute
-	DefaultPingTimeout                = 10 * time.Second
-	DefaultSaveTimeout                = 10 * time.Second
-	DefaultKeepAliveMiniTime          = 5 * time.Minute
-	DefaultMaxReceiveMessageSize      = 1024 * 1024 * 10
-	DefaultMaxSendMessageSize         = 1024 * 1024 * 10
-	DefaultClientReconnectInterval    = 5 * time.Second
-	DefaultClientMaxReconnectAttempts = 10
-	DefaultReceiverBufferSize         = 1024
-	DefaultAdminBufferSize            = 1024
-	DefaultServiceTimerInterval       = 3 * time.Second
-	DefaultServiceUpdateTimeout       = 3 * time.Second
+	Delimiter                    = ";"
+	DbmApiNameMetadata           = "metadata"
+	DefaultLocalIPInterface      = "eth1"
+	DefaultClientPingTime        = 5 * time.Second
+	DefaultServerPingTime        = 5 * time.Minute
+	DefaultPingTimeout           = 10 * time.Second
+	DefaultSaveTimeout           = 10 * time.Second
+	DefaultKeepAliveMiniTime     = 5 * time.Minute
+	DefaultMaxReceiveMessageSize = 1024 * 1024 * 10
+	DefaultMaxSendMessageSize    = 1024 * 1024 * 10
+	DefaultReceiverBufferSize    = 1024
+	DefaultAdminBufferSize       = 1024
+	DefaultServiceTimerInterval  = 3 * time.Second
+	DefaultServiceUpdateTimeout  = 3 * time.Second
 )
 
 const (

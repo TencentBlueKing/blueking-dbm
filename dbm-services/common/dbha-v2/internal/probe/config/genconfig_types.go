@@ -75,12 +75,10 @@ type probeReporterYAML struct {
 }
 
 type probeClientYAML struct {
-	PingTime                     string `yaml:"pingTime,omitempty"`
-	PingTimeout                  string `yaml:"pingTimeout,omitempty"`
-	MaxReceiveMessageSize        int    `yaml:"maxReceiveMessageSize,omitempty"`
-	MaxSendMessageSize           int    `yaml:"maxSendMessageSize,omitempty"`
-	ReceiverReconnectInterval    string `yaml:"receiverReconnectInterval,omitempty"`
-	ReceiverMaxReconnectAttempts int    `yaml:"receiverMaxReconnectAttempts,omitempty"`
+	PingTime              string `yaml:"pingTime,omitempty"`
+	PingTimeout           string `yaml:"pingTimeout,omitempty"`
+	MaxReceiveMessageSize int    `yaml:"maxReceiveMessageSize,omitempty"`
+	MaxSendMessageSize    int    `yaml:"maxSendMessageSize,omitempty"`
 }
 
 type probeAdminYAML struct {
@@ -105,6 +103,9 @@ type probeGenericHarvesterYAML struct {
 
 type probeMySQLHarvesterYAML = probeGenericHarvesterYAML
 type probeRedisHarvesterYAML = probeGenericHarvesterYAML
+
+// Ensure yaml.Marshaler is satisfied at compile time.
+var _ yaml.Marshaler = probeHarvesterYAML{}
 
 // probeHarvesterYAML keeps named mysql/redis/proxyAdmin blocks for zero regression and
 // Extra for newly added DB types. MarshalYAML emits a flat mapping.
@@ -138,9 +139,6 @@ func (h probeHarvesterYAML) MarshalYAML() (interface{}, error) {
 	}
 	return out, nil
 }
-
-// Ensure yaml.Marshaler is satisfied at compile time.
-var _ yaml.Marshaler = probeHarvesterYAML{}
 
 // sortedExtraBlockNames returns Extra keys in deterministic order (for tests / callers).
 func sortedExtraBlockNames(extra map[string][]DbEndpointConfig) []string {
