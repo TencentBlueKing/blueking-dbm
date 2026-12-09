@@ -725,7 +725,7 @@ def is_in_full_transfer(row: TbTendisDtsTask) -> bool:
         ] and row.status in [0, 1]:
             return True
     if row.src_dbtype == ClusterType.TendisRedisInstance:
-        if row.task_type == DtsTaskType.MAKE_CACHE_SYNC and "rdb" in row.message and row.status in [0, 1]:
+        if row.task_type == DtsTaskType.MAKE_CACHE_SYNC and row.status in [0, 1]:
             return True
 
     if row.src_dbtype == ClusterType.TendisTendisplusInsance:
@@ -774,7 +774,7 @@ def is_in_incremental_sync(row: TbTendisDtsTask) -> bool:
         ]:
             return True
     if row.src_dbtype == ClusterType.TendisRedisInstance:
-        if row.task_type in [DtsTaskType.MAKE_CACHE_SYNC, DtsTaskType.WATCH_CACHE_SYNC] and row.status in [0, 1]:
+        if row.task_type == DtsTaskType.WATCH_CACHE_SYNC and row.status in [0, 1]:
             return True
 
     if row.src_dbtype == ClusterType.TendisTendisplusInsance:
@@ -814,7 +814,7 @@ def is_transfer_competed(row: TbTendisDtsTask) -> bool:
     """
     判断是否传输完成
     """
-    if row.status == 2:
+    if row.status == 2 and row.sync_operate != DtsOperateType.FORCE_KILL_SUCC:
         return True
     return False
 
@@ -823,7 +823,7 @@ def is_transfer_terminated(row: TbTendisDtsTask) -> bool:
     """
     判断是否传输被终止
     """
-    if row.sync_operate == DtsOperateType.FORCE_KILL_SUCC and row.status in [-1, 2]:
+    if row.sync_operate in [DtsOperateType.FORCE_KILL_TODO, DtsOperateType.FORCE_KILL_SUCC]:
         return True
     return False
 
@@ -832,6 +832,8 @@ def dts_task_status(task_row: TbTendisDtsTask) -> str:
     """
     获取task任务状态
     """
+    if is_transfer_terminated(task_row):
+        return DtsSyncStatus.TRANSFER_TERMINATED.value
     if is_pending_execution(task_row):
         return DtsSyncStatus.PENDING_EXECUTION.value
     if is_in_full_transfer(task_row):
@@ -844,8 +846,6 @@ def dts_task_status(task_row: TbTendisDtsTask) -> str:
         return DtsSyncStatus.INCREMENTAL_SYNC_FAILED.value
     if is_transfer_competed(task_row):
         return DtsSyncStatus.TRANSFER_COMPLETED.value
-    if is_transfer_terminated(task_row):
-        return DtsSyncStatus.TRANSFER_TERMINATED.value
     return DtsSyncStatus.UNKNOWN.value
 
 
