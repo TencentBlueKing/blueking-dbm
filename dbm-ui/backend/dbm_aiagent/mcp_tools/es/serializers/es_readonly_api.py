@@ -70,11 +70,11 @@ class EsReadonlyApiInputSerializer(serializers.Serializer):
         max_value=30,
     )
     max_response_bytes = serializers.IntegerField(
-        help_text=_("最大返回内容字节数，默认1MB，范围1024-5242880；超过会截断并标记 response_truncated=true"),
+        help_text=_("最大返回内容字节数，默认5MB，范围1024-20971520；超过会截断并标记 response_truncated=true"),
         required=False,
-        default=1024 * 1024,
+        default=5 * 1024 * 1024,
         min_value=1024,
-        max_value=5 * 1024 * 1024,
+        max_value=20 * 1024 * 1024,
     )
 
     def validate_query_params(self, value):

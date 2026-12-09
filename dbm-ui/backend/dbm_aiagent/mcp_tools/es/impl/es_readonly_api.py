@@ -529,7 +529,7 @@ def query_es_readonly_api(
     execute_role: str = "auto",
     timeout: int = 30,
     connect_timeout: int = 5,
-    max_response_bytes: int = 1024 * 1024,
+    max_response_bytes: int = 5 * 1024 * 1024,
 ) -> Dict:
     """
     通过 bkjob 下发 curl GET 请求查询 ES 只读接口。
