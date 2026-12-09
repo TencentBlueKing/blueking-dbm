@@ -123,3 +123,22 @@ func TestAnalysisProvidersRegisterDbMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisProvidersScanSupportedDbTypes(t *testing.T) {
+	registered := switcher.RegisteredDbTypes()
+	set := make(map[haprobe.DbType]struct{}, len(registered))
+	for _, dt := range registered {
+		set[dt] = struct{}{}
+	}
+
+	for _, dt := range []haprobe.DbType{haprobe.DbTypeMySql, haprobe.DbTypeRedis} {
+		if _, ok := set[dt]; !ok {
+			t.Errorf("expected %s registered as a switcher", dt)
+		}
+	}
+	for _, dt := range []haprobe.DbType{haprobe.DbTypeEs, haprobe.DbTypeKafka} {
+		if _, ok := set[dt]; ok {
+			t.Errorf("placeholder db type %s must not be registered as a switcher", dt)
+		}
+	}
+}
