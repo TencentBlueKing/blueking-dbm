@@ -14,6 +14,7 @@ from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vm_delete_flow import K8sVmDele
 from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vm_disable_flow import K8sVmDisableFlow
 from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vm_enable_flow import K8sVmEnableFlow
 from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vm_restart_flow import K8sVmRestartFlow
+from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vmstorage_scale_out_flow import K8sVmStorageScaleOutFlow
 from backend.flow.engine.controller.base import BaseController
 
 
@@ -55,4 +56,9 @@ class K8sVmController(BaseController):
         K8s VM重启流程
         """
         flow = K8sVmRestartFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.deploy_vm_flow()
+
+    def vmstorage_scale_out_scene(self):
+        """K8s VM vmstorage 扩容并重新暴露实例。"""
+        flow = K8sVmStorageScaleOutFlow(root_id=self.root_id, data=self.ticket_data)
         flow.deploy_vm_flow()

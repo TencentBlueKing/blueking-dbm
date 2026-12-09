@@ -37,6 +37,7 @@ class K8sVmSyncTicketIdService(BaseService):
 
         if trans_data is None or trans_data == "${trans_data}":
             trans_data = getattr(flow_context, kwargs["set_trans_data_dataclass"])()
+        data.outputs["trans_data"] = trans_data
 
         # 如果是创建单据，可以从trans_data获取cluster_id
         if trans_data.cluster_id is None:
@@ -93,6 +94,8 @@ class K8sVmSyncTicketIdService(BaseService):
             return "DeleteCluster"
         elif ticket_type == TicketType.K8S_VICTORIAMETRICS_RESTART:
             return "RestartCluster"
+        elif ticket_type == TicketType.K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT:
+            return "HorizontalScaling"
         else:
             return "unknown"
 
