@@ -89,11 +89,28 @@ func TestRenderedProbeTemplateParsesInGo(t *testing.T) {
 			t.Fatal("expected harvester.mysql to be parsed")
 		}
 		if mysql.Interval != 20*time.Second || mysql.HeartbeatInterval != 3*time.Second ||
-			mysql.Timeout != 10*time.Second {
+			mysql.ReplDelayInterval != 20*time.Second || mysql.Timeout != 10*time.Second {
 			t.Fatalf("unexpected mysql timing: %+v", mysql)
 		}
 		if len(mysql.Endpoints) != 1 || mysql.Endpoints[0].Ip != "127.0.0.1" {
 			t.Fatalf("unexpected mysql endpoints: %+v", mysql.Endpoints)
+		}
+		if mysql.Endpoints[0].ClusterID != 0 || mysql.Endpoints[0].User != "" || mysql.Endpoints[0].Password != "" {
+			t.Fatalf("unexpected mysql endpoint identity: %+v", mysql.Endpoints[0])
+		}
+		proxy := parsed.Harvester.MySqlProxyAdmin
+		if proxy == nil {
+			t.Fatal("expected harvester.mysqlProxyAdmin to be parsed")
+		}
+		if proxy.Interval != 20*time.Second || proxy.HeartbeatInterval != 3*time.Second ||
+			proxy.ReplDelayInterval != 20*time.Second || proxy.Timeout != 5*time.Second ||
+			proxy.User != "" || proxy.Password != "" {
+			t.Fatalf("unexpected mysqlProxyAdmin config: %+v", proxy)
+		}
+		if len(proxy.Endpoints) != 1 || proxy.Endpoints[0].Ip != "127.0.0.1" ||
+			proxy.Endpoints[0].ClusterID != 0 || proxy.Endpoints[0].User != "" || proxy.Endpoints[0].Password != "" ||
+			len(proxy.Endpoints[0].Ports) != 0 || len(proxy.Endpoints[0].AdminPorts) != 0 {
+			t.Fatalf("unexpected mysqlProxyAdmin endpoints: %+v", proxy.Endpoints)
 		}
 		if !reflect.DeepEqual(mysql.Endpoints[0].Ports, []string{"1000-2000", "20003"}) {
 			t.Fatalf("unexpected mysql ports: %v", mysql.Endpoints[0].Ports)
@@ -111,7 +128,7 @@ func TestRenderedProbeTemplateParsesInGo(t *testing.T) {
 		if redis.Interval != 20*time.Second || redis.Timeout != 5*time.Second || redis.Password != "" {
 			t.Fatalf("unexpected redis config: %+v", redis)
 		}
-		if len(redis.Endpoints) != 1 || redis.Endpoints[0].Ip != "127.0.0.1" {
+		if len(redis.Endpoints) != 1 || redis.Endpoints[0].Ip != "127.0.0.1" || redis.Endpoints[0].ClusterID != 0 {
 			t.Fatalf("unexpected redis endpoints: %+v", redis.Endpoints)
 		}
 		if !reflect.DeepEqual(redis.Endpoints[0].Ports, []string{"6379", "10000-12000"}) {
@@ -159,6 +176,9 @@ func TestRenderedProbeTemplateParsesInGo(t *testing.T) {
 		}
 		if parsed.Harvester.MySql == nil {
 			t.Fatal("expected harvester.mysql when redis is disabled")
+		}
+		if parsed.Harvester.MySqlProxyAdmin == nil {
+			t.Fatal("expected harvester.mysqlProxyAdmin when redis is disabled")
 		}
 		if parsed.Harvester.Redis != nil {
 			t.Fatalf("expected harvester.redis to be nil when disabled, got: %+v", parsed.Harvester.Redis)
