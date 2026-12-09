@@ -12,6 +12,7 @@ specific language governing permissions and limitations under the License.
 import logging.config
 from typing import List
 
+from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service, StaticIntervalGenerator
 
@@ -19,6 +20,12 @@ import backend.flow.utils.k8s_db.vm.k8s_vm_context_dataclass as flow_context
 from backend.components import KubernetesApi
 from backend.exceptions import ApiResultError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
+from backend.flow.plugins.components.collections.k8s_vm.k8s_vmstorage_scale_out import submit_once
+from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_scale_out import (
+    cluster_params,
+    storage_pod_names,
+    storage_replicas,
+)
 from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
 
 logger = logging.getLogger("flow")
@@ -40,9 +47,41 @@ class ExposeK8sVmVmstorageServiceService(BaseService):
         data.outputs["attempt"] = 0
         data.outputs["max_retries"] = SCHEDULE_MAX_RETRIES
         data.outputs["trans_data"] = trans_data
+        if kwargs.get("single_submit"):
+            kwargs["expose_context"] = trans_data
+            data.inputs.kwargs = kwargs
+            if not trans_data.scale_out_verified:
+                raise ValueError(_("扩容及 Pod 就绪验证尚未完成，禁止暴露实例"))
+            username = data.get_one_of_inputs("global_data")["created_by"]
+            if not trans_data.expose_submitted:
+                if storage_replicas(trans_data, username) != trans_data.target_replicas:
+                    raise ValueError(_("暴露前 vmstorage 规格发生变化，请检查并发操作"))
+                names = storage_pod_names(trans_data, username, trans_data.target_replicas)
+                if names != trans_data.target_pod_names:
+                    raise ValueError(_("暴露前 vmstorage Pod 集合发生变化"))
+            return submit_once(
+                self,
+                data,
+                trans_data,
+                "expose",
+                KubernetesApi.expose_instance_once,
+                {
+                    **cluster_params(trans_data, username),
+                    "dbmClusterId": trans_data.cluster_id,
+                    "enable": True,
+                    "loadBalancerId": trans_data.clb_id,
+                    "async_to_dbm": False,
+                },
+            )
         return True
 
     def _schedule(self, data, parent_data, callback_data=None) -> bool:
+        kwargs = data.get_one_of_inputs("kwargs")
+        if kwargs.get("single_submit"):
+            trans_data = kwargs["expose_context"]
+            data.outputs["trans_data"] = trans_data
+            self.finish_schedule()
+            return bool(trans_data.expose_ops_request_name)
         trans_data = data.outputs["trans_data"]
         global_data = data.get_one_of_inputs("global_data")
         attempt = data.outputs["attempt"] + 1

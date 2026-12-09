@@ -72,6 +72,7 @@ from backend.flow.views.k8s_vm_delete import DeleteK8sVmSceneApiView
 from backend.flow.views.k8s_vm_disable import DisableK8sVmSceneApiView
 from backend.flow.views.k8s_vm_enable import EnableK8sVmSceneApiView
 from backend.flow.views.k8s_vm_restart import RestartK8sVmSceneApiView
+from backend.flow.views.k8s_vmstorage_scale_out import ScaleOutK8sVmStorageSceneApiView
 from backend.flow.views.kafka_apply import InstallKafkaSceneApiView
 from backend.flow.views.kafka_destroy import DestroyKafkaSceneApiView
 from backend.flow.views.kafka_disable import DisableKafkaSceneApiView
@@ -687,6 +688,7 @@ urlpatterns = [
     url(r"^scene/disable_k8s_vm$", DisableK8sVmSceneApiView.as_view()),
     url(r"^scene/delete_k8s_vm$", DeleteK8sVmSceneApiView.as_view()),
     url(r"^scene/restart_k8s_vm$", RestartK8sVmSceneApiView.as_view()),
+    url(r"^scene/scale_out_k8s_vmstorage$", ScaleOutK8sVmStorageSceneApiView.as_view()),
     # surrealdb
     url(r"^scene/install_k8s_surrealdb_single$", InstallSurrealDBSingleSceneApiView.as_view()),
     url(r"^scene/restart_k8s_surrealdb$", RestartSurrealDBSceneApiView.as_view()),
