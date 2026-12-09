@@ -169,5 +169,27 @@ class _KubernetesApi(BaseApi):
             description=_("更新集群元数据（别名/描述/标签）"),
         )
 
+    def _single_ops_request_api(self, action, description):
+        """每次构造独立句柄，避免修改共享 DataAPI 的重试次数和调用状态。"""
+        return self.generate_data_api(
+            method="POST", url=f"/v4/dbs/opsRequest/{action}", description=description, max_retry_times=1
+        )
+
+    @property
+    def hscaling_component_once(self):
+        return self._single_ops_request_api("hscaling", _("单次提交 vmstorage 水平扩容"))
+
+    @property
+    def expose_instance_once(self):
+        return self._single_ops_request_api("expose/instance", _("单次提交 vmstorage 实例暴露"))
+
+    @property
+    def ops_request_status(self):
+        return self._single_ops_request_api("status", _("查询 OpsRequest 状态"))
+
+    @property
+    def ops_request_describe(self):
+        return self._single_ops_request_api("describe", _("查询 OpsRequest 详情"))
+
 
 KubernetesApi = _KubernetesApi()
