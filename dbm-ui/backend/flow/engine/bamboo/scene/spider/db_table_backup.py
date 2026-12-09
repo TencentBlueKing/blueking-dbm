@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections import defaultdict
 from dataclasses import asdict
+from itertools import islice
 from typing import Dict, List, Optional
 
 from django.utils.translation import gettext as _
@@ -20,8 +21,9 @@ from django.utils.translation import gettext as _
 from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import InstanceInnerRole, TenDBClusterSpiderRole
+from backend.db_meta.exceptions import DBMetaException
 from backend.db_meta.models import Cluster, StorageInstanceTuple
-from backend.flow.consts import DBA_SYSTEM_USER, LONG_JOB_TIMEOUT
+from backend.flow.consts import DBA_SYSTEM_USER, LONG_JOB_TIMEOUT, InstanceStatus
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder, SubProcess
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.plugins.components.collections.mysql.build_database_table_filter_regex import (
@@ -40,6 +42,12 @@ from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_context_dataclass import MySQLBackupDemandContext
 
 logger = logging.getLogger("flow")
+
+
+def chunked(seq, n):
+    it = iter(seq)
+    while batch := list(islice(it, n)):
+        yield batch
 
 
 class TenDBClusterDBTableBackupFlow(object):
@@ -95,11 +103,25 @@ class TenDBClusterDBTableBackupFlow(object):
         )
 
     def backup_on_spider_ctl(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster) -> SubProcess:
-        # 在 ctl_primary 上备份 spider 表结构和中控表结构
+        # 在 ctl_primary 上备份中控表结构，同时在另一台 spider-master 上并行备份 spider 表结构
         ctl_primary_address = cluster_obj.tendbcluster_ctl_primary_address()
-        ctl_primary_ip, ctl_primary_port = ctl_primary_address.split(IP_PORT_DIVIDER)
+        ctl_primary_ip = ctl_primary_address.split(IP_PORT_DIVIDER)[0]
 
-        on_ctl_sub_pipe = SubBuilder(
+        # 与 ctl_primary 不同机器的一台 spider-master，用来并行承载 spider 侧备份
+        spider_instance = (
+            cluster_obj.proxyinstance_set.filter(
+                status=InstanceStatus.RUNNING, tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER
+            )
+            .exclude(machine__ip=ctl_primary_ip)
+            .first()
+        )
+        if spider_instance is None:
+            raise DBMetaException(message=_("{} 所在集群没有其他可用的 spider-master 实例").format(ctl_primary_ip))
+
+        spider_ip = spider_instance.machine.ip
+        spider_port = spider_instance.port
+
+        backup_pipe = SubBuilder(
             root_id=self.root_id,
             data={
                 **job,
@@ -108,7 +130,7 @@ class TenDBClusterDBTableBackupFlow(object):
                 "bk_biz_id": self.data["bk_biz_id"],
                 "ticket_type": self.data["ticket_type"],
                 "ip": ctl_primary_ip,
-                "port": cluster_obj.proxyinstance_set.first().port,
+                "port": spider_port,
                 "backup_id": backup_id,
                 "backup_type": "logical",
                 "backup_gsd": ["schema"],
@@ -117,84 +139,87 @@ class TenDBClusterDBTableBackupFlow(object):
             },
         )
 
-        on_ctl_sub_pipe.add_act(
+        backup_pipe.add_act(
             act_name=_("构造 spider/ctl mydumper正则"),
             act_component_code=DatabaseTableFilterRegexBuilderComponent.code,
             kwargs={},
         )
 
-        on_ctl_sub_pipe.add_act(
+        backup_pipe.add_act(
             act_name=_("检查正则匹配"),
             act_component_code=FilterDatabaseTableFromRegexComponent.code,
             kwargs=asdict(BKCloudIdKwargs(bk_cloud_id=cluster_obj.bk_cloud_id)),
         )
 
-        on_ctl_sub_pipe.add_act(
+        backup_pipe.add_act(
             act_name=_("下发actuator介质"),
             act_component_code=TransFileComponent.code,
             kwargs=asdict(
                 DownloadMediaKwargs(
                     bk_cloud_id=cluster_obj.bk_cloud_id,
-                    exec_ip=ctl_primary_ip,
+                    exec_ip=[ctl_primary_ip, spider_ip],
                     file_list=GetFileList(db_type=DBType.MySQL).get_db_actuator_package(),
                 )
             ),
         )
 
-        on_ctl_sub_pipe.add_act(
-            act_name=_("spider 执行库表备份"),
-            act_component_code=ExecuteDBActuatorScriptComponent.code,
-            kwargs=asdict(
-                ExecActuatorKwargs(
-                    job_timeout=LONG_JOB_TIMEOUT,
-                    bk_cloud_id=cluster_obj.bk_cloud_id,
-                    run_as_system_user=DBA_SYSTEM_USER,
-                    exec_ip=ctl_primary_ip,
-                    get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
-                )
-            ),
+        backup_pipe.add_parallel_acts(
+            [
+                {
+                    "act_name": _("spider {} 执行库表备份".format(spider_instance.ip_port)),
+                    "act_component_code": ExecuteDBActuatorScriptComponent.code,
+                    "kwargs": asdict(
+                        ExecActuatorKwargs(
+                            job_timeout=LONG_JOB_TIMEOUT,
+                            bk_cloud_id=cluster_obj.bk_cloud_id,
+                            run_as_system_user=DBA_SYSTEM_USER,
+                            exec_ip=spider_ip,
+                            get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
+                            cluster={"ip": spider_ip, "port": spider_port},
+                        )
+                    ),
+                },
+                {
+                    "act_name": _("中控 {} 执行库表备份".format(ctl_primary_address)),
+                    "act_component_code": ExecuteDBActuatorScriptComponent.code,
+                    "kwargs": asdict(
+                        ExecActuatorKwargs(
+                            job_timeout=LONG_JOB_TIMEOUT,
+                            bk_cloud_id=cluster_obj.bk_cloud_id,
+                            run_as_system_user=DBA_SYSTEM_USER,
+                            exec_ip=ctl_primary_ip,
+                            get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
+                            cluster={"is_ctl": True, "ip": ctl_primary_ip, "port": spider_port},
+                        )
+                    ),
+                },
+            ]
         )
 
-        on_ctl_sub_pipe.add_act(
-            act_name=_("中控执行库表备份"),
-            act_component_code=ExecuteDBActuatorScriptComponent.code,
-            kwargs=asdict(
-                ExecActuatorKwargs(
-                    job_timeout=LONG_JOB_TIMEOUT,
-                    bk_cloud_id=cluster_obj.bk_cloud_id,
-                    run_as_system_user=DBA_SYSTEM_USER,
-                    exec_ip=ctl_primary_ip,
-                    get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
-                    cluster={"is_ctl": True},
-                )
-            ),
-        )
-
-        return on_ctl_sub_pipe.build_sub_process(sub_name=_("{} spider/ctl备份库表结构".format(ctl_primary_ip)))
+        return backup_pipe.build_sub_process(sub_name=_("{} spider/ctl备份库表结构".format(ctl_primary_ip)))
 
     def backup_on_remote(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster) -> List[SubProcess]:
-        # 在 所有 is_stand_by slave 上备份数据
-        # slave 上的备份同机器串行
-        on_slave_pipes = []
-        # 这是按 ip 聚合的 dtls
-        stand_by_slaves = defaultdict(list)
-        for tp in StorageInstanceTuple.objects.filter(
+        # 在所有 is_stand_by slave 上备份数据：不同机器之间并行，同一台机器上分批并行
+        machine_pipes = []
+        # 按机器 ip 聚合该机器上需要备份的 slave 实例
+        slaves_by_ip = defaultdict(list)
+        for instance_tuple in StorageInstanceTuple.objects.filter(
             ejector__cluster=cluster_obj,
             receiver__cluster=cluster_obj,
             ejector__instance_inner_role=InstanceInnerRole.MASTER.value,
             receiver__instance_inner_role=InstanceInnerRole.SLAVE.value,
             receiver__is_stand_by=True,
         ):
-            stand_by_slaves[tp.receiver.machine.ip].append(
+            slaves_by_ip[instance_tuple.receiver.machine.ip].append(
                 {
-                    "port": tp.receiver.port,
-                    "shard_id": tp.tendbclusterstorageset.shard_id,
-                    "role": tp.receiver.instance_role,
+                    "port": instance_tuple.receiver.port,
+                    "shard_id": instance_tuple.tendbclusterstorageset.shard_id,
+                    "role": instance_tuple.receiver.instance_role,
                 }
             )
 
-        for ip, dtls in stand_by_slaves.items():
-            on_this_ip_flow = SubBuilder(
+        for machine_ip, slave_instances in slaves_by_ip.items():
+            machine_pipe = SubBuilder(
                 root_id=self.root_id,
                 data={
                     **job,
@@ -206,76 +231,82 @@ class TenDBClusterDBTableBackupFlow(object):
                 },
             )
 
-            on_this_ip_flow.add_act(
+            machine_pipe.add_act(
                 act_name=_("下发actuator介质"),
                 act_component_code=TransFileComponent.code,
                 kwargs=asdict(
                     DownloadMediaKwargs(
                         bk_cloud_id=cluster_obj.bk_cloud_id,
-                        exec_ip=ip,
+                        exec_ip=machine_ip,
                         file_list=GetFileList(db_type=DBType.MySQL).get_db_actuator_package(),
                     )
                 ),
             )
 
-            for dtl in dtls:
-                on_this_slave_instance_job = copy.deepcopy(job)
-                on_this_slave_instance_job["db_patterns"] = [
-                    ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, dtl["shard_id"])
-                    for ele in on_this_slave_instance_job["db_patterns"]
-                ]
-                on_this_slave_instance_job["ignore_dbs"] = [
-                    ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, dtl["shard_id"])
-                    for ele in on_this_slave_instance_job["ignore_dbs"]
-                ]
+            # 同一台机器上每批并发 4 个实例，批次之间串行
+            for instance_chunk in chunked(slave_instances, 4):
+                instance_pipes = []
+                for slave_instance in instance_chunk:
+                    # 每个分片的库名带 shard_id 后缀，按分片裁剪需要备份的库
+                    shard_job = copy.deepcopy(job)
+                    shard_job["db_patterns"] = [
+                        ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, slave_instance["shard_id"])
+                        for ele in shard_job["db_patterns"]
+                    ]
+                    shard_job["ignore_dbs"] = [
+                        ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, slave_instance["shard_id"])
+                        for ele in shard_job["ignore_dbs"]
+                    ]
 
-                on_this_slave_instance_pipe = SubBuilder(
-                    root_id=self.root_id,
-                    data={
-                        **on_this_slave_instance_job,
-                        "uid": self.data["uid"],
-                        "created_by": self.data["created_by"],
-                        "bk_biz_id": self.data["bk_biz_id"],
-                        "ticket_type": self.data["ticket_type"],
-                        "ip": ip,
-                        "port": dtl["port"],
-                        "backup_id": backup_id,
-                        "backup_type": "logical",
-                        "backup_gsd": ["schema", "data"],
-                        "custom_backup_dir": "backupDatabaseTable",
-                        "role": dtl["role"],
-                        "shard_id": dtl["shard_id"],
-                    },
-                )
-
-                on_this_slave_instance_pipe.add_act(
-                    act_name=_("构造remote mydumper正则"),
-                    act_component_code=DatabaseTableFilterRegexBuilderComponent.code,
-                    kwargs={},
-                )
-
-                on_this_slave_instance_pipe.add_act(
-                    act_name=_("remote 执行库表备份"),
-                    act_component_code=ExecuteDBActuatorScriptComponent.code,
-                    kwargs=asdict(
-                        ExecActuatorKwargs(
-                            job_timeout=LONG_JOB_TIMEOUT,
-                            bk_cloud_id=cluster_obj.bk_cloud_id,
-                            run_as_system_user=DBA_SYSTEM_USER,
-                            exec_ip=ip,
-                            get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
-                        )
-                    ),
-                )
-
-                on_this_ip_flow.add_sub_pipeline(
-                    on_this_slave_instance_pipe.build_sub_process(
-                        sub_name=_("{}:{} remote 备份库表".format(ip, dtl["port"]))
+                    instance_pipe = SubBuilder(
+                        root_id=self.root_id,
+                        data={
+                            **shard_job,
+                            "uid": self.data["uid"],
+                            "created_by": self.data["created_by"],
+                            "bk_biz_id": self.data["bk_biz_id"],
+                            "ticket_type": self.data["ticket_type"],
+                            "ip": machine_ip,
+                            "port": slave_instance["port"],
+                            "backup_id": backup_id,
+                            "backup_type": "logical",
+                            "backup_gsd": ["schema", "data"],
+                            "custom_backup_dir": "backupDatabaseTable",
+                            "role": slave_instance["role"],
+                            "shard_id": slave_instance["shard_id"],
+                        },
                     )
-                )
 
-            on_slave_pipes.append(on_this_ip_flow.build_sub_process(sub_name=_("{} remote 备份库表".format(ip))))
-        return on_slave_pipes
+                    instance_pipe.add_act(
+                        act_name=_("构造remote mydumper正则"),
+                        act_component_code=DatabaseTableFilterRegexBuilderComponent.code,
+                        kwargs={},
+                    )
+
+                    instance_pipe.add_act(
+                        act_name=_("remote 执行库表备份"),
+                        act_component_code=ExecuteDBActuatorScriptComponent.code,
+                        kwargs=asdict(
+                            ExecActuatorKwargs(
+                                job_timeout=LONG_JOB_TIMEOUT,
+                                bk_cloud_id=cluster_obj.bk_cloud_id,
+                                run_as_system_user=DBA_SYSTEM_USER,
+                                exec_ip=machine_ip,
+                                get_mysql_payload_func=MysqlActPayload.mysql_backup_demand_payload.__name__,
+                            )
+                        ),
+                    )
+
+                    instance_pipes.append(
+                        instance_pipe.build_sub_process(
+                            sub_name=_("{}:{} remote 备份库表".format(machine_ip, slave_instance["port"]))
+                        )
+                    )
+
+                machine_pipe.add_parallel_sub_pipeline(instance_pipes)
+
+            machine_pipes.append(machine_pipe.build_sub_process(sub_name=_("{} remote 备份库表".format(machine_ip))))
+        return machine_pipes
 
     def backup_on_spider_mnt(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster) -> SubProcess:
         spider_mnt_ip, spider_mnt_port = job["spider_mnt_address"].split(IP_PORT_DIVIDER)

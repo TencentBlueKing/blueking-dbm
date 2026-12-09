@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"dbm-services/mysql/db-tools/dbactuator/pkg/native"
 
 	"github.com/pkg/errors"
+	"github.com/shirou/gopsutil/v4/process"
 
 	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/components"
@@ -317,38 +319,61 @@ const killLegacyBackupMargin = time.Second
 // 尽力而为尝试去结束残留的备份连接
 // 只结束早于本次任务启动的连接，避免误杀同秒并发启动的备份任务
 func (c *Component) KillLegacyBackup() error {
+	re := regexp.MustCompile(fmt.Sprintf(`dbbackup dumpbackup .*%d\..*\.ini`, c.Params.Port))
+	systemProcs, err := process.Processes()
+	if err != nil {
+		logger.Error("get process list failed: %s", err.Error())
+		return err
+	}
+	for _, p := range systemProcs {
+		cmdline, err := p.Cmdline()
+		if err != nil {
+			logger.Warn("get process %d cmdline failed: %s", p.Pid, err.Error())
+			continue
+		}
+		if !re.MatchString(cmdline) {
+			continue
+		}
+
+		if err := p.Kill(); err != nil {
+			logger.Error("kill process %d failed: %s", p.Pid, err.Error())
+			continue
+		}
+		logger.Info("kill process %d successfully", p.Pid)
+	}
+
 	defer func() {
 		_ = c.db.Close
 	}()
 
-	processList, err := c.db.SelectProcesslist([]string{c.GeneralParam.RuntimeAccountParam.DbBackupUser})
+	mysqlProcessList, err := c.db.SelectProcesslist([]string{c.GeneralParam.RuntimeAccountParam.DbBackupUser})
 	if err != nil {
 		logger.Error("get process list failed: %s", err.Error())
 		return err
 	}
 
-	logger.Info("backup process %v found", processList)
-	if len(processList) == 0 {
+	logger.Info("backup process %v found", mysqlProcessList)
+	if len(mysqlProcessList) == 0 {
 		return nil
 	}
 
 	// 本次任务启动之后才建立的连接，属于并发中的备份任务，不是残留，不能杀
 	connTimeThreshold := time.Since(c.now) + killLegacyBackupMargin
-	for _, process := range processList {
-		if connTime, parseErr := strconv.Atoi(process.Time); parseErr == nil &&
+	for _, mp := range mysqlProcessList {
+		if connTime, parseErr := strconv.Atoi(mp.Time); parseErr == nil &&
 			time.Duration(connTime)*time.Second <= connTimeThreshold {
 			logger.Info(
 				"skip kill %d: connection created after this task started (time %ss, threshold %s)",
-				process.ID, process.Time, connTimeThreshold,
+				mp.ID, mp.Time, connTimeThreshold,
 			)
 			continue
 		}
-		_, err := c.db.Exec(`KILL ?`, process.ID)
+		_, err := c.db.Exec(`KILL ?`, mp.ID)
 		if err != nil {
-			logger.Error("kill %s failed: %s", process.ID, err.Error())
+			logger.Error("kill %s failed: %s", mp.ID, err.Error())
 			return err
 		}
-		logger.Info("kill %v successfully", process)
+		logger.Info("kill %v successfully", mp)
 	}
 
 	return nil

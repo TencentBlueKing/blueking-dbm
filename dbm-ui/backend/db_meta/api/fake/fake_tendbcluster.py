@@ -85,7 +85,7 @@ def fake_reset_tendbcluster_cluster(
 
     if slave_domain and spider_slaves:
         slave_entry = ClusterEntry.objects.get(entry=slave_domain, cluster=cluster)
-        slave_entry.storageinstance_set.clear()
+        slave_entry.proxyinstance_set.clear()
         for spider_slave in spider_slaves:
             [spider_ip, spider_port] = spider_slave.split(IP_PORT_DIVIDER)
             spider_obj = ProxyInstance.objects.get(machine__ip=spider_ip, port=spider_port, cluster=cluster)
