@@ -84,6 +84,8 @@ class DBMMcpTools(StrStructuredEnum):
     HDFS_METRICS = EnumField("hdfs-metrics", "hdfs-metrics")
     HDFS_QUERY_META = EnumField("hdfs-query-meta", "hdfs-query-meta")
     HDFS_TOOLBOX = EnumField("hdfs-toolbox", "hdfs-toolbox")
+    # 二组管理员 MCP：通用建单（白名单部分单据）、巡检报告、集群标签
+    TEAM2ADMIN_MCP = EnumField("team2admin-mcp", "team2admin-mcp")
 
 
 class DBMMCPTags(StrStructuredEnum):
