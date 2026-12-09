@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from rest_framework.routers import DefaultRouter
 
 from backend.dbm_aiagent.mcp_tools.common.views import (
@@ -18,9 +19,12 @@ from backend.dbm_aiagent.mcp_tools.common.views import (
     HcmResourceReplenishMcpToolsViewSet,
     HostDecommissionQueryMcpToolsViewSet,
     HostPerformanceQueryMcpToolsViewSet,
+    InspectionReportMcpToolsViewSet,
     PromQLQueryMcpToolsViewSet,
     ResourceParamQueryMcpToolsViewSet,
     TaskflowQueryMcpToolsViewSet,
+    Team2AdminBillMcpToolsViewSet,
+    Team2AdminClusterTagMcpToolsViewSet,
     TicketOperationMcpToolsViewSet,
 )
 from backend.dbm_aiagent.mcp_tools.common.views.alarm_query import MonitorQueryMcpToolsViewSet
@@ -45,4 +49,7 @@ routers.register(r"", ClusterPortraitMcpToolsViewSet, basename="mcp-cluster-port
 routers.register(r"", BKCCWrapMcpToolsViewSet, basename="mcp-bkcc-wrap")
 routers.register(r"", BKJobWrapMcpToolsViewSet, basename="mcp-bkjob-wrap")
 routers.register(r"", HcmResourceReplenishMcpToolsViewSet, basename="mcp-resource-replenish")
+routers.register(r"", Team2AdminBillMcpToolsViewSet, basename="mcp-team2admin-bill")
+routers.register(r"", InspectionReportMcpToolsViewSet, basename="mcp-team2admin-inspection-reports")
+routers.register(r"", Team2AdminClusterTagMcpToolsViewSet, basename="mcp-team2admin-cluster-tags")
 urlpatterns = routers.urls
