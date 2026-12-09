@@ -47,6 +47,7 @@ const (
 	defaultDbConnectTimeout   = 10 * time.Second
 	defaultClusterLockTimeout = 60 * time.Second
 
+	// Backend route refresh uses multiple fast attempts to avoid stalling the switch on unreachable proxies.
 	defaultTwemproxyBackendSwitchDialTimeout    = 3 * time.Second
 	defaultTwemproxyBackendSwitchCommandTimeout = 3 * time.Second
 	defaultTwemproxyBackendSwitchMaxRetry       = 3
@@ -166,7 +167,7 @@ func TwemproxyBackendSwitchMaxRetry() int {
 // TwemproxyBackendSwitchRetryWait returns the wait between twemproxy backend rewrite retries.
 func TwemproxyBackendSwitchRetryWait() time.Duration {
 	d := config.Cfg.Workflow.SwitchFlow.Redis.TwemproxyBackendSwitchRetryWait
-	if d < 0 {
+	if d <= 0 {
 		return defaultTwemproxyBackendSwitchRetryWait
 	}
 	return d
@@ -202,7 +203,7 @@ func PredixyBackendSwitchMaxRetry() int {
 // PredixyBackendSwitchRetryWait returns the wait between predixy backend rewrite retries.
 func PredixyBackendSwitchRetryWait() time.Duration {
 	d := config.Cfg.Workflow.SwitchFlow.Redis.PredixyBackendSwitchRetryWait
-	if d < 0 {
+	if d <= 0 {
 		return defaultPredixyBackendSwitchRetryWait
 	}
 	return d
