@@ -50,6 +50,7 @@ from backend.flow.consts import (
 from backend.flow.engine.bamboo.scene.common.get_real_version import get_mysql_real_version, get_spider_real_version
 from backend.flow.utils.base.bkrepo import get_bk_repo_url
 from backend.flow.utils.base.payload_handler import PayloadHandler
+from backend.flow.utils.mysql.act_payload.mysql.semantic_dump_schema import build_semantic_dump_schema_payload
 from backend.flow.utils.mysql.mysql_bk_config import (
     get_mysql_config,
     get_mysql_version_and_charset,
@@ -806,44 +807,13 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         """
         获取SQL语义测试时库表备份文件
         """
-        # 获取db_cloud_token
-        bk_cloud_id = self.bk_cloud_id
-        db_cloud_token = AsymmetricHandler.encrypt(
-            name=AsymmetricCipherConfigType.PROXYPASS.value, content=f"{bk_cloud_id}_dbactuator_token"
+        return build_semantic_dump_schema_payload(
+            bk_cloud_id=self.bk_cloud_id,
+            ticket_data=self.ticket_data,
+            cluster=self.cluster,
+            ip=kwargs["ip"],
+            runtime_account=self.account,
         )
-
-        upload_sql_path = BKREPO_SQLFILE_PATH.format(biz=self.ticket_data["bk_biz_id"])
-        return {
-            "db_type": DBActuatorTypeEnum.MySQL.value,
-            "action": DBActuatorActionEnum.SemanticDumpSchema.value,
-            "payload": {
-                "general": {"runtime_account": self.account},
-                "extend": {
-                    "bk_cloud_id": bk_cloud_id,
-                    "db_cloud_token": db_cloud_token,
-                    "host": kwargs["ip"],
-                    "port": self.cluster["port"],
-                    "charset": self.ticket_data["charset"],
-                    "dump_all": self.cluster.get("dump_all", True),
-                    "parse_need_dump_dbs": self.cluster.get("parse_need_dump_dbs", []),
-                    "parse_create_dbs": self.cluster.get("parse_create_dbs", []),
-                    "execute_objects": self.cluster.get("execute_objects", None),
-                    "just_dump_special_tbls": self.cluster.get("just_dump_special_tbls", False),
-                    "special_tbls": self.cluster.get("special_tbls", []),
-                    "backup_file_name": f"{self.cluster['semantic_dump_schema_file_name']}",
-                    "backup_file_name_suffix": f"{self.cluster['semantic_dump_schema_file_name_suffix']}",
-                    "backup_dir": BK_PKG_INSTALL_PATH,
-                    "fileserver": {
-                        "url": get_bk_repo_url(bk_cloud_id),
-                        "bucket": settings.BKREPO_BUCKET,
-                        "username": settings.BKREPO_USERNAME,
-                        "password": settings.BKREPO_PASSWORD,
-                        "project": settings.BKREPO_PROJECT,
-                        "upload_path": upload_sql_path,
-                    },
-                },
-            },
-        }
 
     def get_dts_export_schema_payload(self, **kwargs) -> dict:
         """
