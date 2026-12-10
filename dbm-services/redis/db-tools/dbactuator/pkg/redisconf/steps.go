@@ -58,41 +58,27 @@ var RefreshSteps = []Step{
 	StepMasterAuthForReplica,
 }
 
-// carryOverDirectives 只存在于运行态、dbconfig 中没有的指令.
-// 目标版本配置渲染完成后, 若渲染结果里没有这些指令, 需要从旧配置文件补回来.
-//
-//	masterauth: 丢了主从同步会认证失败
-//
-// 旧配置文件里也没有 masterauth 时这里无从抄起, 由 ensureMasterAuthForReplica 兜底.
-//
-// replicaof/slaveof 不在这里: 它们是同一指令的两种写法, 必须当成一个整体补写,
-// 逐名补会写出两条指向不同主库的行, 见 appendCarryOverDirectives.
-var carryOverDirectives = []string{"masterauth"}
-
 // appendCarryOverDirectives 把只存在于运行态的指令补到渲染结果末尾
 func appendCarryOverDirectives(confData string, oldConfData string, oldDirectives Directives) string {
 	return appendCarryOverDirectivesWithRepl(confData, oldConfData, oldDirectives, true)
 }
 
 // appendCarryOverDirectivesWithRepl 把只存在于运行态的指令补到渲染结果末尾;
-// carryRepl 为 false 时(cluster / TendisPlus)不搬运 replicaof/slaveof, 仅搬运 masterauth.
+// carryRepl 为 false 时(cluster / TendisPlus)不搬运 replicaof/slaveof, 仅搬运 masterauth/primaryauth.
 func appendCarryOverDirectivesWithRepl(
-	confData string, oldConfData string, oldDirectives Directives, carryRepl bool,
+	confData string, oldConfData string, _ Directives, carryRepl bool,
 ) string {
-	newDirectives := ParseDirectives(confData)
 	appended := strings.Builder{}
-	for _, name := range carryOverDirectives {
-		if newDirectives.Has(name) {
-			continue
+	// masterauth/primaryauth 作为同一指令整体补一条: Valkey 8 CONFIG REWRITE 写出的是 primaryauth,
+	// 只按字面名查 masterauth 会把凭据丢掉, 导致从库重启后同步报 NOAUTH.
+	// 补写统一用 masterauth: Redis 全版本与 Valkey 8/9 均兼容, 与 dbconfig 模板口径一致;
+	// 旧配置文件里也没有时无从抄起, 由 ensureMasterAuthForReplica 兜底.
+	if newAuthName, _ := EffectiveMasterAuth(confData); newAuthName == "" {
+		if _, oldAuthValue := EffectiveMasterAuth(oldConfData); oldAuthValue != "" && !strings.EqualFold(oldAuthValue, "no one") {
+			appended.WriteString("masterauth ")
+			appended.WriteString(oldAuthValue)
+			appended.WriteByte('\n')
 		}
-		value := oldDirectives.LastValue(name)
-		if value == "" || strings.EqualFold(value, "no one") {
-			continue
-		}
-		appended.WriteString(name)
-		appended.WriteByte(' ')
-		appended.WriteString(value)
-		appended.WriteByte('\n')
 	}
 	// 主从关系整体补一条: 只要渲染结果里已经有任意一种写法就不再追加, 否则
 	// 会同时写出 replicaof 和 slaveof 两行, 而 redis 只认最后一行, 等于随机挑了个主库
@@ -187,19 +173,19 @@ func (req Request) alignMasterAuthWithPassword(_ Directives, confData string) st
 	if !req.MasterAuthFollowsPassword || consts.IsClusterDbType(req.ClusterType) {
 		return confData
 	}
-	directives := ParseDirectives(confData)
-	if !directives.Has("masterauth") {
+	authName, currentRaw := EffectiveMasterAuth(confData)
+	if authName == "" {
 		// 本来就没有凭据可挪. 该不该凭空加一条由 ensureMasterAuthForReplica 按从库身份决定
 		return confData
 	}
 	// 沿用渲染结果里 requirepass 的原文(含引号): 两处同源同写法, 下一次比对才不会
 	// 因为引号差异显得像变更
-	rawPass := directives.LastValue("requirepass")
-	if Unquote(rawPass) == Unquote(directives.LastValue("masterauth")) {
+	rawPass := ParseDirectives(confData).LastValue("requirepass")
+	if Unquote(rawPass) == Unquote(currentRaw) {
 		return confData
 	}
 	req.Logger.Info("port(%d) conf moves masterauth onto the new password,the master already runs it", req.Port)
-	confData = StripDirectives(confData, []string{"masterauth"})
+	confData = StripDirectives(confData, MasterAuthDirectiveNames)
 	return AppendDirective(confData, "masterauth", rawPass)
 }
 
@@ -244,9 +230,10 @@ func (req Request) ensureMasterAuthForReplica(_ Directives, confData string) str
 	if password == "" {
 		return confData // 无密码集群, 写一条 masterauth "" 没有意义
 	}
-	// config rewrite 对空密码实例写出的是 masterauth "", 指令在但取值是空的,
+	// config rewrite 对空密码实例写出的是 masterauth "" / primaryauth "", 指令在但取值是空的,
 	// 所以要按去引号后的值判断, 不能只看指令存不存在
-	current := Unquote(directives.LastValue("masterauth"))
+	_, currentRaw := EffectiveMasterAuth(confData)
+	current := Unquote(currentRaw)
 	if current == password {
 		return confData
 	}
@@ -262,7 +249,7 @@ func (req Request) ensureMasterAuthForReplica(_ Directives, confData string) str
 	} else {
 		req.Logger.Info("port(%d) conf gets masterauth so replication can authenticate", req.Port)
 	}
-	confData = StripDirectives(confData, []string{"masterauth"})
+	confData = StripDirectives(confData, MasterAuthDirectiveNames)
 	return AppendDirective(confData, "masterauth", rawPass)
 }
 
