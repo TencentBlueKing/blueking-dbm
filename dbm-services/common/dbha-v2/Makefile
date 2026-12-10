@@ -195,6 +195,7 @@ check-generate:
 test-scripts:
 	bash scripts/tests/test-guard-lock.sh
 	bash scripts/tests/test-probe-start-stop-race.sh
+	bash scripts/tests/test-server-start-stop-target-services.sh
 
 # build and package
 package: package-server package-probe package-probe-windows
