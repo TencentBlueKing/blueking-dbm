@@ -769,8 +769,20 @@ def twemproxy_ssd_cache_scale_down(request, bk_biz_id, cluster_domain, target_gr
     return {"bill_id": tk.pk, "bill_url": tk.url}
 
 
+# 主从版集群类型：单机可部署多实例、多个集群，整机替换不支持
+REDIS_MASTER_SLAVE_CLUSTER_TYPES = [
+    ClusterType.TendisRedisInstance.value,
+    ClusterType.TendisTendisSSDInstance.value,
+    ClusterType.TendisTendisplusInsance.value,
+]
+
+
 def redis_cluster_cutoff(request, bk_biz_id, cluster_domain, cutoff_ips):
     cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
+    # 主从版集群一台机器上可能部署多个实例、隶属多个集群，整机替换无法保证一台旧机换一台新机，
+    # 会出现承载机器被拆成多个单或漏替换，因此该形态暂不支持通过 MCP 整机替换。
+    if cluster_obj.cluster_type in REDIS_MASTER_SLAVE_CLUSTER_TYPES:
+        return {"error": "集群 {} 是主从版（{}），暂不支持整机替换，请使用集群版集群或通过页面提单".format(cluster_domain, cluster_obj.cluster_type)}
     cutoff_role_list = []
     spec_info_list = []
     count = len(cutoff_ips)
