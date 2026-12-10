@@ -279,9 +279,15 @@ fi
 echo "`date "+%F %T"` : [STEP 1] remove redis shell prompt /etc/profile.d/dbm_redis_prompt.sh"
 rm -f /etc/profile.d/dbm_redis_prompt.sh
 
+echo "`date "+%F %T"` : [STEP 1] remove redis binary dirs under /usr/local"
+# unlink 只删软链, 解压出来的实体目录(redis-xxx/twemproxy-xxx/predixy-xxx)需要单独清理
+rm -rf /usr/local/redis* /usr/local/twemproxy* /usr/local/predixy*
+
 if [ -d "/home/mysql/bk-dbmon" ]; then
-    echo "`date "+%F %T"` : [STEP 2] stop bk-dbmon and clean logs."
-    /home/mysql/bk-dbmon/stop.sh && rm -rf /home/mysql/bk-dbmon/logs/
+    echo "`date "+%F %T"` : [STEP 2] stop bk-dbmon and clean dir."
+    # stop.sh 内部会自行摘除 mysql 用户 crontab 里的 bk-dbmon 拉起项, 需以 mysql 用户身份执行
+    [ -x /home/mysql/bk-dbmon/stop.sh ] && su mysql -c "sh /home/mysql/bk-dbmon/stop.sh"
+    rm -rf /home/mysql/bk-dbmon/
 fi
 
 
@@ -301,16 +307,19 @@ if [ -d "/data" ]; then
     rm -rf /data/dbbak/*
 fi
 
-echo "`date "+%F %T"` : [STEP 6] clean /data1/[dbha|dbbak|proxy]"
+echo "`date "+%F %T"` : [STEP 6] clean /data1/[dbha|dbbak|install|backup_stm|proxy]"
 if [ -d "/data1" ]; then
     # pylint: disable=W291
     rm -rf /data1/twemproxy-0.2.4/
     rm -rf /data1/predixy/
+    rm -rf /data1/install/
+    rm -rf /data1/backup_stm/
     rm -rf /data1/dbbak/
     rm -rf /data1/dbha/
 fi
 
 echo "`date "+%F %T"` : [STEP 7] backup /data/[predixy|twemproxy|redis]"
+mkdir -p /data/dbbak
 if [ -d "/data1/redis" ]; then
     for  i in `ls /data1/redis`;do
         mv /data1/redis/$i /data/dbbak/force.shutdown.$i.`date "+%F-%T"`
@@ -322,6 +331,19 @@ if [ -d "/data/redis" ]; then
         mv /data/redis/$i /data/dbbak/force.shutdown.$i.`date "+%F-%T"`
     done
 fi
+
+echo "`date "+%F %T"` : [STEP 8] clean empty /data/[redis] dirs"
+# 数据已 mv 到 /data/dbbak, 只剩空目录壳时一并清掉
+for d in /data/redis /data1/redis; do
+    if [ -d "$d" ]; then
+        rmdir "$d" 2>/dev/null && echo "removed empty dir $d" || echo "skip non-empty dir $d"
+    fi
+done
+
+echo "`date "+%F %T"` : [STEP 9] clean /home/mysql redis links and redis env"
+# dbtools/redis_modules/install 都是指向 dbbak、data 的软链, 目标已删, 这里清掉悬空软链
+rm -rf /home/mysql/dbtools /home/mysql/redis_modules /home/mysql/install
+sed -i -e '/^export REDIS_DATA_DIR=/d' -e '/^export REDIS_BACKUP_DIR=/d' /etc/profile
 
 echo "end : `date "+%F %T"`" >> $force_tag
 echo "`date "+%F %T"` : done clean dirty machine 4 redis by Force."
