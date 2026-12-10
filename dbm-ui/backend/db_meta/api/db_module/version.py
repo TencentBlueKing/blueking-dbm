@@ -117,7 +117,7 @@ def get_module_layer_version(db_module: DBModule, access_layer: str) -> Optional
 def get_layer_package(db_module_id: int, access_layer: str) -> Package:
     """部署时模块某一层要安装的介质包，即这一层绑定版本的已启用介质包。
 
-    这一层还没绑定版本时抛 DBModuleVersionNotSetException，存量模块的调用方捕获后按老逻辑选包。
+    这一层还没绑定版本时抛 DBModuleVersionNotSetException，需要兼容存量模块时请用 get_layer_package_or_latest。
     绑定了版本但没有已启用介质包时抛 DBModuleVersionException。
     """
     db_module = DBModule.objects.get(db_module_id=db_module_id)
@@ -133,6 +133,27 @@ def get_layer_package(db_module_id: int, access_layer: str) -> Package:
             message=_("模块 {} 的 {} 绑定的版本 {} 没有已启用介质包").format(db_module_id, component, layer.db_version_id)
         )
     return package
+
+
+def get_layer_package_or_latest(
+    db_module_id: int,
+    access_layer: str,
+    version: Optional[str] = None,
+    pkg_type: Optional[str] = None,
+    db_type: Optional[str] = None,
+) -> Package:
+    """部署时模块某一层要安装的介质包，兼容还没设置版本的存量模块。
+
+    这一层绑定了版本时同 get_layer_package；还没绑定版本时按老逻辑，
+    取 version（部署配置里的版本系列，proxy 传 latest）、pkg_type、db_type 的最新介质包。
+    这三个兜底参数有一个为空就不兜底，照常抛 DBModuleVersionNotSetException。
+    """
+    try:
+        return get_layer_package(db_module_id, access_layer)
+    except DBModuleVersionNotSetException:
+        if not version or not pkg_type or not db_type:
+            raise
+        return Package.get_latest_package(version=version, pkg_type=pkg_type, db_type=db_type)
 
 
 def check_deploy_package(db_module_id: int, access_layer: str, dbconfig_version: Optional[str] = None) -> None:

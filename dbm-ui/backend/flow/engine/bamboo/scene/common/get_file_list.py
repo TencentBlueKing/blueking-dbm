@@ -14,7 +14,7 @@ from typing import Optional
 from backend import env
 from backend.components.constants import SSLEnum
 from backend.configuration.constants import DBType
-from backend.db_meta.api.db_module.version import get_layer_package
+from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import AccessLayer
 from backend.db_package.exceptions import PackageNotExistException
 from backend.db_package.models import Package
@@ -807,14 +807,20 @@ class GetFileList(object):
 class GetFileListV2(GetFileList):
     """
     按模块绑定的版本选择介质包，后续逐步替换 GetFileList 中按版本系列取最新介质的方法。
-    模块对应层还没绑定版本时抛 DBModuleVersionNotSetException，没有已启用介质包时抛 DBModuleVersionException。
+    存量模块对应层还没绑定版本时，按传入的版本系列取最新介质；绑定了版本但没有已启用介质包时抛 DBModuleVersionException。
     """
 
-    def mysql_install_package_with_module(self, db_module_id: int) -> list:
+    def mysql_install_package_with_module(self, db_module_id: int, fallback_version: str) -> list:
         """
         mysql安装需要的安装包，mysql 介质取模块存储层绑定的版本
         """
-        mysql_pkg = get_layer_package(db_module_id, AccessLayer.STORAGE)
+        mysql_pkg = get_layer_package_or_latest(
+            db_module_id,
+            AccessLayer.STORAGE,
+            version=fallback_version,
+            pkg_type=MediumEnum.MySQL,
+            db_type=DBType.MySQL,
+        )
         if env.MYSQL_BACKUP_PKG_MAP_ENABLE:
             db_backup_pkg_type = MysqlVersionToDBBackupForMap[mysql_pkg.version]
         else:
@@ -841,7 +847,13 @@ class GetFileListV2(GetFileList):
         """
         mysql_proxy安装需要的安装包列表，proxy 介质取模块接入层绑定的版本
         """
-        proxy_pkg = get_layer_package(db_module_id, AccessLayer.PROXY)
+        proxy_pkg = get_layer_package_or_latest(
+            db_module_id,
+            AccessLayer.PROXY,
+            version=MediumEnum.Latest,
+            pkg_type=MediumEnum.MySQLProxy,
+            db_type=DBType.MySQL,
+        )
         mysql_crond_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLCrond)
         mysql_monitor_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLMonitor)
         return [
@@ -851,12 +863,18 @@ class GetFileListV2(GetFileList):
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{mysql_monitor_pkg.path}",
         ]
 
-    def spider_master_install_package_with_module(self, db_module_id: int) -> list:
+    def spider_master_install_package_with_module(self, db_module_id: int, fallback_version: str) -> list:
         """
         部署spider master节点时需要的介质包，spider 介质取模块接入层绑定的版本
         spider master 和 spider ctl 混合部署一起，所以下发两个介质包，tdbctl 不受模块版本约束
         """
-        spider_master_pkg = get_layer_package(db_module_id, AccessLayer.PROXY)
+        spider_master_pkg = get_layer_package_or_latest(
+            db_module_id,
+            AccessLayer.PROXY,
+            version=fallback_version,
+            pkg_type=MediumEnum.Spider,
+            db_type=DBType.MySQL,
+        )
         tdbctl_pkg = Package.get_latest_package(
             version=MediumEnum.Latest, pkg_type=MediumEnum.tdbCtl, db_type=DBType.MySQL
         )

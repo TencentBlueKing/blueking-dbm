@@ -18,7 +18,7 @@ from django.utils.translation import gettext as _
 from backend.configuration.constants import DBType
 from backend.db_meta import api
 from backend.db_meta.api.cluster.base.handler import ClusterHandler
-from backend.db_meta.api.db_module.version import get_layer_package
+from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import (
     AccessLayer,
     ClusterEntryRole,
@@ -30,7 +30,7 @@ from backend.db_meta.enums import (
     MachineType,
     TenDBClusterSpiderRole,
 )
-from backend.db_meta.exceptions import DBModuleVersionNotSetException, InstanceNotExistException
+from backend.db_meta.exceptions import InstanceNotExistException
 from backend.db_meta.models import Cluster, ClusterEntry, ProxyInstance, StorageInstance, StorageInstanceTuple
 from backend.db_package.models import Package
 from backend.flow.consts import MediumEnum, TenDBBackUpLocation
@@ -97,19 +97,20 @@ class TenDBClusterClusterHandler(ClusterHandler):
         # 录入机器对应的实例信息
         storages = []
         spiders = []
-        # 存量模块还没设置版本时，仍按部署配置的版本系列取最新介质
-        try:
-            mysql_pkg = get_layer_package(db_module_id, AccessLayer.STORAGE)
-        except DBModuleVersionNotSetException:
-            mysql_pkg = Package.get_latest_package(
-                version=mysql_version, pkg_type=MediumEnum.MySQL, db_type=DBType.MySQL
-            )
-        try:
-            spider_pkg = get_layer_package(db_module_id, AccessLayer.PROXY)
-        except DBModuleVersionNotSetException:
-            spider_pkg = Package.get_latest_package(
-                version=spider_version, pkg_type=MediumEnum.Spider, db_type=DBType.MySQL
-            )
+        mysql_pkg = get_layer_package_or_latest(
+            db_module_id,
+            AccessLayer.STORAGE,
+            version=mysql_version,
+            pkg_type=MediumEnum.MySQL,
+            db_type=DBType.MySQL,
+        )
+        spider_pkg = get_layer_package_or_latest(
+            db_module_id,
+            AccessLayer.PROXY,
+            version=spider_version,
+            pkg_type=MediumEnum.Spider,
+            db_type=DBType.MySQL,
+        )
         for info in shard_infos:
             storages.append(
                 {

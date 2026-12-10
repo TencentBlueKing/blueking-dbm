@@ -19,13 +19,13 @@ from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
-from backend.db_meta.api.db_module.version import get_layer_package
+from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import AccessLayer, ClusterType, InstanceRole, InstanceStatus
-from backend.db_meta.exceptions import ClusterNotExistException, DBModuleVersionNotSetException
+from backend.db_meta.exceptions import ClusterNotExistException
 from backend.db_meta.models import Cluster, ProxyInstance
 from backend.db_package.constants import PackageType
 from backend.db_package.models import Package
-from backend.flow.consts import DnsOpType
+from backend.flow.consts import DnsOpType, MediumEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.entrys_manager import BuildEntrysManageSubflow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
@@ -143,12 +143,14 @@ class MySQLProxyRescueFlow(object):
         all_proxies = cluster.proxyinstance_set.all()
 
         if not all_proxies.exists():
-            try:
-                proxy_pkg = get_layer_package(cluster.db_module_id, AccessLayer.PROXY)
-                logger.warning(_("集群没有任何 Proxy 记录，将使用模块绑定版本的 Proxy 介质包"))
-            except DBModuleVersionNotSetException:
-                proxy_pkg = Package.get_latest_package(version="latest", pkg_type=PackageType.MySQLProxy)
-                logger.warning(_("集群没有任何 Proxy 记录，将使用最新版本的 Proxy 介质包"))
+            proxy_pkg = get_layer_package_or_latest(
+                cluster.db_module_id,
+                AccessLayer.PROXY,
+                version=MediumEnum.Latest,
+                pkg_type=PackageType.MySQLProxy,
+                db_type=DBType.MySQL,
+            )
+            logger.warning(_("集群没有任何 Proxy 记录，将使用 Proxy 介质包: {}").format(proxy_pkg.name))
             return proxy_pkg.id
 
         cluster_proxy_version_set = {p.version for p in all_proxies}
