@@ -34,9 +34,8 @@
         v-model:tag-list="modelValue.labels"
         :biz-id="params.bk_biz_id"
         :params="{
-          city: params.city_name,
-          subzones: params.sub_zone_names.join('，'),
-          subzone_ids: params.sub_zone_ids.join(','),
+          bk_cloud_region: params.region,
+          bk_cloud_zone_list: params.zone_list || undefined,
           for_bizs: params.bk_biz_id ? [params.bk_biz_id, 0] : [0],
           resource_types: [DBTypes.MONGODB, 'PUBLIC'],
           spec_id: Number(modelValue.spec_id),
@@ -170,20 +169,20 @@
           ref="specSelectorRef"
           v-model="modelValue.spec_id"
           :biz-id="params.bk_biz_id"
-          :city="params.city_code"
           :cloud-id="params.bk_cloud_id"
           :cluster-type="ClusterTypes.MONGODB"
+          :disaster-tolerance-level="params.disaster_tolerance_level"
           :machine-type="MachineTypes.MONGODB"
-          :subzone-ids="params.sub_zone_ids"
+          :region="params.region"
+          :zone-list="params.zone_list"
           @update:model-value="handleSpecChange" />
       </BkFormItem>
       <ResourcePreview
         v-model:tag-list="modelValue.labels"
         :biz-id="params.bk_biz_id"
         :params="{
-          city: params.city_name,
-          subzones: params.sub_zone_names.join('，'),
-          subzone_ids: params.sub_zone_ids.join(','),
+          bk_cloud_region: params.region,
+          subzone_ids: params.zone_list.join(','),
           for_bizs: params.bk_biz_id ? [params.bk_biz_id, 0] : [0],
           resource_types: [DBTypes.MONGODB, 'PUBLIC'],
           spec_id: Number(modelValue.spec_id),
@@ -266,7 +265,7 @@
 
   import { useTicketModifyState } from '@hooks';
 
-  import { ClusterTypes, DBTypes, MachineTypes } from '@common/const';
+  import { Affinity, ClusterTypes, DBTypes, MachineTypes } from '@common/const';
 
   import MiniTag from '@components/mini-tag/index.vue';
 
@@ -288,10 +287,11 @@
     params: {
       bk_biz_id: number | '';
       bk_cloud_id: number;
-      city_code: string;
-      city_name: string;
-      sub_zone_ids: number[];
-      sub_zone_names: string[];
+      disaster_tolerance_level: string;
+      /** 地域标识 */
+      region: string;
+      /** 可用区名列表 */
+      zone_list: string[] | number[];
     };
   }
 
@@ -343,22 +343,32 @@
           shard_num: item.shard_recommend.shard_num,
         }),
       );
-      getSpecResourceCountRun({
+      const zoneNames = props.params.zone_list.map((item) => `${item}`);
+      const countParams: ServiceParameters<typeof getSpecResourceCount> = {
         bk_biz_id: Number(props.params.bk_biz_id),
         bk_cloud_id: props.params.bk_cloud_id,
-        city: props.params.city_code,
+        bk_cloud_region: props.params.region,
         spec_ids: specList.value.map((item) => item.spec_id),
-        sub_zone_ids: props.params.sub_zone_ids.map((item) => `${item}`),
-      });
+      };
+
+      if (zoneNames.length) {
+        countParams.bk_cloud_zone_list = zoneNames;
+        // 指定可用区为单选：按单可用区查询；跨可用区为多选：按多可用区查询并按可用区分组
+        if (props.params.disaster_tolerance_level !== Affinity.SAME_SUBZONE_CROSS_SWTICH) {
+          countParams.group_by_cloud_zone = true;
+        }
+      }
+      getSpecResourceCountRun(countParams);
     },
   });
 
   const { run: getSpecResourceCountRun } = useRequest(getSpecResourceCount, {
     manual: true,
     onSuccess(data) {
+      const countMap = 'total' in data ? data.total : data;
       specList.value = specList.value.map((item) =>
         Object.assign(item, {
-          count: data[item.spec_id] ?? 0,
+          count: countMap[item.spec_id] ?? 0,
         }),
       );
     },

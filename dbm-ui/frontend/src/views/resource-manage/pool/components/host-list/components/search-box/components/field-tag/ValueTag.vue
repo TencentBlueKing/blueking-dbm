@@ -77,6 +77,8 @@
 
   import DbResourceModel from '@services/model/db-resource/DbResource';
 
+  import { getCloudRegionNameDisplay, getCloudZoneName, specialOptionLabelMap, SpecialOptions } from '@common/const';
+
   import ComFactory from '../com-factory/Index.vue';
   import fieldConfig from '../field-config';
   import { isValueEmpty } from '../utils';
@@ -103,7 +105,7 @@
   const rootRef = ref();
   const popRef = ref();
   const inputRef = ref();
-  const localModel = shallowRef({});
+  const localModel = shallowRef<Record<string, any>>({});
   const isRemoteOriginLoading = ref(false);
   const remoteOriginalList = shallowRef<Array<any>>([]);
 
@@ -124,6 +126,37 @@
 
     if (props.name === 'status') {
       return (props.value as string[]).map((item) => DbResourceModel.ResourceStatusDisplayMap[item] || item).join(',');
+    }
+
+    // 地域/可用区/园区聚合 tag：value 为 { bk_cloud_region, bk_cloud_zone, subzone_ids }
+    if (props.name === 'city' && !Array.isArray(props.value)) {
+      const parts: string[] = [];
+      if (props.value.bk_cloud_region) {
+        parts.push(
+          props.value.bk_cloud_region === SpecialOptions.EMPTY
+            ? specialOptionLabelMap[SpecialOptions.EMPTY]
+            : getCloudRegionNameDisplay(props.value.bk_cloud_region),
+        );
+      }
+      // bk_cloud_zone_list 界面单选、值按数组存储，回显取首项
+      const zoneValue = Array.isArray(props.value.bk_cloud_zone_list)
+        ? props.value.bk_cloud_zone_list[0]
+        : props.value.bk_cloud_zone_list;
+      if (zoneValue) {
+        parts.push(
+          zoneValue === SpecialOptions.EMPTY
+            ? specialOptionLabelMap[SpecialOptions.EMPTY]
+            : getCloudZoneName(zoneValue),
+        );
+      }
+      if (props.value.subzone_ids?.length > 0) {
+        const names = props.value.subzone_ids.map((id: number | string) => {
+          const matched = (remoteOriginalList.value || []).find((item) => `${item.bk_sub_zone_id}` === `${id}`);
+          return matched ? matched.bk_sub_zone : id;
+        });
+        parts.push(names.join(','));
+      }
+      return parts.join(' / ');
     }
 
     const valueList = Array.isArray(props.value) ? props.value : [props.value];
@@ -185,10 +218,25 @@
     };
   };
 
+  // 聚合 tag 的 name（标记走整组同步分支）
+  const zoneFamilyTagName = 'city';
+  // 组合项对应的 searchParams 实际存储键
+  const zoneFamilyFields = ['bk_cloud_region', 'bk_cloud_zone_list', 'subzone_ids'];
+
   // 提交编辑状态
   const handleSubmit = () => {
     inputRef.value.getValue().then(() => {
-      if (valueMemo !== undefined) {
+      if (props.name === zoneFamilyTagName) {
+        // 整组一次性提交：field-tag 按 key 逐一落库，避免逐字段 emit 任何一环丢失
+        const groupValue: Record<string, any> = {};
+        zoneFamilyFields.forEach((fieldName) => {
+          const fieldValue = localModel.value[fieldName];
+          if (!isValueEmpty(fieldValue)) {
+            groupValue[fieldName] = fieldValue;
+          }
+        });
+        emits('change', props.name, groupValue);
+      } else if (valueMemo !== undefined) {
         emits('change', props.name, valueMemo);
       }
       tippyIns.hide();

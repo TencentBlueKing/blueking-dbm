@@ -74,7 +74,7 @@
           <AvailableResourceColumn
             :params="{
               city: item.source_cluster.region,
-              subzones: item.source_cluster.cluster_subzones.join(','),
+              bk_cloud_zone_list: item.source_cluster.cluster_cloud_zones,
               for_bizs: [currentBizId, 0],
               resource_types: [DBTypes.MYSQL, 'PUBLIC'],
               spec_id: item.spec_id,
@@ -244,7 +244,7 @@
     labels: data.labels || [],
     source_cluster: Object.assign(
       {
-        cluster_subzones: [],
+        bk_cloud_zone: [],
         cluster_type: '',
         id: 0,
         master_domain: '',
