@@ -53,8 +53,9 @@ func (c *concurrencyMutex) TryLock(ctx context.Context) error {
 	return nil
 }
 
+// Unlock releases the mutex with the given context.
 func (c *concurrencyMutex) Unlock(ctx context.Context) error {
-	if err := c.mutex.Unlock(context.Background()); err != nil {
+	if err := c.mutex.Unlock(ctx); err != nil {
 		return gerrors.Newf(gerrors.Failure, "%v", err)
 	}
 	return nil
