@@ -85,16 +85,17 @@ _PROBE_HARVEST_FIELD_DEFAULTS = {
 _DEFAULT_ADMIN_PROBE_METADATA_CACHE_MAX_AGE = "10m"
 _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 
-# receiver MySQL sink session binlog mode. Empty or missing rc values become statement.
-_DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "statement"
+# receiver MySQL sink session binlog mode. Empty or missing rc values become server.
+_DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "server"
 
-# Receiver kafka batch and mysql sink tuning. Values match the previous template
-# literals. maxMessageAge had no literal; 1m matches the runtime treatment of 0.
-# Existing server rc files predate these keys. Filling them silently keeps upgrade
-# renders from failing and does not change receiver runtime behavior.
+# Receiver kafka batch and mysql sink tuning. Existing server rc files predate
+# these keys. Filling them silently keeps upgrade renders from failing.
+# batchSize is 50. The other values match the previous template literals and
+# keep the previous runtime behavior. maxMessageAge had no literal; 1m matches
+# the runtime treatment of 0.
 _RECEIVER_TUNING_DEFAULTS = {
     "RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE": "1m",
-    "RECEIVER_SOURCE_KAFKA_BATCH_SIZE": "500",
+    "RECEIVER_SOURCE_KAFKA_BATCH_SIZE": "50",
     "RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES": "4194304",
     "RECEIVER_SOURCE_KAFKA_BATCH_LINGER": "0s",
     "RECEIVER_SOURCE_KAFKA_CHANNEL_BUFFER_SIZE": "256",
@@ -269,18 +270,19 @@ def apply_probe_reporter_local_socket_port_default(values: Dict[str, str]) -> No
 
 
 def apply_receiver_sink_mysql_binlog_mode_default(values: Dict[str, str]) -> None:
-    """Inject statement for RECEIVER_SINK_MYSQL_BINLOG_MODE when the rc omits it.
+    """Inject server for RECEIVER_SINK_MYSQL_BINLOG_MODE when the rc omits it.
 
     receiver.yaml now references this placeholder. Existing server rc
     files predate the key; without a default the placeholder would stay
     unrendered and render_configs.py would treat it as an undefined placeholder
-    and exit 1, breaking upgrades. Injecting statement matches the receiver
-    runtime default and changes write binlog format on upgrade, so stderr warns.
+    and exit 1, breaking upgrades. Injecting server matches the receiver
+    runtime default and leaves session binlog settings unchanged.
+    stderr still reports the fill so operators can see the key was absent.
     """
     if not values.get("RECEIVER_SINK_MYSQL_BINLOG_MODE", "").strip():
         values["RECEIVER_SINK_MYSQL_BINLOG_MODE"] = _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE
         sys.stderr.write(
-            "RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement\n"
+            "RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using server\n"
         )
 
 
@@ -289,8 +291,9 @@ def apply_receiver_tuning_defaults(values: Dict[str, str]) -> None:
 
     receiver.yaml now references these placeholders. Existing server rc files predate
     the keys; without defaults the placeholders would stay unrendered and
-    render_configs.py would exit 1. Filled values match the previous template
-    literals, except maxMessageAge, which the receiver treats as 1m when unset.
+    render_configs.py would exit 1. batchSize is filled as 50. The other values
+    match the previous template literals, except maxMessageAge, which the receiver
+    treats as 1m when unset.
     A key the rc already sets is left unchanged, and nothing is written to stderr.
     """
     for key, default in _RECEIVER_TUNING_DEFAULTS.items():

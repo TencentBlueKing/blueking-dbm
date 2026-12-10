@@ -42,7 +42,7 @@ service:
       mechanism: "{{RECEIVER_SOURCE_KAFKA_MECHANISM}}"
       topics: {{RECEIVER_SOURCE_KAFKA_TOPICS}}
       maxMessageAge: {{RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE}}
-      # kafka-only batch defaults: batchSize=500, batchMaxBytes=4MB,
+      # kafka-only batch defaults: batchSize=50, batchMaxBytes=4MB,
       # batchLinger=0 (off), channelBufferSize=256, maxProcessingTime=1s
       batchSize: {{RECEIVER_SOURCE_KAFKA_BATCH_SIZE}}
       batchMaxBytes: {{RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES}}
@@ -58,9 +58,9 @@ service:
       password: "{{COMMON_STORAGE_PASSWORD}}"
       saveTimeout: {{RECEIVER_SINK_MYSQL_SAVE_TIMEOUT}}
       # binlogMode controls session binlog settings for t_dbha_status writes.
-      # statement (default): SET binlog_format='STATEMENT' on each new connection.
+      # server (default): leave the session unchanged and follow the server binlog settings.
+      # statement: SET binlog_format='STATEMENT' on each new connection.
       # off: SET sql_log_bin=OFF so receiver writes skip the binary log.
-      # server: leave the session unchanged (same as the previous receiver behavior).
       # Quote the value. YAML 1.1 reads an unquoted off as boolean false.
       # statement and off need SUPER (MySQL 5.7) or SESSION_VARIABLES_ADMIN /
       # SYSTEM_VARIABLES_ADMIN (MySQL 8.0). Preflight failure fails receiver startup.

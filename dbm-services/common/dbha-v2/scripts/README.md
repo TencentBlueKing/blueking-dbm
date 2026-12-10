@@ -185,10 +185,10 @@ python3 scripts/render_configs.py --module server \
     7. `PROBE_INSTALL_DIR` / `ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD` → 默认 `/usr/local/dbha-v2` 与 `cd /usr/local/dbha-v2 && ./bin/dbha-probe health -j`（与 `deploy.sh -t` 及 `start-probe.sh` 一致）。
   - 「本机检测 IPv4」依赖必填参数 `--ip-detect-udp-connect-host`（UDP connect 对端；与上列 (1)–(6) 同一策略）。
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入与 `DefaultRetentionConfig` 相同的值，不写 stderr，rc 里已有的值保持不动）：`ANALYSIS_WORKFLOW_RETENTION_ENABLED=true`、`METADATA_RETENTION=336h`、`STATUS_RETENTION=336h`、`INTERVAL=6h`、`DRAIN_INTERVAL=5m`、`SCAN_WINDOW_ROWS=20000`、`MAX_ROWS_PER_ROUND=10000`、`BATCH_SIZE=500`、`BATCH_SLEEP=200ms`、`SCAN_TIMEOUT=10s`、`HEALTH_CHECK_TIMEOUT=10s`、`DELETE_TIMEOUT=10s`、`SLOW_DELETE_THRESHOLD=1s`、`ROUND_TIME_BUDGET=60s`、`METADATA_HEALTH_WINDOW=10m`、`STATUS_HEALTH_WINDOW=5m`、`STALL_ALERT_AFTER=24h`。键名均带前缀 `ANALYSIS_WORKFLOW_RETENTION_`。
-  - **例外**（仅 server 模块；下列键未设置或留空时填入默认值，并在 stderr 提示）：`RECEIVER_SINK_MYSQL_BINLOG_MODE=statement`。该默认值会改变已有部署对 `t_dbha_status` 的 binlog 写入方式，详见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md#21-配置项模式映射与渲染默认值)。
-  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）。除 `MAX_MESSAGE_AGE` 外，这些值与改成占位符之前的模板字面量相同。`MAX_MESSAGE_AGE` 填 `1m`，与运行时把 `0s` 当成 `1m` 相同：
+  - **例外**（仅 server 模块；下列键未设置或留空时填入默认值，并在 stderr 提示）：`RECEIVER_SINK_MYSQL_BINLOG_MODE=server`。该默认值不改会话 binlog，沿用服务端配置，详见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md#21-配置项模式映射与渲染默认值)。
+  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）。除 `MAX_MESSAGE_AGE` 和 `BATCH_SIZE` 外，这些值与改成占位符之前的模板字面量相同。`MAX_MESSAGE_AGE` 填 `1m`，与运行时把 `0s` 当成 `1m` 相同。`BATCH_SIZE` 填 `50`：
     - `RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE=1m`（小于 0 才关闭过期跳过）
-    - `RECEIVER_SOURCE_KAFKA_BATCH_SIZE=500`
+    - `RECEIVER_SOURCE_KAFKA_BATCH_SIZE=50`
     - `RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES=4194304`
     - `RECEIVER_SOURCE_KAFKA_BATCH_LINGER=0s`
     - `RECEIVER_SOURCE_KAFKA_CHANNEL_BUFFER_SIZE=256`
@@ -227,7 +227,7 @@ python3 scripts/render_configs.py --module server \
   - `ADMIN_PROBE_PROXY_ADMIN_*`：用于 `access_layer=proxy` 且 `machine_type=proxy` 的 `mysql-proxy` 管理端口。
   - `ADMIN_PROBE_REDIS_*`：用于 Redis 系列实例（含 `twemproxy` 与 `predixy`）。
   - 各采集块的间隔与超时须为合法 Go duration（如 `20s`、`3s`）。留空会使 `admin` 加载配置失败；零值或低于下限的值会在加载时抬升到下限。
-- **receiver MySQL sink（server）**：在 `etc/templates/receiver.yaml` 的 `service.sink` 中配置，占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
+- **receiver MySQL sink（server）**：在 `etc/templates/receiver.yaml` 的 `service.sink` 中配置，占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，缺省为 `server`。含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
 - **probe 完整模板（probe）**：`etc/templates/probe.yaml` 直接包含 `harvester.mysql`、`harvester.mysqlProxyAdmin` 与 `harvester.redis`，不再使用 probe 分片。
   `mysqlProxyAdmin` 的 `ports` 与 `adminPorts` 默认为空列表，默认渲染不会为该块建立采集连接。
   `PROBE_REDIS_SHARD_ENABLED` 为 `1`、`true`、`yes`、`on` 时输出 `harvester.redis`。设为 `0`、`false`、`no`、`off` 时裁掉该段，且不要求提供 `PROBE_REDIS_*` 占位符。其他值会使渲染报错退出。

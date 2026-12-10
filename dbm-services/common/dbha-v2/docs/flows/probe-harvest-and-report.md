@@ -28,13 +28,13 @@ Admin 下发默认写入 GSE reporter 块；运行时 gRPC / GSE 二选一见下
 
 ### Receiver 入库的 binlog 模式（`binlogMode`）
 
-receiver 的 MySQL sink 写 `t_dbha_status` 时，用 `binlogMode` 控制会话级 binlog。未配置时为 `statement`。原理、预检和排障见 [设计：receiver 写 t_dbha_status 的 binlog 模式](receiver-status-binlog-design.md)。
+receiver 的 MySQL sink 写 `t_dbha_status` 时，用 `binlogMode` 控制会话级 binlog。未配置时为 `server`。原理、预检和排障见 [设计：receiver 写 t_dbha_status 的 binlog 模式](receiver-status-binlog-design.md)。
 
 | 取值 | 每个新连接 | 效果 |
 |------|------------|------|
-| `statement`（默认） | `SET binlog_format = 'STATEMENT'` | 写入按 STATEMENT 格式记入 binlog |
+| `server`（默认） | 不设置 | 沿用服务端 binlog 配置 |
+| `statement` | `SET binlog_format = 'STATEMENT'` | 写入按 STATEMENT 格式记入 binlog |
 | `off` | `SET sql_log_bin = OFF` | receiver 的写入不进 binlog |
-| `server` | 不设置 | 沿用服务端 binlog 配置 |
 
 ### 采集类别（`harvest_type`）
 
@@ -82,11 +82,11 @@ MySQL harvester 当前运行两个独立定时循环（`default`、`heartbeat`�
 
 **升级顺序（硬约束）**：先停止受管表写入并完成 `dbha-admin migrate` → 再升 receiver → 最后升 probe。若 receiver 已升级而表尚无 `probe` 列，全字段 upsert 会因 `Unknown column 'probe'` 失败，实例状态全部写不进库。多采集组 probe 只能在 `harvest_type` 已经进入主键之后上线。
 
-升级 receiver 前还须确认 `binlogMode`（默认 `statement`）：
+升级 receiver 前确认 `binlogMode`。未设置时为 `server`，不改会话变量。显式使用 `statement` 或 `off` 时：
 
-1. 存储账号能设置会话级 `binlog_format` 或 `sql_log_bin`。
+1. 存储账号能设置对应的会话变量。
 2. `statement` 且开启 binlog 时，隔离级别为 `REPEATABLE-READ`，存储库未启用组复制，`t_dbha_status` 没有主键以外的唯一索引。
-3. 预检不通过时启动失败。把 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 改为 `server`，重新渲染后重启即可回退。
+3. 预检不通过时启动失败。把 rc 改回 `server`，重新渲染后重启。
 
 代码不能代替的上线检查见 [设计文档 3.4 节](receiver-status-binlog-design.md#34-保障的边界已知限制)。
 

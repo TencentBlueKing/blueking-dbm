@@ -37,7 +37,7 @@ import (
 )
 
 const (
-	defaultBatchSize         = 500
+	defaultBatchSize         = 50
 	defaultBatchMaxBytes     = 4 << 20 // 4MB
 	defaultDegradeTimeout    = 30 * time.Second
 	defaultChannelBufferSize = 256

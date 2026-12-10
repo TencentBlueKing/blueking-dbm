@@ -16,8 +16,9 @@ receiver 把探测结果写入 `t_dbha_status`。配置项 `binlogMode` 决定�
 
 ### 1.2 目标
 
-- 默认在每个新连接上执行 `SET binlog_format = 'STATEMENT'`，只影响 receiver 自己的写入。
-- 允许改为关闭本会话 binlog，或完全沿用服务端设置。
+- 未设置时沿用服务端 binlog 配置，不在会话里改 `binlog_format`。
+- 显式设为 `statement` 时，每个新连接执行 `SET binlog_format = 'STATEMENT'`，只影响 receiver 自己的写入。
+- 允许改为关闭本会话 binlog。
 - 配置不合法或预检不通过时，receiver 启动失败，避免带着错误的 binlog 行为继续写库。
 
 ### 1.3 约束
@@ -43,7 +44,7 @@ receiver 把探测结果写入 `t_dbha_status`。配置项 `binlogMode` 决定�
 | server rc | `RECEIVER_SINK_MYSQL_BINLOG_MODE` | 渲染进 sink 模板 |
 | receiver YAML | `service.sink[].binlogMode` | 进程实际读取的字段 |
 
-`normalizeBinlogMode` 先去掉首尾空白再转成小写。空字符串当作 `statement`。只接受 `statement`、`off`、`server`。其他值返回 `ErrSinkConfig`。
+`normalizeBinlogMode` 先去掉首尾空白再转成小写。空字符串当作 `server`。只接受 `statement`、`off`、`server`。其他值返回 `ErrSinkConfig`。
 
 | 模式 | 会话变量 | 效果 |
 | --- | --- | --- |
@@ -51,10 +52,10 @@ receiver 把探测结果写入 `t_dbha_status`。配置项 `binlogMode` 决定�
 | `off` | `sql_log_bin=OFF` | 本会话写入不进 binlog |
 | `server` | 不设置 | 与改动前相同，沿用服务端配置 |
 
-渲染脚本只补缺省值，不判断枚举是否合法。server 模块里这个键缺失或去掉空白后为空时，写入 `statement`，并向 stderr 输出：
+渲染脚本只补缺省值，不判断枚举是否合法。server 模块里这个键缺失或去掉空白后为空时，写入 `server`，并向 stderr 输出：
 
 ```text
-RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement
+RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using server
 ```
 
 模板行是 `binlogMode: "{{RECEIVER_SINK_MYSQL_BINLOG_MODE}}"`。rc 解析会去掉外层双引号，因此 rc 里写 `off` 或 `"off"` 都会渲染成 `binlogMode: "off"`。
@@ -159,7 +160,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 
 | 参数 | 位置 | 取值 |
 | --- | --- | --- |
-| `RECEIVER_SINK_MYSQL_BINLOG_MODE` | server rc | `statement`、`off`、`server`。缺省为 `statement` |
+| `RECEIVER_SINK_MYSQL_BINLOG_MODE` | server rc | `statement`、`off`、`server`。缺省为 `server` |
 | `binlogMode` | `service.sink` | 同上。手工编写时 `off` 写成 `"off"` |
 | `RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES` | server rc | 缺省为 `["mysql"]`。设为 `[]` 时各库类型都写入 `data`。只接受 `mysql` |
 | `omitDataDbTypes` | `service.sink` | 缺省为 `mysql`，该类型的 `data` 写成 `NULL`。`[]` 表示全部写入。只接受 `mysql` |
@@ -173,7 +174,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 
 | 现象 | 含义 | 处理 |
 | --- | --- | --- |
-| stderr 出现 `RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement` | 旧 rc 没有这个键，渲染结果会改成 `statement` | 不能接受时先把键写成 `server`，再渲染 |
+| stderr 出现 `RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using server` | rc 没有这个键或值为空，渲染结果为 `server` | 需要 `statement` 或 `off` 时先写入对应值，再渲染 |
 | 日志 `create new outputer failed with configuration error` | `ErrSinkConfig`，进程不会继续启动 | 看同一条日志里的 `errmsg` |
 | `SET` 返回 1227 | 账号不能改该会话变量 | 授权，或改为 `server` |
 | `SET` 返回 1193 | 服务端没有这个系统变量 | 改为 `server`，或换到支持该变量的版本 |
@@ -212,7 +213,7 @@ Redis 的一部分故障只记在 `data` 里，不记在 `event` 里。配置只
 | [internal/receiver/config/config.go](../../internal/receiver/config/config.go) | `SinkConfig.BinlogMode` |
 | [pkg/storage/hamysql/options.go](../../pkg/storage/hamysql/options.go) | DSN 会话变量 |
 | [etc/templates/receiver.yaml](../../etc/templates/receiver.yaml) | 带引号的 `binlogMode` 占位符 |
-| [scripts/render_configs.py](../../scripts/render_configs.py) | 缺键时写入 `statement` |
+| [scripts/render_configs.py](../../scripts/render_configs.py) | 缺键时写入 `server` |
 
 覆盖这些行为的测试：
 
