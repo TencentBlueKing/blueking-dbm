@@ -19,10 +19,12 @@ from backend.bk_web.constants import LEN_NORMAL
 from backend.components.mysqldtsapi.types import TargetConfig
 from backend.db_meta.enums import ClusterType
 from backend.flow.utils.mysql.dts.constants import (
+    CollationCompatible,
     DtsLifecycleMode,
     FullLoadEngine,
     MigrateTopology,
     MigrateType,
+    clean_collation_compatible,
     get_default_deploy_path,
 )
 from backend.flow.utils.mysql.dts.context import DtsHostSpec, MysqlDtsDeploySubflowInput
@@ -154,6 +156,7 @@ class DtsTaskConfig:
     shard_mode: str = ""
     on_duplicate: str = "error"
     meta_schema: str = "dm_meta"
+    collation_compatible: str = CollationCompatible.STRICT.value
     ignore_checking_items: list[str] = field(default_factory=list)
     full_migrate: dict = field(default_factory=dict)
     incr_migrate: dict = field(default_factory=dict)
@@ -366,6 +369,7 @@ def _parse_dts_task_config(raw: dict | None) -> DtsTaskConfig:
         shard_mode=raw.get("shard_mode", ""),
         on_duplicate=raw.get("on_duplicate", "error"),
         meta_schema=raw.get("meta_schema", "dm_meta"),
+        collation_compatible=clean_collation_compatible(raw.get("collation_compatible")),
         ignore_checking_items=raw.get("ignore_checking_items", []),
         full_migrate=raw.get("full_migrate", {}),
         incr_migrate=raw.get("incr_migrate", {}),
@@ -686,26 +690,29 @@ def resolve_ticket_destroy_policy(details: dict[str, Any]) -> dict[str, bool]:
 def iter_migrate_row_details(details: dict[str, Any]) -> list[dict[str, Any]]:
     """将票据 details 展开为按行的分层契约（单行即其自身）。
 
-    多行时把整单生命周期注入各行 dts_resource 副本，供 normalize / infer 复用；不改 infos 原文。
+    多行时把整单生命周期注入各行 dts_resource 副本，顶层 task 作为行级 task 默认值（行内优先），供 normalize / infer 复用；不改 infos 原文。
     """
     rows = details.get("infos")
     if not rows:
         return [details]
     lifecycle = resolve_ticket_lifecycle(details)
+    top_task = details.get("task") if isinstance(details.get("task"), dict) else None
     expanded = []
     for idx, row in enumerate(rows):
         resource = dict(row.get("dts_resource") or {})
         resource.update(lifecycle)
-        expanded.append(
-            {
-                **row,
-                "dts_resource": resource,
-                "bk_biz_id": details.get("bk_biz_id", row.get("bk_biz_id", 0)),
-                "ticket_id": details.get("ticket_id", row.get("ticket_id")),
-                "migrate_type": details.get("migrate_type") or row.get("migrate_type"),
-                "row_index": idx,
-            }
-        )
+        row_data = {
+            **row,
+            "dts_resource": resource,
+            "bk_biz_id": details.get("bk_biz_id", row.get("bk_biz_id", 0)),
+            "ticket_id": details.get("ticket_id", row.get("ticket_id")),
+            "migrate_type": details.get("migrate_type") or row.get("migrate_type"),
+            "row_index": idx,
+        }
+        row_task = row.get("task") if isinstance(row.get("task"), dict) else None
+        if top_task:
+            row_data["task"] = {**top_task, **(row_task or {})}
+        expanded.append(row_data)
     return expanded
 
 
@@ -792,6 +799,7 @@ def normalize_migrate_ticket_details(
         "shard_mode": task.get("shard_mode", ""),
         "on_duplicate": task.get("on_duplicate", "error"),
         "meta_schema": task.get("meta_schema", "dm_meta"),
+        "collation_compatible": clean_collation_compatible(task.get("collation_compatible")),
         "ignore_checking_items": task.get("ignore_checking_items", []),
         "full_migrate": engine_options.get("full_migrate", {}),
         "incr_migrate": engine_options.get("incr_migrate", {}),

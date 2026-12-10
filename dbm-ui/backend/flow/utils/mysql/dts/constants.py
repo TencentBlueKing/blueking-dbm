@@ -36,7 +36,7 @@ MYSQL_DTS_CATCHUP_MAX_FAIL_STREAK = 20
 # Flow 内嵌全量导入完成轮询：间隔 / API 失败 streak（无连续成功次数要求）
 MYSQL_DTS_FULL_LOAD_POLL_INTERVAL = 15
 MYSQL_DTS_FULL_LOAD_MAX_FAIL_STREAK = 20
-# 建任务平台强制：排序集补齐；增量 checkpoint 间隔（秒）。单据 engine_options 不得覆盖。
+# 建任务默认排序集兼容策略与增量 checkpoint 间隔（秒）。单据 engine_options 不得覆盖。
 DTS_COLLATION_COMPATIBLE_STRICT = "strict"
 DTS_CHECKPOINT_FLUSH_INTERVAL_DEFAULT = 5
 # builtin Dump 全局锁超时（32004）合计尝试次数（含首次）
@@ -126,3 +126,20 @@ class MigrateTopology(StrStructuredEnum):
 class MigrateType(StrStructuredEnum):
     MYSQL_TO_MYSQL = EnumField("mysql_to_mysql", _lazy("mysql_to_mysql"))
     HA_TO_CLUSTER = EnumField("ha_to_cluster", _lazy("ha_to_cluster"))
+
+
+class CollationCompatible(StrStructuredEnum):
+    STRICT = EnumField("strict", _lazy("严格，强制指定字符集/排序集"))
+    LOOSE = EnumField("loose", _lazy("宽松，不额外指定字符集/排序集"))
+
+
+def clean_collation_compatible(value) -> str:
+    """校验并规范化 collation_compatible；空/缺省返回 strict。"""
+    if value is None:
+        return CollationCompatible.STRICT.value
+    text = str(value).strip()
+    if not text:
+        return CollationCompatible.STRICT.value
+    if text not in CollationCompatible.get_values():
+        raise ValueError(_("collation_compatible 只能是 strict 或 loose"))
+    return text

@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.translation import gettext as _
 
-from backend.flow.utils.mysql.dts.constants import MigrateTopology
+from backend.flow.utils.mysql.dts.constants import CollationCompatible, MigrateTopology, clean_collation_compatible
 from backend.flow.utils.mysql.dts.migrate_plan import _parse_sync_scope
 
 _TOPOLOGY_BLOCK = {
@@ -112,7 +112,14 @@ def _address(value: str, field_name: str) -> str:
     return f"{ip}:{port}"
 
 
-def _pair(infos_index: int, topology: str, source: dict | None, target: dict | None) -> dict:
+def _pair(
+    infos_index: int,
+    topology: str,
+    source: dict | None,
+    target: dict | None,
+    *,
+    collation_compatible: str = CollationCompatible.STRICT.value,
+) -> dict:
     source_id = _cluster_id(source, "source")
     target_id = _cluster_id(target, "target")
     if source_id == target_id:
@@ -136,11 +143,14 @@ def _pair(infos_index: int, topology: str, source: dict | None, target: dict | N
         "scope_label": scope_label(raw_scope),
         "source_tables": adapted["source_tables"],
         "precheck_scope": adapted,
+        "collation_compatible": collation_compatible,
     }
 
 
 def _migrates(details: dict):
     """与迁移单同一套入口：有 infos 就只用行内 migrate，否则用顶层 migrate。"""
+    top_task = details.get("task") if isinstance(details.get("task"), dict) else {}
+    top_collation = clean_collation_compatible(top_task.get("collation_compatible"))
     infos = details.get("infos") or []
     if infos:
         if details.get("dts_resource") or details.get("migrate"):
@@ -152,11 +162,17 @@ def _migrates(details: dict):
             topology = migrate.get("topology")
             if topology != MigrateTopology.ONE_TO_ONE.value:
                 raise ValueError(_("infos[{}] 仅支持 one_to_one 拓扑，实际为 {}").format(index, topology))
-            yield index, migrate
+            row_task = row.get("task") if isinstance(row.get("task"), dict) else {}
+            collation = (
+                clean_collation_compatible(row_task.get("collation_compatible"))
+                if "collation_compatible" in row_task
+                else top_collation
+            )
+            yield index, migrate, collation
         return
     migrate = details.get("migrate")
     if isinstance(migrate, dict):
-        yield 0, migrate
+        yield 0, migrate, top_collation
         return
     raise ValueError(_("必须提供migrate，或多行 infos"))
 
@@ -168,7 +184,7 @@ def expand_precheck_pairs(details: dict) -> list[dict]:
     one_to_one 一行；many_to_one 每个源一行；one_to_many 每个目标一行。
     """
     pairs = []
-    for index, migrate in _migrates(details or {}):
+    for index, migrate, collation_compatible in _migrates(details or {}):
         topology = migrate.get("topology")
         block_name = _TOPOLOGY_BLOCK.get(topology)
         if block_name is None:
@@ -180,15 +196,23 @@ def expand_precheck_pairs(details: dict) -> list[dict]:
             sources = block.get("sources") or []
             if not sources:
                 raise ValueError(_("many_to_one 缺少 sources"))
-            pairs.extend(_pair(index, topology, source, block.get("target")) for source in sources)
+            pairs.extend(
+                _pair(index, topology, source, block.get("target"), collation_compatible=collation_compatible)
+                for source in sources
+            )
             continue
         if topology == MigrateTopology.ONE_TO_MANY.value:
             targets = block.get("targets") or []
             if not targets:
                 raise ValueError(_("one_to_many 缺少 targets"))
-            pairs.extend(_pair(index, topology, block.get("source"), target) for target in targets)
+            pairs.extend(
+                _pair(index, topology, block.get("source"), target, collation_compatible=collation_compatible)
+                for target in targets
+            )
             continue
-        pairs.append(_pair(index, topology, block.get("source"), block.get("target")))
+        pairs.append(
+            _pair(index, topology, block.get("source"), block.get("target"), collation_compatible=collation_compatible)
+        )
     if not pairs:
         raise ValueError(_("必须提供migrate，或多行 infos"))
     return pairs

@@ -24,6 +24,7 @@ class MysqlDtsPrecheckDetailSerializer(serializers.Serializer):
     """与迁移单同一套入口。有 infos 时每行一个 one_to_one，且不能再带顶层 migrate；否则用顶层 migrate。"""
 
     migrate = serializers.DictField(required=False, help_text=_("迁移拓扑，与迁移单据 migrate 相同"))
+    task = serializers.DictField(required=False, help_text=_("任务运行参数（含 collation_compatible）"))
     infos = serializers.ListField(
         child=serializers.DictField(),
         required=False,

@@ -39,10 +39,17 @@ def _plan() -> DtsMigratePlan:
     )
 
 
-def _spec(*, task_mode="all", incr_migrate=None, full_load_engine=FullLoadEngine.BUILTIN.value) -> DtsTaskSpec:
+def _spec(
+    *,
+    task_mode="all",
+    incr_migrate=None,
+    full_load_engine=FullLoadEngine.BUILTIN.value,
+    collation_compatible=DTS_COLLATION_COMPATIBLE_STRICT,
+) -> DtsTaskSpec:
     cfg = DtsTaskConfig(
         task_mode=task_mode,
         full_load_engine=full_load_engine,
+        collation_compatible=collation_compatible,
         incr_migrate={} if incr_migrate is None else incr_migrate,
     )
     spec = DtsTaskSpec(
@@ -118,3 +125,23 @@ class BuildDtsTaskRequestNewVersionDefaultsTest(SimpleTestCase):
         )
         self.assertEqual(req.task.collation_compatible, DTS_COLLATION_COMPATIBLE_STRICT)
         self.assertIsNone(req.task.source_config.incr_migrate_conf)
+
+    def test_loose_collation_compatible_passed_to_task(self):
+        req = build_dts_task_request(
+            _plan(),
+            _spec(collation_compatible="loose"),
+            user="u",
+            password="p",
+            cluster_name=CLUSTER_NAME,
+        )
+        self.assertEqual(req.task.collation_compatible, "loose")
+
+    def test_invalid_collation_compatible_rejected(self):
+        with self.assertRaises(ValueError):
+            build_dts_task_request(
+                _plan(),
+                _spec(collation_compatible="invalid"),
+                user="u",
+                password="p",
+                cluster_name=CLUSTER_NAME,
+            )

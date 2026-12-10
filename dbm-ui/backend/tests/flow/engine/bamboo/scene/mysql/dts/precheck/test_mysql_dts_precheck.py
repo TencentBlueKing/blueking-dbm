@@ -73,3 +73,54 @@ class MysqlDtsPrecheckFlowTest(SimpleTestCase):
 
         with self.assertRaisesRegex(PrecheckCollectError, "不支持 DTS 预检查"):
             MysqlDtsPrecheckFlow(root_id="root-1", data=_data()).resolve_pairs()
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.precheck.mysql_dts_precheck.Builder")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.precheck.mysql_dts_precheck.mysql_dts_precheck_subflow")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.precheck.mysql_dts_precheck.Cluster.objects.filter")
+    def test_loose_skips_charset_collation_per_row(self, mock_filter, mock_subflow, _mock_builder):
+        mock_filter.return_value = [
+            SimpleNamespace(id=100, immute_domain="s1.db", cluster_type=ClusterType.TenDBHA.value),
+            SimpleNamespace(id=200, immute_domain="t1.db", cluster_type=ClusterType.TenDBHA.value),
+            SimpleNamespace(id=101, immute_domain="s2.db", cluster_type=ClusterType.TenDBHA.value),
+            SimpleNamespace(id=201, immute_domain="t2.db", cluster_type=ClusterType.TenDBHA.value),
+        ]
+        data = {
+            "bk_biz_id": 1,
+            "task": {"collation_compatible": "loose"},
+            "infos": [
+                {
+                    "migrate": {
+                        "topology": "one_to_one",
+                        "one_to_one": {
+                            "source": {
+                                "cluster_id": 100,
+                                "sync_scope": {"db_patterns": ["db_a"], "table_patterns": ["*"]},
+                            },
+                            "target": {"cluster_id": 200},
+                        },
+                    }
+                },
+                {
+                    "migrate": {
+                        "topology": "one_to_one",
+                        "one_to_one": {
+                            "source": {
+                                "cluster_id": 101,
+                                "sync_scope": {"db_patterns": ["db_b"], "table_patterns": ["*"]},
+                            },
+                            "target": {"cluster_id": 201},
+                        },
+                    },
+                    "task": {"collation_compatible": "strict"},
+                },
+            ],
+        }
+
+        MysqlDtsPrecheckFlow(root_id="root-1", data=data).run_flow()
+
+        self.assertEqual(mock_subflow.call_count, 2)
+        row0_codes = mock_subflow.call_args_list[0].kwargs["enabled_codes"]
+        row1_codes = mock_subflow.call_args_list[1].kwargs["enabled_codes"]
+        self.assertIsNotNone(row0_codes)
+        self.assertNotIn("charset_collation", row0_codes)
+        self.assertIsNone(row1_codes)
