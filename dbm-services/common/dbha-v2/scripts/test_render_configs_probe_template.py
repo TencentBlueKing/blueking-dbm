@@ -51,11 +51,18 @@ _PROBE_SCRIPT_DEFAULTS = {
     "PROBE_ADMIN_LOCAL_IP",
     "PROBE_ADMIN_SYNC_INTERVAL",
     "PROBE_HEALTH_DISK_WRITE_DIRS",
+    "PROBE_COLLECT_TASK_GOROUTINES",
+    "PROBE_COLLECT_HOST_METRIC_INTERVAL",
+    "PROBE_MYSQL_HEARTBEAT_INTERVAL",
     "PROBE_MYSQL_REPL_DELAY_INTERVAL",
+    "PROBE_MYSQL_TIMEOUT",
     "PROBE_MYSQL_EP_CLUSTER_ID",
     "PROBE_MYSQL_EP_USER",
     "PROBE_MYSQL_EP_PASSWORD",
+    "PROBE_REDIS_EP_INSTANCE_ROLE",
     "PROBE_REDIS_EP_CLUSTER_ID",
+    "PROBE_REDIS_EP_USER",
+    "PROBE_REDIS_EP_PASSWORD",
     "PROBE_MYSQL_PROXY_ADMIN_USER",
     "PROBE_MYSQL_PROXY_ADMIN_PASSWORD",
     "PROBE_MYSQL_PROXY_ADMIN_INTERVAL",
@@ -238,11 +245,18 @@ class TestProbeTemplateRender(unittest.TestCase):
 
     def test_omitted_harvest_fields_use_script_defaults(self) -> None:
         drop = {
+            "PROBE_COLLECT_TASK_GOROUTINES",
+            "PROBE_COLLECT_HOST_METRIC_INTERVAL",
+            "PROBE_MYSQL_HEARTBEAT_INTERVAL",
             "PROBE_MYSQL_REPL_DELAY_INTERVAL",
+            "PROBE_MYSQL_TIMEOUT",
             "PROBE_MYSQL_EP_CLUSTER_ID",
             "PROBE_MYSQL_EP_USER",
             "PROBE_MYSQL_EP_PASSWORD",
+            "PROBE_REDIS_EP_INSTANCE_ROLE",
             "PROBE_REDIS_EP_CLUSTER_ID",
+            "PROBE_REDIS_EP_USER",
+            "PROBE_REDIS_EP_PASSWORD",
             "PROBE_MYSQL_PROXY_ADMIN_USER",
             "PROBE_MYSQL_PROXY_ADMIN_PASSWORD",
             "PROBE_MYSQL_PROXY_ADMIN_INTERVAL",
@@ -266,8 +280,13 @@ class TestProbeTemplateRender(unittest.TestCase):
             rc = self._write_modified_rc(tmp_path / "probe.rc", drop_keys=drop)
             rendered, _ = self._render(rc, tmp_path / "out")
 
+        self.assertEqual(rendered["collect"]["collectTaskGoroutines"], 8)
+        self.assertEqual(rendered["collect"]["hostMetricInterval"], "10s")
+
         mysql = rendered["harvester"]["mysql"]
+        self.assertEqual(mysql["heartbeatInterval"], "3s")
         self.assertEqual(mysql["replDelayInterval"], "20s")
+        self.assertEqual(mysql["timeout"], "10s")
         mysql_ep = mysql["endpoints"][0]
         self.assertEqual(mysql_ep["clusterID"], 0)
         self.assertEqual(mysql_ep["user"], "")
@@ -290,23 +309,101 @@ class TestProbeTemplateRender(unittest.TestCase):
         self.assertEqual(proxy_ep["password"], "")
 
         redis_ep = rendered["harvester"]["redis"]["endpoints"][0]
+        self.assertEqual(redis_ep["instanceRole"], "")
         self.assertEqual(redis_ep["clusterID"], 0)
+        self.assertEqual(redis_ep["user"], "")
+        self.assertEqual(redis_ep["password"], "")
+
+    def test_legacy_pre_merge_probe_rc_renders_defaults(self) -> None:
+        legacy_rc = "\n".join(
+            [
+                "COMMON_VERSION=v2.0.0",
+                "COMMON_LOG_LEVEL=debug",
+                "COMMON_LOG_FILE_COUNT=10",
+                "COMMON_LOG_FILE_SIZE=100",
+                "PROBE_NAME=probe",
+                'PROBE_SERVICE_ID=""',
+                "PROBE_PID_FILE=./pids/probe.pid",
+                "PROBE_REPORTER_NAME=gse",
+                'PROBE_REPORTER_ENDPOINT=""',
+                "PROBE_REPORTER_DATA_ID=0",
+                "PROBE_REPORTER_CONN_TIMEOUT=5s",
+                "PROBE_REPORTER_BKCLOUD_ID=0",
+                "PROBE_REPORTER_LOCAL_SOCKET_PORT=0",
+                "PROBE_CLIENT_PING_TIME=5s",
+                "PROBE_CLIENT_PING_TIMEOUT=10s",
+                "PROBE_CLIENT_MAX_RECEIVE_MESSAGE_SIZE=10485760",
+                "PROBE_CLIENT_MAX_SEND_MESSAGE_SIZE=10485760",
+                "PROBE_CLIENT_RECEIVER_RECONNECT_INTERVAL=5s",
+                "PROBE_CLIENT_RECEIVER_MAX_RECONNECT_ATTEMPTS=10",
+                'PROBE_ADMIN_ENDPOINTS=""',
+                "PROBE_ADMIN_BK_CLOUD_ID=0",
+                'PROBE_ADMIN_LOCAL_IP=""',
+                "PROBE_ADMIN_SYNC_INTERVAL=0s",
+                "PROBE_MYSQL_USER=root",
+                "PROBE_MYSQL_PASSWORD=root",
+                "PROBE_MYSQL_INTERVAL=20s",
+                "PROBE_MYSQL_EP_PROTO=tcp",
+                'PROBE_MYSQL_EP_CLUSTER_TYPE=""',
+                'PROBE_MYSQL_EP_MACHINE_TYPE=""',
+                'PROBE_MYSQL_EP_INSTANCE_ROLE=""',
+                'PROBE_MYSQL_EP_ACCESS_LAYER=""',
+                "PROBE_MYSQL_EP_IP=127.0.0.1",
+                "PROBE_MYSQL_EP_PORTS=[1000-2000,20003]",
+                "PROBE_MYSQL_EP_ADMIN_PORTS=[]",
+                "PROBE_REDIS_SHARD_ENABLED=1",
+                'PROBE_REDIS_PASSWORD="legacy-unused-block-pwd"',
+                "PROBE_REDIS_INTERVAL=20s",
+                "PROBE_REDIS_TIMEOUT=5s",
+                "PROBE_REDIS_EP_PROTO=tcp",
+                'PROBE_REDIS_EP_CLUSTER_TYPE=""',
+                'PROBE_REDIS_EP_MACHINE_TYPE=""',
+                'PROBE_REDIS_EP_ACCESS_LAYER=""',
+                "PROBE_REDIS_EP_IP=127.0.0.1",
+                "PROBE_REDIS_EP_PORTS=[3306,10000-12000]",
+                "PROBE_REDIS_EP_ADMIN_PORTS=[]",
+                "PROBE_HEALTH_DISK_WRITE_DIRS=[]",
+                "PROBE_LOG_PATH=./logs/probe.log",
+                "",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            rc = tmp_path / "probe.rc"
+            rc.write_text(legacy_rc, encoding="utf-8")
+            rendered, _ = self._render(rc, tmp_path / "out")
+
+        self.assertEqual(rendered["collect"]["collectTaskGoroutines"], 8)
+        self.assertEqual(rendered["collect"]["hostMetricInterval"], "10s")
+        self.assertNotIn("receiverReconnectInterval", rendered["client"])
+        self.assertNotIn("receiverMaxReconnectAttempts", rendered["client"])
+
+        mysql = rendered["harvester"]["mysql"]
+        self.assertEqual(mysql["heartbeatInterval"], "3s")
+        self.assertEqual(mysql["replDelayInterval"], "20s")
+        self.assertEqual(mysql["timeout"], "10s")
+
+        proxy = rendered["harvester"]["mysqlProxyAdmin"]
+        self.assertEqual(proxy["endpoints"][0]["ports"], [])
+        self.assertEqual(proxy["endpoints"][0]["adminPorts"], [])
+
+        redis = rendered["harvester"]["redis"]
+        self.assertNotIn("password", redis)
+        redis_ep = redis["endpoints"][0]
+        self.assertEqual(redis_ep["instanceRole"], "")
+        self.assertEqual(redis_ep["clusterID"], 0)
+        self.assertEqual(redis_ep["user"], "")
+        self.assertEqual(redis_ep["password"], "")
+        self.assertNotIn("adminPorts", redis_ep)
 
     def test_missing_required_placeholders_fail_without_default_injection(self) -> None:
         keys = (
-            "PROBE_COLLECT_TASK_GOROUTINES",
-            "PROBE_COLLECT_HOST_METRIC_INTERVAL",
             "PROBE_MYSQL_INTERVAL",
-            "PROBE_MYSQL_HEARTBEAT_INTERVAL",
-            "PROBE_MYSQL_TIMEOUT",
             "PROBE_MYSQL_EP_PORTS",
             "PROBE_MYSQL_EP_ADMIN_PORTS",
             "PROBE_REDIS_INTERVAL",
             "PROBE_REDIS_TIMEOUT",
             "PROBE_REDIS_EP_PORTS",
-            "PROBE_REDIS_EP_INSTANCE_ROLE",
-            "PROBE_REDIS_EP_USER",
-            "PROBE_REDIS_EP_PASSWORD",
         )
         for key in keys:
             with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
