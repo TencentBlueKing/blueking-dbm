@@ -14,6 +14,8 @@ from typing import Dict, Optional
 
 from django.utils.translation import gettext as _
 
+from backend.configuration.constants import DBType
+from backend.db_services.ipchooser.constants import BkOsTypeCode
 from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.plugins.components.collections.common.exec_clear_machine import ClearMachineScriptComponent
 from backend.flow.plugins.components.collections.redis.redis_db_meta import RedisDBMetaComponent
@@ -36,7 +38,16 @@ class ClearRedisMachineFlow(object):
         """
         self.root_id = root_id
         self.data = data
-        self.data["clear_hosts"] = self.data.pop("hosts")
+        # 已下架主机处理(RECYCLE_OLD_HOST)的单据参数构建器会把 recycle_hosts 转成 hosts
+        self.data["clear_hosts"] = self.data.pop("hosts", None) or self.data.get("clear_hosts") or []
+
+        # 元数据清理(clear_info_for_machine)依赖 bk_cloud_id，清机脚本依赖 db_type/os_type，
+        # 下面统一兜底，保证「已下架主机处理」单据可以直接发起来
+        self.data["db_type"] = self.data.get("db_type") or DBType.Redis.value
+        self.data["os_type"] = str(self.data.get("os_type") or BkOsTypeCode.LINUX.value)
+        self.data["bk_cloud_id"] = self.data.get("bk_cloud_id", 0)
+        for host in self.data["clear_hosts"]:
+            host.setdefault("bk_cloud_id", self.data["bk_cloud_id"])
 
     def run_flow(self):
         """
@@ -60,10 +71,11 @@ class ClearRedisMachineFlow(object):
             kwargs=asdict(kwargs),
         )
 
-        main_pipeline.add_act(
-            act_name=_("清理机器"),
-            act_component_code=ClearMachineScriptComponent.code,
-            kwargs={"exec_ips": self.data["clear_hosts"]},
-        )
+        if self.data["clear_hosts"]:
+            main_pipeline.add_act(
+                act_name=_("清理机器"),
+                act_component_code=ClearMachineScriptComponent.code,
+                kwargs={"exec_ips": self.data["clear_hosts"]},
+            )
 
         main_pipeline.run_pipeline()

@@ -9,15 +9,22 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging.config
+from dataclasses import asdict
 from typing import Dict, Optional
+
+from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Machine, ProxyInstance, StorageInstance
+from backend.db_services.ipchooser.constants import BkOsTypeCode
 from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import DirtyProxyMachineClear, DirtyRedisMachineClear
+from backend.flow.plugins.components.collections.common.exec_clear_machine import ClearMachineScriptComponent
+from backend.flow.plugins.components.collections.redis.redis_db_meta import RedisDBMetaComponent
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
+from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
 
 logger = logging.getLogger("flow")
 
@@ -90,6 +97,11 @@ class DirtyMachineClearFlow(object):
         # 加个前置检查，以免误删。
         self.precheck_4_clean()
 
+        # 物理清理机器需要 db_type/os_type 来选择清机脚本与执行账号
+        self.data["db_type"] = self.data.get("db_type") or DBType.Redis.value
+        # os_type 用于选 JOB 脚本语言, 统一转成字符串枚举值
+        self.data["os_type"] = str(self.data.get("os_type") or BkOsTypeCode.LINUX.value)
+
         redis_pipeline = Builder(root_id=self.root_id, data=self.data)
         trans_files = GetFileList(db_type=DBType.Redis)
         act_kwargs = ActKwargs()
@@ -124,7 +136,53 @@ class DirtyMachineClearFlow(object):
                 sub_pipelines.append(sub_builder)
         if sub_pipelines:
             redis_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
+
+        # 脏机清理: 实例下架/元数据清理完成后, 物理清理机器上的 redis 残留
+        # (进程、/usr/local 二进制目录、/home/mysql 软链、/data 下目录、/etc/profile 环境变量)
+        # 只清元数据的场景不动物理机
+        if not self.data.get("only_clear_dbmeta", False):
+            clear_ips = self.get_clean_targets()
+            if clear_ips:
+                redis_pipeline.add_act(
+                    act_name=_("清理机器"),
+                    act_component_code=ClearMachineScriptComponent.code,
+                    kwargs={"exec_ips": clear_ips},
+                )
+
+        # 清理主机池(DirtyMachine)中对应主机的记录
+        meta_kwargs = ActKwargs(
+            set_trans_data_dataclass=CommonContext.__name__,
+            is_update_trans_data=False,
+            cluster={
+                "meta_func_name": RedisDBMeta.clear_dirty_machines.__name__,
+                "clear_hosts": self.data["clear_hosts"],
+                "bk_cloud_id": self.data["bk_cloud_id"],
+            },
+        )
+        redis_pipeline.add_act(
+            act_name=_("清理主机池数据"),
+            act_component_code=RedisDBMetaComponent.code,
+            kwargs=asdict(meta_kwargs),
+        )
         redis_pipeline.run_pipeline()
+
+    def get_clean_targets(self):
+        """
+        只对元数据中确实存在的主机执行物理清理, 避免对不存在/越权主机下发清机脚本
+        """
+        clear_hosts = self.data["clear_hosts"]
+        existing_ips = set(
+            Machine.objects.filter(
+                ip__in=[host["ip"] for host in clear_hosts],
+                bk_cloud_id=self.data["bk_cloud_id"],
+                bk_biz_id=self.data["bk_biz_id"],
+            ).values_list("ip", flat=True)
+        )
+        return [
+            {"ip": host["ip"], "bk_cloud_id": host.get("bk_cloud_id", self.data["bk_cloud_id"])}
+            for host in clear_hosts
+            if host["ip"] in existing_ips
+        ]
 
     def precheck_4_clean(self):
         """
