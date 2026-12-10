@@ -23,6 +23,7 @@ from backend.db_meta.api.db_module.version import (
     describe_module_version,
     enabled_package_os,
     get_layer_package,
+    get_layer_package_or_latest,
     get_module_layer_version,
     get_module_versions,
     storage_version_series,
@@ -353,6 +354,41 @@ class TestDeployPackage:
         with pytest.raises(DBModuleVersionNotSetException):
             get_layer_package(legacy_id, AccessLayer.STORAGE)
 
+    def test_get_layer_package_or_latest(self):
+        backend = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.15", ["tlinux-3.2"])
+        proxy = _make_version(MediumEnum.MySQLProxy.value, "Proxy-2.x", "2.1.0.0.0.15", ["tlinux-3.2"])
+        db_module_id = self._create_ha_module("deploy-pkg-or-latest", backend, proxy)
+        legacy_id = self._create_legacy_module("deploy-pkg-or-latest-legacy")
+        mysql_latest = {"version": "MySQL-5.7", "pkg_type": MediumEnum.MySQL, "db_type": DBType.MySQL}
+        proxy_latest = {"version": MediumEnum.Latest, "pkg_type": MediumEnum.MySQLProxy, "db_type": DBType.MySQL}
+
+        latest_pkg = SimpleNamespace(name="latest.tar.gz")
+        with mock.patch.object(Package, "get_latest_package", return_value=latest_pkg) as get_latest:
+            bound_pkg = get_layer_package_or_latest(db_module_id, AccessLayer.STORAGE, **mysql_latest)
+            get_latest.assert_not_called()
+
+            assert get_layer_package_or_latest(legacy_id, AccessLayer.STORAGE, **mysql_latest) is latest_pkg
+            get_latest.assert_called_with(**mysql_latest)
+
+            # 没给兜底参数时不兜底
+            get_latest.reset_mock()
+            with pytest.raises(DBModuleVersionNotSetException):
+                get_layer_package_or_latest(legacy_id, AccessLayer.STORAGE)
+            with pytest.raises(DBModuleVersionNotSetException):
+                get_layer_package_or_latest(legacy_id, AccessLayer.STORAGE, version="MySQL-5.7")
+            with pytest.raises(DBModuleVersionNotSetException):
+                get_layer_package_or_latest(
+                    legacy_id, AccessLayer.STORAGE, version="MySQL-5.7", pkg_type=MediumEnum.MySQL
+                )
+            get_latest.assert_not_called()
+
+            # 绑定了版本但介质包被禁用时不兜底
+            Package.objects.filter(db_version=proxy).update(enable=False)
+            with pytest.raises(DBModuleVersionException):
+                get_layer_package_or_latest(db_module_id, AccessLayer.PROXY, **proxy_latest)
+
+        assert bound_pkg == Package.objects.get(db_version=backend)
+
     def test_check_deploy_package(self):
         backend = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.12", ["tlinux-3.2"])
         proxy = _make_version(MediumEnum.MySQLProxy.value, "Proxy-2.x", "2.1.0.0.0.12", ["tlinux-3.2"])
@@ -395,14 +431,18 @@ class TestDeployPackage:
             Package, "get_latest_package_v2_release", return_value=latest_pkg
         ), mock.patch.object(env, "MYSQL_BACKUP_PKG_MAP_ENABLE", False):
             file_list = GetFileListV2()
-            mysql_files = file_list.mysql_install_package_with_module(ha_module_id)
+            mysql_files = file_list.mysql_install_package_with_module(ha_module_id, "MySQL-5.7")
             proxy_files = file_list.mysql_proxy_install_package_with_module(ha_module_id)
-            spider_files = file_list.spider_master_install_package_with_module(cluster_module["db_module_id"])
+            spider_files = file_list.spider_master_install_package_with_module(
+                cluster_module["db_module_id"], "Spider-1"
+            )
 
             legacy_id = self._create_legacy_module("deploy-files-legacy")
-            with pytest.raises(DBModuleVersionNotSetException):
-                file_list.mysql_proxy_install_package_with_module(legacy_id)
+            legacy_mysql_files = file_list.mysql_install_package_with_module(legacy_id, "MySQL-5.7")
+            legacy_proxy_files = file_list.mysql_proxy_install_package_with_module(legacy_id)
 
         assert mysql_files[0].endswith(Package.objects.get(db_version=backend).path)
         assert proxy_files[1].endswith(Package.objects.get(db_version=proxy).path)
         assert spider_files[1].endswith(Package.objects.get(db_version=spider).path)
+        assert legacy_mysql_files[0].endswith(latest_pkg.path)
+        assert legacy_proxy_files[1].endswith(latest_pkg.path)
