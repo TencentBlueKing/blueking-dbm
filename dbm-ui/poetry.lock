@@ -16,13 +16,13 @@ pydantic = ">=2.11.2"
 
 [[package]]
 name = "aidev-agent"
-version = "3.2.0rc254"
+version = "3.2.0rc283"
 description = "bkaidev agent builder"
 optional = false
 python-versions = "<3.12,>=3.11"
 files = [
-    {file = "aidev_agent-3.2.0rc254-py3-none-any.whl", hash = "sha256:2569c604e4d824c694f14c3261496f0d30271070d6157473d26114e5154409f1"},
-    {file = "aidev_agent-3.2.0rc254.tar.gz", hash = "sha256:3842489c5820c0e70e89c2173f1a481320f642deb422e16b571071eba0792869"},
+    {file = "aidev_agent-3.2.0rc283-py3-none-any.whl", hash = "sha256:008015c1991daadbd14e60928fad9f562aacfd9458b82271b38adb1e54ac9ed7"},
+    {file = "aidev_agent-3.2.0rc283.tar.gz", hash = "sha256:39f37e18c90f0418a5827cc201992c149b103bbfb36539bace105b542f2eb574"},
 ]
 
 [package.dependencies]
@@ -60,35 +60,25 @@ wrapt = ">1,<2"
 a2a = ["a2a-sdk (>=1.1.0)", "agent-client-protocol (>=0.10.1)"]
 opentelemetry = ["opentelemetry-api (==1.33.1)", "opentelemetry-exporter-otlp (==1.33.1)", "opentelemetry-exporter-otlp-proto-common (==1.33.1)", "opentelemetry-exporter-otlp-proto-grpc (==1.33.1)", "opentelemetry-exporter-otlp-proto-http (==1.33.1)", "opentelemetry-instrumentation (==0.54b1)", "opentelemetry-instrumentation-httpx (==0.54b1)", "opentelemetry-instrumentation-langchain (==0.38.10)", "opentelemetry-instrumentation-threading (==0.54b1)", "opentelemetry-sdk (==1.33.1)", "opentelemetry-semantic-conventions (==0.54b1)", "opentelemetry-semantic-conventions-ai (==0.4.3)"]
 
-[package.source]
-type = "legacy"
-url = "https://mirrors.tencent.com/repository/pypi/tencent_pypi/simple"
-reference = "tencent"
-
 [[package]]
 name = "aidev-bkplugin"
-version = "3.2.0rc254"
+version = "3.2.0rc283"
 description = "AiDev Agent Bkplugin builtin functions"
 optional = false
 python-versions = "<3.12,>=3.11"
 files = [
-    {file = "aidev_bkplugin-3.2.0rc254-py3-none-any.whl", hash = "sha256:8c42bc58b46264ec3df137c31339de3c34846c6ae23837cac367f75b376f7ae9"},
-    {file = "aidev_bkplugin-3.2.0rc254.tar.gz", hash = "sha256:7243ef772efc1dcd3217b05ea71bbcda3881183718709d02bab211ad566a5580"},
+    {file = "aidev_bkplugin-3.2.0rc283-py3-none-any.whl", hash = "sha256:b9e0367215c00317b519a0dfdca51a8661d1b8dbf93192455d79c0e7aa20099b"},
+    {file = "aidev_bkplugin-3.2.0rc283.tar.gz", hash = "sha256:60fa9105a0e80c2b7951ed9550c096a78033dc614eb3adc48e9aeee06d991d16"},
 ]
 
 [package.dependencies]
-aidev-agent = ">=3.2.0rc254"
+aidev-agent = ">=3.2.0rc283"
 blueapps = ">=4.16rc8,<4.17.0"
 celery = "5.4.0"
 django = ">=4.2.28,<5.0"
 
 [package.extras]
 opentelemetry = ["aidev-agent[opentelemetry] (>=2.2.2rc17)"]
-
-[package.source]
-type = "legacy"
-url = "https://mirrors.tencent.com/repository/pypi/tencent_pypi/simple"
-reference = "tencent"
 
 [[package]]
 name = "aiohappyeyeballs"
@@ -7594,4 +7584,4 @@ cffi = ["cffi (>=1.17,<2.0)", "cffi (>=2.0.0b)"]
 [metadata]
 lock-version = "2.0"
 python-versions = ">=3.11.10,<3.12"
-content-hash = "067edc067b22020f7567c4bf12a55e87795b64e3e03947ada40f12b5a5425788"
+content-hash = "a6122f99fa2ae090a83bf9c0861ff0e4b8301eac765db4b856a897532ab5de8a"
