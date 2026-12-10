@@ -126,16 +126,20 @@ class _BKMonitorV3Api(BaseApi):
             url="app/legacy/delete_user_groups/",
             description=_("删除用户组"),
         )
+        # 不带 id 时监控会新建。DataAPI 只在超时重试，服务端已写入但响应丢失时，
+        # 再提交一次就会多出同名告警组或轮值规则。max_retry_times=1 表示只发一次。
         self.save_user_group = self.generate_data_api(
             method="POST",
             url="app/user_group/save/",
             description=_("保存用户组"),
             default_timeout=120,
+            max_retry_times=1,
         )
         self.save_duty_rule = self.generate_data_api(
             method="POST",
             url="app/duty_rule/save/",
             description=_("保存轮值规则"),
+            max_retry_times=1,
         )
         self.search_duty_rules = self.generate_data_api(
             method="POST",
@@ -151,6 +155,7 @@ class _BKMonitorV3Api(BaseApi):
             method="POST",
             url="app/assign/rule_group/save/",
             description=_("保存分派组"),
+            max_retry_times=1,
         )
         self.search_rule_groups = self.generate_data_api(
             method="POST",

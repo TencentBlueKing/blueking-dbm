@@ -60,9 +60,11 @@ def update_local_notice_group():
     """同步告警组"""
     dba_ids = DBAdministrator.objects.values_list("id", flat=True)
     count = len(dba_ids)
-    # 同步 DBA 内置告警组
+    # 同步 DBA 内置告警组。
+    # Redis visibility_timeout 未配置，按默认 3600s。countdown 在开始执行前一直占着 unacked，
+    # 最大倒计时是窗口减 1 秒；50 分钟时最大 2999s，距离重投留约 10 分钟。
     for index, dba_id in enumerate(dba_ids):
-        countdown = calculate_countdown(count=count, index=index, duration=8 * TimeUnit.HOUR)
+        countdown = calculate_countdown(count=count, index=index, duration=50 * TimeUnit.MINUTE)
         logger.info("dba_id({}) update notice group will be run after {} seconds.".format(dba_id, countdown))
         with start_new_span(update_dba_notice_group):
             update_dba_notice_group.apply_async(kwargs={"dba_id": dba_id}, countdown=countdown)
