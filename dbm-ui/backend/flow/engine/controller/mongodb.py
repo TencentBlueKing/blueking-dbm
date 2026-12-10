@@ -14,6 +14,7 @@ from backend.flow.engine.bamboo.scene.mongodb.mongodb_autofix_manual import Mong
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_autofix_pre import MongoAutofixPreFlow
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_backup import MongoBackupFlow
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_change_biz import MongoDBChangeBizFlow
+from backend.flow.engine.bamboo.scene.mongodb.mongodb_clb import MongoDBClbFlow
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_cluster_add_shard import MongoDBClusterAddShardFlow
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_cluster_reduce_shard import MongoDBClusterReduceShardFlow
 from backend.flow.engine.bamboo.scene.mongodb.mongodb_cluster_scale_mongos import ScaleMongoSFlow
@@ -331,3 +332,19 @@ class MongoDBController(BaseController):
 
         flow = MongoDBChangeBizFlow(root_id=self.root_id, data=self.ticket_data)
         flow.run_flow()
+
+    def clb_create(self):
+        """
+        MongoDB 创建 CLB
+        """
+
+        flow = MongoDBClbFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.clb_create_flow()
+
+    def clb_delete(self):
+        """
+        MongoDB 删除 CLB
+        """
+
+        flow = MongoDBClbFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.clb_delete_flow()

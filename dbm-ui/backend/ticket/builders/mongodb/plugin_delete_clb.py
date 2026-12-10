@@ -10,7 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 from django.utils.translation import gettext_lazy as _
 
-from backend.flow.engine.controller.name_service import NameServiceController
+from backend.flow.engine.controller.mongodb import MongoDBController
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
 from backend.ticket.builders.mongodb.base import BaseMongoDBPluginDetailSerializer, BaseMongoDBTicketFlowBuilder
@@ -22,7 +22,7 @@ class MongoDBPluginDeleteCLBDetailSerializer(BaseMongoDBPluginDetailSerializer):
 
 
 class MongoDBPluginDeleteCLBFlowParamBuilder(builders.FlowParamBuilder):
-    controller = NameServiceController.clb_delete
+    controller = MongoDBController.clb_delete
 
     def format_ticket_data(self):
         """
