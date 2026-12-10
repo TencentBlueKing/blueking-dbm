@@ -27,7 +27,12 @@ from backend.flow.models import StateType
 from backend.ticket.builders.common.field import DBTimezoneField
 from backend.ticket.constants import TicketType
 
-from .validators import get_sql_file_suffix, validate_sql_file_name, validate_sql_file_name_field
+from .validators import (
+    get_sql_file_suffix,
+    validate_sql_file_name,
+    validate_sql_file_name_field,
+    validate_sql_file_repo_path,
+)
 
 
 class ExecuteSQLObjectsSerializer(serializers.Serializer):
@@ -98,9 +103,14 @@ class SQLGrammarCheckSerializer(serializers.Serializer):
             # 浏览器上传的文件名可能带目录，只校验最终落库的 basename
             validate_sql_file_name(file.name.split("/")[-1], suffix)
 
-        # 已在制品库中的文件名同样需要校验，否则可以拼出逃逸业务目录的访问路径
-        for file_name in attrs.get("sql_filenames") or []:
-            validate_sql_file_name(file_name, suffix)
+        # 已在制品库中的文件同样需要校验。这类请求由 sql 执行插件直接调用接口传入，
+        # 值是制品库的完整对象键（如 sqlserver/sqlfile/198/xxx.sql），按路径规则放行。
+        # 目录归属这里不收敛：serializer 拿不到集群类型对应的目录（cluster_type 默认 mysql），
+        # 由各 handler 用各自的 base_path 做前缀校验，见 resolve_sql_file_repo_path
+        if attrs.get("sql_filenames"):
+            attrs["sql_filenames"] = [
+                validate_sql_file_repo_path(file_name, suffix) for file_name in attrs["sql_filenames"]
+            ]
 
         return attrs
 
