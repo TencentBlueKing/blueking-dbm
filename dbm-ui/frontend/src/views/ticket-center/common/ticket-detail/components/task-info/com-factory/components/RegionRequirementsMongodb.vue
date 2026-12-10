@@ -8,35 +8,36 @@
       {{ details.bk_cloud_name || '--' }}
     </InfoItem>
     <InfoItem :label="t('地域')">
-      {{ cityName }}
+      {{ getCloudRegionNameDisplay(details.bk_cloud_region) || '--' }}
     </InfoItem>
-    <InfoItem :label="t('园区')">
-      {{ subZonesText }}
+    <InfoItem
+      v-if="showZoneItem"
+      :label="t('可用区')">
+      {{ zonesText }}
     </InfoItem>
   </InfoList>
 </template>
 
 <script lang="ts" setup>
   import { useI18n } from 'vue-i18n';
-  import { useRequest } from 'vue-request';
 
-  import { getInfrasCities, getInfrasSubzonesByCity } from '@services/source/infras';
-
-  import { Affinity, mongodbAffinityMap } from '@common/const';
+  import { Affinity, getCloudRegionNameDisplay, getCloudZoneName, mongodbAffinityMap } from '@common/const';
 
   import InfoList, { Item as InfoItem } from './info-list/Index.vue';
 
   interface Props {
     details: {
       bk_cloud_name: string;
-      city_code: string;
+      /** 新协议：地域标识（随机时 default）；存量单据用 city_code */
+      bk_cloud_region?: string;
       resource_spec: {
         [key: string]: {
           affinity: string;
           location_spec: {
-            city: string;
+            /** 新协议：地域 + 可用区名列表（随机时不传） */
+            bk_cloud_region?: string;
+            bk_cloud_zone_list?: string[];
             include_or_exclue?: boolean;
-            sub_zone_ids?: number[];
           };
         };
       };
@@ -48,39 +49,28 @@
   const { t } = useI18n();
 
   const { affinity, location_spec: locationSpec } = Object.values(props.details.resource_spec)[0];
-  const { sub_zone_ids: subZoneIds } = locationSpec;
+  const zoneList = locationSpec.bk_cloud_zone_list ?? locationSpec.bk_cloud_zone_list;
 
   const affinityText = mongodbAffinityMap[affinity as Affinity] || '--';
 
-  const cityName = ref('--');
-  const subZonesText = ref('--');
+  // 仅跨可用区（强/弱）/ 指定可用区展示可用区行
+  const showZoneItem = computed(() =>
+    [Affinity.CROSS_SUBZONE_STRONG, Affinity.CROSS_SUBZONE_WEAK, Affinity.SAME_SUBZONE_CROSS_SWTICH].includes(
+      affinity as Affinity,
+    ),
+  );
 
-  useRequest(getInfrasCities, {
-    onSuccess: (cityList) => {
-      const cityCode = props.details.city_code;
-      const name = cityList.find((item) => item.city_code === cityCode)?.city_name;
-      cityName.value = name ?? '--';
-    },
-  });
+  const zonesText = ref('--');
 
-  const { run: runGetInfrasSubzonesByCity } = useRequest(getInfrasSubzonesByCity, {
-    manual: true,
-    onSuccess: (subZoneList) => {
-      const subZoneMap = subZoneList.reduce<Record<number, string>>((prevMap, subZoneItem) => {
-        return Object.assign(prevMap, { [subZoneItem.bk_sub_zone_id]: subZoneItem.bk_sub_zone });
-      }, {});
-      if (subZoneIds) {
-        subZonesText.value = subZoneIds.map((subZoneId) => subZoneMap[subZoneId]).join('，');
-      }
-    },
-  });
-
-  if (subZoneIds && subZoneIds.length > 0) {
-    runGetInfrasSubzonesByCity({
-      city_code: props.details.city_code,
-    });
-  } else {
-    subZonesText.value = t('随机');
+  // 可用区名列表（存量单据的园区数字 id 无映射）；为空显示「随机」
+  if (zoneList && zoneList.length > 0) {
+    const zoneNames = zoneList
+      .filter((zoneItem) => typeof zoneItem === 'string')
+      .map((zoneItem) => getCloudZoneName(zoneItem));
+    // 历史单据全是园区数字 id 时无可展示的可用区名
+    zonesText.value = zoneNames.join('，') || '--';
+  } else if (showZoneItem.value) {
+    zonesText.value = t('随机');
   }
 </script>
 

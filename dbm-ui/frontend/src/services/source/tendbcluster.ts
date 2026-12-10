@@ -183,6 +183,8 @@ export function exportTendbclusterInstanceToExcel(params: { instance_ids?: numbe
 export function getTendbclusterMachineList(params: {
   bk_agent_id?: string;
   bk_cloud_id?: number;
+  bk_cloud_region?: string;
+  bk_cloud_zone?: string;
   bk_host_id?: number;
   bk_os_name?: string;
   creator?: string;

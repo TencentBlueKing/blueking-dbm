@@ -44,23 +44,32 @@
   import { getSpecResourceCount } from '@services/source/dbresourceResource';
   import { getResourceSpecList } from '@services/source/dbresourceSpec';
 
+  import { Affinity } from '@common/const';
+
   import SpecDetailPopover from '@components/spec-detail-popover/Index.vue';
 
   interface ResourceSpecData extends ResourceSpecModel {
     availableCount?: number;
+    /** 按可用区分组的可用主机数（group_by_cloud_zone 时返回），供 popover 分组展示 */
+    availableCountByZone?: Record<string, number>;
   }
 
   interface Props {
     bizId: number | string;
-    city?: string;
     clearable?: boolean;
     cloudId: number | string;
     clusterType: string;
+    // eslint-disable-next-line vue/require-default-prop
+    disasterToleranceLevel?: string;
     machineType: string;
     modelValue: number | string;
-    showRefresh?: boolean;
+    /** 地域标识 */
     // eslint-disable-next-line vue/require-default-prop
-    subzoneIds?: number[];
+    region?: string;
+    showRefresh?: boolean;
+    /** 可用区名列表（bk_cloud_zone_list 提交值）；改单回填存量单据时可能是园区数字 id */
+    // eslint-disable-next-line vue/require-default-prop
+    zoneList?: Array<string | number>;
   }
 
   type Emits = (e: 'update:modelValue', value: number | string) => void;
@@ -128,37 +137,48 @@
     emits('update:modelValue', value);
   };
 
+  const applySpecCount = (
+    total: Record<number, number>,
+    byCloudZone: Record<string, Record<number, number>> | null,
+  ) => {
+    list.value = list.value.map((item) =>
+      Object.assign(item, {
+        availableCount: total[item.spec_id],
+        availableCountByZone: byCloudZone
+          ? Object.fromEntries(Object.entries(byCloudZone).map(([zone, counts]) => [zone, counts[item.spec_id] ?? 0]))
+          : undefined,
+      }),
+    );
+  };
+
   const fetchSpecResourceCount = _.debounce(() => {
-    const params = {
+    const zoneNames = props.zoneList?.map((item) => `${item}`) ?? [];
+    const params: ServiceParameters<typeof getSpecResourceCount> = {
       bk_biz_id: Number(props.bizId),
       bk_cloud_id: Number(props.cloudId),
       spec_ids: list.value.map((item) => item.spec_id),
     };
-    if (props.city) {
-      Object.assign(params, {
-        city: props.city,
-      });
+    if (props.region) {
+      params.bk_cloud_region = props.region;
     }
-    if (props.subzoneIds) {
-      Object.assign(params, {
-        sub_zone_ids: props.subzoneIds.map((item) => `${item}`),
-      });
+    if (zoneNames.length) {
+      params.bk_cloud_zone_list = zoneNames;
+      // 指定可用区为单选：按单可用区查询；跨可用区（含强/弱）为多选：按多可用区查询并按可用区分组
+      if (props.disasterToleranceLevel !== Affinity.SAME_SUBZONE_CROSS_SWTICH) {
+        params.group_by_cloud_zone = true;
+      }
     }
     getSpecResourceCount(params).then((data) => {
-      list.value = list.value.map((item) =>
-        Object.assign(item, {
-          availableCount: data[item.spec_id],
-          // isRecentSeconds: item.isRecentSeconds ?? false,
-          // name: item.spec_name,
-          // qpsText: item.qpsText ?? '',
-          // updateAtDisplay: item.updateAtDisplay ?? '',
-        }),
-      );
+      if ('total' in data) {
+        applySpecCount(data.total, data.by_cloud_zone);
+      } else {
+        applySpecCount(data, null);
+      }
     });
   }, 100);
 
   watch(
-    () => [props.bizId, props.cloudId, props.city, props.subzoneIds, data.value],
+    () => [props.bizId, props.cloudId, props.region, props.zoneList, props.disasterToleranceLevel, data.value],
     () => {
       if (
         typeof props.bizId === 'number' &&

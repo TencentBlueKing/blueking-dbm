@@ -4,7 +4,7 @@ import { useRequest } from 'vue-request';
 
 import { queryDirtyMachineAttrs } from '@services/source/dbbase';
 
-import { specialOptionLabelMap, SpecialOptions } from '@common/const';
+import { getCloudRegionNameDisplay, getCloudZoneName, specialOptionLabelMap, SpecialOptions } from '@common/const';
 
 import DatetimeRange from '@components/db-table/components/DatetimeRange.vue';
 import MultipleInput from '@components/db-table/components/MultipleInput.vue';
@@ -12,7 +12,7 @@ import MultipleSelect from '@components/db-table/components/MultipleSelect.vue';
 
 import { t } from '@/locales';
 
-const dirtyMachineAttrs = ['city', 'sub_zone', 'os_name', 'device_class'] as const;
+const dirtyMachineAttrs = ['city', 'sub_zone', 'os_name', 'device_class', 'bk_cloud_zone', 'bk_cloud_region'] as const;
 
 export const useColumnFilter = (pool: ComputedRef<ServiceParameters<typeof queryDirtyMachineAttrs>['pool']>) => {
   const baseFilter = {
@@ -99,8 +99,19 @@ export const useColumnFilter = (pool: ComputedRef<ServiceParameters<typeof query
       data.value = dirtyMachineAttrs.reduce(
         (res, attr) => {
           const getList = () => {
+            const getLabel = (item: { text: string; value: string }) => {
+              if (attr === 'bk_cloud_region') {
+                return getCloudRegionNameDisplay(item.value) || item.text;
+              }
+              if (attr === 'bk_cloud_zone') {
+                return getCloudZoneName(item.value) || item.text;
+              }
+
+              return item.text;
+            };
+
             const formatList = (result[attr] || []).map((item) => ({
-              label: item.text,
+              label: getLabel(item),
               value: item.value,
             }));
 

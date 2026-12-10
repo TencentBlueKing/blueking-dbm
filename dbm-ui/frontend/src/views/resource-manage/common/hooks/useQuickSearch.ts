@@ -7,12 +7,12 @@ import FaultOrRecycleMachineModel from '@services/model/db-resource/FaultOrRecyc
 import { queryDirtyMachineAttrs } from '@services/source/dbbase';
 import { getUserList } from '@services/source/user';
 
-import { specialOptionLabelMap, SpecialOptions } from '@common/const';
+import { getCloudRegionNameDisplay, getCloudZoneName, specialOptionLabelMap, SpecialOptions } from '@common/const';
 import { ipPort, ipv4 } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
-const dirtyMachineAttrs = ['city', 'sub_zone', 'os_name', 'device_class'] as const;
+const dirtyMachineAttrs = ['bk_cloud_zone', 'city', 'os_name', 'sub_zone', 'device_class', 'bk_cloud_region'] as const;
 
 export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachineAttrs>['pool']) => {
   const { t } = useI18n();
@@ -25,8 +25,19 @@ export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachine
       machine_attrs: dirtyMachineAttrs.join(','),
       pool,
     }).then((data) => {
+      const getLabel = (item: { text: string; value: string }) => {
+        if (attr === 'bk_cloud_region') {
+          return getCloudRegionNameDisplay(item.value) || item.text;
+        }
+        if (attr === 'bk_cloud_zone') {
+          return getCloudZoneName(item.value) || item.text;
+        }
+
+        return item.text;
+      };
+
       const formatList = data[attr].map((item) => ({
-        label: item.text,
+        label: getLabel(item),
         value: item.value,
       }));
 
@@ -65,9 +76,21 @@ export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachine
         type: 'multiple',
       },
       {
-        id: 'city',
+        id: 'bk_cloud_region',
         name: t('地域'),
+        remoteMethod: () => getDirtyMachineAttrs('bk_cloud_region'),
+        type: 'multiple',
+      },
+      {
+        id: 'city',
+        name: t('城市'),
         remoteMethod: () => getDirtyMachineAttrs('city'),
+        type: 'multiple',
+      },
+      {
+        id: 'bk_cloud_zone',
+        name: t('可用区'),
+        remoteMethod: () => getDirtyMachineAttrs('bk_cloud_zone'),
         type: 'multiple',
       },
       {
