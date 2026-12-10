@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 TencentBlueKing is pleased to support the open source community by making 蓝鲸智云-DB管理系统(BlueKing-BK-DBM) available.
 Copyright (C) 2017-2023 THL A29 Limited, a Tencent company. All rights reserved.
@@ -240,6 +241,11 @@ rm -rf /data*/vm*
 echo "Step 6 completed"
 """
 
+# redis 机器清理脚本(主机数据清理与脏机清理共用), 关键步骤说明:
+#   STEP 1: unlink 只删软链, /usr/local 下解压出来的实体目录(redis-xxx/twemproxy-xxx/predixy-xxx) 需单独清理
+#   STEP 2: stop.sh 会自行摘除 mysql 用户 crontab 里的 bk-dbmon 拉起项, 因此需以 mysql 用户身份执行
+#   STEP 8: 实例目录已 mv 到 /data/dbbak, 只剩空目录壳时用 rmdir 一并清掉
+#   STEP 9: dbtools/redis_modules/install 是指向 dbbak、data 的软链, 目标已删, 这里清掉悬空软链
 redis_clear_machine_script = """
 force_tag="/tmp/FORCE_CLEAN_`date "+%F-%T"`_REDIS"
 echo "begin : `date "+%F %T"`" > $force_tag
@@ -280,12 +286,12 @@ echo "`date "+%F %T"` : [STEP 1] remove redis shell prompt /etc/profile.d/dbm_re
 rm -f /etc/profile.d/dbm_redis_prompt.sh
 
 echo "`date "+%F %T"` : [STEP 1] remove redis binary dirs under /usr/local"
-# unlink 只删软链, 解压出来的实体目录(redis-xxx/twemproxy-xxx/predixy-xxx)需要单独清理
+# unlink only removes the soft link, the extracted dirs(redis-xxx/twemproxy-xxx/predixy-xxx) need to be removed here
 rm -rf /usr/local/redis* /usr/local/twemproxy* /usr/local/predixy*
 
 if [ -d "/home/mysql/bk-dbmon" ]; then
     echo "`date "+%F %T"` : [STEP 2] stop bk-dbmon and clean dir."
-    # stop.sh 内部会自行摘除 mysql 用户 crontab 里的 bk-dbmon 拉起项, 需以 mysql 用户身份执行
+    # stop.sh removes the bk-dbmon entry from mysql user crontab by itself, so run it as mysql
     [ -x /home/mysql/bk-dbmon/stop.sh ] && su mysql -c "sh /home/mysql/bk-dbmon/stop.sh"
     rm -rf /home/mysql/bk-dbmon/
 fi
@@ -333,7 +339,7 @@ if [ -d "/data/redis" ]; then
 fi
 
 echo "`date "+%F %T"` : [STEP 8] clean empty /data/[redis] dirs"
-# 数据已 mv 到 /data/dbbak, 只剩空目录壳时一并清掉
+# data has been moved to /data/dbbak, remove the empty dir shell if any
 for d in /data/redis /data1/redis; do
     if [ -d "$d" ]; then
         rmdir "$d" 2>/dev/null && echo "removed empty dir $d" || echo "skip non-empty dir $d"
@@ -341,7 +347,7 @@ for d in /data/redis /data1/redis; do
 done
 
 echo "`date "+%F %T"` : [STEP 9] clean /home/mysql redis links and redis env"
-# dbtools/redis_modules/install 都是指向 dbbak、data 的软链, 目标已删, 这里清掉悬空软链
+# dbtools/redis_modules/install are soft links to dbbak or data, their targets are removed above, clean the links
 rm -rf /home/mysql/dbtools /home/mysql/redis_modules /home/mysql/install
 sed -i -e '/^export REDIS_DATA_DIR=/d' -e '/^export REDIS_BACKUP_DIR=/d' /etc/profile
 
