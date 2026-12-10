@@ -18,7 +18,8 @@ from backend.flow.engine.bamboo.scene.mysql.dts.precheck.mysql_dts_precheck_subf
 from backend.flow.plugins.components.collections.mysql.dts.precheck.topology_check import (
     MysqlDtsPrecheckTopologyComponent,
 )
-from backend.flow.utils.mysql.dts.constants import MigrateTopology
+from backend.flow.utils.mysql.dts.constants import CollationCompatible, MigrateTopology, clean_collation_compatible
+from backend.flow.utils.mysql.dts.precheck.base import all_items
 from backend.flow.utils.mysql.dts.precheck.collector import PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.migrate_input import expand_precheck_pairs
 from backend.flow.utils.mysql.dts.precheck.topology import ROUTE_COVERAGE_ITEM, SOURCE_LANDING_ITEM
@@ -70,10 +71,13 @@ class MysqlDtsPrecheckFlow:
         enabled_codes = self.data.get("enabled_codes")
         branches = []
         for pair in pairs:
+            pair_enabled_codes = _pair_enabled_codes(enabled_codes, pair.get("collation_compatible"))
+            if pair_enabled_codes == []:
+                continue
             subflow = mysql_dts_precheck_subflow(
                 root_id=self.root_id,
-                data={**self.data, **pair, "enabled_codes": enabled_codes},
-                enabled_codes=enabled_codes,
+                data={**self.data, **pair, "enabled_codes": pair_enabled_codes},
+                enabled_codes=pair_enabled_codes,
             )
             branches.append(
                 subflow.build_sub_process(
@@ -101,6 +105,14 @@ class MysqlDtsPrecheckFlow:
         else:
             pipeline.add_parallel_sub_pipeline(branches)
         pipeline.run_pipeline()
+
+
+def _pair_enabled_codes(enabled_codes: list[str] | None, collation_compatible: str | None) -> list[str] | None:
+    """loose 模式下跳过 charset_collation 检查项。"""
+    if clean_collation_compatible(collation_compatible) != CollationCompatible.LOOSE.value:
+        return enabled_codes
+    codes = list(enabled_codes) if enabled_codes is not None else [item.code for item in all_items()]
+    return [code for code in codes if code != "charset_collation"]
 
 
 def _topology_groups(pairs: list[dict]) -> list[tuple[str, list[dict]]]:

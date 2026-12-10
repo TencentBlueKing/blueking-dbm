@@ -46,9 +46,9 @@ from backend.db_meta.models.mysql_dts import MysqlDtsClusterStatus
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.flow.utils.mysql.dts.constants import (
     DTS_CHECKPOINT_FLUSH_INTERVAL_DEFAULT,
-    DTS_COLLATION_COMPATIBLE_STRICT,
     FullLoadEngine,
     MigrateType,
+    clean_collation_compatible,
     get_full_migrate_data_dir,
 )
 from backend.flow.utils.mysql.dts.migrate_credentials import DtsGrantTarget
@@ -1038,7 +1038,7 @@ def build_dts_task_request(
         shard_mode=cfg.shard_mode or "",
         on_duplicate=cfg.on_duplicate,
         meta_schema=cfg.meta_schema,
-        collation_compatible=DTS_COLLATION_COMPATIBLE_STRICT,
+        collation_compatible=clean_collation_compatible(cfg.collation_compatible),
         ignore_checking_items=cfg.ignore_checking_items,
         target_config=target_cfg,
         source_config=source_config,
