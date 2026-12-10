@@ -21,7 +21,7 @@ from backend.db_services.ipchooser.constants import BkOsType
 class DBModuleComponentVersion:
     """DBModule.current_db_version_info_dict / target_db_version_info_dict 中单个组件的值。
 
-    permit_os 为空：跟随该 db_version 已启用介质包的操作系统，介质包变化后读取结果跟着变。
+    permit_os 为空：跟随该 db_version 介质包的操作系统，介质包变化后读取结果跟着变。
     permit_os 非空：固定范围，写入后不随介质包变化。
     tendbsingle 样例
     "single": {
@@ -109,7 +109,7 @@ class LayerVersion:
 
     binding：模块或集群快照上保存的原始绑定。
     effective_permit_os：生效的操作系统列表，空列表表示不限制；
-        跟随版本包但查不到同类型的已启用介质包时为 None。
+        跟随版本包但查不到同类型的介质包时为 None。
     version：绑定的版本已被删除时为 None。
     source：数据来自模块（module）还是集群部署快照（snapshot）。
     """

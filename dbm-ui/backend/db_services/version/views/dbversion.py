@@ -22,7 +22,7 @@ from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
-from backend.db_meta.api.db_module.version import enabled_package_os
+from backend.db_meta.api.db_module.version import version_package_os
 from backend.db_meta.models import DBVersion, Distribution, ProxyInstance, StorageInstance, VersionSeries
 from backend.db_package.constants import INIT_DB_PKG_SETTINGS, PackageType
 from backend.db_package.models import Package
@@ -200,9 +200,9 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
     )
     @action(detail=True, methods=["GET"], pagination_class=None, filter_fields=None)
     def list_permit_os(self, request, *args, **kwargs):
-        """返回该版本已启用介质包支持的操作系统，没有已启用介质包时为空列表"""
+        """返回该版本介质包支持的操作系统，版本或介质包已停用也返回，没有介质包时为空列表"""
         db_version = self.get_object()
-        package = enabled_package_os([db_version.id]).get(db_version.id)
+        package = version_package_os([db_version.id]).get(db_version.id)
         if not package:
             return Response([])
         return Response([{"permit_os_type": package.os_type, "permit_os": package.os_names}])

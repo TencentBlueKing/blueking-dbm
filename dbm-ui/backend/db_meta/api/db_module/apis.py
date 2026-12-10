@@ -82,7 +82,7 @@ def update_permit_os(bk_biz_id: int, db_module_id: int, db_versions: dict) -> di
         component: DBModuleComponentVersion.from_dict({**raw, "db_version_id": current[component].db_version_id})
         for component, raw in db_versions.items()
     }
-    validate_components(layers)
+    validate_components(layers, allow_disabled=True)
     db_module.current_db_version = layers
     db_module.save()
     return {"db_module_id": db_module.db_module_id, "db_version_info": describe_module_version(db_module)}
