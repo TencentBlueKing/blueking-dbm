@@ -67,27 +67,27 @@ func dbConfig() (*config.DbsDatabaseConfig, error) {
 }
 
 // initDatabase 通用的数据库初始化函数
-func initDatabase(cfg *config.DatabaseConfig, dbName string) (*gorm.DB, error) {
+func initDatabase(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=True&loc=UTC&tls=%s",
 		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.DBName, cfg.TLSMode)
 	driverConfig, err := mysqldriver.ParseDSN(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse %s database DSN: %w", dbName, err)
+		return nil, fmt.Errorf("failed to parse %s database DSN: %w", cfg.DBName, err)
 	}
 	probeConnector, err := mysqldriver.NewConnector(driverConfig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create %s database probe connector: %w", dbName, err)
+		return nil, fmt.Errorf("failed to create %s database probe connector: %w", cfg.DBName, err)
 	}
 	probeDb := sql.OpenDB(probeConnector)
 	loc, err := detectDatabaseLocation(probeDb)
 	_ = probeDb.Close()
 	if err != nil {
-		return nil, fmt.Errorf("failed to detect %s database timezone: %w", dbName, err)
+		return nil, fmt.Errorf("failed to detect %s database timezone: %w", cfg.DBName, err)
 	}
 	driverConfig.Loc = loc
 	connector, err := mysqldriver.NewConnector(driverConfig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create %s database connector: %w", dbName, err)
+		return nil, fmt.Errorf("failed to create %s database connector: %w", cfg.DBName, err)
 	}
 	sqlDb := sql.OpenDB(connector)
 
@@ -98,14 +98,14 @@ func initDatabase(cfg *config.DatabaseConfig, dbName string) (*gorm.DB, error) {
 	logLevel := commutil.GetEnv(conconst.EnvLogLevel, conconst.DefaultLogLevel)
 	if logLevel == "debug" {
 		gormConfig.Logger = logger.Default.LogMode(logger.Info)
-		slog.Info("Database debug mode enabled", "database", dbName, "gormLogLevel", "Info")
+		slog.Info("Database debug mode enabled", "database", cfg.DBName, "gormLogLevel", "Info")
 	} else {
 		gormConfig.Logger = logger.Default.LogMode(logger.Silent)
 	}
 	db, err := gorm.Open(mysql.New(mysql.Config{Conn: sqlDb, DSNConfig: driverConfig}), gormConfig)
 	if err != nil {
 		_ = sqlDb.Close()
-		return nil, fmt.Errorf("failed to connect to %s database: %w", dbName, err)
+		return nil, fmt.Errorf("failed to connect to %s database: %w", cfg.DBName, err)
 	}
 
 	sqlDb.SetMaxOpenConns(cfg.MaxOpenConns)
@@ -115,10 +115,10 @@ func initDatabase(cfg *config.DatabaseConfig, dbName string) (*gorm.DB, error) {
 
 	if err = sqlDb.Ping(); err != nil {
 		_ = sqlDb.Close()
-		return nil, fmt.Errorf("failed to ping %s database: %w", dbName, err)
+		return nil, fmt.Errorf("failed to ping %s database: %w", cfg.DBName, err)
 	}
 
-	slog.Info("Database connection established", "database", dbName, "timezone", loc.String())
+	slog.Info("Database connection established", "database", cfg.DBName, "timezone", loc.String())
 	return db, nil
 }
 
@@ -155,10 +155,10 @@ func (d *database) Init() error {
 		}
 
 		// 初始化 DBS 数据库
-		dbsDb, err := initDatabase(&dbsDbCfg.DatabaseConfig, "dbs")
+		dbsDb, err := initDatabase(&dbsDbCfg.DatabaseConfig)
 		if err != nil {
 			initErr = err
-			slog.Error("Failed to initialize dbs database", "err", err)
+			slog.Error("Failed to initialize database", "database", dbsDbCfg.DBName, "err", err)
 			return
 		}
 		Db.DbsGormDb = dbsDb
