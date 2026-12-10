@@ -250,7 +250,7 @@ func (ins *RedisStorageSwitchInstance) buildPredixyConn(
 func (ins *RedisStorageSwitchInstance) GetPredixyBackends(
 	ip string, port int,
 ) (haredis.PredixyServerList, error) {
-	cli, err := ins.buildPredixyConn(ip, port, false, 0, 0)
+	cli, err := ins.buildPredixyConn(ip, port, false, switchcore.DbConnectTimeout(), redisCommandTimeout())
 	if err != nil {
 		return nil, gerrors.Newf(gerrors.Failure,
 			"failed to connect predixy, ip:%s, port:%d, err:%s", ip, port, err.Error())
