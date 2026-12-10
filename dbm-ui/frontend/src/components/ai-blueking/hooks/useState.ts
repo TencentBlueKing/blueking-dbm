@@ -38,7 +38,8 @@ let currentIsLogAnalysisMode = false;
 let aiLogAnalysisShortCut: ShortCutInfo | null = null;
 
 export const useState = () => {
-  const apiUrl = urlJoin(window.BK_AJAX_URL, '/apis/ai/agent');
+  // 路径不能以 / 开头，否则 BK_AJAX_URL 为 '/' 时会拼出 //xxx（url-join 6 的行为）
+  const apiUrl = urlJoin(window.BK_AJAX_URL, 'apis/ai/agent');
 
   const hideNimbus = ref(false);
   const showNewChatIcon = ref(true);
