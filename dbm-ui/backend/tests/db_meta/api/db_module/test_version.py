@@ -21,13 +21,13 @@ from backend.db_meta.api.db_module.version import (
     PackageOs,
     check_deploy_package,
     describe_module_version,
-    enabled_package_os,
     get_layer_package,
     get_layer_package_or_latest,
     get_module_layer_version,
     get_module_versions,
     storage_version_series,
     validate_components,
+    version_package_os,
 )
 from backend.db_meta.dataclass import DBModuleComponentVersion
 from backend.db_meta.enums import AccessLayer, ClusterType
@@ -119,10 +119,14 @@ class TestDBModuleComponentVersion:
         assert refreshed[MachineType.PROXY.value]["effective_permit_os"] == ["tlinux-3.2"]
 
         Package.objects.filter(db_version=backend).update(enable=False)
+        disabled_package = describe_module_version(module)
+        assert disabled_package[MachineType.BACKEND.value]["effective_permit_os"] == ["tlinux-3.2", "tlinux-4"]
+
+        Package.objects.filter(db_version=backend).update(db_version=None)
         no_package = describe_module_version(module)
         assert no_package[MachineType.BACKEND.value]["effective_permit_os"] is None
 
-    def test_only_first_enabled_package_counts(self):
+    def test_only_first_package_counts(self):
         mysql = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.10", ["tlinux-3.2"])
         Package.objects.create(
             name="mysql-extra.tar.gz",
@@ -138,7 +142,7 @@ class TestDBModuleComponentVersion:
             permit_os_type=BkOsType.LINUX.value,
             **_AUDIT,
         )
-        assert enabled_package_os([mysql.id]) == {mysql.id: PackageOs(BkOsType.LINUX.value, ["tlinux-3.2"])}
+        assert version_package_os([mysql.id]) == {mysql.id: PackageOs(BkOsType.LINUX.value, ["tlinux-3.2"], True)}
         with pytest.raises(DBModuleVersionException):
             validate_components(
                 {MachineType.SINGLE.value: DBModuleComponentVersion.from_dict(_layer(mysql, ["tlinux-4"]))}
@@ -176,6 +180,9 @@ class TestDBModuleComponentVersion:
         assert get_module_layer_version(module, AccessLayer.STORAGE).effective_permit_os == []
 
         Package.objects.filter(db_version=backend).update(enable=False)
+        assert get_module_layer_version(module, AccessLayer.STORAGE).effective_permit_os == []
+
+        Package.objects.filter(db_version=backend).update(db_version=None)
         assert get_module_layer_version(module, AccessLayer.STORAGE).effective_permit_os is None
 
         legacy = DBModule.objects.create(
@@ -218,6 +225,36 @@ class TestDBModuleComponentVersion:
         assert updated["db_version_info"][MachineType.BACKEND.value]["db_version_id"] == backend.id
         module.refresh_from_db()
         assert module.current_db_version[MachineType.PROXY.value].db_version_id == proxy.id
+
+    def test_update_os_allows_disabled_binding(self):
+        backend = _make_version(MediumEnum.MySQL.value, "MySQL-5.7", "5.7.20.0.0.16", ["tlinux-3.2", "tlinux-4"])
+        proxy = _make_version(MediumEnum.MySQLProxy.value, "Proxy-2.x", "2.1.0.0.0.16", ["tlinux-3.2"])
+        created = api.db_module.create(
+            bk_biz_id=constant.BK_BIZ_ID,
+            name="legacy-disabled",
+            cluster_type=ClusterType.TenDBHA.value,
+            creator="admin",
+            db_versions={
+                MachineType.BACKEND.value: _layer(backend, []),
+                MachineType.PROXY.value: _layer(proxy, []),
+            },
+        )
+        DBVersion.objects.filter(id=backend.id).update(enable=False)
+        Package.objects.filter(db_version=backend).update(enable=False)
+
+        updated = api.db_module.update_permit_os(
+            constant.BK_BIZ_ID,
+            created["db_module_id"],
+            {MachineType.BACKEND.value: {"permit_os_type": BkOsType.LINUX.value, "permit_os": ["tlinux-4"]}},
+        )
+        assert updated["db_version_info"][MachineType.BACKEND.value]["permit_os"] == ["tlinux-4"]
+
+        with pytest.raises(DBModuleVersionException):
+            api.db_module.update_permit_os(
+                constant.BK_BIZ_ID,
+                created["db_module_id"],
+                {MachineType.BACKEND.value: {"permit_os_type": BkOsType.LINUX.value, "permit_os": ["windows-2019"]}},
+            )
 
     def test_reject_wrong_pkg_disabled_version_and_os(self):
         mysql = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.3", ["tlinux-3.2"])
@@ -263,9 +300,16 @@ class TestDBModuleComponentVersion:
 
     def test_reject_follow_when_version_has_no_package(self):
         mysql = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.5", ["tlinux-3.2"])
+        components = {MachineType.SINGLE.value: DBModuleComponentVersion.from_dict(_layer(mysql, []))}
+
         Package.objects.filter(db_version=mysql).update(enable=False)
         with pytest.raises(DBModuleVersionException):
-            validate_components({MachineType.SINGLE.value: DBModuleComponentVersion.from_dict(_layer(mysql, []))})
+            validate_components(components)
+        validate_components(components, allow_disabled=True)
+
+        Package.objects.filter(db_version=mysql).update(db_version=None)
+        with pytest.raises(DBModuleVersionException):
+            validate_components(components, allow_disabled=True)
 
     def test_target_version_does_not_overwrite_current(self):
         mysql = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.4", ["tlinux-3.2"])
@@ -347,6 +391,9 @@ class TestDeployPackage:
         assert get_layer_package(db_module_id, AccessLayer.PROXY) == Package.objects.get(db_version=proxy)
 
         Package.objects.filter(db_version=proxy).update(enable=False)
+        assert get_layer_package(db_module_id, AccessLayer.PROXY) == Package.objects.get(db_version=proxy)
+
+        Package.objects.filter(db_version=proxy).update(db_version=None)
         with pytest.raises(DBModuleVersionException):
             get_layer_package(db_module_id, AccessLayer.PROXY)
 
@@ -382,8 +429,8 @@ class TestDeployPackage:
                 )
             get_latest.assert_not_called()
 
-            # 绑定了版本但介质包被禁用时不兜底
-            Package.objects.filter(db_version=proxy).update(enable=False)
+            # 绑定了版本但版本下没有介质包时不兜底
+            Package.objects.filter(db_version=proxy).update(db_version=None)
             with pytest.raises(DBModuleVersionException):
                 get_layer_package_or_latest(db_module_id, AccessLayer.PROXY, **proxy_latest)
 
@@ -401,6 +448,9 @@ class TestDeployPackage:
             check_deploy_package(db_module_id, AccessLayer.STORAGE, "MySQL-5.7")
 
         Package.objects.filter(db_version=proxy).update(enable=False)
+        check_deploy_package(db_module_id, AccessLayer.PROXY)
+
+        Package.objects.filter(db_version=proxy).update(db_version=None)
         with pytest.raises(DBModuleVersionException):
             check_deploy_package(db_module_id, AccessLayer.PROXY)
 

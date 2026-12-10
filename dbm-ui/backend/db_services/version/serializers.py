@@ -106,7 +106,7 @@ class DBVersionPermitOsSerializer(serializers.Serializer):
     """介质版本可选操作系统出参(用于 swagger 文档)"""
 
     permit_os_type = serializers.CharField(help_text=_("操作系统类型"))
-    permit_os = serializers.ListField(help_text=_("已启用介质包支持的操作系统"), child=serializers.CharField())
+    permit_os = serializers.ListField(help_text=_("介质包支持的操作系统"), child=serializers.CharField())
 
 
 class DBPackageTypeListQuerySerializer(serializers.Serializer):

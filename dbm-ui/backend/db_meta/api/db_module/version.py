@@ -35,21 +35,22 @@ class PackageOs(NamedTuple):
 
     os_type: str
     os_names: List[str]
+    enable: bool
 
 
-def enabled_package_os(db_version_ids: Iterable[int]) -> Dict[int, PackageOs]:
-    """各版本已启用介质包支持的操作系统，没有已启用介质包的版本不在结果里。
+def version_package_os(db_version_ids: Iterable[int]) -> Dict[int, PackageOs]:
+    """各版本介质包支持的操作系统，停用的介质包也算，没有介质包的版本不在结果里。
 
-    一个版本只允许上传一个介质包，有多个已启用时取最早上传的那个。
+    一个版本只允许上传一个介质包，有多个时取最早上传的那个。
     """
     packages = (
-        Package.objects.filter(db_version_id__in=set(db_version_ids), enable=True)
+        Package.objects.filter(db_version_id__in=set(db_version_ids))
         .order_by("id")
-        .values_list("db_version_id", "permit_os_type", "permit_os")
+        .values_list("db_version_id", "permit_os_type", "permit_os", "enable")
     )
     result = {}
-    for db_version_id, os_type, os_names in packages:
-        result.setdefault(db_version_id, PackageOs(os_type, list(os_names or [])))
+    for db_version_id, os_type, os_names, enable in packages:
+        result.setdefault(db_version_id, PackageOs(os_type, list(os_names or []), enable))
     return result
 
 
@@ -57,7 +58,7 @@ def effective_permit_os(layer: DBModuleComponentVersion, package_os: Mapping[int
     """模块这一层实际允许的操作系统。
 
     指定范围时用模块上保存的列表；跟随版本包时用介质包的列表，空列表表示不限制。
-    跟随版本包但查不到这个操作系统类型的已启用介质包时返回 None。
+    跟随版本包但查不到这个操作系统类型的介质包时返回 None。
     """
     if not layer.follow_package:
         return list(layer.permit_os)
@@ -77,7 +78,7 @@ def resolve_layer_versions(
     """
     version_ids = {binding.db_version_id for layers in bindings.values() for binding in layers.values()}
     versions = DBVersion.objects.select_related("version_series").in_bulk(version_ids)
-    package_os = enabled_package_os(version_ids)
+    package_os = version_package_os(version_ids)
 
     result = {}
     for key, layers in bindings.items():
@@ -115,10 +116,10 @@ def get_module_layer_version(db_module: DBModule, access_layer: str) -> Optional
 
 
 def get_layer_package(db_module_id: int, access_layer: str) -> Package:
-    """部署时模块某一层要安装的介质包，即这一层绑定版本的已启用介质包。
+    """部署时模块某一层要安装的介质包，即这一层绑定版本的介质包，版本或介质包已停用也照常使用。
 
     这一层还没绑定版本时抛 DBModuleVersionNotSetException，需要兼容存量模块时请用 get_layer_package_or_latest。
-    绑定了版本但没有已启用介质包时抛 DBModuleVersionException。
+    绑定了版本但版本下没有介质包时抛 DBModuleVersionException。
     """
     db_module = DBModule.objects.get(db_module_id=db_module_id)
     component = layer_component(db_module.cluster_type, access_layer)
@@ -126,11 +127,11 @@ def get_layer_package(db_module_id: int, access_layer: str) -> Package:
     if not layer:
         raise DBModuleVersionNotSetException(message=_("模块 {} 的 {} 尚未设置版本").format(db_module_id, component))
 
-    # 一个版本只允许上传一个介质包，有多个已启用时取最早上传的那个
-    package = Package.objects.filter(db_version_id=layer.db_version_id, enable=True).order_by("id").first()
+    # 一个版本只允许上传一个介质包，有多个时取最早上传的那个
+    package = Package.objects.filter(db_version_id=layer.db_version_id).order_by("id").first()
     if not package:
         raise DBModuleVersionException(
-            message=_("模块 {} 的 {} 绑定的版本 {} 没有已启用介质包").format(db_module_id, component, layer.db_version_id)
+            message=_("模块 {} 的 {} 绑定的版本 {} 没有介质包").format(db_module_id, component, layer.db_version_id)
         )
     return package
 
@@ -173,22 +174,30 @@ def check_deploy_package(db_module_id: int, access_layer: str, dbconfig_version:
         )
 
 
-def validate_components(components: Mapping[str, DBModuleComponentVersion]) -> None:
-    """校验各组件绑定的版本可用、介质类型匹配、操作系统在介质包范围内。"""
+def validate_components(components: Mapping[str, DBModuleComponentVersion], allow_disabled: bool = False) -> None:
+    """校验各组件绑定的版本可用、介质类型匹配、操作系统在介质包范围内。
+
+    新增绑定要求版本和介质包都已启用；修改存量绑定时传 allow_disabled=True，停用的版本和介质包也允许。
+    """
     version_ids = {layer.db_version_id for layer in components.values()}
     versions = DBVersion.objects.in_bulk(version_ids)
-    package_os = enabled_package_os(version_ids)
+    package_os = version_package_os(version_ids)
     for component, layer in components.items():
-        _validate_layer(component, layer, versions.get(layer.db_version_id), package_os.get(layer.db_version_id))
+        db_version, package = versions.get(layer.db_version_id), package_os.get(layer.db_version_id)
+        _validate_layer(component, layer, db_version, package, allow_disabled)
 
 
 def _validate_layer(
-    component: str, layer: DBModuleComponentVersion, db_version: Optional[DBVersion], package: Optional[PackageOs]
+    component: str,
+    layer: DBModuleComponentVersion,
+    db_version: Optional[DBVersion],
+    package: Optional[PackageOs],
+    allow_disabled: bool,
 ) -> None:
     version_id = layer.db_version_id
     if not db_version:
         raise DBModuleVersionException(message=_("版本 {} 不存在").format(version_id))
-    if not db_version.enable:
+    if not db_version.enable and not allow_disabled:
         raise DBModuleVersionException(message=_("版本 {} 未启用").format(version_id))
 
     pkg_type = (db_version.distribution_snapshot or {}).get("pkg_type", "")
@@ -196,7 +205,9 @@ def _validate_layer(
         raise DBModuleVersionException(message=_("组件 {} 不能绑定介质类型 {} 的版本 {}").format(component, pkg_type, version_id))
 
     if not package or package.os_type != layer.permit_os_type:
-        raise DBModuleVersionException(message=_("版本 {} 没有 {} 类型的已启用介质包").format(version_id, layer.permit_os_type))
+        raise DBModuleVersionException(message=_("版本 {} 没有 {} 类型的介质包").format(version_id, layer.permit_os_type))
+    if not package.enable and not allow_disabled:
+        raise DBModuleVersionException(message=_("版本 {} 的介质包未启用").format(version_id))
 
     # 介质包不限制操作系统时，模块指定任意操作系统都允许
     if not package.os_names:
@@ -204,9 +215,7 @@ def _validate_layer(
 
     rejected = [name for name in layer.permit_os if name not in package.os_names]
     if rejected:
-        raise DBModuleVersionException(
-            message=_("操作系统 {} 不在版本 {} 当前已启用介质包的范围内").format(",".join(rejected), version_id)
-        )
+        raise DBModuleVersionException(message=_("操作系统 {} 不在版本 {} 介质包的范围内").format(",".join(rejected), version_id))
 
 
 def storage_version_series(modules: Sequence) -> Dict[int, str]:

@@ -610,7 +610,7 @@ def _get_module_storage_package(db_module_id: int) -> Optional[Package]:
     获取模块存储组件绑定版本的介质包（版本v2，一个组件只绑定一个介质包）
 
     TenDBCluster 取 remote 组件的介质包，spider 组件的介质包不参与存储层升级。
-    模块存储组件未设置版本，或绑定的版本没有已启用介质包时返回 None，调用方直接忽略该模块。
+    模块存储组件未设置版本，或绑定的版本下没有介质包时返回 None，调用方直接忽略该模块。
     """
     try:
         return get_layer_package(db_module_id, AccessLayer.STORAGE)

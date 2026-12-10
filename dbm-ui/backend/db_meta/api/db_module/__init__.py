@@ -21,7 +21,7 @@ specific language governing permissions and limitations under the License.
 # LayerVersion：一层组件的版本
 #   component            组件名：tendbsingle 是 single，tendbha 是 backend / proxy，tendbcluster 是 remote / spider
 #   binding              模块或快照上保存的原始绑定 DBModuleComponentVersion：db_version_id、permit_os_type、permit_os
-#   effective_permit_os  实际生效的操作系统列表。[] 表示不限制；跟随介质包但查不到同类型的已启用介质包时为 None
+#   effective_permit_os  实际生效的操作系统列表。[] 表示不限制；跟随介质包但查不到同类型的介质包时为 None
 #   version              绑定的版本 VersionInfo，版本已被删除时为 None
 #   source               "module" 表示来自模块，"snapshot" 表示来自集群部署快照
 # VersionInfo：一个具体版本
