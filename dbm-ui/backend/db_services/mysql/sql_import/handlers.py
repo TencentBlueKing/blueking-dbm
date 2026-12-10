@@ -39,7 +39,11 @@ from backend.db_services.mysql.sql_import.constants import (
     SemanticExecStatus,
 )
 from backend.db_services.mysql.sql_import.exceptions import SQLFileNameTooLongException, SQLImportBaseException
-from backend.db_services.mysql.sql_import.validators import validate_sql_file_name, validate_sql_file_path
+from backend.db_services.mysql.sql_import.validators import (
+    resolve_sql_file_repo_paths,
+    validate_sql_file_name,
+    validate_sql_file_path,
+)
 from backend.db_services.taskflow.handlers import TaskFlowHandler
 from backend.flow.consts import StateType
 from backend.flow.engine.bamboo.engine import BambooEngine
@@ -159,7 +163,7 @@ class SQLHandler(object):
         """
         sql 语法检查
         @param sql_content: sql内容
-        @param sql_filenames: sql文件名(在制品库的路径，说明已经在制品库上传好了。目前是适配sql执行插件形式.)
+        @param sql_filenames: sql文件名或制品库对象路径(已在制品库上传好了，适配sql执行插件形式)
         @param sql_files: sql文件
         @param versions 版本列表
         @param execute_objects sql执行体信息
@@ -167,11 +171,14 @@ class SQLHandler(object):
         if sql_filenames:
             # 文件已在制品库中，直接按文件名回查指纹
             storage = get_storage()
-            sql_file_info_list = []
-            for filename in sql_filenames:
-                filename = validate_sql_file_name(filename)
-                sql_path = BKREPO_SQLFILE_PATH.format(biz=self.bk_biz_id) + "/" + filename
-                sql_file_info_list.append({"sql_path": sql_path, "file_md5": safe_get_file_md5(storage, sql_path)})
+            base_path = BKREPO_SQLFILE_PATH.format(biz=self.bk_biz_id)
+            # 插件可能传制品库对象路径，也可能只传文件名，统一归一化为对象键。
+            # 路径必须落在本集群类型的业务目录下，且同批次同目录、文件名不重复——
+            # 下游只接受「一个目录 + 一组文件名」，跨目录或重名会漏检却显示通过
+            sql_paths = resolve_sql_file_repo_paths(sql_filenames, base_path)
+            sql_file_info_list = [
+                {"sql_path": sql_path, "file_md5": safe_get_file_md5(storage, sql_path)} for sql_path in sql_paths
+            ]
         else:
             upload_sql_path = BKREPO_SQLFILE_PATH.format(biz=self.bk_biz_id)
             sql_file_info_list = self.upload_sql_file(upload_sql_path, sql_content, sql_files)

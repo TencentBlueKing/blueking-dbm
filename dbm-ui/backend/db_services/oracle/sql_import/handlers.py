@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from django.core.files.uploadedfile import InMemoryUploadedFile
 
 from backend.db_services.mysql.sql_import.handlers import SQLHandler as MySQLSQLHandler
+from backend.db_services.mysql.sql_import.validators import resolve_sql_file_repo_paths
 from backend.db_services.oracle.sql_import.constants import BKREPO_ORACLE_SQLFILE_PATH
 
 
@@ -63,12 +64,18 @@ class SQLHandler(object):
         sql 语法检查
         @param bk_biz_id: 业务ID
         @param sql_content: sql内容
-        @param sql_filenames: sql文件名(在制品库的路径，说明已经在制品库上传好了。目前是适配sql执行插件形式.)
+        @param sql_filenames: sql文件名或制品库对象路径(已在制品库上传好了，适配sql执行插件形式)
         @param sql_files: sql文件
         @param versions 版本列表
         """
         if sql_filenames:
-            sql_file_info_list = [{"sql_path": filename} for filename in sql_filenames]
+            # 插件可能传制品库对象路径，也可能只传文件名，统一归一化为对象键。
+            # 路径必须落在 oracle/sqlfile/{biz} 下，且同批次同目录、文件名不重复：
+            # 结果按 basename 归档，重名会互相覆盖，跨目录会让展示的 sql_path 与检查对象错位
+            base_path = BKREPO_ORACLE_SQLFILE_PATH.format(biz=bk_biz_id)
+            sql_file_info_list = [
+                {"sql_path": sql_path} for sql_path in resolve_sql_file_repo_paths(sql_filenames, base_path)
+            ]
         else:
             upload_sql_path = BKREPO_ORACLE_SQLFILE_PATH.format(biz=bk_biz_id)
             sql_file_info_list = MySQLSQLHandler.upload_sql_file(upload_sql_path, sql_content, sql_files)
