@@ -436,12 +436,14 @@ class RecycleCleanMachineParamBuilder(FlowParamBuilder):
 
     def format_ticket_data(self):
         hosts = self.ticket_data.get("recycle_hosts") or []
+        # 一批机器的操作系统类型一致，任取一个即可；缺失时按 Linux 兜底，避免回收单发不起来
+        os_name = hosts[0].get("os_name", "") if hosts else ""
+        os_type = str(hosts[0].get("os_type") or BkOsTypeCode.LINUX.value) if hosts else BkOsTypeCode.LINUX.value
         self.ticket_data.update(
             {
                 "hosts": hosts,
-                # 一批机器的操作系统类型一致，任取一个即可；缺失时按 Linux 兜底，避免回收单发不起来
-                "os_name": hosts[0].get("os_name", "") if hosts else "",
-                "os_type": str(hosts[0].get("os_type") or BkOsTypeCode.LINUX.value) if hosts else BkOsTypeCode.LINUX.value,
+                "os_name": os_name,
+                "os_type": os_type,
                 "db_type": self.ticket_data["group"],
             }
         )
