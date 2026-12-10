@@ -14,12 +14,13 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Dict, Optional
 
-from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Prefetch
 from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
-from backend.db_meta.exceptions import ClusterNotExistException
-from backend.db_meta.models import Cluster
+from backend.db_meta.enums import ClusterType, InstanceInnerRole
+from backend.db_meta.exceptions import ClusterNotExistException, DBMetaException
+from backend.db_meta.models import Cluster, StorageInstance
 from backend.flow.consts import DBA_SYSTEM_USER
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
@@ -43,9 +44,19 @@ class MySQLTruncateFlow(object):
     """
 
     def __init__(self, root_id: str, cluster_type: str, data: Optional[Dict]):
+        if data is None:
+            raise DBMetaException(message=_("构造 {} 流程缺少单据数据".format(self.__class__.__name__)))
         self.root_id = root_id
         self.data = data
         self.cluster_type = cluster_type
+
+    def _main_instance_role(self) -> str:
+        # 与 Cluster.main_storage_instances() 的口径保持一致
+        if self.cluster_type == ClusterType.TenDBSingle.value:
+            return InstanceInnerRole.ORPHAN.value
+        if self.cluster_type in (ClusterType.TenDBHA.value, ClusterType.TenDBCluster.value):
+            return InstanceInnerRole.MASTER.value
+        raise DBMetaException(message=_("{} 未实现 main_storage_instance".format(self.cluster_type)))
 
     def truncate_flow(self):
         """
@@ -74,18 +85,36 @@ class MySQLTruncateFlow(object):
 
         flow_timestr = datetime.now().strftime("%Y%m%d%H%M%S")
 
-        cluster_objects = Cluster.objects.filter(
-            id__in=cluster_ids,
-            cluster_type=self.cluster_type,
+        # 集群 1 条 SQL + 主存储实例(JOIN machine) 1 条 SQL, 全流程只查这一次, 后续全部复用
+        cluster_objs = list(
+            Cluster.objects.filter(
+                id__in=cluster_ids,
+                bk_biz_id=self.data["bk_biz_id"],
+                cluster_type=self.cluster_type,
+            ).prefetch_related(
+                Prefetch(
+                    "storageinstance_set",
+                    queryset=StorageInstance.objects.select_related("machine").filter(
+                        instance_inner_role=self._main_instance_role()
+                    ),
+                )
+            )
         )
 
+        # 显式标注元素类型, 这样下标取值不会被推断成 Optional
+        cluster_obj_map: Dict[int, Cluster] = {}
+        main_instance_map: Dict[int, StorageInstance] = {}
+        for cluster_obj in cluster_objs:
+            # 命中 prefetch 缓存, 不会再查库
+            main_instance = next(iter(cluster_obj.storageinstance_set.all()), None)
+            if main_instance is None:
+                raise DBMetaException(message=_("集群 {} 没有主存储实例").format(cluster_obj.immute_domain))
+            cluster_obj_map[cluster_obj.pk] = cluster_obj
+            main_instance_map[cluster_obj.pk] = main_instance
+
         machine_group_by_bk_cloud_id = collections.defaultdict(list)
-        [
-            machine_group_by_bk_cloud_id[cluster_obj.bk_cloud_id].append(
-                cluster_obj.main_storage_instances().first().machine.ip
-            )
-            for cluster_obj in cluster_objects
-        ]
+        for cluster_obj in cluster_obj_map.values():
+            machine_group_by_bk_cloud_id[cluster_obj.bk_cloud_id].append(main_instance_map[cluster_obj.pk].machine.ip)
 
         trans_actuator_acts = []
         for k, v in machine_group_by_bk_cloud_id.items():
@@ -111,15 +140,13 @@ class MySQLTruncateFlow(object):
         cluster_pipes = []
 
         for job in self.data["infos"]:
-            try:
-                cluster_obj = Cluster.objects.get(
-                    pk=job["cluster_id"], bk_biz_id=self.data["bk_biz_id"], cluster_type=self.cluster_type
-                )
-
-            except ObjectDoesNotExist:
+            # 复用上面批量查出来的对象, 不再按 job 重复查询
+            # 先判成员再下标取值, 避免 dict.get() 带来的 Optional 类型
+            if job["cluster_id"] not in cluster_obj_map:
                 raise ClusterNotExistException(cluster_type=self.cluster_type, cluster_id=job["cluster_id"])
 
-            instance = cluster_obj.main_storage_instances().first()
+            cluster_obj = cluster_obj_map[job["cluster_id"]]
+            instance = main_instance_map[job["cluster_id"]]
 
             cluster_pipe = SubBuilder(
                 root_id=self.root_id,

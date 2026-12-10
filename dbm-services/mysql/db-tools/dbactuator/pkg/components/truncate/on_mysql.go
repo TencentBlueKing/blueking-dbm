@@ -381,11 +381,51 @@ func (c *OnMySQLComponent) flushTable(dbName, tableName string) {
 	}
 }
 
+// GenerateDropStageSQL 生成并上报 stage 库的 DROP 语句。
+//
+// 这里不能遍历 c.dbTablesMap, 因为它记录的是 “本次执行时实例上还没被删掉的库”:
+// Truncate 会一边 rename 一边 drop 源库, 一旦中途失败重试, 已经 drop 掉的库就不会
+// 再出现在下一次 instanceGetTarget 的扫描结果里, dbTablesMap 只会越来越少
+// (例如 42 -> 24 -> 8), 最终只上报最后一批 stage 库, 前面几批的 stage 库永久残留。
+//
+// 所以改为按 `{stage_db_header}_{flow_timestr}_` 前缀直接从实例上取库名:
+// 该前缀的库是 Truncate 过程中累积创建的, 只增不减, 重试多少次都能完整覆盖。
+//
+// 用 LEFT() 而不是 LIKE, 是因为前缀里的 "_" 在 LIKE 中是单字符通配符, 匹配不严格。
 func (c *OnMySQLComponent) GenerateDropStageSQL() error {
+	// stage_db_header 是平台常量 cst.StageDbHeader, 没有人会去改, 这里直接 hardcode
+	// 校验, 防止参数传错后前缀匹配到不该删的库
+	if c.Param.StageDBHeader != "stage_truncate" {
+		return fmt.Errorf(
+			"invalid stage_db_header %q, expect stage_truncate", c.Param.StageDBHeader,
+		)
+	}
+	if _, err := time.Parse("20060102150405", c.Param.FlowTimeStr); err != nil {
+		return fmt.Errorf(
+			"invalid flow_timestr %q, expect yyyyMMddHHmmss: %w", c.Param.FlowTimeStr, err,
+		)
+	}
+	prefix := generateStageDBName(c.Param.StageDBHeader, c.Param.FlowTimeStr, "")
+
+	var dbs []string
+	err := c.dbConn.SelectContext(
+		context.Background(),
+		&dbs,
+		"SELECT schema_name FROM information_schema.schemata WHERE LEFT(schema_name, ?) = ?",
+		len(prefix), prefix,
+	)
+	if err != nil {
+		logger.Error("list stage dbs failed: %s", err.Error())
+		return err
+	}
+
 	var dropSQLs []string
-	for dbName := range c.dbTablesMap {
-		stageDBName := generateStageDBName(c.Param.StageDBHeader, c.Param.FlowTimeStr, dbName)
-		dropSQL := fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", stageDBName)
+	for _, dbName := range dbs {
+		if !strings.HasPrefix(dbName, prefix) {
+			// schema_name 的排序规则大小写不敏感, 这里再按字节严格匹配一次
+			continue
+		}
+		dropSQL := fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", dbName)
 		dropSQLs = append(dropSQLs, dropSQL)
 	}
 
