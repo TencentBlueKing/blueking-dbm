@@ -60,7 +60,7 @@
         <BkForm
           form-type="vertical"
           :model="dialogForm">
-          <BkFormItem
+          <DbFormItem
             :label="t('操作系统版本')"
             required>
             <BkRadioGroup v-model="dialogForm.osMode">
@@ -82,7 +82,7 @@
               class="specify-error">
               {{ specifyError }}
             </p>
-          </BkFormItem>
+          </DbFormItem>
         </BkForm>
       </div>
       <template #footer>
@@ -171,7 +171,11 @@
       const versionText = info
         ? [info.distribution, info.version_series, info.version_name].filter(Boolean).join(' / ') || '--'
         : '--';
-      const osText = info?.effective_permit_os?.length ? info.effective_permit_os.join('，') : '--';
+      const osText = info?.effective_permit_os?.length
+        ? info.effective_permit_os.join('，')
+        : info?.follow_package && info.permit_os_type === 'Linux' && info.effective_permit_os?.length === 0
+          ? t('Linux 全部')
+          : '--';
       return {
         componentName: item.componentName,
         info,
