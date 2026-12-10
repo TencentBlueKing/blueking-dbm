@@ -108,12 +108,14 @@ func (req Request) checkRequirepass(_ string, oldDirs, newDirs Directives) error
 	return nil
 }
 
-// checkMasterAuth masterauth 变了主从同步会认证失败.
-func (req Request) checkMasterAuth(_ string, oldDirs, newDirs Directives) error {
+// checkMasterAuth masterauth/primaryauth 变了主从同步会认证失败.
+func (req Request) checkMasterAuth(confData string, oldDirs, newDirs Directives) error {
 	port := req.Port
 	newPass := Unquote(newDirs.LastValue("requirepass"))
-	oldMasterAuth := Unquote(oldDirs.LastValue("masterauth"))
-	newMasterAuth := Unquote(newDirs.LastValue("masterauth"))
+	_, oldMasterAuthRaw := EffectiveMasterAuth(req.OldConfData)
+	_, newMasterAuthRaw := EffectiveMasterAuth(confData)
+	oldMasterAuth := Unquote(oldMasterAuthRaw)
+	newMasterAuth := Unquote(newMasterAuthRaw)
 	// StepMasterAuthForReplica 兜底写入的取值就是 requirepass. 与"目标版本配置自己
 	// 引入了另一个凭据"区分开: 两者该有的处置不一样
 	authFromRequirepass := newMasterAuth != "" && newMasterAuth == newPass
@@ -153,7 +155,8 @@ func (req Request) checkReplicaHasMasterAuth(confData string, _, newDirs Directi
 		return nil
 	}
 	newPass := Unquote(newDirs.LastValue("requirepass"))
-	if newPass == "" || Unquote(newDirs.LastValue("masterauth")) != "" {
+	_, newMasterAuthRaw := EffectiveMasterAuth(confData)
+	if newPass == "" || Unquote(newMasterAuthRaw) != "" {
 		return nil
 	}
 	if _, replTarget := EffectiveReplicationOf(confData); replTarget != "" {

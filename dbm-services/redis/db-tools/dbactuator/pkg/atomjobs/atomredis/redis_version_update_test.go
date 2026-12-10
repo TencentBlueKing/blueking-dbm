@@ -792,3 +792,127 @@ func TestIsRDBIncompatibleLog(t *testing.T) {
 		t.Fatal("unrelated log must not match")
 	}
 }
+
+func TestPortNeedsSyncMasterAttach(t *testing.T) {
+	cases := []struct {
+		name        string
+		clusterType string
+		syncMasters map[string]string
+		snap        replSnapshot
+		want        bool
+	}{
+		{
+			name:        "twemproxy old master on target version still master must restart",
+			clusterType: consts.TendisTypeTwemproxyRedisInstance,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap:        replSnapshot{Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+			want:        true,
+		},
+		{
+			name:        "twemproxy already replicating from target master skips restart on retry",
+			clusterType: consts.TendisTypeTwemproxyRedisInstance,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap: replSnapshot{
+				Addr: "1.1.1.1:30000", Role: consts.RedisSlaveRole,
+				MasterHost: "2.2.2.2", MasterPort: "30000",
+			},
+			want: false,
+		},
+		{
+			name:        "twemproxy replicating from different master needs restart",
+			clusterType: consts.TendisTypeTwemproxyRedisInstance,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap: replSnapshot{
+				Addr: "1.1.1.1:30000", Role: consts.RedisSlaveRole,
+				MasterHost: "3.3.3.3", MasterPort: "30000",
+			},
+			want: true,
+		},
+		{
+			name:        "redis instance old master on target version must restart",
+			clusterType: consts.TendisTypeRedisInstance,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap:        replSnapshot{Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+			want:        true,
+		},
+		{
+			name:        "no sync_masters needs no restart",
+			clusterType: consts.TendisTypeTwemproxyRedisInstance,
+			snap:        replSnapshot{Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+			want:        false,
+		},
+		{
+			name:        "cluster type does not store replication in conf",
+			clusterType: consts.TendisTypePredixyRedisCluster,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap:        replSnapshot{Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+			want:        false,
+		},
+		{
+			name:        "tendisplus standalone attaches via runtime SLAVEOF in settle",
+			clusterType: consts.TendisTypePredixyTendisplusInstance,
+			syncMasters: map[string]string{"30000": "2.2.2.2:30000"},
+			snap:        replSnapshot{Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+			want:        false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			job := buildRegenJob("1.1.1.1", []int{30000})
+			job.params.ClusterType = tc.clusterType
+			job.params.SyncMasters = tc.syncMasters
+			if got := job.portNeedsSyncMasterAttach(30000, tc.snap); got != tc.want {
+				t.Fatalf("portNeedsSyncMasterAttach() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPortsNeedRestart_SameVersionWithSyncMasters(t *testing.T) {
+	testLogger := logger.New(io.Discard, false, logger.InfoLevel)
+	mylog.SetDefaultLogger(testLogger)
+
+	fake30000 := newFakeRedis(t, "secretpwd")
+	fake30000.info = "server_name:valkey\r\nvalkey_version:9.0.4\r\nredis_version:7.2.4\r\n"
+	cli30000, err := myredis.NewRedisClient(fake30000.addr(), "secretpwd", 0, consts.TendisTypeTwemproxyRedisInstance, 2*time.Second)
+	if err != nil {
+		t.Fatalf("connect fake30000: %v", err)
+	}
+	t.Cleanup(func() { cli30000.Close() })
+
+	fake30001 := newFakeRedis(t, "secretpwd")
+	fake30001.info = "server_name:valkey\r\nvalkey_version:9.0.4\r\nredis_version:7.2.4\r\n"
+	cli30001, err := myredis.NewRedisClient(fake30001.addr(), "secretpwd", 0, consts.TendisTypeTwemproxyRedisInstance, 2*time.Second)
+	if err != nil {
+		t.Fatalf("connect fake30001: %v", err)
+	}
+	t.Cleanup(func() { cli30001.Close() })
+
+	job := buildRegenJob("1.1.1.1", []int{30000, 30001})
+	job.params.Pkg = "valkey-9.0.4.tar.gz"
+	job.localPkgBaseName = "valkey-9.0.4"
+	job.params.ClusterType = consts.TendisTypeTwemproxyRedisInstance
+	job.params.Role = consts.MetaRoleRedisMaster
+	job.params.SyncMasters = map[string]string{
+		"30000": "2.2.2.2:30000",
+		"30001": "2.2.2.2:30001",
+	}
+	job.AddrMapCli = map[string]*myredis.RedisClient{
+		"1.1.1.1:30000": cli30000,
+		"1.1.1.1:30001": cli30001,
+	}
+	job.replSnapshots = map[int]replSnapshot{
+		// 30000 虽已是目标版本，但仍为 master，未挂载新主库 -> 必须重启重建配置
+		30000: {Addr: "1.1.1.1:30000", Role: consts.RedisMasterRole},
+		// 30001 已挂载为目标主库的从库(重试场景) -> 跳过重启，交由 settle 等待同步
+		30001: {Addr: "1.1.1.1:30001", Role: consts.RedisSlaveRole, MasterHost: "2.2.2.2", MasterPort: "30001"},
+	}
+
+	got, err := job.portsNeedRestart()
+	if err != nil {
+		t.Fatalf("portsNeedRestart() unexpected err: %v", err)
+	}
+	if len(got) != 1 || got[0] != 30000 {
+		t.Fatalf("portsNeedRestart() = %v, want [30000]", got)
+	}
+}

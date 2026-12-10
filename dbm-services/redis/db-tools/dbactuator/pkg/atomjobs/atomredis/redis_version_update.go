@@ -274,10 +274,29 @@ func (job *RedisVersionUpdate) Run() (err error) {
 	return nil
 }
 
+// portNeedsSyncMasterAttach 该端口是否还需要靠重建配置 + 重启挂到 sync_masters 指定的新主库.
+//
+// 当软链与运行态版本都已是目标版本(例如主从均已在目标版本上重跑升级), 仅凭版本一致会跳过重启;
+// 对 TwemproxyRedisInstance / RedisInstance 这类靠 redis.conf 的 replicaof 建主从的架构,
+// 若实例当前尚未挂到目标主库下(常见于切主后仍以 old_master 身份运行), 仍必须走停机重建配置 + 重启,
+// 否则直接进入 settle 会因 role=master 报错. 只要已是目标主库的从库(即便正在全量同步、link=down),
+// 就视为已切换到位, 避免重试时打断全量同步.
+func (job *RedisVersionUpdate) portNeedsSyncMasterAttach(port int, snap replSnapshot) bool {
+	if !redisconf.ReplicationStoredInConf(job.params.ClusterType) {
+		return false
+	}
+	host, portStr, err := job.params.syncMasterAddr(port)
+	if err != nil || host == "" {
+		return false
+	}
+	wantMaster := net.JoinHostPort(host, portStr)
+	return !snap.IsSlave() || snap.MasterAddr() != wantMaster
+}
+
 // portsNeedRestart 返回本次真正会被重启(因而需要重建配置)的端口.
 //
-// 软链还没指向目标版本时所有端口都要重启; 否则只有运行态版本还没切过来的端口需要,
-// 已经在目标版本上的端口不会被 stop, 也就不该因为它的配置校验不过而失败.
+// 软链还没指向目标版本时所有端口都要重启; 否则除运行态版本还没切过来的端口外,
+// 已在目标版本但尚未按 sync_masters 挂到新主库下的端口也必须重启重建配置.
 func (job *RedisVersionUpdate) portsNeedRestart() ([]int, error) {
 	if job.localPkgBaseName != job.params.GePkgBaseName() {
 		return job.params.Ports, nil
@@ -289,7 +308,12 @@ func (job *RedisVersionUpdate) portsNeedRestart() ([]int, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
+		if !ok || job.portNeedsSyncMasterAttach(port, job.replSnapshots[port]) {
+			if ok {
+				job.runtime.Logger.Info(
+					"port(%d) already runs target version but role=%s master=%q has not attached to sync_master,schedule restart",
+					port, job.replSnapshots[port].Role, job.replSnapshots[port].MasterAddr())
+			}
 			ports = append(ports, port)
 		}
 	}
@@ -1332,7 +1356,8 @@ func (job *RedisVersionUpdate) ensureInstanceSettled(port int) error {
 	return nil
 }
 
-// runningOnTargetVersion 端口已占用且运行版本已是目标版本. 重试时据此跳过 stop/regen/挪数据.
+// runningOnTargetVersion 端口已占用、运行版本已是目标版本, 且无需再靠重建配置挂新主库.
+// 重试时据此跳过 stop/regen/挪数据, 避免打断正在追的全量同步.
 func (job *RedisVersionUpdate) runningOnTargetVersion(port int) (bool, error) {
 	inUse, err := portInUse(job.params.IP, port)
 	if err != nil {
@@ -1345,7 +1370,26 @@ func (job *RedisVersionUpdate) runningOnTargetVersion(port int) (bool, error) {
 		return false, err
 	}
 	addr := fmt.Sprintf("%s:%d", job.params.IP, port)
-	return job.isRedisRuntimeVersionOK(job.AddrMapCli[addr])
+	cli := job.AddrMapCli[addr]
+	ok, err := job.isRedisRuntimeVersionOK(cli)
+	if err != nil || !ok {
+		return ok, err
+	}
+	if redisconf.ReplicationStoredInConf(job.params.ClusterType) {
+		if host, _, _ := job.params.syncMasterAddr(port); host != "" {
+			snap, snapErr := captureReplSnapshot(cli, job.params.ClusterType)
+			if snapErr != nil {
+				return false, snapErr
+			}
+			if job.portNeedsSyncMasterAttach(port, snap) {
+				job.runtime.Logger.Info(
+					"port(%d) already runs target version but role=%s master=%q has not attached to sync_master,will restart",
+					port, snap.Role, snap.MasterAddr())
+				return false, nil
+			}
+		}
+	}
+	return true, nil
 }
 
 func (job *RedisVersionUpdate) ensurePortConnected(port int) error {
