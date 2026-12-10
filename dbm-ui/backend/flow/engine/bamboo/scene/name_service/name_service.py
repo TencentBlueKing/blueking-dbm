@@ -36,6 +36,8 @@ class NameServiceFlow(object):
         self.kwargs.set_trans_data_dataclass = TransDataKwargs.__name__
         self.kwargs.cluster_id = self.data["cluster_id"]
         self.kwargs.creator = self.data["created_by"]
+        # 创建clb后是否将集群主域名绑定到clb ip，仅用于流程编排，不传给节点
+        self.is_bind_domain = self.data.get("is_bind_domain", False)
 
     def clb_create_flow(self):
         """
@@ -63,12 +65,13 @@ class NameServiceFlow(object):
             kwargs=asdict(self.kwargs),
         )
         # 将集群主域名指向clb ip，使集群访问流量经过clb，与"申请clb"串成一条流程
-        self.kwargs.name_service_operation_type = "domain_bind_clb_ip"
-        pipeline.add_act(
-            act_name=_("主域名绑定clb ip"),
-            act_component_code=ExecNameServiceOperationComponent.code,
-            kwargs=asdict(self.kwargs),
-        )
+        if self.is_bind_domain:
+            self.kwargs.name_service_operation_type = "domain_bind_clb_ip"
+            pipeline.add_act(
+                act_name=_("主域名绑定clb ip"),
+                act_component_code=ExecNameServiceOperationComponent.code,
+                kwargs=asdict(self.kwargs),
+            )
 
         # 运行流程
         pipeline.run_pipeline()
