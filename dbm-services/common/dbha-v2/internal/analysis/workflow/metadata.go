@@ -175,10 +175,17 @@ func (r *MetadataReader) acquireLock(ctx context.Context, prefix string, bizId i
 	}
 
 	cleanup := func() {
-		if err := mu.Unlock(ctx); err != nil {
+		defer mu.Close() // always revoke the lease, even if Unlock fails or times out
+
+		timeout := config.Cfg.Workflow.LockBusinessWaitTimeout
+		if timeout <= 0 {
+			timeout = 5 * time.Second
+		}
+		unlockCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := mu.Unlock(unlockCtx); err != nil {
 			logger.Warn("failed to unlock %s lock for biz: %d, errmsg: %s", prefix, bizId, err)
 		}
-		mu.Close()
 	}
 
 	return mu, cleanup, nil

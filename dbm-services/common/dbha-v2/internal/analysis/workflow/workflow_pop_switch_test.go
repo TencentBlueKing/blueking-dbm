@@ -129,7 +129,7 @@ func whitelistMeta(ip string, clusterID int, cluster string) *dbm.DbInstMetadata
 
 func markGroupInflight(w *Workflow, group *FailureGroup) string {
 	inst := group.Instances[0]
-	key := instanceWindowKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType)
+	key := inflightKeyOf(&inst)
 	w.windowMgr.mu.Lock()
 	w.windowMgr.inflight[key] = time.Now()
 	w.windowMgr.mu.Unlock()
@@ -282,7 +282,7 @@ func TestHandleFailureGroup_UnknownActionReleasesInflight(t *testing.T) {
 
 func TestMarkDoneAllReleasesAllKeys(t *testing.T) {
 	w := &Workflow{windowMgr: NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")}
-	keys := []string{"1:::1:3306:mysql", "1:localhost:3306:mysql"}
+	keys := []string{"1:::1:mysql", "1:localhost:mysql"}
 
 	w.windowMgr.mu.Lock()
 	for _, k := range keys {
