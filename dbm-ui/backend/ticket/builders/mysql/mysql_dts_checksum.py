@@ -57,6 +57,7 @@ class MySQLDtsChecksumDetailSerializer(MySQLChecksumDetailSerializer):
 class MySQLDtsChecksumFlowBuilder(MySQLChecksumFlowBuilder):
     serializer = MySQLDtsChecksumDetailSerializer
     editable_need_itsm = False
+    default_need_itsm = False
 
     @property
     def need_itsm(self):
