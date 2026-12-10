@@ -62,10 +62,12 @@ probe 侧 `DetectFailure`（建连失败）只写入 `HarvestData.Events`，经 
 
 要点（与 [`sliding_window.go`](../../internal/analysis/workflow/sliding_window.go) 一致）：
 
-- 合并键：`instanceWindowEventKey`（实例 `bkCloudID:ip:port:dbType` + `EventName`）；同实例同事件合并计数，`FirstAt` 仅首次 Push 写入。实例键 `instanceWindowKey`（`bkCloudID:ip:port:dbType`）只用于 inflight 判定与 `MarkDone`。
+- 合并键：`instanceWindowEventKey`（实例 `bkCloudID:ip:port:dbType` + `EventName`）；同实例同事件合并计数，`FirstAt` 仅首次 Push 写入。
+- inflight 键：`inflight` 为 `map[string]time.Time`（key 为 inflight key，value 为打标时间）；`inflightKeyOf` 生成打标键，用于 `PopAndMarkStart` 打标与 `collectGroupInflightKeys` 收集，后者经 `markDoneAll` → `MarkDone(keys...)` 批量释放。当前返回 `hostInflightKey`（`bkCloudID:ip:dbType`）：同机多实例共享一个标记，不会重复进入切换；`instanceInflightKey`（`bkCloudID:ip:port:dbType`）预留实例维度，只限制同 key 实例，同机多实例可分别进入切换，可按实例具体条件判定使用哪种维度 key。
+- `Push` 先检查主机键、再检查实例键，主机维度优先；命中任一未过期标记即丢弃。
 - 成熟条件：`FirstAt + windowDuration < now`（代码用 `FirstAt.Before(now - windowDuration)`）；默认 `windowDuration=0` 时几乎立即成熟。
 - `PopAndMarkStart` 原子弹出并打 inflight，按 `FirstAt` 升序返回，避免 Pop 与 Push 竞态。
-- inflight 期间丢弃同实例 Push；`MarkDone` 在 `handleFailureGroup` 结束时统一解除（`defer markDoneAll`）；超时 `inflightTTL`（默认 30s）自动清理。
+- 当前 inflight 期间丢弃同主机 Push；`MarkDone` 在 `handleFailureGroup` 结束时统一解除（`defer markDoneAll`）；过期标记在其键被检查时惰性清理，`inflightTTL` 默认 30s。
 
 ## 4. 策略匹配与切换边界
 
@@ -82,7 +84,7 @@ Pop 成熟故障组后进入策略匹配与切换边界（对齐 [`SwitchExecuto
 3. 按序逐条策略对「尚未绑定的实例 + 事件」贪心匹配：special 策略用注册的 `SpecialMatchFunc`（按角色组合，不校验 EventName），普通策略用 `FilterInstancesByEventAndCount`（EventName 相等且 Count ≥ `TriggerCount`，`TriggerCount≤0` 视为 1）。每条命中的策略生成一个组，已绑定的实例事件不再参与后续策略。
 4. 所有策略都未绑定的实例归入 `Strategy=nil` 的组，按 notify 处理（`TriggerWorkflowAlarm` 告警 + notify 快照）。
 5. `buildGroupTasks`：非 switch 组转为 notify 任务；switch 组按主机（`bkCloudID:ip`）去重，已被前序 switch 组占用的主机跳过。各任务并发执行。
-6. switch 任务（`handleStrategySwitch`）内才做 Pop 阶段白名单过滤（`filterByWhitelistForSwitch`，`EnableWhiteListForSwitch=false` 或 `EnableSwitching=false` 时跳过）。过滤后只有白名单集群的实例继续切换，其余实例只告警并写 notify 快照；白名单查询失败则告警并放弃本组切换。Scan 阶段另有 `filterByWhitelistForScan`（受 `EnableWhiteListForScan` 控制，默认开启；开启时 `dbhav1ApiBlackWhitelistGet.api` 为空，analysis 启动即失败，避免带空接口运行导致所有业务被跳过扫描）。总开关 `EnableSwitching=false` 或 DbType 未注册 switcher 时，`TriggerSwitching` 仅记 warn 日志返回。
+6. switch 任务（`handleStrategySwitch`）内才做 Pop 阶段白名单过滤（`filterByWhitelistForSwitch`，`EnableWhiteListForSwitch=false` 或 `EnableSwitching=false` 时跳过）。过滤后只有白名单集群的实例继续切换；其余实例经 `reportedCache` 去重后仅告警并写 skipped-switch（pre-switch）快照与切换失败明细日志；白名单查询失败则告警并放弃本组切换。Scan 阶段另有 `filterByWhitelistForScan`（受 `EnableWhiteListForScan` 控制，默认开启；开启时 `dbhav1ApiBlackWhitelistGet.api` 为空，analysis 启动即失败，避免带空接口运行导致所有业务被跳过扫描）。总开关 `EnableSwitching=false` 或 DbType 未注册 switcher 时，`TriggerSwitching` 仅记 warn 日志返回。
 
 配置要点：
 

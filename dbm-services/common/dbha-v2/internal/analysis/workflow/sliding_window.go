@@ -42,22 +42,21 @@ type FailureWindowEntry struct {
 	FirstAt time.Time // first occurrence time in the window (used for slide-out)
 }
 
-// BizWindowManager manages per-BizID sliding windows and instance-level inflight marks.
-// Inflight marks are keyed by instance (bkCloudID:ip:port:dbType) to prevent duplicate switching
-// at the finest granularity without affecting other instances in the same business.
+// BizWindowManager manages per-BizID sliding windows and inflight marks.
+// A mark is keyed by its inflight key and blocks every Push matching that key.
 type BizWindowManager struct {
 	mu             sync.RWMutex
 	windowDuration time.Duration
 	inflightTTL    time.Duration
 	windows        map[int]*slidingWindow // key = BizID
-	inflight       map[string]time.Time   // key = instanceKey (bkCloudID:ip:port:dbType), value = inflight mark timestamp
+	inflight       map[string]time.Time   // key = inflight key, value = mark start time
 	myServiceID    string
 }
 
 // NewBizWindowManager creates a BizWindowManager with the given window duration and inflight TTL.
 // windowDuration controls how long entries stay in the window before being eligible for Pop.
-// inflightTTL is the maximum time an inflight mark is valid; expired marks are automatically cleaned up
-// to prevent permanent blocking if MarkDone is not called (e.g. goroutine panic).
+// inflightTTL is the maximum time an inflight mark is valid; expired marks are cleaned up lazily
+// when their key is checked as a fallback when MarkDone is not called (e.g. goroutine panic).
 func NewBizWindowManager(windowDuration, inflightTTL time.Duration, serviceID string) *BizWindowManager {
 	return &BizWindowManager{
 		windowDuration: windowDuration,
@@ -68,29 +67,51 @@ func NewBizWindowManager(windowDuration, inflightTTL time.Duration, serviceID st
 	}
 }
 
+// liveMarkLocked returns the start time of a live mark, removing it when expired.
+// Caller must hold m.mu.
+func (m *BizWindowManager) liveMarkLocked(key string) (time.Time, bool) {
+	startAt, ok := m.inflight[key]
+	if !ok {
+		return time.Time{}, false
+	}
+	if time.Since(startAt) < m.inflightTTL {
+		return startAt, true
+	}
+	logger.Warn("inflight mark expired, auto cleanup, inst: %s, inflightSince: %v, ttl: %v",
+		key, startAt.Format(time.RFC3339), m.inflightTTL)
+	delete(m.inflight, key)
+	return time.Time{}, false
+}
+
+// markStartLocked records a mark, keeping the earliest start time if the key is already live.
+// Caller must hold m.mu.
+func (m *BizWindowManager) markStartLocked(key string, now time.Time) {
+	if startAt, ok := m.inflight[key]; ok && time.Since(startAt) < m.inflightTTL {
+		return
+	}
+	m.inflight[key] = now
+}
+
 // Push adds a failure event into the window of the given BizID.
-// Before pushing, it checks whether the instance is marked as inflight (switching in progress).
-// If inflight, the event is discarded and a log is recorded; returns false.
-// Otherwise the event is merged into the window; returns true.
+// A live host-level mark takes precedence and blocks every Push on that host;
+// otherwise only a matching instance-level mark blocks the Push.
 func (m *BizWindowManager) Push(bizId int, inst *FailureInstanceInfo, at time.Time) bool {
-	key := instanceWindowKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType)
+	hostMarkKey := hostInflightKey(inst.BkCloudID, inst.IP, inst.DbType)
+	instMarkKey := instanceInflightKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Check if the instance is switching (inflight); if so, discard and log
-	if startAt, ok := m.inflight[key]; ok {
-		if time.Since(startAt) < m.inflightTTL {
-			logger.Info("instance is switching (inflight), discard push, inst: %s, bizId: %d, inflightSince: %v",
-				key, bizId, startAt.Format(time.RFC3339))
-			return false
-		}
-		// Inflight mark has expired, auto cleanup
-		logger.Warn("inflight mark expired, auto cleanup, inst: %s, bizId: %d, inflightSince: %v, ttl: %v",
-			key, bizId, startAt.Format(time.RFC3339), m.inflightTTL)
-		delete(m.inflight, key)
+	if startAt, ok := m.liveMarkLocked(hostMarkKey); ok {
+		logger.Info("host is switching (inflight), discard push, host: %s, bizId: %d, inflightSince: %v",
+			hostMarkKey, bizId, startAt.Format(time.RFC3339))
+		return false
 	}
-
+	if startAt, ok := m.liveMarkLocked(instMarkKey); ok {
+		logger.Info("instance is switching (inflight), discard push, inst: %s, bizId: %d, inflightSince: %v",
+			instMarkKey, bizId, startAt.Format(time.RFC3339))
+		return false
+	}
 	w := m.getOrCreateWindowLocked(bizId)
 	w.push(inst, at)
 	return true
@@ -118,7 +139,7 @@ func (m *BizWindowManager) Pop(bizId int, now time.Time) []*FailureWindowEntry {
 	return result
 }
 
-// PopAndMarkStart atomically pops matured entries for a business and marks each instance as inflight.
+// PopAndMarkStart atomically pops matured entries for a business and marks their inflight keys.
 // This avoids the race window where a new Push may happen between popping and inflight marking.
 func (m *BizWindowManager) PopAndMarkStart(bizId int, now time.Time) []*FailureWindowEntry {
 	m.mu.Lock()
@@ -131,8 +152,7 @@ func (m *BizWindowManager) PopAndMarkStart(bizId int, now time.Time) []*FailureW
 
 	result := w.pop(now)
 	for _, entry := range result {
-		key := instanceWindowKey(entry.BkCloudID, entry.IP, entry.Port, entry.DbType)
-		m.inflight[key] = now
+		m.markStartLocked(inflightKeyOf(&entry.FailureInstanceInfo), now)
 	}
 
 	// If the window is empty, clean up the business window to free memory
@@ -143,13 +163,15 @@ func (m *BizWindowManager) PopAndMarkStart(bizId int, now time.Time) []*FailureW
 	return result
 }
 
-// MarkDone removes the inflight mark for the given instance key, indicating that switching has completed.
-// This re-enables Push for the instance.
-func (m *BizWindowManager) MarkDone(instanceKey string) {
+// MarkDone removes the inflight marks for the given keys, indicating that switching has completed.
+// This re-enables Push for the blocked scopes.
+func (m *BizWindowManager) MarkDone(inflightKeys ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.inflight, instanceKey)
+	for _, key := range inflightKeys {
+		delete(m.inflight, key)
+	}
 }
 
 // getOrCreateWindowLocked returns the sliding window for the given BizID, creating one if it does not exist.
@@ -242,9 +264,24 @@ func (w *slidingWindow) len() int {
 	return len(w.byKey)
 }
 
-// instanceWindowKey returns a unique key for the same DB instance (used for inflight tracking).
-func instanceWindowKey(bkCloudID int, ip string, port int, dbType haprobe.DbType) string {
+// instanceInflightKey returns a unique inflight key for the same DB instance.
+func instanceInflightKey(bkCloudID int, ip string, port int, dbType haprobe.DbType) string {
 	return fmt.Sprintf("%d:%s:%d:%s", bkCloudID, ip, port, dbType)
+}
+
+// hostInflightKey returns a unique inflight key for the same host.
+func hostInflightKey(bkCloudID int, ip string, dbType haprobe.DbType) string {
+	return fmt.Sprintf("%d:%s:%s", bkCloudID, ip, dbType)
+}
+
+// inflightKeyOf returns the inflight key used for both marking (PopAndMarkStart) and releasing
+// (collectGroupInflightKeys).
+// hostInflightKey: used today; same-host instances share one mark, so they enter switching once.
+// instanceInflightKey: reserved; only the same key is blocked, so same-host instances can enter
+// switching independently.
+// Select the key dimension here based on the instance conditions.
+func inflightKeyOf(inst *FailureInstanceInfo) string {
+	return hostInflightKey(inst.BkCloudID, inst.IP, inst.DbType)
 }
 
 // instanceWindowEventKey returns a unique key for the same instance and event, so that the same

@@ -581,8 +581,8 @@ func (w *Workflow) popAndSwitchForBiz(ctx context.Context, bizId int) {
 func (w *Workflow) handleFailureGroup(ctx context.Context, group *FailureGroup) {
 	group.OriginInstances = group.Instances
 
-	groupInstKeys := collectGroupInstanceKeys(group)
-	defer w.markDoneAll(groupInstKeys)
+	groupInflightKeys := collectGroupInflightKeys(group)
+	defer w.markDoneAll(groupInflightKeys)
 
 	req := w.switchExecutor.CreateRequestWithGroup(ctx, group)
 
@@ -717,14 +717,13 @@ func filterHostsNotOccupied(
 	return out
 }
 
-func collectGroupInstanceKeys(group *FailureGroup) []string {
-	groupInstKeys := make([]string, 0, len(group.Instances))
-	for _, inst := range group.Instances {
-		groupInstKeys = append(groupInstKeys,
-			instanceWindowKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType))
+func collectGroupInflightKeys(group *FailureGroup) []string {
+	keys := make([]string, 0, len(group.Instances))
+	for i := range group.Instances {
+		keys = append(keys, inflightKeyOf(&group.Instances[i]))
 	}
 
-	return groupInstKeys
+	return keys
 }
 
 func (w *Workflow) reportNotifySnapshot(
@@ -909,11 +908,9 @@ func generateSwitchID() string {
 	return fmt.Sprintf("%s-%s", config.SwitchIDVersion, strings.ReplaceAll(uuid.New().String(), "-", ""))
 }
 
-// markDoneAll releases inflight marks for all the given instance keys.
+// markDoneAll releases inflight marks for all the given inflight keys.
 func (w *Workflow) markDoneAll(keys []string) {
-	for _, key := range keys {
-		w.windowMgr.MarkDone(key)
-	}
+	w.windowMgr.MarkDone(keys...)
 }
 
 // groupEntriesByCloudAndDbType groups window entries by (BkCloudID, DbType) into FailureGroups

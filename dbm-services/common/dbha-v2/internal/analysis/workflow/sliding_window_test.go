@@ -158,7 +158,7 @@ func TestBizWindowManager_PopAndMarkStartThenMarkDone(t *testing.T) {
 		t.Fatal("push should be blocked while inflight")
 	}
 
-	key := instanceWindowKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType)
+	key := inflightKeyOf(inst)
 	mgr.MarkDone(key)
 
 	if !mgr.Push(100, inst, base.Add(13*time.Second)) {
@@ -169,7 +169,7 @@ func TestBizWindowManager_PopAndMarkStartThenMarkDone(t *testing.T) {
 func TestBizWindowManager_InflightTTLExpiredAutoCleanup(t *testing.T) {
 	mgr := NewBizWindowManager(10*time.Second, 100*time.Millisecond, "test-service")
 	inst := newFailureInstanceForWindow("127.0.0.7", 3306, haprobe.DbTypeMySql)
-	key := instanceWindowKey(inst.BkCloudID, inst.IP, inst.Port, inst.DbType)
+	key := hostInflightKey(inst.BkCloudID, inst.IP, inst.DbType)
 
 	mgr.mu.Lock()
 	mgr.inflight[key] = time.Now().Add(-time.Second)
@@ -264,5 +264,156 @@ func TestBizWindowManager_PushDedupByInstanceAndEvent(t *testing.T) {
 	}
 	if offline.Count != 1 {
 		t.Fatalf("expected probe-offline count=1, got %d", offline.Count)
+	}
+}
+
+func markHostInflightForTest(mgr *BizWindowManager, inst *FailureInstanceInfo, startAt time.Time) string {
+	key := inflightKeyOf(inst)
+	mgr.mu.Lock()
+	mgr.inflight[key] = startAt
+	mgr.mu.Unlock()
+	return key
+}
+
+func TestBizWindowManager_HostAdmissionBlocksOtherPorts(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	instA := newFailureInstanceForWindow("127.0.0.10", 3306, haprobe.DbTypeMySql)
+	instB := newFailureInstanceForWindow("127.0.0.10", 3307, haprobe.DbTypeMySql)
+	base := time.Now()
+
+	if !mgr.Push(100, instA, base) {
+		t.Fatal("first push should be accepted")
+	}
+	entries := mgr.PopAndMarkStart(100, base.Add(11*time.Second))
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 popped entry, got %d", len(entries))
+	}
+	if mgr.Push(100, instB, base.Add(12*time.Second)) {
+		t.Fatal("push for another instance on an inflight host should be discarded")
+	}
+}
+
+func TestBizWindowManager_HostAdmissionReleasedByMarkDone(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	instA := newFailureInstanceForWindow("127.0.0.11", 3306, haprobe.DbTypeMySql)
+	instB := newFailureInstanceForWindow("127.0.0.11", 3307, haprobe.DbTypeMySql)
+	base := time.Now()
+
+	key := markHostInflightForTest(mgr, instA, time.Now())
+	if mgr.Push(100, instB, base) {
+		t.Fatal("push should be blocked while the host is inflight")
+	}
+	mgr.MarkDone(key)
+	if !mgr.Push(100, instB, base) {
+		t.Fatal("push should be accepted after MarkDone")
+	}
+}
+
+func TestBizWindowManager_HostAdmissionDifferentHostAndDbType(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	inst := newFailureInstanceForWindow("127.0.0.12", 3306, haprobe.DbTypeMySql)
+	markHostInflightForTest(mgr, inst, time.Now())
+
+	otherIP := newFailureInstanceForWindow("127.0.0.13", 3306, haprobe.DbTypeMySql)
+	if !mgr.Push(100, otherIP, time.Now()) {
+		t.Fatal("a different host must not be blocked")
+	}
+	otherType := newFailureInstanceForWindow("127.0.0.12", 3306, haprobe.DbTypeRedis)
+	if !mgr.Push(100, otherType, time.Now()) {
+		t.Fatal("a different dbType must not be blocked")
+	}
+}
+
+func TestBizWindowManager_HostAdmissionExpiredCleanup(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 100*time.Millisecond, "test-service")
+	instA := newFailureInstanceForWindow("127.0.0.14", 3306, haprobe.DbTypeMySql)
+	instB := newFailureInstanceForWindow("127.0.0.14", 3307, haprobe.DbTypeMySql)
+	key := markHostInflightForTest(mgr, instA, time.Now().Add(-time.Second))
+
+	if !mgr.Push(100, instB, time.Now()) {
+		t.Fatal("push should be accepted after expired host inflight cleanup")
+	}
+	mgr.mu.RLock()
+	_, exists := mgr.inflight[key]
+	mgr.mu.RUnlock()
+	if exists {
+		t.Fatal("expired inflight key should be cleaned up")
+	}
+}
+
+func TestBizWindowManager_PopAndMarkStartSameHostEntries(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	instA := newFailureEventForWindow("127.0.0.15", 3306, haprobe.DbTypeMySql, haprobe.DbEventNameDetectFailure)
+	instB := newFailureEventForWindow("127.0.0.15", 3307, haprobe.DbTypeMySql, haprobe.DbEventNameProbeOffline)
+	base := time.Now()
+
+	if !mgr.Push(100, instA, base) || !mgr.Push(100, instB, base) {
+		t.Fatal("both pushes should be accepted")
+	}
+	entries := mgr.PopAndMarkStart(100, base.Add(11*time.Second))
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 popped entries, got %d", len(entries))
+	}
+
+	wantKey := hostInflightKey(instA.BkCloudID, instA.IP, instA.DbType)
+	mgr.mu.RLock()
+	defer mgr.mu.RUnlock()
+	if len(mgr.inflight) != 1 {
+		t.Fatalf("expected 1 host-level inflight mark, got %d", len(mgr.inflight))
+	}
+	if _, ok := mgr.inflight[wantKey]; !ok {
+		t.Fatalf("expected inflight key %s", wantKey)
+	}
+}
+
+func TestBizWindowManager_MarkStartKeepsEarliestStartAt(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	inst := newFailureInstanceForWindow("127.0.0.16", 3306, haprobe.DbTypeMySql)
+	key := inflightKeyOf(inst)
+	first := time.Now()
+
+	mgr.mu.Lock()
+	mgr.markStartLocked(key, first)
+	mgr.markStartLocked(key, first.Add(time.Second))
+	got := mgr.inflight[key]
+	mgr.mu.Unlock()
+
+	if !got.Equal(first) {
+		t.Fatalf("expected the earliest start time %v, got %v", first, got)
+	}
+}
+
+func TestBizWindowManager_HostMarkTakesPrecedenceOverInstanceMark(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	instA := newFailureInstanceForWindow("127.0.0.17", 3306, haprobe.DbTypeMySql)
+	instB := newFailureInstanceForWindow("127.0.0.17", 3307, haprobe.DbTypeMySql)
+	hostMarkKey := hostInflightKey(instA.BkCloudID, instA.IP, instA.DbType)
+	instMarkKey := instanceInflightKey(instB.BkCloudID, instB.IP, instB.Port, instB.DbType)
+
+	mgr.mu.Lock()
+	mgr.inflight[hostMarkKey] = time.Now()
+	mgr.inflight[instMarkKey] = time.Now()
+	mgr.mu.Unlock()
+
+	if mgr.Push(100, instB, time.Now()) {
+		t.Fatal("a live host mark must block the push before checking the instance mark")
+	}
+}
+
+func TestBizWindowManager_InstanceMarkOnlyBlocksSameInstance(t *testing.T) {
+	mgr := NewBizWindowManager(10*time.Second, 30*time.Second, "test-service")
+	instA := newFailureInstanceForWindow("127.0.0.18", 3306, haprobe.DbTypeMySql)
+	instB := newFailureInstanceForWindow("127.0.0.18", 3307, haprobe.DbTypeMySql)
+	instMarkKey := instanceInflightKey(instA.BkCloudID, instA.IP, instA.Port, instA.DbType)
+
+	mgr.mu.Lock()
+	mgr.inflight[instMarkKey] = time.Now()
+	mgr.mu.Unlock()
+
+	if mgr.Push(100, instA, time.Now()) {
+		t.Fatal("an instance-level mark must block the same instance")
+	}
+	if !mgr.Push(100, instB, time.Now()) {
+		t.Fatal("an instance-level mark must not block another instance on the host")
 	}
 }

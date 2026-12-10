@@ -36,6 +36,7 @@ const (
 	testBkBizID     = 100
 	testBkCloudID   = 1
 	testIP          = "127.0.0.1"
+	testOtherIP     = "127.0.0.2"
 	testPort        = 3306
 	testReportedTTL = 10 * time.Minute
 	testEventA      = haprobe.DbEventNameDetectFailure
@@ -218,24 +219,30 @@ func TestMarkReportedEntries(t *testing.T) {
 	}
 }
 
-func TestMatchReportedEvent(t *testing.T) {
+func TestLookupReportedEvent(t *testing.T) {
+	key := reportedTestKey(testPort, testMysqlDbType)
+	snapshots := reportedSnapshots{
+		key: {
+			testEventA: {StartTime: time.Now(), TTL: testReportedTTL},
+			"":         {StartTime: time.Now(), TTL: testReportedTTL},
+		},
+	}
 	cases := []struct {
-		name   string
-		record haprobe.DbEventName
-		event  haprobe.DbEventName
-		want   bool
+		name  string
+		key   string
+		event haprobe.DbEventName
+		want  bool
 	}{
-		{"both_empty", "", "", true},
-		{"empty_vs_failure", "", testEventA, false},
-		{"failure_vs_empty", testEventA, "", false},
-		{"same_failure", testEventA, testEventA, true},
-		{"different_failure", testEventA, testEventB, false},
+		{"matching_event", key, testEventA, true},
+		{"eventless_matches_any_event", key, testEventB, true},
+		{"empty_event_uses_eventless", key, "", true},
+		{"unknown_key", reportedTestKey(testPort+1, testMysqlDbType), testEventA, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := matchReportedEvent(reportedSnapshotInstance{EventName: tc.record}, tc.event)
+			_, got := lookupReportedEvent(snapshots, tc.key, tc.event)
 			if got != tc.want {
-				t.Fatalf("matchReportedEvent(%q, %q) = %v, want %v", tc.record, tc.event, got, tc.want)
+				t.Fatalf("lookupReportedEvent(%q, %q) = %v, want %v", tc.key, tc.event, got, tc.want)
 			}
 		})
 	}
@@ -259,6 +266,30 @@ func TestBuildReportEventsForInstances(t *testing.T) {
 	}
 }
 
+func TestKeepSmallestHostEvent(t *testing.T) {
+	fallback := make(map[string]haprobe.DbEventName)
+	keepSmallestHostEvent(fallback, testIP, testEventB)
+	keepSmallestHostEvent(fallback, testIP, testEventA)
+	keepSmallestHostEvent(fallback, testIP, "")
+	keepSmallestHostEvent(fallback, testOtherIP, testEventB)
+	if got := fallback[testIP]; got != testEventA {
+		t.Fatalf("smallest event must win regardless of order, got %q", got)
+	}
+	if got := fallback[testOtherIP]; got != testEventB {
+		t.Fatalf("events must be tracked per IP, got %q", got)
+	}
+	keepSmallestHostEvent(fallback, testIP, testEventB)
+	if got := fallback[testIP]; got != testEventA {
+		t.Fatal("a larger event must not replace the smallest one")
+	}
+
+	empty := make(map[string]haprobe.DbEventName)
+	keepSmallestHostEvent(empty, testIP, "")
+	if len(empty) != 0 {
+		t.Fatal("empty events must not be recorded")
+	}
+}
+
 func TestBuildReportEventsForMetas(t *testing.T) {
 	group := &FailureGroup{Instances: []FailureInstanceInfo{
 		newReportedTestInstance(testEventA, testPort),
@@ -268,17 +299,68 @@ func TestBuildReportEventsForMetas(t *testing.T) {
 		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort},
 		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 1},
 		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 2},
+		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testOtherIP, Port: testPort},
 	}
 	events := buildReportEventsForMetas(testBkBizID, testMysqlDbType, group, metas)
-	if len(events) != 3 {
-		t.Fatalf("expected 3 events, got %d", len(events))
+	if len(events) != 4 {
+		t.Fatalf("expected 4 events, got %d", len(events))
 	}
+	// Matched failure instances keep their own events, so multiple failures on one host are not merged.
 	if events[reportedTestKey(testPort, testMysqlDbType)] != testEventA ||
 		events[reportedTestKey(testPort+1, testMysqlDbType)] != testEventB {
 		t.Fatalf("failure group events were not mapped: %v", events)
 	}
-	if got := events[reportedTestKey(testPort+2, testMysqlDbType)]; got != "" {
-		t.Fatalf("linked instance without its own failure must keep an empty event, got %q", got)
+	// A linked instance reuses the smallest event of the current failure group.
+	if got := events[reportedTestKey(testPort+2, testMysqlDbType)]; got != testEventA {
+		t.Fatalf("linked instance must reuse the host fallback event, got %q", got)
+	}
+	otherKey := reportCacheKey(testBkBizID, testBkCloudID, testOtherIP, testPort, testMysqlDbType)
+	if got := events[otherKey]; got != "" {
+		t.Fatalf("IP without any failure instance must keep an empty event, got %q", got)
+	}
+
+	// Reversing the failure instance order must not change the fallback event.
+	reversed := &FailureGroup{Instances: []FailureInstanceInfo{
+		newReportedTestInstance(testEventB, testPort+1),
+		newReportedTestInstance(testEventA, testPort),
+	}}
+	reversedEvents := buildReportEventsForMetas(testBkBizID, testMysqlDbType, reversed, metas)
+	if got := reversedEvents[reportedTestKey(testPort+2, testMysqlDbType)]; got != testEventA {
+		t.Fatalf("host fallback must be order-independent, got %q", got)
+	}
+
+}
+
+func TestHostEventFallbackPreventsPortRotationChurn(t *testing.T) {
+	now := time.Now()
+	group := &FailureGroup{Instances: []FailureInstanceInfo{
+		newReportedTestInstance(testEventA, testPort),
+	}}
+	metas := []*dbm.DbInstMetadata{
+		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort},
+		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 1},
+		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 2},
+	}
+	reportEvents := buildReportEventsForMetas(testBkBizID, testMysqlDbType, group, metas)
+	cache := NewReportedInstanceCache()
+	cache.MarkReported(buildReportEntries(reportEvents, nil, now), now)
+	if len(cache.entries) != 3 {
+		t.Fatalf("expected 3 instance entries, got %d", len(cache.entries))
+	}
+
+	for _, port := range []int{testPort, testPort + 1, testPort + 2} {
+		inst := newReportedTestInstance(testEventA, port)
+		skip, info := cache.CheckRecentReport(&inst)
+		if !skip || info.Reason != reportReasonHit {
+			t.Fatalf("port %d: skip=%v reason=%s, want true/%s", port, skip, info.Reason, reportReasonHit)
+		}
+	}
+
+	changed := newReportedTestInstance(testEventB, testPort+1)
+	skip, info := cache.CheckRecentReport(&changed)
+	if skip || info.Reason != reportReasonEventChanged {
+		t.Fatalf("changed event: skip=%v reason=%s, want false/%s",
+			skip, info.Reason, reportReasonEventChanged)
 	}
 }
 
@@ -290,9 +372,9 @@ func TestBuildReportEntries(t *testing.T) {
 	keyChanged := reportedTestKey(testPort+1, testMysqlDbType)
 	keyNew := reportedTestKey(testPort+2, testMysqlDbType)
 
-	reported := map[string]reportedSnapshotInstance{
-		keyMatch:   {EventName: testEventA, StartTime: start, TTL: ttl},
-		keyChanged: {EventName: testEventA, StartTime: start, TTL: ttl},
+	reported := reportedSnapshots{
+		keyMatch:   {testEventA: {StartTime: start, TTL: ttl}},
+		keyChanged: {testEventA: {StartTime: start, TTL: ttl}},
 	}
 	reportEvents := map[string]haprobe.DbEventName{
 		keyMatch:   testEventA,
@@ -323,9 +405,9 @@ func TestExcludeAlreadyReportedForInstances(t *testing.T) {
 		newReportedTestInstance(testEventB, testPort+1),
 		newReportedTestInstance(testEventA, testPort+2),
 	}
-	reported := map[string]reportedSnapshotInstance{
-		keyMatch:   {EventName: testEventA, StartTime: now, TTL: testReportedTTL},
-		keyChanged: {EventName: testEventA, StartTime: now, TTL: testReportedTTL},
+	reported := reportedSnapshots{
+		keyMatch:   {testEventA: {StartTime: now, TTL: testReportedTTL}},
+		keyChanged: {testEventA: {StartTime: now, TTL: testReportedTTL}},
 	}
 	reportEvents := map[string]haprobe.DbEventName{
 		keyMatch:   testEventA,
@@ -354,9 +436,9 @@ func TestExcludeAlreadyReportedForMetas(t *testing.T) {
 		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 1},
 		{BkBizID: testBkBizID, BkCloudID: testBkCloudID, IP: testIP, Port: testPort + 2},
 	}
-	reported := map[string]reportedSnapshotInstance{
-		keyMatch:   {EventName: testEventA, StartTime: now, TTL: testReportedTTL},
-		keyChanged: {EventName: testEventA, StartTime: now, TTL: testReportedTTL},
+	reported := reportedSnapshots{
+		keyMatch:   {testEventA: {StartTime: now, TTL: testReportedTTL}},
+		keyChanged: {testEventA: {StartTime: now, TTL: testReportedTTL}},
 	}
 	reportEvents := map[string]haprobe.DbEventName{
 		keyMatch:   testEventA,
