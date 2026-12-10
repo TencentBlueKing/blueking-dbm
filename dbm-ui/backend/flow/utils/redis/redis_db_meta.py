@@ -177,6 +177,25 @@ class RedisDBMeta(object):
     def clear_machines(self) -> bool:
         api.machine.clear_info_for_machine(machines=self.ticket_data["clear_hosts"])
 
+    def clear_dirty_machines(self) -> bool:
+        """
+        清理主机池(DirtyMachine)中对应主机的记录
+        """
+        # 局部导入，避免 db_dirty 与 flow 之间产生循环依赖
+        from backend.db_dirty.models import DirtyMachine
+
+        clear_hosts = self.cluster.get("clear_hosts") or self.ticket_data.get("clear_hosts") or []
+        bk_cloud_id = self.cluster.get("bk_cloud_id", self.ticket_data.get("bk_cloud_id"))
+        host_ids = [host["bk_host_id"] for host in clear_hosts if host.get("bk_host_id")]
+        query = Q(bk_cloud_id=bk_cloud_id)
+        if host_ids:
+            query &= Q(bk_host_id__in=host_ids)
+        else:
+            query &= Q(ip__in=[host["ip"] for host in clear_hosts])
+        deleted, _ = DirtyMachine.objects.filter(query).delete()
+        logger.info("clear dirty machines with bk_cloud_id[%s]: %s, deleted: %s", bk_cloud_id, clear_hosts, deleted)
+        return True
+
     def clear_dirty_proxy_dbmetas(self) -> bool:
         """
         清理没在集群中的proxy的dbmeta

@@ -26,6 +26,7 @@ from backend.configuration.models import DBAdministrator, SystemSettings
 from backend.db_meta.enums import MachineType, TenDBClusterSpiderRole
 from backend.db_meta.models import AppCache, Cluster, Machine, ProxyInstance, StorageInstance
 from backend.db_services.dbbase.constants import IpSource
+from backend.db_services.ipchooser.constants import BkOsTypeCode
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket.constants import TICKET_EXPIRE_DEFAULT_CONFIG, FlowRetryType, FlowType, TicketType
 from backend.ticket.exceptions import TicketResourceApplyException
@@ -434,13 +435,13 @@ class RecycleCleanMachineParamBuilder(FlowParamBuilder):
         return super().build_controller_info()
 
     def format_ticket_data(self):
-        hosts = self.ticket_data["recycle_hosts"]
+        hosts = self.ticket_data.get("recycle_hosts") or []
         self.ticket_data.update(
             {
                 "hosts": hosts,
-                # 一批机器的操作系统类型一致，任取一个即可
-                "os_name": hosts[0]["os_name"],
-                "os_type": hosts[0]["os_type"],
+                # 一批机器的操作系统类型一致，任取一个即可；缺失时按 Linux 兜底，避免回收单发不起来
+                "os_name": hosts[0].get("os_name", "") if hosts else "",
+                "os_type": str(hosts[0].get("os_type") or BkOsTypeCode.LINUX.value) if hosts else BkOsTypeCode.LINUX.value,
                 "db_type": self.ticket_data["group"],
             }
         )
