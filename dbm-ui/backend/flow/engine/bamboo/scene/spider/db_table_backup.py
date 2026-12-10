@@ -52,6 +52,8 @@ def chunked(seq, n):
 
 class TenDBClusterDBTableBackupFlow(object):
     def __init__(self, root_id: str, data: Optional[Dict]):
+        if data is None:
+            raise DBMetaException(message=_("构造 {} 流程缺少单据数据".format(self.__class__.__name__)))
         self.root_id = root_id
         self.data = data
 
@@ -87,9 +89,11 @@ class TenDBClusterDBTableBackupFlow(object):
 
         cluster_flow = []
         for cluster_id, jobs in merged_jobs.items():
+            # 同一集群只查一次, 后续子流程构造复用该对象
+            cluster_obj = Cluster.objects.get(pk=cluster_id, bk_biz_id=self.data["bk_biz_id"])
             cluster_flow.append(
-                self._build_cluster_sub_flow(cluster_id=cluster_id, jobs=jobs).build_sub_process(
-                    sub_name=_("{} 库表备份".format(Cluster.objects.get(id=cluster_id).immute_domain))
+                self._build_cluster_sub_flow(cluster_obj=cluster_obj, jobs=jobs).build_sub_process(
+                    sub_name=_("{} 库表备份".format(cluster_obj.immute_domain))
                 )
             )
 
@@ -102,24 +106,14 @@ class TenDBClusterDBTableBackupFlow(object):
             check_ai_monitor_cluster_list=[i["cluster_id"] for i in self.data["infos"]],
         )
 
-    def backup_on_spider_ctl(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster) -> SubProcess:
+    def backup_on_spider_ctl(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster, ctx: dict) -> SubProcess:
         # 在 ctl_primary 上备份中控表结构，同时在另一台 spider-master 上并行备份 spider 表结构
-        ctl_primary_address = cluster_obj.tendbcluster_ctl_primary_address()
-        ctl_primary_ip = ctl_primary_address.split(IP_PORT_DIVIDER)[0]
-
-        # 与 ctl_primary 不同机器的一台 spider-master，用来并行承载 spider 侧备份
-        spider_instance = (
-            cluster_obj.proxyinstance_set.filter(
-                status=InstanceStatus.RUNNING, tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER
-            )
-            .exclude(machine__ip=ctl_primary_ip)
-            .first()
-        )
-        if spider_instance is None:
-            raise DBMetaException(message=_("{} 所在集群没有其他可用的 spider-master 实例").format(ctl_primary_ip))
-
-        spider_ip = spider_instance.machine.ip
-        spider_port = spider_instance.port
+        # ctl_primary / spider 实例信息与 job 无关，由调用方按集群维度查一次后传入
+        ctl_primary_address = ctx["ctl_primary_address"]
+        ctl_primary_ip = ctx["ctl_primary_ip"]
+        spider_ip = ctx["spider_ip"]
+        spider_port = ctx["spider_port"]
+        spider_ip_port = "{}{}{}".format(spider_ip, IP_PORT_DIVIDER, spider_port)
 
         backup_pipe = SubBuilder(
             root_id=self.root_id,
@@ -166,7 +160,7 @@ class TenDBClusterDBTableBackupFlow(object):
         backup_pipe.add_parallel_acts(
             [
                 {
-                    "act_name": _("spider {} 执行库表备份".format(spider_instance.ip_port)),
+                    "act_name": _("spider {} 执行库表备份".format(spider_ip_port)),
                     "act_component_code": ExecuteDBActuatorScriptComponent.code,
                     "kwargs": asdict(
                         ExecActuatorKwargs(
@@ -198,26 +192,12 @@ class TenDBClusterDBTableBackupFlow(object):
 
         return backup_pipe.build_sub_process(sub_name=_("{} spider/ctl备份库表结构".format(ctl_primary_ip)))
 
-    def backup_on_remote(self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster) -> List[SubProcess]:
+    def backup_on_remote(
+        self, backup_id: uuid.UUID, job: dict, cluster_obj: Cluster, slaves_by_ip: dict
+    ) -> List[SubProcess]:
         # 在所有 is_stand_by slave 上备份数据：不同机器之间并行，同一台机器上分批并行
+        # slaves_by_ip 已按机器 ip 聚合该机器上需要备份的 slave 实例，由调用方按集群维度查一次后传入
         machine_pipes = []
-        # 按机器 ip 聚合该机器上需要备份的 slave 实例
-        slaves_by_ip = defaultdict(list)
-        for instance_tuple in StorageInstanceTuple.objects.filter(
-            ejector__cluster=cluster_obj,
-            receiver__cluster=cluster_obj,
-            ejector__instance_inner_role=InstanceInnerRole.MASTER.value,
-            receiver__instance_inner_role=InstanceInnerRole.SLAVE.value,
-            receiver__is_stand_by=True,
-        ):
-            slaves_by_ip[instance_tuple.receiver.machine.ip].append(
-                {
-                    "port": instance_tuple.receiver.port,
-                    "shard_id": instance_tuple.tendbclusterstorageset.shard_id,
-                    "role": instance_tuple.receiver.instance_role,
-                }
-            )
-
         for machine_ip, slave_instances in slaves_by_ip.items():
             machine_pipe = SubBuilder(
                 root_id=self.root_id,
@@ -363,9 +343,61 @@ class TenDBClusterDBTableBackupFlow(object):
         )
         return on_spider_mnt_pipe.build_sub_process(sub_name=_("spider_mnt库表备份"))
 
-    def _build_cluster_sub_flow(self, cluster_id: int, jobs: List):
-        cluster_obj = Cluster.objects.get(id=cluster_id)
+    @staticmethod
+    def _collect_stand_by_slaves(cluster_obj: Cluster) -> Dict[str, List[dict]]:
+        # 按机器 ip 聚合该机器上需要备份的 stand_by slave 实例, 集群维度只查一次
+        slaves_by_ip = defaultdict(list)
+        for instance_tuple in StorageInstanceTuple.objects.select_related(
+            "receiver__machine", "tendbclusterstorageset"
+        ).filter(
+            ejector__cluster=cluster_obj,
+            receiver__cluster=cluster_obj,
+            ejector__instance_inner_role=InstanceInnerRole.MASTER.value,
+            receiver__instance_inner_role=InstanceInnerRole.SLAVE.value,
+            receiver__is_stand_by=True,
+        ):
+            receiver = instance_tuple.receiver
+            slaves_by_ip[receiver.machine.ip].append(
+                {
+                    "port": receiver.port,
+                    "shard_id": instance_tuple.tendbclusterstorageset.shard_id,
+                    "role": receiver.instance_role,
+                }
+            )
+        return slaves_by_ip
+
+    def _load_remote_ctx(self, cluster_obj: Cluster) -> Dict:
+        # 收集 remote 备份所需的集群级信息, 与 job 无关, 集群维度只算一次
+        ctl_primary_address = cluster_obj.tendbcluster_ctl_primary_address()
+        ctl_primary_ip = ctl_primary_address.split(IP_PORT_DIVIDER)[0]
+
+        # 与 ctl_primary 不同机器的一台 spider-master，用来并行承载 spider 侧备份
+        spider_instance = (
+            cluster_obj.proxyinstance_set.filter(
+                status=InstanceStatus.RUNNING, tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER
+            )
+            .exclude(machine__ip=ctl_primary_ip)
+            .first()
+        )
+        if spider_instance is None:
+            raise DBMetaException(message=_("{} 所在集群没有其他可用的 spider-master 实例").format(ctl_primary_ip))
+
+        return {
+            "ctl_primary_address": ctl_primary_address,
+            "ctl_primary_ip": ctl_primary_ip,
+            "spider_ip": spider_instance.machine.ip,
+            "spider_port": spider_instance.port,
+            "slaves_by_ip": self._collect_stand_by_slaves(cluster_obj),
+        }
+
+    def _build_cluster_sub_flow(self, cluster_obj: Cluster, jobs: List):
         cluster_flow = SubBuilder(root_id=self.root_id, data=self.data)
+
+        # remote 备份所需的集群级信息与 job 无关，整个集群只算一次
+        # 声明为 Dict 而非 Optional, 避免 remote_ctx["slaves_by_ip"] 触发 Optional 下标告警
+        remote_ctx: Dict = {}
+        if any(job["backup_local"] == "remote" for job in jobs):
+            remote_ctx = self._load_remote_ctx(cluster_obj)
 
         for job in jobs:
             backup_id = uuid.uuid1()
@@ -381,12 +413,13 @@ class TenDBClusterDBTableBackupFlow(object):
                 },
             )
             if job["backup_local"] == "remote":
-                flist = [self.backup_on_spider_ctl(backup_id, job, cluster_obj)]
+                flist = [self.backup_on_spider_ctl(backup_id, job, cluster_obj, remote_ctx)]
                 flist.extend(
                     self.backup_on_remote(
                         backup_id=backup_id,
                         job=job,
                         cluster_obj=cluster_obj,
+                        slaves_by_ip=remote_ctx["slaves_by_ip"],
                     )
                 )
                 job_flow.add_parallel_sub_pipeline(
