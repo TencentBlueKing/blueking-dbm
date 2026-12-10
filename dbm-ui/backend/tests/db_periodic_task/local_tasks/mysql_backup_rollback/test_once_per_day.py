@@ -58,6 +58,17 @@ def _create_success_task(cluster, create_at):
     return _create_task(cluster, create_at)
 
 
+def _candidate_ids_v2(clusters):
+    # 延迟导入，避免收集阶段执行 local_tasks 注册并访问数据库
+    from backend.db_periodic_task.local_tasks.mysql_backup_rollback import gen_task_v2 as v2
+
+    with patch.object(v2, "_base_online_clusters_queryset", return_value=clusters), patch.object(
+        v2, "_get_no_cos_biz_cloud_pairs", return_value=set()
+    ), patch.object(v2, "calculate_cluster_type_targets", return_value={}):
+        tier1, tier2, _, _ = v2.prepare_tiered_cluster_streams(2)
+    return {c.id for c in tier1 + tier2}
+
+
 class TestOncePerLocalDay(TestCase):
     def test_today_window_is_local_calendar_day(self):
         day_start = _local_day_start()
@@ -75,39 +86,18 @@ class TestOncePerLocalDay(TestCase):
         self.assertNotIn(tomorrow_cluster.id, cluster_ids)
 
     def test_fallback_skips_cluster_exercised_today(self):
-        # 延迟导入，避免收集阶段执行 local_tasks 注册并访问数据库
-        from backend.db_periodic_task.local_tasks.mysql_backup_rollback import gen_task
-
         day_start = _local_day_start()
         already_today = _create_cluster("spider.today.exercise.db")
         still_due = _create_cluster("spider.due.exercise.db")
         _create_success_task(already_today, day_start + timedelta(hours=1))
         _create_success_task(still_due, day_start - timedelta(seconds=1))
 
-        queue = []
-        real_filter = Cluster.objects.filter
-
-        def only_these_clusters(*args, **kwargs):
-            return real_filter(*args, **kwargs).filter(id__in=[already_today.id, still_due.id])
-
-        with patch.object(Cluster.objects, "filter", side_effect=only_these_clusters):
-            gen_task._collect_all_clusters(
-                queue,
-                {},
-                0,
-                2,
-                set(),
-                ignore_configs=None,
-            )
-
-        queued_ids = [item.cluster.id for item in queue]
-        self.assertNotIn(already_today.id, queued_ids)
-        self.assertIn(still_due.id, queued_ids)
+        candidate_ids = _candidate_ids_v2(Cluster.objects.filter(id__in=[already_today.id, still_due.id]))
+        self.assertNotIn(already_today.id, candidate_ids)
+        self.assertIn(still_due.id, candidate_ids)
 
     def test_unpracticed_skips_cluster_with_any_task_today(self):
         # 当天已建任务但未成功：不在 practiced / 近2天失败 / 运行中名单里，只能靠日限挡住
-        from backend.db_periodic_task.local_tasks.mysql_backup_rollback import gen_task
-
         day_start = _local_day_start()
         already_today = _create_cluster("spider.unpracticed.today.db")
         still_due = _create_cluster("spider.unpracticed.due.db")
@@ -118,23 +108,9 @@ class TestOncePerLocalDay(TestCase):
             phase=TaskPhase.DONE,
         )
 
-        queue = []
-        real_exclude = Cluster.objects.exclude
-
-        def only_these_clusters(*args, **kwargs):
-            return real_exclude(*args, **kwargs).filter(id__in=[already_today.id, still_due.id])
-
-        with patch.object(Cluster.objects, "exclude", side_effect=only_these_clusters):
-            gen_task._collect_unpracticed_clusters(
-                [],
-                [],
-                queue,
-                ignore_configs=None,
-            )
-
-        queued_ids = [item.cluster.id for item in queue]
-        self.assertNotIn(already_today.id, queued_ids)
-        self.assertIn(still_due.id, queued_ids)
+        candidate_ids = _candidate_ids_v2(Cluster.objects.filter(id__in=[already_today.id, still_due.id]))
+        self.assertNotIn(already_today.id, candidate_ids)
+        self.assertIn(still_due.id, candidate_ids)
 
     def test_overlapping_run_is_skipped_while_lock_held(self):
         from django.core.cache import cache

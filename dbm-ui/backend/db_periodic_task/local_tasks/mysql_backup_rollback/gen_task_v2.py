@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import json
 import logging
 import os
@@ -29,13 +30,6 @@ from backend.components.dbconfig.constants import ConfFile, ConfType, FormatType
 from backend.components.dbresource.client import DBResourceApi
 from backend.db_meta.enums import ClusterPhase, ClusterStatus, ClusterType
 from backend.db_meta.models import Cluster
-from backend.db_periodic_task.local_tasks.mysql_backup_rollback.gen_task import (
-    EXERCISED_BACKUP_ID_LOOKBACK_DAYS,
-    backup_info_format,
-    build_recovery_storage_spec,
-    bytes_to_gb,
-    return_resource,
-)
 from backend.db_periodic_task.models import ExerciseIgnoreConfig, MySQLBackupRecoverTask, TaskPhase, TaskStatus
 from backend.db_report.models.mysql_backup_result import MysqlBackupResult
 from backend.env import MYSQL_BACKUPRECOVER_BIZ_ID, MYSQL_BACKUPRECOVER_MCH_LABELS_ID
@@ -93,6 +87,9 @@ EXERCISED_TASK_STATUSES = (
     TaskStatus.RECOVER_SUCCESS,
     TaskStatus.RESOURCE_RETURN_SUCCESS,
 )
+
+# 已演练 backup_id 只取近 N 天：候选/生成用的备份时间窗约 1 周，2 个月足够覆盖，避免全表加载数万历史 ID
+EXERCISED_BACKUP_ID_LOOKBACK_DAYS = 90
 
 
 @dataclass
@@ -166,6 +163,283 @@ class ExerciseCandidate:
     required_disk_gb: int
     backup_id: str
     backup_file_size_gb: float
+
+
+# 从旧版调度实现迁入、v2 仍在复用的公共工具
+def bytes_to_gb(bytes: int) -> float:
+    return bytes / 1024 / 1024 / 1024
+
+
+def backup_info_format(backup_info: dict) -> Dict[str, Any]:
+    """
+    备份信息格式化，兼容从es获取的备份信息
+    @param backup_info:一条备份记录
+    @return: 返回格式化后的备份信息
+    """
+    backup_info["binlog_info"] = json.loads(backup_info["binlog_info"])
+    backup_info["file_list"] = json.loads(backup_info["file_list"])
+    backup_info["extra_fields"] = json.loads(backup_info["extra_fields"])
+    backup_info["consistent_backup_time"] = backup_info["backup_consistent_time"]
+    backup_info["backup_time"] = backup_info["backup_consistent_time"]
+    backup_info["bk_cloud_id"] = backup_info["extra_fields"]["bk_cloud_id"]
+    backup_info["encrypt_enable"] = backup_info["extra_fields"]["encrypt_enable"]
+    backup_info["time_zone"] = backup_info["extra_fields"]["time_zone"]
+    backup_info["backup_charset"] = backup_info["extra_fields"]["backup_charset"]
+    backup_info["backup_tool"] = backup_info["extra_fields"]["backup_tool"]
+    backup_info["file_list_details"] = backup_info["file_list"]
+    task_ids = []
+    local_files = []
+    for file in backup_info["file_list_details"]:
+        task_ids.append(file["task_id"])
+        local_files.append(os.path.join(backup_info["extra_fields"].get("original_backup_dir", ""), file["file_name"]))
+        if file["file_type"] == "priv":
+            file["mysql_role"] = backup_info["mysql_role"]
+            file["backup_consistent_time"] = backup_info["backup_consistent_time"]
+            backup_info["priv"] = file
+        if file["file_type"] == "index":
+            backup_info["index"] = file
+    backup_info["task_ids"] = task_ids
+    backup_info["local_files"] = local_files
+    return backup_info
+
+
+def calculate_min_disk_size(total_filesize: int) -> int:
+    """Calculate minimum disk size required for backup recovery
+
+    Args:
+        total_filesize: Backup file size in bytes
+
+    Returns:
+        Minimum disk size required in GB
+    """
+    min_disk_size = bytes_to_gb(total_filesize) * 6  # Double the backup size
+    return int(max(min_disk_size, 200))  # Ensure minimum of 50GB
+
+
+def calculate_recovery_min_disk_size_gb(
+    data_dir_size_mb: float,
+    storage_engine: str,
+    backup_type: str,
+    total_filesize: int,
+) -> int:
+    """根据备份信息计算回档所需的最小磁盘大小(GB)
+
+    优先按备份元信息中的 data_dir_size_mb 估算；如果没有，则按 total_filesize 兜底。
+
+    @param data_dir_size_mb: 备份记录中数据目录大小(MB)
+    @param storage_engine: 存储引擎(innodb / 其他)
+    @param backup_type: 备份类型(logical / physical)
+    @param total_filesize: 备份文件总大小(字节，data_dir_size_mb<=0 时作为兜底)
+    @return: 最小磁盘大小(GB)
+    """
+    if data_dir_size_mb and data_dir_size_mb > 0:
+        # 扩大并转换为 GB(MB 转 GB 需要除以 1024)
+        if storage_engine == "innodb":
+            data_dir_size_mb = data_dir_size_mb * 1.6
+            if backup_type == "logical":
+                data_dir_size_mb = data_dir_size_mb * 2.6
+        else:
+            data_dir_size_mb = data_dir_size_mb * 4.3
+        logger.debug(_("计算后的数据目录大小: {} MB").format(data_dir_size_mb))
+        min_disk_size = int(data_dir_size_mb / 1024)
+    else:
+        min_disk_size = calculate_min_disk_size(total_filesize)
+    logger.debug(_("计算后的最小磁盘大小: {} GB").format(min_disk_size))
+    return min_disk_size
+
+
+def get_master_storage_spec(cluster: Cluster) -> list:
+    """查询集群 master 节点的规格 storage_spec(可能多块盘)
+
+    任何查询异常或缺失都会被吞掉并返回空列表，由调用方退避到原单盘模式。
+
+    @param cluster: 待演练的集群
+    @return: master 节点机器的 spec_config["storage_spec"] 列表，
+        例如：[
+            {"mount_point": "/data", "min": 100, "max": 500, "type": "ssd"},
+            {"mount_point": "/data1", "min": 200, "max": 1000, "type": "ssd"},
+        ]
+        若未获取到则返回空列表
+    """
+    try:
+        main_storage = cluster.main_storage_instances().first()
+        if not main_storage:
+            logger.debug(_("集群 {} 未找到 master 节点，退避为单盘模式申请").format(cluster.immute_domain))
+            return []
+
+        spec_config = main_storage.machine.spec_config or {}
+        storage_spec = spec_config.get("storage_spec") or []
+        if not storage_spec:
+            logger.debug(
+                _("集群 {} master 节点(IP {}) 无 storage_spec 信息，退避为单盘模式申请").format(
+                    cluster.immute_domain, main_storage.machine.ip
+                )
+            )
+            return []
+
+        logger.debug(
+            _("集群 {} master 节点(IP {}) storage_spec: {}").format(
+                cluster.immute_domain, main_storage.machine.ip, storage_spec
+            )
+        )
+        return list(storage_spec)
+    except Exception as e:
+        logger.warning(_("查询集群 {} master 节点规格异常，退避为单盘模式申请: {}").format(cluster.immute_domain, str(e)))
+        return []
+
+
+def build_recovery_storage_spec(
+    cluster: Cluster,
+    data_dir_size_mb: float,
+    storage_engine: str,
+    backup_type: str,
+    total_filesize: int,
+) -> list:
+    """构建回档资源申请所需的 storage_spec
+
+    优先从待演练集群的 master 节点规格中获取盘符布局。存储层不足 2 块盘时按单盘申请。
+    两块盘及以上才按原盘符布局申请：
+    - 超过 2 块盘时只按原规格列表顺序取前 2 块申请，避免资源池按 3 盘及以上匹配失败
+    - 数据盘(/data1 优先，否则 /data)按基于备份估算出的容量申请，且不小于原规格 min 值
+    - 其它盘按原规格 min 值申请，保持 mount_point 与 master 一致
+    - 演练场景只关心磁盘容量是否满足，不限定磁盘类型(SSD/HDD/CLOUD_SSD 等)
+    如果未获取到 master 规格，则按单盘(无 mount_point)申请，由资源池默认处理。
+
+    @param cluster: 待演练的集群
+    @param data_dir_size_mb: 备份记录的数据目录大小(MB)
+    @param storage_engine: 存储引擎
+    @param backup_type: 备份类型
+    @param total_filesize: 备份文件总大小(字节)
+    @return: storage_spec 列表
+    """
+    min_disk_size_gb = calculate_recovery_min_disk_size_gb(
+        data_dir_size_mb=data_dir_size_mb,
+        storage_engine=storage_engine,
+        backup_type=backup_type,
+        total_filesize=total_filesize,
+    )
+
+    # 单盘原模式兜底（不指定 mount_point，由资源池默认处理）
+    fallback_spec = [{"max": 2147483647, "min": min_disk_size_gb}]
+
+    master_storage_spec = get_master_storage_spec(cluster)
+    if len(master_storage_spec) < 2:
+        logger.debug(
+            _("集群 {} 存储规格 {} 块盘，按单盘模式申请，最小容量: {} GB").format(
+                cluster.immute_domain, len(master_storage_spec), min_disk_size_gb
+            )
+        )
+        return fallback_spec
+
+    # 解析 master 规格构建多盘申请，任何异常都退避到单盘模式
+    try:
+        # 超过 2 块盘时只取列表前 2 项，再在保留盘中选择数据盘
+        if len(master_storage_spec) > 2:
+            original_disk_count = len(master_storage_spec)
+            master_storage_spec = master_storage_spec[:2]
+            truncated_mounts = [item.get("mount_point") for item in master_storage_spec]
+            logger.debug(
+                _("集群 {} master 规格共 {} 块盘，演练申请仅取前 2 块: {}").format(
+                    cluster.immute_domain, original_disk_count, truncated_mounts
+                )
+            )
+
+        # 选择数据盘 mount_point：优先 /data1，否则 /data，否则取第一块盘
+        mount_points = [item.get("mount_point") for item in master_storage_spec]
+        if "/data1" in mount_points:
+            data_mount_point = "/data1"
+        elif "/data" in mount_points:
+            data_mount_point = "/data"
+        else:
+            data_mount_point = mount_points[0] if mount_points else None
+
+        # 演练场景只关心磁盘容量是否满足，不限定磁盘类型(SSD/HDD/CLOUD_SSD 等)
+        storage_spec_list = []
+        for item in master_storage_spec:
+            mount_point = item.get("mount_point")
+            original_min = int(item.get("min", 0) or 0)
+
+            # 数据盘默认取计算值与原规格 min 的较大者。
+            # 计算值已经乘过引擎和备份类型系数，不超过原规格一半时按计算值申请。
+            if mount_point == data_mount_point and min_disk_size_gb * 2 <= original_min:
+                spec_min = min_disk_size_gb
+            elif mount_point == data_mount_point:
+                spec_min = max(min_disk_size_gb, original_min)
+            else:
+                spec_min = original_min
+
+            spec_item = {
+                "max": 2147483647,
+                "min": spec_min,
+            }
+            if mount_point:
+                spec_item["mount_point"] = mount_point
+            storage_spec_list.append(spec_item)
+
+        if not storage_spec_list:
+            logger.warning(_("集群 {} 解析 master 规格后为空，退避为单盘模式申请").format(cluster.immute_domain))
+            return fallback_spec
+
+        logger.debug(_("集群 {} 申请 storage_spec(基于 master 盘符布局): {}").format(cluster.immute_domain, storage_spec_list))
+        return storage_spec_list
+    except Exception as e:
+        logger.warning(
+            _("集群 {} 解析 master 规格异常，退避为单盘模式申请: {}, 原始规格: {}").format(
+                cluster.immute_domain, str(e), master_storage_spec
+            )
+        )
+        return fallback_spec
+
+
+def return_resource(params: Dict[str, Any]) -> None:
+    """
+    归还资源，支持多次重试，重试间隔先大后小
+    :param params: 归还资源的参数
+        params = {
+            "resource_type": "mysql",
+            "for_biz": MYSQL_BACKUPRECOVER_BIZ_ID,
+            "bk_biz_id": mch_info["bk_biz_id"],
+            "hosts": [
+                {
+                    "ip": mch_info["ip"],
+                    "host_id": mch_info["bk_host_id"],
+                    "bk_cloud_id": mch_info["bk_cloud_id"],
+                }
+            ],
+            "labels": mch_info["labels"],
+            "operator": "system",
+        }
+    """
+    # 重试配置：重试间隔先大后小（秒）
+    retry_intervals = [4, 3, 2, 1]
+    max_retries = len(retry_intervals) + 1  # 总共尝试 5 次（1次初始 + 4次重试）
+
+    last_error = None
+    for attempt in range(max_retries):
+        try:
+            if attempt > 0:
+                # 重试时等待一段时间
+                wait_time = retry_intervals[attempt - 1]
+                logger.info(_("第 {} 次重试归还资源，等待 {} 秒后执行").format(attempt, wait_time))
+                time.sleep(wait_time)
+
+            resp = DBResourceApi.resource_import(params=params, raw=True)
+            if resp["code"] == 0:
+                logger.info(_("归还资源成功"))
+                return
+            else:
+                error_msg = resp.get("message", "")
+                logger.warning(_("归还资源失败（第 {} 次尝试）: {}").format(attempt + 1, error_msg))
+                last_error = error_msg
+        except Exception as e:
+            logger.warning(_("归还资源时发生异常（第 {} 次尝试）: {}").format(attempt + 1, str(e)))
+            last_error = str(e)
+
+        # 如果是最后一次尝试，抛出异常
+        if attempt == max_retries - 1:
+            error_message = _("归还资源失败，已重试 {} 次，最后错误: {}").format(max_retries, last_error)
+            logger.error(error_message)
+            raise Exception(error_message)
 
 
 def _safe_int_size(raw_size: Any) -> int:

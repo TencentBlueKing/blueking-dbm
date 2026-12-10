@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import base64
 import copy
 import re
@@ -484,17 +485,66 @@ def _submit_root_script(service, data, exec_ips, bk_cloud_id, script_content, ta
 
 
 CLEAN_DB_EXPORTER_SCRIPT = r"""
-ps -ef | grep 'db.*exporter' | grep -v grep | awk '{print $2}' | while read PID
-do
-    export_install_path=$(pwdx "${PID}" 2>/dev/null | awk '{print $2}')
-    kill -9 "${PID}" || true
-    sleep 1
-    kill -9 "${PID}" || true
-    sleep 1
-    if [ -n "${export_install_path}" ]; then
-        rm -rf "${export_install_path}" || true
-    fi
+set -u
+
+# Clean leftover db exporters on the exercise host; fail the job if anything remains.
+EXPORTER_EXE_PATTERN='db.*exporter'
+EXPORTER_DIR_RE='^/usr/local/gse[^/]*/external_plugins/sub_[0-9]+_service_[0-9]+/dbm_[A-Za-z0-9_]+_exporter$'
+
+list_exporter_pids() {
+    for exe_link in /proc/[0-9]*/exe; do
+        [ -L "${exe_link}" ] || continue
+        pid="${exe_link#/proc/}"
+        pid="${pid%/exe}"
+        exe_path=$(readlink "${exe_link}" 2>/dev/null) || continue
+        exe_path="${exe_path%% (deleted)}"
+        echo "${exe_path##*/}" | grep -Eq "${EXPORTER_EXE_PATTERN}" || continue
+        echo "${pid}"
+    done
+}
+
+list_exporter_dirs() {
+    for dir_path in /usr/local/gse*/external_plugins/sub_*_service_*/dbm_*_exporter; do
+        [ -d "${dir_path}" ] || continue
+        echo "${dir_path}"
+    done
+}
+
+clean_once() {
+    list_exporter_pids | while IFS= read -r pid; do
+        # Re-check /proc/<pid>/exe before kill to avoid PID reuse.
+        exe_path=$(readlink "/proc/${pid}/exe" 2>/dev/null) || continue
+        echo "${exe_path##*/}" | grep -Eq "${EXPORTER_EXE_PATTERN}" || continue
+        cwd=$(readlink "/proc/${pid}/cwd" 2>/dev/null) || cwd=""
+        cwd="${cwd%% (deleted)}"
+        kill -9 "${pid}" 2>/dev/null || true
+        # Only remove dirs under the GSE external_plugins layout to avoid bad cwd.
+        if echo "${cwd}" | grep -Eq "${EXPORTER_DIR_RE}"; then
+            rm -rf -- "${cwd}" || true
+        else
+            echo "skip unsafe exporter cwd: pid=${pid} cwd=${cwd}"
+        fi
+    done
+    # Leftover dirs can be re-launched by bkmonitorbeat / GSE; remove them too.
+    list_exporter_dirs | while IFS= read -r dir_path; do
+        rm -rf -- "${dir_path}" || true
+    done
+}
+
+# Repeat to cover re-launches by the daemon during this script.
+for round in 1 2 3 4 5; do
+    clean_once
+    sleep 2
 done
+
+sleep 2
+remain_pids=$(list_exporter_pids)
+remain_dirs=$(list_exporter_dirs)
+if [ -n "${remain_pids}" ] || [ -n "${remain_dirs}" ]; then
+    echo "clean db exporter failed, remain pids: ${remain_pids}, remain dirs: ${remain_dirs}"
+    exit 1
+fi
+echo "clean db exporter done"
 """
 
 

@@ -52,6 +52,9 @@ class CleanDbExporterSvrTest(SimpleTestCase):
         self.assertIn("db.*exporter", script)
         self.assertNotIn("mysqllog", script)
         self.assertNotIn("dbbak", script)
+        self.assertIn(r"^/usr/local/gse[^/]*/external_plugins/", script)
+        self.assertIn("skip unsafe exporter cwd", script)
+        self.assertIn("exit 1", script)
         self.assertEqual(data.outputs.exec_ips, ["127.0.0.2"])
 
     def test_script_runs_when_machine_has_no_instances(self):
