@@ -247,30 +247,34 @@ def delete_clb_domain_from_dns(cluster_id: int) -> Dict[str, Any]:
     """从dns中删除clb域名"""
 
     cluster = get_cluster_info(cluster_id=cluster_id)
-    clb_dns = cluster["clusterentry_set"]["clbDns"]
+    clusterentry_set = cluster["clusterentry_set"]
     immute_domain = cluster["immute_domain"]
-    clb_ip = cluster["clusterentry_set"]["clb"][0]["clb_ip"]
+    # 如果不存在clb域名记录，则无需处理，保证节点可重复执行
+    if not clusterentry_set.get("clbDns"):
+        return response_ok()
+    # clb域名记录一定关联clb记录，不存在则说明数据异常，直接返回失败
+    clb_entries = clusterentry_set.get("clb") or []
+    if not clb_entries:
+        message = "clb of cluster:{} does not exist, can not delete clb domain".format(immute_domain)
+        return response_fail(code=3, message=message)
+    clb_ip = clb_entries[0]["clb_ip"]
     port = cluster["twemproxy_ports"][0]
     bk_cloud_id = cluster["bk_cloud_id"]
     bk_biz_id = cluster["bk_biz_id"]
-    # 如果存在clb域名指向clb ip，则删除
-    if clb_dns:
-        # 删除dns：clb域名绑定clb ip
-        if get_dns_status_by_domain(
-            bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id, domain="clb.{}".format(immute_domain)
-        ):
-            result = dns_manage.DnsManage(bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id).remove_domain_ip(
-                domain="clb.{}".format(immute_domain), del_instance_list=["{}#{}".format(clb_ip, str(port))]
-            )
-            if not result:
-                message = "delete clb.{} dns info fail".format(immute_domain)
-                return response_fail(code=1, message=message)
-        # 删除元数据clbDns信息
-        try:
-            delete_clb_dns(domain=immute_domain)
-        except Exception as e:
-            message = "delete clb domain of cluster:{} fail, error:{}".format(immute_domain, str(e))
+    # 删除dns：clb域名绑定clb ip
+    if get_dns_status_by_domain(bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id, domain="clb.{}".format(immute_domain)):
+        result = dns_manage.DnsManage(bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id).remove_domain_ip(
+            domain="clb.{}".format(immute_domain), del_instance_list=["{}#{}".format(clb_ip, str(port))]
+        )
+        if not result:
+            message = "delete clb.{} dns info fail".format(immute_domain)
             return response_fail(code=1, message=message)
+    # 删除元数据clbDns信息
+    try:
+        delete_clb_dns(domain=immute_domain)
+    except Exception as e:
+        message = "delete clb domain of cluster:{} fail, error:{}".format(immute_domain, str(e))
+        return response_fail(code=1, message=message)
     return response_ok()
 
 
@@ -305,16 +309,19 @@ def immute_domain_clb_ip(cluster_id: int, creator: str, bind: bool) -> Dict[str,
 
     # 获取集群信息
     cluster = get_cluster_info(cluster_id=cluster_id)
+    clusterentry_set = cluster["clusterentry_set"]
     immute_domain = cluster["immute_domain"]
     bk_cloud_id = cluster["bk_cloud_id"]
     bk_biz_id = cluster["bk_biz_id"]
-    clb_ip = cluster["clusterentry_set"]["clb"][0]["clb_ip"]
+    # 先判断clb是否存在，再取clb信息，避免取不到时报KeyError
+    clb_entries = clusterentry_set.get("clb") or []
+    if not clb_entries:
+        message = "clb of cluster:{} does not exist, can not bind or unbind clb ip".format(immute_domain)
+        return response_fail(code=3, message=message)
+    clb_ip = clb_entries[0]["clb_ip"]
     port = cluster["twemproxy_ports"][0]
     proxy_ips = cluster["twemproxy_ips_set"]
     clb_ip_port = "{}#{}".format(clb_ip, str(port))
-    if ClusterEntryType.CLB.value not in cluster["clusterentry_set"]:
-        message = "clb of cluster:{} does not exist, can not bind or unbind clb ip".format(immute_domain)
-        return response_fail(code=3, message=message)
     if bind:
         if not tendis_domain_bind_clb_status(immute_domain=immute_domain, bk_cloud_id=bk_cloud_id):
             # 添加dns：主域名指向clb ip
@@ -398,7 +405,11 @@ def operate_part_target(cluster_id: int, ips: list, bind: bool) -> dict:
 
     # 获取信息
     cluster = get_cluster_info(cluster_id=cluster_id)
-    clb = cluster["clusterentry_set"]["clb"][0]
+    clb_entries = cluster["clusterentry_set"].get("clb") or []
+    if not clb_entries:
+        message = "clb of cluster:{} does not exist, can not operate target".format(cluster["immute_domain"])
+        return response_fail(code=3, message=message)
+    clb = clb_entries[0]
     clb_id = clb["clb_id"]
     listener_id = clb["listener_id"]
     clb_region = clb["clb_region"]

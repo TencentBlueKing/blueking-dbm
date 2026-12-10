@@ -30,10 +30,13 @@ class RedisPluginCreateCLBFlowParamBuilder(builders.FlowParamBuilder):
             "uid": 340,
             "ticket_type": "REDIS_PLUGIN_CREATE_CLB",
             "created_by": "admin",
-            "cluster_id": 1111
+            "cluster_id": 1111,
+            "is_bind_domain": true  # 由后端固定注入，前端无需传递
         }
         """
         super().format_ticket_data()
+        # redis 创建clb后需要将主域名绑定到clb ip
+        self.ticket_data["is_bind_domain"] = True
 
 
 @builders.BuilderFactory.register(TicketType.REDIS_PLUGIN_CREATE_CLB, iam=ActionEnum.REDIS_LOADBALANCE_MANAGE)
