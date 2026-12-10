@@ -12,7 +12,7 @@
 
 受管表按这个顺序进入目录：
 
-1. `t_dbha_status`（不得新增主键以外的唯一索引；否则 receiver 默认的 `binlogMode: statement` 会在启动预检失败。说明见 [binlog 模式设计](../flows/receiver-status-binlog-design.md#31-statement-格式正确性)）
+1. `t_dbha_status`（不得新增主键以外的唯一索引。receiver 显式使用 `binlogMode: statement` 时，这类索引会使启动预检失败。说明见 [binlog 模式设计](../flows/receiver-status-binlog-design.md#31-statement-格式正确性)）
 2. `t_dbm_metadata`
 3. `t_skip_dbinstance`
 4. `t_db_switching_log`

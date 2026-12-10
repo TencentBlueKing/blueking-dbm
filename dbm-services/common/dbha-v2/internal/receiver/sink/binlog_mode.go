@@ -36,11 +36,11 @@ const (
 )
 
 // normalizeBinlogMode trims spaces and lowercases mode.
-// An empty value means statement. Unknown values return ErrSinkConfig.
+// An empty value means server. Unknown values return ErrSinkConfig.
 func normalizeBinlogMode(mode string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(mode))
 	if normalized == "" {
-		return binlogModeStatement, nil
+		return binlogModeServer, nil
 	}
 	switch normalized {
 	case binlogModeStatement, binlogModeOff, binlogModeServer:
