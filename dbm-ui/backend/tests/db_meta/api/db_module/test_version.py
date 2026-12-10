@@ -40,6 +40,7 @@ from backend.db_services.cmdb.serializers import CreateModuleSLZ
 from backend.db_services.ipchooser.constants import BkOsType
 from backend.flow.consts import MediumEnum
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileListV2
+from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.tests.mock_data import constant
 
 pytestmark = pytest.mark.django_db
@@ -496,3 +497,21 @@ class TestDeployPackage:
         assert spider_files[1].endswith(Package.objects.get(db_version=spider).path)
         assert legacy_mysql_files[0].endswith(latest_pkg.path)
         assert legacy_proxy_files[1].endswith(latest_pkg.path)
+
+    def test_proxy_deploy_payload(self):
+        backend = _make_version(MediumEnum.MySQL.value, "MySQL-8.0", "8.0.32.0.0.15", ["tlinux-3.2"])
+        proxy = _make_version(MediumEnum.MySQLProxy.value, "Proxy-2.x", "2.1.0.0.0.15", ["tlinux-3.2"])
+        payload = MysqlActPayload.__new__(MysqlActPayload)
+        payload.db_module_id = self._create_ha_module("deploy-proxy-payload", backend, proxy)
+        payload.proxy_account = {}
+        payload.ticket_data = {}
+
+        latest_pkg = SimpleNamespace(name="mysql-proxy-latest.tar.gz", md5="latest")
+        with mock.patch.object(Package, "get_latest_package", return_value=latest_pkg), mock.patch.object(
+            MysqlActPayload, "_ProxyActPayload__get_proxy_config", return_value={}
+        ):
+            with_module = payload.get_install_proxy_for_deploy_payload_with_module(ip="127.0.0.1")
+            without_module = payload.get_install_proxy_for_deploy_payload(ip="127.0.0.1")
+
+        assert with_module["payload"]["extend"]["pkg"] == Package.objects.get(db_version=proxy).name
+        assert without_module["payload"]["extend"]["pkg"] == latest_pkg.name

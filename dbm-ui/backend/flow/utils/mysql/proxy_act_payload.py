@@ -43,17 +43,26 @@ class ProxyActPayload(object):
         )
         return data["content"]
 
-    def get_install_proxy_for_deploy_payload(self, **kwargs) -> dict:
+    def get_install_proxy_for_deploy_payload_with_module(self, **kwargs) -> dict:
         """
-        拼接安装proxy的payload参数, 集群部署专属，proxy 介质取模块接入层绑定的版本
+        集群部署专用：proxy 介质取模块接入层绑定的版本，其余同 get_install_proxy_for_deploy_payload
         """
-        proxy_pkg = get_layer_package_or_latest(
-            self.db_module_id,
-            AccessLayer.PROXY,
-            version=MediumEnum.Latest,
-            pkg_type=MediumEnum.MySQLProxy,
-            db_type=DBType.MySQL,
-        )
+        return self.get_install_proxy_for_deploy_payload(with_module=True, **kwargs)
+
+    def get_install_proxy_for_deploy_payload(self, with_module: bool = False, **kwargs) -> dict:
+        """
+        拼接安装proxy的payload参数, 集群部署专属
+        """
+        if with_module:
+            proxy_pkg = get_layer_package_or_latest(
+                self.db_module_id,
+                AccessLayer.PROXY,
+                version=MediumEnum.Latest,
+                pkg_type=MediumEnum.MySQLProxy,
+                db_type=DBType.MySQL,
+            )
+        else:
+            proxy_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLProxy)
         return {
             "db_type": DBActuatorTypeEnum.Proxy.value,
             "action": DBActuatorActionEnum.Deploy.value,
