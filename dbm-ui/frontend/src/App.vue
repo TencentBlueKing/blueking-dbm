@@ -110,7 +110,8 @@
     'zh-cn': '数据库管理 | 腾讯蓝鲸智云',
   };
 
-  const noticeApi = urlJoin(window.BK_AJAX_URL, '/notice/announcements/');
+  // 路径不能以 / 开头，否则 BK_AJAX_URL 为 '/' 时会拼出 //xxx（url-join 6 的行为）
+  const noticeApi = urlJoin(window.BK_AJAX_URL, 'notice/announcements/');
   const isShowBKNotice = ref(false);
   const isShowSystemVersionLog = ref(false);
 

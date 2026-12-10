@@ -52,7 +52,8 @@
           }
           await nextTick();
           app = await window.BkVisionSDK.init(rootRef.value!, currentVersionId, {
-            apiPrefix: urlJoin(window.BK_AJAX_URL, `/bkvision/`),
+            // 路径不能以 / 开头，否则 BK_AJAX_URL 为 '/' 时会拼出 //xxx（url-join 6 的行为）
+            apiPrefix: urlJoin(window.BK_AJAX_URL, `bkvision/`),
             chartToolMenu: [
               {
                 build_in: true,
