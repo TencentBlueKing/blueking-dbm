@@ -1019,8 +1019,10 @@ class TestTicketHandlerFlowConfig:
         ).exclude(id=init_global_flow_config.id).delete()
 
         mock_flow_class = MagicMock()
-        mock_flow_class.editable_need_itsm = None
+        mock_flow_class.editable_need_itsm = True
         mock_flow_class.editable_need_manual_confirm = False
+        mock_flow_class.conditional_need_itsm = True
+        mock_flow_class.conditional_need_manual_confirm = False
         mock_flow_class.describe_ticket_flows.return_value = [
             FlowNodeDescription(FlowType.BK_ITSM, "单据审批"),
             FlowNodeDescription(FlowType.INNER_FLOW, "执行"),
@@ -1038,8 +1040,10 @@ class TestTicketHandlerFlowConfig:
         assert "flow_desc" in result[0]
         assert isinstance(result[0]["flow_desc"], list)
         assert result[0]["ticket_type"] == TicketType.MYSQL_SINGLE_APPLY.value
-        assert result[0]["editable_need_itsm"] is None
+        assert result[0]["editable_need_itsm"] is True
         assert result[0]["editable_need_manual_confirm"] is False
+        assert result[0]["conditional_need_itsm"] is True
+        assert result[0]["conditional_need_manual_confirm"] is False
         assert result[0]["supported_expire_types"] == [
             {"value": "itsm_expire", "label": "待审批"},
             {"value": "inner_flow_expire", "label": "已失败"},

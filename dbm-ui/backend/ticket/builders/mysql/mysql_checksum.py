@@ -162,7 +162,8 @@ class MySQLChecksumFlowBuilder(BaseMySQLHATicketFlowBuilder):
     pause_flow_builder = MySQLChecksumPauseParamBuilder
     data_repair_flow_builder = MySQLDataRepairFlowParamBuilder
     editable_need_itsm = False
-    editable_need_manual_confirm = None
+    editable_need_manual_confirm = False
+    conditional_need_manual_confirm = True
 
     def patch_ticket_detail(self):
         super().patch_ticket_detail()

@@ -53,8 +53,8 @@ class MongoDBInstanceFixStatusFlowBuilder(BaseMongoDBTicketFlowBuilder):
 
     # 需要审批和人工确认（自愈自动创单可通过 details 关闭）
     default_need_itsm = True
-    editable_need_itsm = None
-    editable_need_manual_confirm = None
+    conditional_need_itsm = True
+    conditional_need_manual_confirm = True
 
     @property
     def need_itsm(self):

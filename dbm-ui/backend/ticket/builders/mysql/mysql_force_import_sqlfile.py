@@ -45,7 +45,7 @@ class MysqlForceSqlImportFlowBuilder(BaseMySQLTicketFlowBuilder):
     serializer = MysqlForceSqlImportDetailSerializer
     backup_builder = MysqlSqlImportBackUpFlowParamBuilder
     inner_flow_builder = MysqlForceSqlImportFlowParamBuilder
-    editable_need_itsm = None
+    conditional_need_itsm = True
     editable_need_manual_confirm = False
 
     def patch_ticket_detail(self):
