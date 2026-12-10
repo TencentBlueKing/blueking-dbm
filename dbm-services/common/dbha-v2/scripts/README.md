@@ -203,11 +203,16 @@ python3 scripts/render_configs.py --module server \
     - `RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME=5m`
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT=0`、`ADMIN_PROBE_METADATA_CACHE_MAX_AGE=10m`、`ADMIN_PROBE_METADATA_TOMBSTONE_AGE=24h`、`ADMIN_PROBE_HEALTH_DISK_WRITE_DIRS=[]`。
   - **例外**（仅 probe 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`PROBE_REPORTER_LOCAL_SOCKET_PORT=0`、`PROBE_ADMIN_BK_CLOUD_ID=0`、`PROBE_ADMIN_SYNC_INTERVAL=0s`、`PROBE_ADMIN_ENDPOINTS` 为空列表、`PROBE_ADMIN_LOCAL_IP` 为本机检测 IPv4、`PROBE_HEALTH_DISK_WRITE_DIRS=[]`。`PROBE_ADMIN_SYNC_INTERVAL=0s` 表示不开启周期同步。
-  - **例外**（仅 probe 模块）：下列采集键在 rc 里不存在时静默填入，不写 stderr。rc 里已有的值保持不动。显式留空的未加引号占位符仍报错。
+  - **例外**（仅 probe 模块）：下列调度与采集键在 rc 里不存在时静默填入，不写 stderr。rc 里已有的值保持不动。显式留空的未加引号占位符仍报错。
+    - `PROBE_COLLECT_TASK_GOROUTINES=8`
+    - `PROBE_COLLECT_HOST_METRIC_INTERVAL=10s`
+    - `PROBE_MYSQL_HEARTBEAT_INTERVAL=3s`
     - `PROBE_MYSQL_REPL_DELAY_INTERVAL=20s`
+    - `PROBE_MYSQL_TIMEOUT=10s`
     - `PROBE_MYSQL_EP_CLUSTER_ID=0`
     - `PROBE_MYSQL_EP_USER` 与 `PROBE_MYSQL_EP_PASSWORD` 为空串
     - `PROBE_REDIS_EP_CLUSTER_ID=0`
+    - `PROBE_REDIS_EP_INSTANCE_ROLE`、`PROBE_REDIS_EP_USER` 与 `PROBE_REDIS_EP_PASSWORD` 为空串
     - `PROBE_MYSQL_PROXY_ADMIN_INTERVAL=20s`
     - `PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL=3s`
     - `PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL=20s`
@@ -351,10 +356,13 @@ cd /usr/local/dbha-v2
 `start-server.sh` 与 `stop-server.sh` 都支持 `--service` 指定目标服务，并对空值或未知服务直接报错退出。
 `--service` 可用逗号分隔多个服务（首尾空格会自动去掉），也可重复传入；重复的服务只执行一次。
 显式指定多个服务时并行执行，任一服务失败时整体退出码非 0，其他服务仍会执行完。
+显式指定多个服务并行执行时，终端输出行可能交错，单服务顺序日志可查看对应的 `dbha-v2-<service>.log`。
 不传 `--service` 时按 `admin`、`receiver`、`analysis` 顺序串行处理全部三个服务，行为与之前一致。
 只指定部分服务时，只增删这些服务对应的 crontab 守护，不影响其他服务。
 停止服务时先移除对应 crontab 守护再终止进程，且按 `/proc/<pid>/cmdline` 白名单只向常驻服务进程发送信号。
-同二进制下的 `migrate`、`health`、`reload`、`version` 等管理子命令会被跳过并在日志中记录原因。
+常驻服务进程涵盖 `daemon-start`、无子命令以及 `start` 形态。
+同二进制下的 `migrate`、`health`、`reload`、`version`、`stop`、`help` 等管理子命令会被跳过并记录原因，停止阶段仅剩管理子命令时仍正常返回 `0`。
+若停止阶段仍有其他未知参数形态的同二进制进程存活，`stop-server.sh` 不会向这些进程发信号，但会记录错误并返回非 `0`。
 `crontab` 读写默认用 `flock` 互斥；缺失 `flock` 时回退到带超时与陈旧锁回收的目录锁。
 
 ```bash
@@ -639,7 +647,7 @@ source ./devenv.rc
 
 本脚本调整 Linux 内核里和 TCP 吞吐相关的 sysctl。它只改本机内核，不改 dbha 进程配置。
 
-`--dry-run` 只打印当前值和目标值，不需要 root。默认执行需要 root。脚本先改当前内核，再写入配置文件，并只加载该文件。`--apply-only` 需要 root，只改当前内核，不写文件。
+`--dry-run` 只打印当前值和目标值，不需要 root。默认执行需要 root。脚本先改当前内核，再写入配置文件，并只加载该文件。`--apply-only` 需要 root，只改当前运行态内核，不写配置文件，机器重启后恢复原值。
 
 ```bash
 ./tune-linux-net-throughput.sh --dry-run
