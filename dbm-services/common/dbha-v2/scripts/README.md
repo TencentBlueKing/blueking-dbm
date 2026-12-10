@@ -348,16 +348,29 @@ cd /usr/local/dbha-v2
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-admin.log`、
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-receiver.log`、
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-analysis.log`。
-`start-server.sh` 支持 `--service` 精确启动单个服务，并对空值/越界参数直接报错退出。
+`start-server.sh` 与 `stop-server.sh` 都支持 `--service` 指定目标服务，并对空值或未知服务直接报错退出。
+`--service` 可用逗号分隔多个服务（首尾空格会自动去掉），也可重复传入；重复的服务只执行一次。
+显式指定多个服务时并行执行，任一服务失败时整体退出码非 0，其他服务仍会执行完。
+不传 `--service` 时按 `admin`、`receiver`、`analysis` 顺序串行处理全部三个服务，行为与之前一致。
+只指定部分服务时，只增删这些服务对应的 crontab 守护，不影响其他服务。
+停止服务时先移除对应 crontab 守护再终止进程，且按 `/proc/<pid>/cmdline` 白名单只向常驻服务进程发送信号。
+同二进制下的 `migrate`、`health`、`reload`、`version` 等管理子命令会被跳过并在日志中记录原因。
+`crontab` 读写默认用 `flock` 互斥；缺失 `flock` 时回退到带超时与陈旧锁回收的目录锁。
 
 ```bash
 cd /usr/local/dbha-v2
 ./start-server.sh
 ./stop-server.sh
 
-# 仅启动单个服务
+# 仅启动或停止单个服务
 ./start-server.sh --service admin
+./stop-server.sh --service admin
 ./start-server.sh --from-cron --service receiver
+
+# 启动或停止多个服务（并行）
+./start-server.sh --service receiver,admin
+./stop-server.sh --service "receiver, admin"
+./start-server.sh --service receiver --service analysis
 ```
 
 `--service` 错误示例：
@@ -366,6 +379,9 @@ cd /usr/local/dbha-v2
 # invalid
 ./start-server.sh --service
 ./start-server.sh --service --from-cron
+./start-server.sh --service "admin receiver"
+./stop-server.sh --service receiver,,admin
+./stop-server.sh --service badsvc
 ```
 
 ## start-probe.sh / stop-probe.sh / start-probe-keepalive.sh / stop-probe-keepalive.sh
@@ -556,6 +572,7 @@ DBHA_LOCK_WAIT=5 ./stop-probe.sh
 make test-scripts                             # 在 dbha-v2 目录：锁单测 + 并发启停（需 Go）
 scripts/tests/test-guard-lock.sh              # 锁/分类/栅栏/cron 收敛单测
 scripts/tests/test-probe-start-stop-race.sh   # 并发启停端到端（需 go 构建桩二进制）
+scripts/tests/test-server-start-stop-target-services.sh  # server 指定服务启停与进程隔离（需 go 构建桩二进制）
 ```
 
 ## Windows: start-probe.ps1 / stop-probe.ps1 / start-probe-keepalive.ps1 / stop-probe-keepalive.ps1

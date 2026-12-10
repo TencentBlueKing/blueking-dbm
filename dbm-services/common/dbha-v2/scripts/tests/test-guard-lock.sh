@@ -538,9 +538,11 @@ assert_rc "H4 symlink lifecycle conf is ignored" 0 $?
 echo "=== I. isolation from shared code ==="
 
 # The whole point of the new library: shared files stay byte-identical so the
-# server scripts cannot regress.
+# server scripts cannot regress. start-server.sh / stop-server.sh are excluded:
+# their target-service support is an intentional change covered by
+# test-server-start-stop-target-services.sh.
 for shared in scripts/lib/guard-utils.sh scripts/deploy.sh scripts/render_configs.py \
-              scripts/start-server.sh scripts/stop-server.sh scripts/setup.sh; do
+              scripts/setup.sh; do
     if git -C "$REPO_ROOT" --no-pager diff --quiet -- "dbm-services/common/dbha-v2/${shared}" 2>/dev/null; then
         ok "I1 unchanged: ${shared}"
     else
