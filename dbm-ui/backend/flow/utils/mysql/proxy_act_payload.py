@@ -12,9 +12,10 @@ import logging
 
 from backend.components import DBConfigApi
 from backend.components.dbconfig.constants import FormatType, LevelName
-from backend.db_meta.api.db_module.version import get_layer_package
+from backend.configuration.constants import DBType
+from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import AccessLayer, InstanceInnerRole, InstanceStatus
-from backend.db_meta.exceptions import DBModuleVersionNotSetException, MasterInstanceNotExistException
+from backend.db_meta.exceptions import MasterInstanceNotExistException
 from backend.db_meta.models import Cluster, StorageInstance
 from backend.db_package.models import Package
 from backend.flow.consts import DBActuatorActionEnum, DBActuatorTypeEnum, MediumEnum
@@ -46,11 +47,13 @@ class ProxyActPayload(object):
         """
         拼接安装proxy的payload参数, 集群部署专属，proxy 介质取模块接入层绑定的版本
         """
-        # 存量模块还没设置版本时，仍取最新介质
-        try:
-            proxy_pkg = get_layer_package(self.db_module_id, AccessLayer.PROXY)
-        except DBModuleVersionNotSetException:
-            proxy_pkg = Package.get_latest_package(version="latest", pkg_type=MediumEnum.MySQLProxy)
+        proxy_pkg = get_layer_package_or_latest(
+            self.db_module_id,
+            AccessLayer.PROXY,
+            version=MediumEnum.Latest,
+            pkg_type=MediumEnum.MySQLProxy,
+            db_type=DBType.MySQL,
+        )
         return {
             "db_type": DBActuatorTypeEnum.Proxy.value,
             "action": DBActuatorActionEnum.Deploy.value,

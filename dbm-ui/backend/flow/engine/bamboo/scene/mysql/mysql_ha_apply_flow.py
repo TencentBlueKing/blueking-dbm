@@ -16,11 +16,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from django.utils.translation import gettext as _
 
-from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
-from backend.db_meta.exceptions import DBModuleVersionNotSetException
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
-from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList, GetFileListV2
+from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileListV2
 from backend.flow.engine.bamboo.scene.mysql.common.common_sub_flow import init_machine_sub_flow
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import standardize_mysql_cluster_subflow
 from backend.flow.plugins.components.collections.mysql.dns_manage import MySQLDnsManageComponent
@@ -138,19 +136,9 @@ class MySQLHAApplyFlow(object):
         mysql_ha_pipeline = Builder(root_id=self.root_id, data=self.data)
         sub_pipelines = []
 
-        # 存量模块还没设置版本时，仍按部署配置的版本系列取最新介质
-        # TODO：要确认是否保留兼容逻辑，还是直接采用V2版本
         db_module_id = int(self.data["db_module_id"])
-        try:
-            mysql_file_list = GetFileListV2().mysql_install_package_with_module(db_module_id)
-        except DBModuleVersionNotSetException:
-            mysql_file_list = GetFileList(db_type=DBType.MySQL).mysql_install_package(
-                db_version=self.data["db_version"]
-            )
-        try:
-            proxy_file_list = GetFileListV2().mysql_proxy_install_package_with_module(db_module_id)
-        except DBModuleVersionNotSetException:
-            proxy_file_list = GetFileList(db_type=DBType.MySQL).mysql_proxy_install_package()
+        mysql_file_list = GetFileListV2().mysql_install_package_with_module(db_module_id, self.data["db_version"])
+        proxy_file_list = GetFileListV2().mysql_proxy_install_package_with_module(db_module_id)
 
         instances = []
         for info in self.data["apply_infos"]:

@@ -21,13 +21,14 @@ from django.conf import settings
 from django.utils.translation import gettext as _
 
 from backend import env
+from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
 from backend.core.consts import BK_PKG_INSTALL_PATH
 from backend.core.encrypt.constants import AsymmetricCipherConfigType
 from backend.core.encrypt.handlers import AsymmetricHandler
-from backend.db_meta.api.db_module.version import get_layer_package
+from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import AccessLayer, InstanceInnerRole, MachineType, TenDBClusterSpiderRole
-from backend.db_meta.exceptions import DBMetaException, DBModuleVersionNotSetException
+from backend.db_meta.exceptions import DBMetaException
 from backend.db_meta.models import Cluster, Machine, StorageInstanceTuple
 from backend.db_package.models import Package
 from backend.db_proxy.models import DBExtension
@@ -241,11 +242,13 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
                 db_version=db_version,
             )
         if with_module:
-            # 存量模块还没设置版本时，仍按部署配置的版本系列取最新介质
-            try:
-                mysql_pkg = get_layer_package(self.db_module_id, AccessLayer.STORAGE)
-            except DBModuleVersionNotSetException:
-                mysql_pkg = Package.get_latest_package(version=db_version, pkg_type=MediumEnum.MySQL)
+            mysql_pkg = get_layer_package_or_latest(
+                self.db_module_id,
+                AccessLayer.STORAGE,
+                version=db_version,
+                pkg_type=MediumEnum.MySQL,
+                db_type=DBType.MySQL,
+            )
         else:
             mysql_pkg = Package.get_latest_package(version=db_version, pkg_type=MediumEnum.MySQL)
         if self.cluster.get("pkg_id"):
@@ -323,11 +326,13 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             pkg_id = self.cluster["pkg_id"]
             spider_pkg = Package.objects.get(id=pkg_id, pkg_type=MediumEnum.Spider)
         elif with_module:
-            # 存量模块还没设置版本时，仍按部署配置的版本系列取最新介质
-            try:
-                spider_pkg = get_layer_package(self.db_module_id, AccessLayer.PROXY)
-            except DBModuleVersionNotSetException:
-                spider_pkg = Package.get_latest_package(version=spider_version, pkg_type=MediumEnum.Spider)
+            spider_pkg = get_layer_package_or_latest(
+                self.db_module_id,
+                AccessLayer.PROXY,
+                version=spider_version,
+                pkg_type=MediumEnum.Spider,
+                db_type=DBType.MySQL,
+            )
         else:
             spider_pkg = Package.get_latest_package(version=spider_version, pkg_type=MediumEnum.Spider)
         version_no = get_spider_real_version(spider_pkg.name)
