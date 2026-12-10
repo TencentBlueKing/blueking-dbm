@@ -185,3 +185,103 @@ func TestRenderedProbeTemplateParsesInGo(t *testing.T) {
 		}
 	})
 }
+
+func TestLegacyPreMergeProbeRCParsesInGo(t *testing.T) {
+	pythonBin, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatalf("python3 is required to render the probe template, errmsg: %s", err)
+	}
+
+	repoRoot := filepath.Join("..", "..", "..")
+	scriptPath := filepath.Join(repoRoot, "scripts", "render_configs.py")
+	templateDir := filepath.Join(repoRoot, "etc", "templates")
+	tmpDir := t.TempDir()
+	legacyRC := strings.Join([]string{
+		"COMMON_VERSION=v2.0.0",
+		"COMMON_LOG_LEVEL=debug",
+		"COMMON_LOG_FILE_COUNT=10",
+		"COMMON_LOG_FILE_SIZE=100",
+		"PROBE_NAME=probe",
+		`PROBE_SERVICE_ID=""`,
+		"PROBE_PID_FILE=./pids/probe.pid",
+		"PROBE_REPORTER_NAME=gse",
+		`PROBE_REPORTER_ENDPOINT=""`,
+		"PROBE_REPORTER_DATA_ID=0",
+		"PROBE_REPORTER_CONN_TIMEOUT=5s",
+		"PROBE_REPORTER_BKCLOUD_ID=0",
+		"PROBE_REPORTER_LOCAL_SOCKET_PORT=0",
+		"PROBE_CLIENT_PING_TIME=5s",
+		"PROBE_CLIENT_PING_TIMEOUT=10s",
+		"PROBE_CLIENT_MAX_RECEIVE_MESSAGE_SIZE=10485760",
+		"PROBE_CLIENT_MAX_SEND_MESSAGE_SIZE=10485760",
+		"PROBE_CLIENT_RECEIVER_RECONNECT_INTERVAL=5s",
+		"PROBE_CLIENT_RECEIVER_MAX_RECONNECT_ATTEMPTS=10",
+		`PROBE_ADMIN_ENDPOINTS=""`,
+		"PROBE_ADMIN_BK_CLOUD_ID=0",
+		`PROBE_ADMIN_LOCAL_IP=""`,
+		"PROBE_ADMIN_SYNC_INTERVAL=0s",
+		"PROBE_MYSQL_USER=root",
+		"PROBE_MYSQL_PASSWORD=root",
+		"PROBE_MYSQL_INTERVAL=20s",
+		"PROBE_MYSQL_EP_PROTO=tcp",
+		`PROBE_MYSQL_EP_CLUSTER_TYPE=""`,
+		`PROBE_MYSQL_EP_MACHINE_TYPE=""`,
+		`PROBE_MYSQL_EP_INSTANCE_ROLE=""`,
+		`PROBE_MYSQL_EP_ACCESS_LAYER=""`,
+		"PROBE_MYSQL_EP_IP=127.0.0.1",
+		"PROBE_MYSQL_EP_PORTS=[1000-2000,20003]",
+		"PROBE_MYSQL_EP_ADMIN_PORTS=[]",
+		"PROBE_REDIS_SHARD_ENABLED=1",
+		`PROBE_REDIS_PASSWORD="legacy-unused-block-pwd"`,
+		"PROBE_REDIS_INTERVAL=20s",
+		"PROBE_REDIS_TIMEOUT=5s",
+		"PROBE_REDIS_EP_PROTO=tcp",
+		`PROBE_REDIS_EP_CLUSTER_TYPE=""`,
+		`PROBE_REDIS_EP_MACHINE_TYPE=""`,
+		`PROBE_REDIS_EP_ACCESS_LAYER=""`,
+		"PROBE_REDIS_EP_IP=127.0.0.1",
+		"PROBE_REDIS_EP_PORTS=[3306,10000-12000]",
+		"PROBE_REDIS_EP_ADMIN_PORTS=[]",
+		"PROBE_HEALTH_DISK_WRITE_DIRS=[]",
+		"PROBE_LOG_PATH=./logs/probe.log",
+		"",
+	}, "\n")
+	rcPath := filepath.Join(tmpDir, "probe.rc")
+	if err := os.WriteFile(rcPath, []byte(legacyRC), 0600); err != nil {
+		t.Fatalf("write legacy rc failed, errmsg: %s", err)
+	}
+
+	outDir := filepath.Join(tmpDir, "out")
+	cmd := exec.Command(pythonBin, scriptPath,
+		"--module", "probe",
+		"--rc", rcPath,
+		"--template-dir", templateDir,
+		"--out-dir", outDir,
+		"--ip-detect-udp-connect-host", "127.0.0.1",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("render_configs.py failed on legacy rc, errmsg: %s, output: %s", err, string(out))
+	}
+
+	data, err := os.ReadFile(filepath.Join(outDir, "probe.yaml"))
+	if err != nil {
+		t.Fatalf("read rendered probe.yaml failed, errmsg: %s", err)
+	}
+
+	parsed, err := config.ParseBytes(data)
+	if err != nil {
+		t.Fatalf("ParseBytes failed on legacy rendered probe.yaml, errmsg: %s", err)
+	}
+	if parsed.Collect.CollectTaskGoroutines != 8 || parsed.Collect.HostMetricInterval != 10*time.Second {
+		t.Fatalf("unexpected default collect config: %+v", parsed.Collect)
+	}
+	if parsed.Harvester.MySql == nil || parsed.Harvester.MySql.HeartbeatInterval != 3*time.Second ||
+		parsed.Harvester.MySql.Timeout != 10*time.Second {
+		t.Fatalf("unexpected default mysql config: %+v", parsed.Harvester.MySql)
+	}
+	if parsed.Harvester.Redis == nil || len(parsed.Harvester.Redis.Endpoints) != 1 ||
+		parsed.Harvester.Redis.Password != "" || parsed.Harvester.Redis.Endpoints[0].Password != "" ||
+		parsed.Harvester.Redis.Endpoints[0].User != "" || parsed.Harvester.Redis.Endpoints[0].InstanceRole != "" {
+		t.Fatalf("unexpected default redis config: %+v", parsed.Harvester.Redis)
+	}
+}

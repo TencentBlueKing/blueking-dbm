@@ -79,10 +79,11 @@ add_target_services() {
 }
 
 # server_cmdline_kind_from_tokens <argv0> [argv1 ...]
-# Whitelist classifier for dbha-{admin,receiver,analysis}:
+# Deterministic 4-state classifier for dbha-{admin,receiver,analysis}:
 #   - guard:   daemon-start plus optional -c/--config
-#   - worker:  argv[0] only, or argv[0] plus -c/--config
-#   - unknown: management subcommands (migrate, health, reload, stop, version, ...)
+#   - worker:  argv[0] only, or start, plus optional -c/--config
+#   - mgmt:    management subcommands (migrate, health, reload, version, stop, help) or -h/--help
+#   - unknown: unrecognized flags/subcommands or malformed config options
 server_cmdline_kind_from_tokens() {
     if [ $# -eq 0 ] || [ -z "${1:-}" ]; then
         echo "unknown"
@@ -90,7 +91,7 @@ server_cmdline_kind_from_tokens() {
     fi
     shift
 
-    local saw_daemon_start=0 expect_cfg_val=0 tok
+    local subcmd="" saw_help=0 expect_cfg_val=0 tok
     for tok in "$@"; do
         if [ "$expect_cfg_val" -eq 1 ]; then
             if [ -z "$tok" ]; then
@@ -101,13 +102,6 @@ server_cmdline_kind_from_tokens() {
             continue
         fi
         case "$tok" in
-            daemon-start)
-                if [ "$saw_daemon_start" -eq 1 ]; then
-                    echo "unknown"
-                    return 0
-                fi
-                saw_daemon_start=1
-                ;;
             -c|--config)
                 expect_cfg_val=1
                 ;;
@@ -116,6 +110,32 @@ server_cmdline_kind_from_tokens() {
                     echo "unknown"
                     return 0
                 fi
+                ;;
+            -c=*)
+                if [ -z "${tok#-c=}" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                ;;
+            -c?*)
+                ;;
+            -h|--help)
+                saw_help=1
+                ;;
+            daemon-start|start)
+                if [ -n "$subcmd" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                subcmd="$tok"
+                ;;
+            migrate|health|reload|version|stop|help)
+                if [ -n "$subcmd" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                echo "mgmt"
+                return 0
                 ;;
             *)
                 echo "unknown"
@@ -128,7 +148,11 @@ server_cmdline_kind_from_tokens() {
         echo "unknown"
         return 0
     fi
-    if [ "$saw_daemon_start" -eq 1 ]; then
+    if [ "$saw_help" -eq 1 ]; then
+        echo "mgmt"
+        return 0
+    fi
+    if [ "$subcmd" = "daemon-start" ]; then
         echo "guard"
         return 0
     fi
@@ -138,7 +162,7 @@ server_cmdline_kind_from_tokens() {
 # classify_server_pid <svc> <pid> [quiet]
 # Populates SERVER_PID_KIND without command-substitution so log_msg output
 # goes to stdout and LOG_FILE intact. Unreadable cmdline conservatively yields
-# "unknown" so non-target or uninspectable processes are never signalled.
+# "unreadable" so non-target or uninspectable processes are never signalled.
 classify_server_pid() {
     local svc="$1"
     local pid="$2"
@@ -147,7 +171,7 @@ classify_server_pid() {
     local -a toks=()
     local tok
 
-    SERVER_PID_KIND="unknown"
+    SERVER_PID_KIND="unreadable"
     if [ ! -r "$cmdline_file" ]; then
         if [ "$quiet" != "1" ] && is_pid_running "$pid"; then
             log_msg "WARN" "skip process, service: ${svc}, pid: ${pid}, reason: cmdline unreadable"
@@ -174,7 +198,7 @@ classify_server_pid() {
     fi
 
     SERVER_PID_KIND="$(server_cmdline_kind_from_tokens "${toks[@]}")"
-    if [ "$SERVER_PID_KIND" = "unknown" ] && [ "$quiet" != "1" ]; then
+    if { [ "$SERVER_PID_KIND" = "mgmt" ] || [ "$SERVER_PID_KIND" = "unknown" ]; } && [ "$quiet" != "1" ]; then
         log_msg "WARN" "skip process, service: ${svc}, pid: ${pid}, reason: cmdline not target shape"
     fi
     return 0
@@ -378,7 +402,10 @@ start_service_guard_mode() {
         done
         sleep 1
         for i in "${!workers[@]}"; do
-            safe_kill_after_term "${workers[$i]}" "$expected_name" "$expected_exe" "${starttimes[$i]}" || true
+            if safe_kill_after_term "${workers[$i]}" "$expected_name" \
+                    "$expected_exe" "${starttimes[$i]}"; then
+                wait_pid_exit "${workers[$i]}" 10 || true
+            fi
         done
     fi
 

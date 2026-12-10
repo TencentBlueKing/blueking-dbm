@@ -50,17 +50,27 @@ _DEFAULT_ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT = "0"
 _DEFAULT_PROBE_ADMIN_SYNC_INTERVAL = "0s"
 _DEFAULT_PROBE_ADMIN_BK_CLOUD_ID = "0"
 
-# Harvest fields added to probe.yaml after existing deployments were rendered.
-# An rc that omits a key keeps the previous effective behavior: repl delay 20s,
-# cluster id 0, empty endpoint accounts, and a mysqlProxyAdmin block with no ports.
+# Collect and harvest fields added to probe.yaml when templates were merged or
+# extended after existing deployments were rendered. An rc that omits a key keeps
+# the previous effective behavior: 8 task goroutines, 10s host metric sampling,
+# 3s/20s/10s MySQL timings, cluster id 0, empty endpoint accounts (without
+# migrating legacy unused block-level PROBE_REDIS_PASSWORD), and a
+# mysqlProxyAdmin block with no ports.
 # A key the rc already sets, including an explicit blank, is left unchanged so
 # unquoted blanks still fail the blank check instead of being rewritten.
 _PROBE_HARVEST_FIELD_DEFAULTS = {
+    "PROBE_COLLECT_TASK_GOROUTINES": "8",
+    "PROBE_COLLECT_HOST_METRIC_INTERVAL": "10s",
+    "PROBE_MYSQL_HEARTBEAT_INTERVAL": "3s",
     "PROBE_MYSQL_REPL_DELAY_INTERVAL": "20s",
+    "PROBE_MYSQL_TIMEOUT": "10s",
     "PROBE_MYSQL_EP_CLUSTER_ID": "0",
     "PROBE_MYSQL_EP_USER": "",
     "PROBE_MYSQL_EP_PASSWORD": "",
+    "PROBE_REDIS_EP_INSTANCE_ROLE": "",
     "PROBE_REDIS_EP_CLUSTER_ID": "0",
+    "PROBE_REDIS_EP_USER": "",
+    "PROBE_REDIS_EP_PASSWORD": "",
     "PROBE_MYSQL_PROXY_ADMIN_USER": "",
     "PROBE_MYSQL_PROXY_ADMIN_PASSWORD": "",
     "PROBE_MYSQL_PROXY_ADMIN_INTERVAL": "20s",
@@ -302,12 +312,13 @@ def apply_receiver_tuning_defaults(values: Dict[str, str]) -> None:
 
 
 def apply_probe_harvest_field_defaults(values: Dict[str, str]) -> None:
-    """Fill harvest placeholders added to probe.yaml when the rc omits them.
+    """Fill collect and harvest placeholders added to probe.yaml when the rc omits them.
 
     Existing probe rc files predate these keys. Without a default the placeholder
     stays unrendered and render_configs.py exits 1. Filled values match
-    dbha-v2.probe.rc.example. A key the rc already sets, including an explicit
-    blank, is left unchanged, and nothing is written to stderr.
+    dbha-v2.probe.rc.example and pre-merge probe.yaml literals. A key the rc
+    already sets, including an explicit blank, is left unchanged, and nothing is
+    written to stderr.
     """
     for key, default in _PROBE_HARVEST_FIELD_DEFAULTS.items():
         if key not in values:

@@ -21,7 +21,7 @@ Usage:
 
 --dry-run prints current and target sysctl values and changes nothing.
 The default applies the values and writes PERSIST_FILE.
---apply-only applies the values and does not write a file.
+--apply-only applies the values to the running kernel only (not persisted across reboot).
 
 PERSIST_FILE must be /etc/sysctl.d/<name>.conf.
 Single-value settings take one non-negative integer.

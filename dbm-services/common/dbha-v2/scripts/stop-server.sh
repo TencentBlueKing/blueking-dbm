@@ -78,10 +78,11 @@ add_target_services() {
 }
 
 # server_cmdline_kind_from_tokens <argv0> [argv1 ...]
-# Whitelist classifier for dbha-{admin,receiver,analysis}:
+# Deterministic 4-state classifier for dbha-{admin,receiver,analysis}:
 #   - guard:   daemon-start plus optional -c/--config
-#   - worker:  argv[0] only, or argv[0] plus -c/--config
-#   - unknown: management subcommands (migrate, health, reload, stop, version, ...)
+#   - worker:  argv[0] only, or start, plus optional -c/--config
+#   - mgmt:    management subcommands (migrate, health, reload, version, stop, help) or -h/--help
+#   - unknown: unrecognized flags/subcommands or malformed config options
 server_cmdline_kind_from_tokens() {
     if [ $# -eq 0 ] || [ -z "${1:-}" ]; then
         echo "unknown"
@@ -89,7 +90,7 @@ server_cmdline_kind_from_tokens() {
     fi
     shift
 
-    local saw_daemon_start=0 expect_cfg_val=0 tok
+    local subcmd="" saw_help=0 expect_cfg_val=0 tok
     for tok in "$@"; do
         if [ "$expect_cfg_val" -eq 1 ]; then
             if [ -z "$tok" ]; then
@@ -100,13 +101,6 @@ server_cmdline_kind_from_tokens() {
             continue
         fi
         case "$tok" in
-            daemon-start)
-                if [ "$saw_daemon_start" -eq 1 ]; then
-                    echo "unknown"
-                    return 0
-                fi
-                saw_daemon_start=1
-                ;;
             -c|--config)
                 expect_cfg_val=1
                 ;;
@@ -115,6 +109,32 @@ server_cmdline_kind_from_tokens() {
                     echo "unknown"
                     return 0
                 fi
+                ;;
+            -c=*)
+                if [ -z "${tok#-c=}" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                ;;
+            -c?*)
+                ;;
+            -h|--help)
+                saw_help=1
+                ;;
+            daemon-start|start)
+                if [ -n "$subcmd" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                subcmd="$tok"
+                ;;
+            migrate|health|reload|version|stop|help)
+                if [ -n "$subcmd" ]; then
+                    echo "unknown"
+                    return 0
+                fi
+                echo "mgmt"
+                return 0
                 ;;
             *)
                 echo "unknown"
@@ -127,7 +147,11 @@ server_cmdline_kind_from_tokens() {
         echo "unknown"
         return 0
     fi
-    if [ "$saw_daemon_start" -eq 1 ]; then
+    if [ "$saw_help" -eq 1 ]; then
+        echo "mgmt"
+        return 0
+    fi
+    if [ "$subcmd" = "daemon-start" ]; then
         echo "guard"
         return 0
     fi
@@ -137,7 +161,7 @@ server_cmdline_kind_from_tokens() {
 # classify_server_pid <svc> <pid> [quiet]
 # Populates SERVER_PID_KIND without command-substitution so log_msg output
 # goes to stdout and LOG_FILE intact. Unreadable cmdline conservatively yields
-# "unknown" so non-target or uninspectable processes are never signalled.
+# "unreadable" so non-target or uninspectable processes are never signalled.
 classify_server_pid() {
     local svc="$1"
     local pid="$2"
@@ -146,7 +170,7 @@ classify_server_pid() {
     local -a toks=()
     local tok
 
-    SERVER_PID_KIND="unknown"
+    SERVER_PID_KIND="unreadable"
     if [ ! -r "$cmdline_file" ]; then
         if [ "$quiet" != "1" ] && is_pid_running "$pid"; then
             log_msg "WARN" "skip process, service: ${svc}, pid: ${pid}, reason: cmdline unreadable"
@@ -173,28 +197,71 @@ classify_server_pid() {
     fi
 
     SERVER_PID_KIND="$(server_cmdline_kind_from_tokens "${toks[@]}")"
-    if [ "$SERVER_PID_KIND" = "unknown" ] && [ "$quiet" != "1" ]; then
+    if { [ "$SERVER_PID_KIND" = "mgmt" ] || [ "$SERVER_PID_KIND" = "unknown" ]; } && [ "$quiet" != "1" ]; then
         log_msg "WARN" "skip process, service: ${svc}, pid: ${pid}, reason: cmdline not target shape"
     fi
     return 0
 }
 
-has_live_target_pids() {
+# verify_stopped_server_pids <svc> <expected_name> <expected_exe>
+# Phase 1: debounce transient unknown processes within a shared <=2s window.
+# Phase 2: authoritative full snapshot; fail if any guard, worker, or unknown remains.
+verify_stopped_server_pids() {
     local svc="$1"
     local expected_name="$2"
     local expected_exe="$3"
-    local pids pid
+    local pids pid any_alive try
+    local unhandled_err="unhandled process shape still running"
+    local -a unknown_pids=() still_target_pids=() still_unknown_pids=()
+
+    pids="$(get_valid_pids "$expected_name" "$expected_exe" || true)"
+    while IFS= read -r pid; do
+        [ -z "$pid" ] && continue
+        classify_server_pid "$svc" "$pid" 1
+        if [ "$SERVER_PID_KIND" = "unknown" ]; then
+            unknown_pids+=("$pid")
+        fi
+    done <<< "$pids"
+
+    if [ ${#unknown_pids[@]} -gt 0 ]; then
+        for ((try=0; try<10; try++)); do
+            any_alive=0
+            for pid in "${unknown_pids[@]}"; do
+                if is_pid_running "$pid"; then
+                    any_alive=1
+                    break
+                fi
+            done
+            if [ "$any_alive" -eq 0 ]; then
+                break
+            fi
+            sleep 0.2
+        done
+    fi
 
     pids="$(get_valid_pids "$expected_name" "$expected_exe" || true)"
     while IFS= read -r pid; do
         [ -z "$pid" ] && continue
         classify_server_pid "$svc" "$pid" 1
         case "$SERVER_PID_KIND" in
-            guard|worker) return 0 ;;
+            guard|worker) still_target_pids+=("$pid") ;;
+            unknown)      still_unknown_pids+=("$pid") ;;
             *)            ;;
         esac
     done <<< "$pids"
-    return 1
+
+    if [ ${#still_target_pids[@]} -gt 0 ]; then
+        log_msg "ERROR" "${expected_name} still running after fallback"
+    fi
+    if [ ${#still_unknown_pids[@]} -gt 0 ]; then
+        for pid in "${still_unknown_pids[@]}"; do
+            log_msg "ERROR" "stop failed, service: ${svc}, pid: ${pid}, errmsg: ${unhandled_err}"
+        done
+    fi
+    if [ ${#still_target_pids[@]} -gt 0 ] || [ ${#still_unknown_pids[@]} -gt 0 ]; then
+        return 1
+    fi
+    return 0
 }
 
 reclaim_stale_cron_lockdir() {
@@ -385,11 +452,13 @@ stop_one_service() {
     fi
 
     # TERM pass: record starttimes to detect PID recycling
-    for pid in "${ordered_pids[@]}"; do
-        term_pids+=("$pid")
-        term_starttimes+=("$(get_pid_starttime "$pid" 2>/dev/null || echo "")")
-        signal_pid_safe "$pid" "TERM" "$expected_name" "$expected_exe" || true
-    done
+    if [ ${#ordered_pids[@]} -gt 0 ]; then
+        for pid in "${ordered_pids[@]}"; do
+            term_pids+=("$pid")
+            term_starttimes+=("$(get_pid_starttime "$pid" 2>/dev/null || echo "")")
+            signal_pid_safe "$pid" "TERM" "$expected_name" "$expected_exe" || true
+        done
+    fi
 
     if [ ${#term_pids[@]} -gt 0 ]; then
         sleep 1
@@ -397,13 +466,15 @@ stop_one_service() {
         for i in "${!term_pids[@]}"; do
             term_pid="${term_pids[$i]}"
             if ! wait_pid_exit "$term_pid" 10; then
-                safe_kill_after_term "$term_pid" "$expected_name" "$expected_exe" "${term_starttimes[$i]}" || true
+                if safe_kill_after_term "$term_pid" "$expected_name" \
+                        "$expected_exe" "${term_starttimes[$i]}"; then
+                    wait_pid_exit "$term_pid" 10 || true
+                fi
             fi
         done
     fi
 
-    if has_live_target_pids "$svc" "$expected_name" "$expected_exe"; then
-        log_msg "ERROR" "${expected_name} still running after fallback"
+    if ! verify_stopped_server_pids "$svc" "$expected_name" "$expected_exe"; then
         return 1
     fi
     log_msg "INFO" "${expected_name} stopped successfully"

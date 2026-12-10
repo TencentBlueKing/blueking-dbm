@@ -217,6 +217,7 @@ reset_state() {
     rm -f "${ROOT}/fail-admin" "${ROOT}/fail-receiver" "${ROOT}/fail-analysis"
     export FAKE_SERVER_SLEEP_MS=""
     export FAKE_SERVER_HOLD=""
+    export FAKE_SERVER_IGNORE_TERM=""
     export MOCK_CRONTAB_FAIL_WRITE=0
     export MOCK_CRONTAB_WRITE_SLEEP_MS=""
     unset DBHA_SERVER_PROC_ROOT DBHA_CRON_LOCK_WAIT DBHA_CRON_LOCK_STALE_SECS
@@ -298,14 +299,33 @@ assert_contains "U4 glob '*' rejected" "${TMPROOT}/unit-svc.out" "ok-glob-reject
 check_tokens_kind() {
     local label="$1" want="$2"
     shift 2
-    local got
-    got="$(
+    local got_start got_stop
+    got_start="$(
         # shellcheck source=../start-server.sh
         source "${ROOT}/start-server.sh"
         server_cmdline_kind_from_tokens "$@"
     )"
-    assert_eq "$label" "$want" "$got"
+    got_stop="$(
+        # shellcheck source=../stop-server.sh
+        source "${ROOT}/stop-server.sh"
+        server_cmdline_kind_from_tokens "$@"
+    )"
+    assert_eq "${label} (start-server.sh)" "$want" "$got_start"
+    assert_eq "${label} (stop-server.sh)" "$want" "$got_stop"
 }
+
+start_fn_defs="$(
+    # shellcheck source=../start-server.sh
+    source "${ROOT}/start-server.sh"
+    declare -f server_cmdline_kind_from_tokens classify_server_pid
+)"
+stop_fn_defs="$(
+    # shellcheck source=../stop-server.sh
+    source "${ROOT}/stop-server.sh"
+    declare -f server_cmdline_kind_from_tokens classify_server_pid
+)"
+assert_eq "U4b classifier function definitions stay identical across start/stop" \
+    "$start_fn_defs" "$stop_fn_defs"
 
 check_tokens_kind "U5 guard with ./etc" "guard" "/opt/dbha/bin/dbha-admin" "daemon-start" "-c" "./etc/admin.yaml"
 check_tokens_kind "U6 guard without ./ prefix" "guard" "/opt/dbha/bin/dbha-admin" "daemon-start" "-c" "etc/admin.yaml"
@@ -313,13 +333,30 @@ check_tokens_kind "U7 guard with --config=" "guard" "/opt/dbha/bin/dbha-admin" \
     "daemon-start" "--config=./etc/admin.yaml"
 check_tokens_kind "U8 bare worker" "worker" "/opt/dbha/bin/dbha-admin"
 check_tokens_kind "U9 worker with -c" "worker" "/opt/dbha/bin/dbha-admin" "-c" "./etc/admin.yaml"
-check_tokens_kind "U10 migrate is unknown" "unknown" "/opt/dbha/bin/dbha-admin" \
+check_tokens_kind "U10 migrate is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" \
     "migrate" "-c" "./etc/admin.yaml" "--type" "all"
-check_tokens_kind "U11 health is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "health" "-j"
-check_tokens_kind "U12 reload is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "reload" "-c" "./etc/admin.yaml"
-check_tokens_kind "U13 stop is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "stop" "-c" "./etc/admin.yaml"
-check_tokens_kind "U14 version is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "version"
+check_tokens_kind "U11 health is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "health" "-j"
+check_tokens_kind "U12 reload is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "reload" "-c" "./etc/admin.yaml"
+check_tokens_kind "U13 stop is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "stop" "-c" "./etc/admin.yaml"
+check_tokens_kind "U14 version is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "version"
 check_tokens_kind "U15 dangling -c is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "-c"
+check_tokens_kind "U16 start bare is worker" "worker" "/opt/dbha/bin/dbha-admin" "start"
+check_tokens_kind "U17 start with -c is worker" "worker" "/opt/dbha/bin/dbha-admin" \
+    "start" "-c" "./etc/admin.yaml"
+check_tokens_kind "U18 start after -c is worker" "worker" "/opt/dbha/bin/dbha-admin" \
+    "-c" "./etc/admin.yaml" "start"
+check_tokens_kind "U19 attached -c<path> is worker" "worker" "/opt/dbha/bin/dbha-admin" "-c./etc/admin.yaml"
+check_tokens_kind "U20 attached -c=<path> is worker" "worker" "/opt/dbha/bin/dbha-admin" "-c=./etc/admin.yaml"
+check_tokens_kind "U21 empty -c= is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "-c="
+check_tokens_kind "U22 empty --config= is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "--config="
+check_tokens_kind "U23 help subcmd is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "help" "daemon-start"
+check_tokens_kind "U24 --help flag is mgmt" "mgmt" "/opt/dbha/bin/dbha-admin" "daemon-start" "--help"
+check_tokens_kind "U25 --help with bogus flag is unknown" "unknown" "/opt/dbha/bin/dbha-admin" \
+    "daemon-start" "--help" "--bogus"
+check_tokens_kind "U26 start mixed with daemon-start is unknown" "unknown" "/opt/dbha/bin/dbha-admin" \
+    "start" "daemon-start"
+check_tokens_kind "U27 restart is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "restart"
+check_tokens_kind "U28 unknown subcommand is unknown" "unknown" "/opt/dbha/bin/dbha-admin" "unknown-subcmd"
 
 echo "=== S. start-server.sh target services, serial default & parallel explicit ==="
 
@@ -666,6 +703,77 @@ assert_contains "P4 logged unreadable cmdline reason" "${DBHA_LOG_ROOT}/dbha-v2-
     "skip process, service: admin, pid: ${unreadable_pid}, reason: cmdline unreadable"
 kill -KILL "$unreadable_pid" 2>/dev/null || true
 wait "$unreadable_pid" 2>/dev/null || true
+
+# Resident "start -c ..." process (review reproduction) is stopped by stop-server.sh
+# and converted to guard+worker by start-server.sh.
+reset_state
+FAKE_SERVER_HOLD=1 "${ROOT}/bin/dbha-admin" start -c ./etc/admin.yaml >/dev/null 2>&1 &
+hold_start_pid=$!
+LIVE_TEST_PIDS+=("$hold_start_pid")
+sleep 0.2
+run_stop --service admin
+assert_eq "P5a stop terminates resident start -c process rc" 0 $?
+if ! kill -0 "$hold_start_pid" 2>/dev/null; then
+    ok "P5a resident start -c process (${hold_start_pid}) terminated by stop"
+else
+    fail "P5a resident start -c process (${hold_start_pid}) terminated by stop"
+fi
+
+reset_state
+FAKE_SERVER_HOLD=1 "${ROOT}/bin/dbha-admin" start -c ./etc/admin.yaml >/dev/null 2>&1 &
+hold_start_pid2=$!
+LIVE_TEST_PIDS+=("$hold_start_pid2")
+sleep 0.2
+: > "$FAKE_SERVER_CALL_LOG"
+run_start --service admin
+assert_eq "P5b start converts resident start -c process to guard+worker rc" 0 $?
+if ! kill -0 "$hold_start_pid2" 2>/dev/null; then
+    ok "P5b resident start -c process (${hold_start_pid2}) terminated during recovery"
+else
+    fail "P5b resident start -c process (${hold_start_pid2}) terminated during recovery"
+fi
+assert_eq "P5b guard+worker pair running" "2" "$(count_live_svc_procs admin)"
+
+# Daemon-spawning "start -c ..." worker and SIGTERM-ignoring worker via SIGKILL fallback.
+reset_state
+( cd "$ROOT" && ./bin/dbha-admin start -c ./etc/admin.yaml )
+spawned_worker_pid="$(cat "${ROOT}/pids/admin.pid")"
+LIVE_TEST_PIDS+=("$spawned_worker_pid")
+assert_eq "P6a start spawned background worker" "1" "$(count_live_svc_procs admin)"
+run_stop --service admin
+assert_eq "P6a stop terminates worker spawned by start rc" 0 $?
+assert_eq "P6a spawned worker gone" "0" "$(count_live_svc_procs admin)"
+
+reset_state
+FAKE_SERVER_IGNORE_TERM=1 "${ROOT}/bin/dbha-admin" -c ./etc/admin.yaml >/dev/null 2>&1 &
+stubborn_pid=$!
+LIVE_TEST_PIDS+=("$stubborn_pid")
+sleep 0.2
+run_stop --service admin
+assert_eq "P6b stop terminates SIGTERM-ignoring worker via SIGKILL rc" 0 $?
+if ! kill -0 "$stubborn_pid" 2>/dev/null; then
+    ok "P6b SIGTERM-ignoring worker (${stubborn_pid}) reaped before post-check"
+else
+    fail "P6b SIGTERM-ignoring worker (${stubborn_pid}) reaped before post-check"
+fi
+
+# Non-management unknown same-exe process: never killed, but stop-server.sh returns non-zero.
+reset_state
+FAKE_SERVER_HOLD=1 "${ROOT}/bin/dbha-admin" unknown-subcmd >/dev/null 2>&1 &
+unknown_pid=$!
+LIVE_TEST_PIDS+=("$unknown_pid")
+sleep 0.2
+run_stop --service admin
+assert_rc_nonzero "P7 stop fails non-zero when unhandled same-exe process remains" $?
+if kill -0 "$unknown_pid" 2>/dev/null; then
+    ok "P7 unhandled same-exe process (${unknown_pid}) was not killed"
+else
+    fail "P7 unhandled same-exe process (${unknown_pid}) was not killed"
+fi
+assert_contains "P7 stop logged unhandled process error" "${DBHA_LOG_ROOT}/dbha-v2-admin.log" \
+    "stop failed, service: admin, pid: ${unknown_pid}, errmsg: unhandled process shape still running"
+kill -KILL "$unknown_pid" 2>/dev/null || true
+wait "$unknown_pid" 2>/dev/null || true
 
 echo "=== L. lock safety & no-flock lockdir fallback ==="
 
