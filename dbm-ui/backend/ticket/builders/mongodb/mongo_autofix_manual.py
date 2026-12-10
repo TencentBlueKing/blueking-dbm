@@ -56,8 +56,6 @@ class MongoDBAutofixManualFlowBuilder(BaseMongoDBTicketFlowBuilder):
     inner_flow_name = _("MongoDB 自愈人工处理")
 
     default_need_itsm = True
-    editable_need_itsm = None
-    editable_need_manual_confirm = None
 
     @property
     def need_itsm(self):

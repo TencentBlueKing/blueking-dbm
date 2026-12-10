@@ -560,13 +560,12 @@ class TicketFlowBuilder:
     default_need_manual_confirm: bool = True
     # 默认过期时间配置
     default_expire_config: dict = TICKET_EXPIRE_DEFAULT_CONFIG
-    # 是否用户可修改单据流程(在单据配置表中)
-    # 沿用基类 need_itsm 时使用默认值 True；重写后固定返回布尔值时设为 False，
-    # 根据提单参数、业务设置等条件判断是否审批时设为 None。
-    editable_need_itsm: bool | None = True
-    # 沿用基类 need_manual_confirm 时使用默认值 True；重写后固定返回布尔值时设为 False，
-    # 根据提单参数等条件判断是否人工确认时设为 None。
-    editable_need_manual_confirm: bool | None = True
+    # 是否允许在单据流程配置中编辑审批开关。
+    # 沿用基类 need_itsm 时使用默认值 True；重写后固定返回布尔值时设为 False
+    editable_need_itsm: bool = True
+    # 是否允许在单据流程配置中编辑人工确认开关。
+    # 沿用基类 need_manual_confirm 时使用默认值 True；重写后固定返回布尔值时设为 False
+    editable_need_manual_confirm: bool = True
     # 参数校验器
     validator = None
 
