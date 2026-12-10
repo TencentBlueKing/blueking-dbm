@@ -9,11 +9,14 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
+from backend.db_meta.enums import ClusterType
 from backend.flow.utils.mysql.dts.precheck.base import CheckContext
-from backend.flow.utils.mysql.dts.precheck.collector import PrecheckCollectError
-from backend.flow.utils.mysql.dts.precheck.items.target_schema import run
+from backend.flow.utils.mysql.dts.precheck.collector import Endpoint, PrecheckCollectError
+from backend.flow.utils.mysql.dts.precheck.items.target_schema import _schema_collector, run
 from backend.flow.utils.mysql.dts.precheck.scope import SyncScope
 
 
@@ -120,6 +123,33 @@ class TargetSchemaTest(TestCase):
 
         self.assertEqual(results[0].code, "target_schema.empty")
         self.assertFalse(source.queried)
+
+    def test_tendbcluster_schema_collector_uses_ctl(self):
+        storage = _Collector(["shard_db"])
+        storage.endpoint = SimpleNamespace(cluster_id=11, address="1.1.1.1:20000")
+        cluster = SimpleNamespace(id=11, cluster_type=ClusterType.TenDBCluster.value)
+        ctl = Endpoint(ip="127.0.0.8", port=26000, bk_cloud_id=0, cluster_id=11)
+        with patch("backend.flow.utils.mysql.dts.precheck.items.target_schema.Cluster") as cluster_model, patch(
+            "backend.flow.utils.mysql.dts.precheck.items.target_schema.resolve_tendbcluster_ctl_endpoint",
+            return_value=ctl,
+        ) as resolve_ctl:
+            cluster_model.objects.filter.return_value.first.return_value = cluster
+            switched = _schema_collector(storage)
+
+        self.assertEqual(switched.endpoint.address, "127.0.0.8:26000")
+        self.assertIsNot(switched, storage)
+        resolve_ctl.assert_called_once_with(cluster)
+
+    def test_non_spider_schema_collector_keeps_storage_endpoint(self):
+        storage = _Collector(["app"])
+        storage.endpoint = SimpleNamespace(cluster_id=21)
+        cluster = SimpleNamespace(id=21, cluster_type=ClusterType.TenDBHA.value)
+        with patch("backend.flow.utils.mysql.dts.precheck.items.target_schema.Cluster") as cluster_model, patch(
+            "backend.flow.utils.mysql.dts.precheck.items.target_schema.resolve_tendbcluster_ctl_endpoint"
+        ) as resolve_ctl:
+            cluster_model.objects.filter.return_value.first.return_value = cluster
+            self.assertIs(_schema_collector(storage), storage)
+        resolve_ctl.assert_not_called()
 
     def test_query_error_is_a_failure(self):
         class Broken(_Collector):

@@ -60,11 +60,12 @@ def build_context(kwargs: dict) -> CheckContext:
             address=_source_address(kwargs, source_cluster),
         )
     )
+    # target_spider 是迁移任务的接入点，预检查不跟过去，避免把 spider / proxy 当成存储层来比。
     target = InstanceCollector(
         resolve_endpoint(
             target_cluster,
             Side.TARGET,
-            address=kwargs.get("target_host") or kwargs.get("target_spider") or "",
+            address=kwargs.get("target_host") or "",
         )
     )
     scope = dict(kwargs.get("precheck_scope") or kwargs.get("sync_scope") or {})

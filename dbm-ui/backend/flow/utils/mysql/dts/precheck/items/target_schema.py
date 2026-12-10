@@ -13,8 +13,11 @@ from fnmatch import fnmatchcase
 
 from django.utils.translation import gettext_lazy as _
 
+from backend.db_meta.enums import ClusterType
+from backend.db_meta.models import Cluster
 from backend.flow.utils.mysql.dts.precheck.base import CheckContext, CheckLevel, CheckResult, register
 from backend.flow.utils.mysql.dts.precheck.collector import InstanceCollector, PrecheckCollectError
+from backend.flow.utils.mysql.dts.precheck.endpoint import resolve_tendbcluster_ctl_endpoint
 from backend.flow.utils.mysql.dts.precheck.scope import database_ignored, table_ignored
 from backend.flow.utils.mysql.dts.precheck.sqlutil import quote_str_list
 
@@ -83,10 +86,23 @@ def _load_tables(collector: InstanceCollector, databases: list[str]) -> dict[str
     return _rows_by_schema(collector.query(sql))
 
 
+def _schema_collector(collector: InstanceCollector) -> InstanceCollector:
+    """TenDBCluster 的库表以中控为准。其它集群沿用上下文里的存储层连接。"""
+    endpoint = getattr(collector, "endpoint", None)
+    cluster_id = getattr(endpoint, "cluster_id", None)
+    if not cluster_id:
+        return collector
+    cluster = Cluster.objects.filter(id=cluster_id).first()
+    if cluster is None or cluster.cluster_type != ClusterType.TenDBCluster.value:
+        return collector
+    return InstanceCollector(resolve_tendbcluster_ctl_endpoint(cluster))
+
+
 @register("target_schema", _("待迁移库表冲突检查"))
 def run(ctx: CheckContext) -> list[CheckResult]:
     """
     确认源端有待迁移库/表（可导出），目标端没有同名库/表（导入不冲突）。
+    TenDBCluster 查中控上的库表，不查 remote。
 
     - 只传 db：源端库必须存在，目标端同名库必须不存在。
     - 传 tables：源端表必须存在，目标端同名表必须不存在；目标端已有库本身不算冲突。
@@ -102,8 +118,10 @@ def run(ctx: CheckContext) -> list[CheckResult]:
             )
         ]
     try:
-        source_databases = ctx.source.user_schemas()
-        target_databases = set(ctx.target.user_schemas())
+        source = _schema_collector(ctx.source)
+        target = _schema_collector(ctx.target)
+        source_databases = source.user_schemas()
+        target_databases = set(target.user_schemas())
         source_missing_databases = []
         target_conflict_databases = []
         resolved: list[tuple[dict, list[str]]] = []
@@ -123,9 +141,9 @@ def run(ctx: CheckContext) -> list[CheckResult]:
                 target_conflict_databases.extend(database for database in matched if database in target_databases)
 
         table_databases = sorted({database for spec, matched in resolved if spec["tables"] for database in matched})
-        source_tables = _load_tables(ctx.source, table_databases) if table_databases else {}
+        source_tables = _load_tables(source, table_databases) if table_databases else {}
         target_table_databases = [database for database in table_databases if database in target_databases]
-        target_tables = _load_tables(ctx.target, target_table_databases) if target_table_databases else {}
+        target_tables = _load_tables(target, target_table_databases) if target_table_databases else {}
     except PrecheckCollectError as exc:
         return [
             CheckResult(
