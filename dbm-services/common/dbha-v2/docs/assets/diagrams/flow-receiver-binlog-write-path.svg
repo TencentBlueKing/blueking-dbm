@@ -29,7 +29,7 @@
     <g id="node-w1">
       <rect x="40" y="20" width="580" height="52" rx="6" fill="#f8fafc" stroke="#334155"/>
       <text x="330" y="42" text-anchor="middle">rc 键 RECEIVER_SINK_MYSQL_BINLOG_MODE</text>
-      <text x="330" y="60" text-anchor="middle">缺键或空值时渲染脚本写入 statement，并在 stderr 提示</text>
+      <text x="330" y="60" text-anchor="middle">缺键或空值时渲染脚本写入 server，并在 stderr 提示</text>
     </g>
     <g id="node-w2">
       <rect x="40" y="92" width="580" height="56" rx="6" fill="#f8fafc" stroke="#334155"/>
@@ -39,7 +39,7 @@
     <g id="node-w3">
       <rect x="40" y="168" width="580" height="56" rx="6" fill="#f8fafc" stroke="#334155"/>
       <text x="330" y="190" text-anchor="middle">SinkConfig.BinlogMode</text>
-      <text x="330" y="210" text-anchor="middle">空值与 statement 等价；server 不附加会话变量</text>
+      <text x="330" y="210" text-anchor="middle">空值与 server 等价，不附加会话变量</text>
     </g>
     <g id="node-w4">
       <rect x="40" y="244" width="580" height="64" rx="6" fill="#f8fafc" stroke="#334155"/>

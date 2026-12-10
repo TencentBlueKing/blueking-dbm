@@ -102,8 +102,8 @@ type SourceConfig struct {
 // Endpoint is one MySQL address. A semicolon-separated list keeps the first
 // address that parses. The sink does not connect to the rest.
 // BinlogMode controls session binlog settings for t_dbha_status writes.
-// Empty or "statement" sets binlog_format=STATEMENT; "off" sets sql_log_bin=OFF;
-// "server" leaves the session unchanged.
+// Empty or "server" leaves the session unchanged. "statement" sets
+// binlog_format=STATEMENT. "off" sets sql_log_bin=OFF.
 // OmitDataDbTypes lists db types whose t_dbha_status data column is stored as NULL.
 // Nil means mysql. An empty slice stores data for every type. Only mysql is allowed.
 type SinkConfig struct {

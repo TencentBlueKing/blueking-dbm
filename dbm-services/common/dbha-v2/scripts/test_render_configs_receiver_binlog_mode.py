@@ -48,13 +48,13 @@ class TestReceiverSinkMysqlBinlogModeDefault(unittest.TestCase):
         values: dict = {}
         stderr = self._apply(values)
         self.assertEqual(values[_KEY], _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE)
-        self.assertIn("RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement", stderr)
+        self.assertIn("RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using server", stderr)
 
     def test_injects_when_value_blank(self) -> None:
         values = {_KEY: "  "}
         stderr = self._apply(values)
         self.assertEqual(values[_KEY], _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE)
-        self.assertIn("RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using statement", stderr)
+        self.assertIn("RECEIVER_SINK_MYSQL_BINLOG_MODE not set, using server", stderr)
 
     def test_keeps_existing_value(self) -> None:
         values = {_KEY: "server"}
