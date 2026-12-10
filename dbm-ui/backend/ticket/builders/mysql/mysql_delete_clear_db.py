@@ -46,7 +46,8 @@ class MysqlDeleteClearDBFlowBuilder(MysqlForceSqlImportFlowBuilder):
     serializer = MysqlDeleteClearDBDetailSerializer
     inner_flow_builder = MysqlDeleteClearDBFlowParamBuilder
     inner_flow_name = _("删除清档备份库执行")
-    editable_need_manual_confirm = None
+    editable_need_manual_confirm = True
+    conditional_need_manual_confirm = True
 
     @property
     def need_manual_confirm(self):

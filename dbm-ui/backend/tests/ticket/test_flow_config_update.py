@@ -11,7 +11,13 @@ from backend.constants import DEFAULT_SYSTEM_USER
 from backend.ticket.builders import TicketFlowBuilder
 from backend.ticket.constants import FlowContext, FlowErrCode, FlowType, TicketStatus
 from backend.ticket.exceptions import TicketFlowsConfigException
-from backend.ticket.flow_config import flow_config_days_to_hours, flow_config_hours_to_days, plan_flow_config_update
+from backend.ticket.flow_config import (
+    FlowNodeDescription,
+    flow_config_days_to_hours,
+    flow_config_hours_to_days,
+    get_query_expire_types,
+    plan_flow_config_update,
+)
 from backend.ticket.flow_manager.base import BaseTicketFlow
 from backend.ticket.handler import TicketHandler
 from backend.ticket.models import Ticket
@@ -31,7 +37,7 @@ class PresetFlowBuilder(ConfigFlowBuilder):
     editable_need_manual_confirm = False
 
 
-@pytest.mark.parametrize("editable", [False, None, True])
+@pytest.mark.parametrize("editable", [False, True])
 def test_business_itsm_edit_requires_explicit_support(editable):
     queryset = MagicMock()
     queryset.values_list.return_value = [(1, "MYSQL_FORCE_IMPORT_SQLFILE")]
@@ -41,12 +47,49 @@ def test_business_itsm_edit_requires_explicit_support(editable):
     assert result == ([] if editable is True else [(1, "MYSQL_FORCE_IMPORT_SQLFILE")])
 
 
-def test_conditional_approval_switch_cannot_be_updated():
+@pytest.mark.parametrize("field", ["need_itsm", "need_manual_confirm"])
+@pytest.mark.parametrize("editable", [False, True])
+def test_conditional_switch_editability_is_independent(field, editable):
     class ConditionalFlowBuilder(ConfigFlowBuilder):
-        editable_need_itsm = None
+        conditional_need_itsm = True
+        conditional_need_manual_confirm = True
 
-    _, errors = plan_flow_config_update(make_config(), {"need_itsm": False}, ConditionalFlowBuilder)
-    assert any(error["field"] == "need_itsm" and error["code"] == "preset" for error in errors)
+    setattr(ConditionalFlowBuilder, f"editable_{field}", editable)
+    merged, errors = plan_flow_config_update(make_config(), {field: False}, ConditionalFlowBuilder)
+    if editable:
+        assert errors == []
+        assert merged[field] is False
+    else:
+        assert any(error["field"] == field and error["code"] == "preset" for error in errors)
+
+
+@pytest.mark.parametrize(
+    "field, flow_type, expire_type",
+    [("need_itsm", FlowType.BK_ITSM, "itsm_expire"), ("need_manual_confirm", FlowType.PAUSE, "pause")],
+)
+def test_query_conditional_nodes_does_not_evaluate_ticket_parameters(field, flow_type, expire_type):
+    def requires_ticket(self):
+        raise AssertionError("Conditional properties require an actual ticket")
+
+    builder = type(
+        "ConditionalFlowBuilder",
+        (ConfigFlowBuilder,),
+        {f"editable_{field}": False, f"conditional_{field}": True, field: property(requires_ticket)},
+    )
+    assert expire_type in get_query_expire_types(builder, [FlowNodeDescription(flow_type, "test")])
+
+
+@pytest.mark.parametrize(
+    "field, flow_type, expire_type",
+    [("need_itsm", FlowType.BK_ITSM, "itsm_expire"), ("need_manual_confirm", FlowType.PAUSE, "pause")],
+)
+def test_query_fixed_disabled_nodes_excludes_timeout(field, flow_type, expire_type):
+    builder = type(
+        "FixedFlowBuilder",
+        (ConfigFlowBuilder,),
+        {f"editable_{field}": False, field: property(lambda self: False)},
+    )
+    assert expire_type not in get_query_expire_types(builder, [FlowNodeDescription(flow_type, "test")])
 
 
 def test_system_termination_records_pause_timeout_in_hours():
@@ -265,6 +308,8 @@ def test_query_excludes_disabled_optional_expire_types(bk_biz_id, expected_pause
             describe_ticket_flows=lambda configs: [],
             editable_need_itsm=True,
             editable_need_manual_confirm=True,
+            conditional_need_itsm=False,
+            conditional_need_manual_confirm=False,
         )
     )
     with (

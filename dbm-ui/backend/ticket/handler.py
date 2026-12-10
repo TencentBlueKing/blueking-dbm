@@ -843,7 +843,9 @@ class TicketHandler:
                 ticket_type_display=flow_config.get_ticket_type_display(),
                 flow_desc=[node.label for node in flow_nodes],
                 editable_need_itsm=builder.editable_need_itsm,
+                conditional_need_itsm=builder.conditional_need_itsm,
                 editable_need_manual_confirm=builder.editable_need_manual_confirm,
+                conditional_need_manual_confirm=builder.conditional_need_manual_confirm,
                 supported_expire_types=[
                     {"value": expire_type, "label": TICKET_EXPIRE_TYPE_DISPLAY[expire_type]}
                     for expire_type in get_query_expire_types(builder, flow_nodes)
