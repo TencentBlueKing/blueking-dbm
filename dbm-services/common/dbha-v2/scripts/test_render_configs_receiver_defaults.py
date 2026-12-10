@@ -221,7 +221,7 @@ class TestReceiverTuningDefaults(unittest.TestCase):
         kafka = next(item for item in sources if item["name"] == "kafka")
         sink = rendered["service"]["sink"][0]
         self.assertEqual(kafka["maxMessageAge"], "1m")
-        self.assertEqual(kafka["batchSize"], 500)
+        self.assertEqual(kafka["batchSize"], 50)
         self.assertEqual(kafka["batchMaxBytes"], 4194304)
         self.assertEqual(kafka["batchLinger"], "0s")
         self.assertEqual(kafka["channelBufferSize"], 256)

@@ -38,7 +38,8 @@ func TestNormalizeBinlogMode(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "empty", in: "", want: binlogModeStatement},
+		{name: "empty", in: "", want: binlogModeServer},
+		{name: "blank", in: "  ", want: binlogModeServer},
 		{name: "statement", in: "statement", want: binlogModeStatement},
 		{name: "STATEMENT", in: "STATEMENT", want: binlogModeStatement},
 		{name: "padded off", in: " off ", want: binlogModeOff},
