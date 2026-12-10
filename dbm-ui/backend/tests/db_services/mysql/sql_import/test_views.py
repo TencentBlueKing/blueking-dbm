@@ -151,6 +151,98 @@ class TestSQLImportViewSet:
         assert body["result"] is False
         assert "../../etc/passwd" in body["message"]
 
+    @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    @patch("backend.db_services.mysql.sql_import.handlers.BizSettings.get_setting_value")
+    def test_grammar_check_with_repo_path_sql_filenames(self, mock_get_setting):
+        """测试SQL语法检查 - 插件直调传入制品库对象路径时应放行"""
+        mock_get_setting.return_value = False
+
+        repo_path = f"mysql/sqlfile/{constant.BK_BIZ_ID}/change.sql"
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/grammar_check/"
+        data = {"sql_filenames": [repo_path], "versions": ["MySQL-5.7"]}
+        response = client.post(url, data=data, content_type="application/json")
+
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["result"] is True
+        # 路径原样作为制品库对象键使用，不能被重新拼接到业务目录后面
+        assert body["data"]["change.sql"]["sql_path"] == repo_path
+
+    @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    @patch("backend.db_services.mysql.sql_import.handlers.BizSettings.get_setting_value")
+    def test_grammar_check_reject_multi_dir_sql_filenames(self, mock_get_setting):
+        """测试SQL语法检查 - 同批次文件分布在不同目录时必须报错，不能只检查首个目录"""
+        mock_get_setting.return_value = False
+
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/grammar_check/"
+        data = {
+            "sql_filenames": [
+                f"mysql/sqlfile/{constant.BK_BIZ_ID}/x/a.sql",
+                f"mysql/sqlfile/{constant.BK_BIZ_ID}/y/a.sql",
+            ]
+        }
+        response = client.post(url, data=data, content_type="application/json")
+
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["result"] is False
+        assert "同一目录" in body["message"]
+
+    @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    @patch("backend.db_services.mysql.sql_import.handlers.BizSettings.get_setting_value")
+    def test_grammar_check_reject_duplicate_file_name(self, mock_get_setting):
+        """测试SQL语法检查 - 同批次文件名重复时结果会互相覆盖，必须报错"""
+        mock_get_setting.return_value = False
+
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/grammar_check/"
+        data = {"sql_filenames": ["change.sql", "change.sql"]}
+        response = client.post(url, data=data, content_type="application/json")
+
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["result"] is False
+        assert "重复文件名" in body["message"]
+
+    @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    @patch("backend.db_services.mysql.sql_import.handlers.BizSettings.get_setting_value")
+    def test_grammar_check_reject_cross_biz_repo_path(self, mock_get_setting):
+        """测试SQL语法检查 - 指向其它业务的制品库路径仍需拦截"""
+        mock_get_setting.return_value = False
+
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/grammar_check/"
+        data = {"sql_filenames": [f"mysql/sqlfile/{constant.BK_BIZ_ID + 1}/change.sql"]}
+        response = client.post(url, data=data, content_type="application/json")
+
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["result"] is False
+        assert "必须位于" in body["message"]
+
+    @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    @patch("backend.db_services.mysql.sql_import.handlers.BizSettings.get_setting_value")
+    def test_grammar_check_reject_repo_path_prefix_bypass(self, mock_get_setting):
+        """测试SQL语法检查 - 业务目录只认前缀，路径里出现 sqlfile/{biz} 不算数"""
+        mock_get_setting.return_value = False
+
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/grammar_check/"
+        for bypass in (
+            f"mysql/sqlfile/{constant.BK_BIZ_ID + 1}/sqlfile/{constant.BK_BIZ_ID}/change.sql",  # 实际在别的业务目录
+            f"sqlfile/{constant.BK_BIZ_ID}/change.sql",  # 不在任何 DB 类型目录下
+            f"anything/else/sqlfile/{constant.BK_BIZ_ID}/change.sql",
+            f"sqlserver/sqlfile/{constant.BK_BIZ_ID}/change.sql",  # 借 mysql 接口读 sqlserver 目录
+            f"mysql/sqlfile/{constant.BK_BIZ_ID}0/change.sql",  # biz 前缀相同的相邻目录
+        ):
+            response = client.post(url, data={"sql_filenames": [bypass]}, content_type="application/json")
+            body = response.json()
+            assert response.status_code == status.HTTP_200_OK
+            assert body["result"] is False, bypass
+            assert "必须位于" in body["message"], bypass
+
     @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
     def test_common_grammar_check(self):
         """测试公共语法检查 - 不依赖集群和版本"""
