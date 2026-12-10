@@ -17,7 +17,7 @@ from django.utils.translation import gettext as _
 from backend.db_meta.enums.cluster_type import ClusterType
 from backend.flow.consts import MongoDBInstanceType, MongoInstanceDbmonType
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
-from backend.flow.engine.bamboo.scene.name_service.name_service import NameServiceFlow
+from backend.flow.engine.bamboo.scene.mongodb.mongodb_clb import MongoDBClbFlow
 from backend.flow.plugins.components.collections.mongodb.delete_domain_from_dns import (
     ExecDeleteDomainFromDnsOperationComponent,
 )
@@ -140,7 +140,7 @@ def deinstall(
                     "created_by": creator,
                     "cluster_id": cluster_id,
                 }
-                NameServiceFlow(root_id=root_id, data=kwargs).clb_delete(pipeline=sub_pipeline)
+                MongoDBClbFlow(root_id=root_id, data=kwargs).clb_delete(pipeline=sub_pipeline)
 
     # 删除dns
     kwargs = sub_get_kwargs.get_delete_domain_kwargs()
