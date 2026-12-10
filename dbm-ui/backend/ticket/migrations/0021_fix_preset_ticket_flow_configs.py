@@ -1,6 +1,6 @@
 from django.db import migrations
 
-# 固定返回布尔值的 Builder 规则，适用于平台、业务和所有子策略。
+# 适用于平台、业务和所有子策略。固定开关写入实际值，由单据自身逻辑决定的开关置空。
 FIXED_SWITCH_CORRECTIONS = {
     **{
         ticket_type: {"need_itsm": False}
@@ -21,11 +21,8 @@ FIXED_SWITCH_CORRECTIONS = {
             "CLOUD_NGINX_REPLACE",
             "CLOUD_REDIS_DTS_SERVER_ADD",
             "CLOUD_REDIS_DTS_SERVER_REDUCE",
-            "MYSQL_CHECKSUM_CRON",
-            "MYSQL_DTS_CHECKSUM",
             "MYSQL_DBHA_AF_TODO_REGISTER",
             "MYSQL_DBHA_AF_REPAIR_REPLICATE",
-            "TENDBCLUSTER_CHECKSUM_CRON",
         )
     },
     **{
@@ -38,10 +35,16 @@ FIXED_SWITCH_CORRECTIONS = {
             "TENDBCLUSTER_EXCEL_AUTHORIZE_RULES",
         )
     },
-    **{
-        ticket_type: {"need_itsm": True}
-        for ticket_type in ("MYSQL_CHECKSUM", "REDIS_CLUSTER_AUTOFIX", "TENDBCLUSTER_CHECKSUM")
-    },
+    "MYSQL_CHECKSUM": {"need_itsm": True, "need_manual_confirm": None},
+    "MYSQL_CHECKSUM_CRON": {"need_itsm": False, "need_manual_confirm": None},
+    "MYSQL_DTS_CHECKSUM": {"need_itsm": False, "need_manual_confirm": None},
+    "TENDBCLUSTER_CHECKSUM": {"need_itsm": True, "need_manual_confirm": None},
+    "TENDBCLUSTER_CHECKSUM_CRON": {"need_itsm": False, "need_manual_confirm": None},
+    "MYSQL_DUMP_DATA": {"need_itsm": None},
+    "TENDBCLUSTER_DUMP_DATA": {"need_itsm": None},
+    "MYSQL_ACCOUNT_RULE_CHANGE": {"need_itsm": None},
+    "TENDBCLUSTER_ACCOUNT_RULE_CHANGE": {"need_itsm": None},
+    "REDIS_CLUSTER_AUTOFIX": {"need_itsm": True},
     "REDIS_BACKUP_AUTO": {"need_itsm": False, "need_manual_confirm": True},
 }
 
@@ -70,7 +73,7 @@ def apply_switch_corrections(configs, corrections):
     for target in targets.iterator(chunk_size=200):
         corrected = corrections[target.ticket_type]
         # 只合并需要修正的两个开关，保留超时配置和其他字段。
-        if any(target.configs.get(key) is not value for key, value in corrected.items()):
+        if any(key not in target.configs or target.configs[key] is not value for key, value in corrected.items()):
             target.configs = {**target.configs, **corrected}
             target.save(using=configs.db, update_fields=["configs"])
 
