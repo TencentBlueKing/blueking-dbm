@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from django.test import TestCase
 
-MOD = "backend.db_periodic_task.local_tasks.mysql_backup_rollback.gen_task"
+MOD = "backend.db_periodic_task.local_tasks.mysql_backup_rollback.gen_task_v2"
 
 
 class RecoveryStorageSpecDiskGateTest(TestCase):
@@ -13,7 +13,9 @@ class RecoveryStorageSpecDiskGateTest(TestCase):
         with patch(f"{MOD}.calculate_recovery_min_disk_size_gb", return_value=min_gb), patch(
             f"{MOD}.get_master_storage_spec", return_value=storage_spec
         ):
-            from backend.db_periodic_task.local_tasks.mysql_backup_rollback.gen_task import build_recovery_storage_spec
+            from backend.db_periodic_task.local_tasks.mysql_backup_rollback.gen_task_v2 import (
+                build_recovery_storage_spec,
+            )
 
             return build_recovery_storage_spec(cluster, 1, "innodb", "logical", 1)
 
