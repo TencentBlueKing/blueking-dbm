@@ -19,7 +19,7 @@ from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
 from backend.flow.consts import SYSTEM_DBS
 from backend.flow.engine.validate.mysql_base_validate import MysqlBaseValidator, validator_log_format
-from backend.flow.utils.mysql.dts.constants import FullLoadEngine
+from backend.flow.utils.mysql.dts.constants import CollationCompatible, FullLoadEngine
 from backend.flow.utils.mysql.dts.migrate_helper import (
     effective_backup_locale,
     resolve_cluster_master_endpoint,
@@ -487,6 +487,11 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
         errors = []
         target_cache: dict[int, list] = {}
         for index, spec, source in _iter_sources(plans):
+            if (
+                getattr(spec.dts_task_config, "collation_compatible", CollationCompatible.STRICT.value)
+                == CollationCompatible.LOOSE.value
+            ):
+                continue
             message = self._charset_source_message(clusters, target_cache, spec, source)
             if message:
                 errors.append(self._row_error(index, message))

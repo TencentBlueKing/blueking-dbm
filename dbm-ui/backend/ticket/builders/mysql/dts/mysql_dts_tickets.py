@@ -24,6 +24,7 @@ from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandl
 from backend.db_services.mysql.remote_service.serializers import DBTablePatternField
 from backend.flow.engine.controller.mysql import MySQLController
 from backend.flow.utils.mysql.dts.constants import (
+    CollationCompatible,
     DtsLifecycleMode,
     FullLoadEngine,
     MigrateTopology,
@@ -302,6 +303,12 @@ class TaskSpecSerializer(serializers.Serializer):
     shard_mode = serializers.CharField(required=False, allow_blank=True, default="", help_text=_("分片模式（可选）"))
     on_duplicate = serializers.CharField(required=False, default="error", help_text=_("冲突策略"))
     meta_schema = serializers.CharField(required=False, default="dm_meta", help_text=_("元数据库名"))
+    collation_compatible = serializers.ChoiceField(
+        choices=CollationCompatible.get_choices(),
+        required=False,
+        default=CollationCompatible.STRICT.value,
+        help_text=_("排序集兼容策略: strict(严格，强制指定字符集/排序集) | loose(宽松，不额外指定字符集/排序集)"),
+    )
     ignore_checking_items = serializers.ListField(
         child=serializers.CharField(), required=False, default=list, help_text=_("忽略的检查项")
     )
@@ -438,13 +445,15 @@ class MysqlMigrateBaseDetailSerializer(serializers.Serializer):
         # 勿写入 attrs：DtsMigratePlan 不可 JSON 序列化，会污染 Ticket.details
         infos = attrs.get("infos") or []
         try:
-            _reject_source_level_backup_locale(_raw_ticket_details(self, attrs))
+            raw_details = _raw_ticket_details(self, attrs)
+            _reject_source_level_backup_locale(raw_details)
             if infos:
                 if attrs.get("dts_resource") or attrs.get("migrate"):
                     raise serializers.ValidationError(gettext_runtime("有 infos 时不要再传顶层 migrate / dts_resource"))
                 _validate_infos_one_to_one(infos)
-                _validate_infos_row_lifecycle_forbidden(_raw_ticket_details(self, attrs))
+                _validate_infos_row_lifecycle_forbidden(raw_details)
                 _validate_infos_deploy_hosts_unique(infos)
+                _trim_infos_row_task_defaults(infos, raw_details, has_top_task=bool(attrs.get("task")))
                 attrs.update(resolve_ticket_lifecycle(attrs))
                 plans = build_migrate_plans(
                     {**attrs, "bk_biz_id": self.context.get("bk_biz_id", 0)},
@@ -710,6 +719,19 @@ def _validate_single_row_top_lifecycle_forbidden(initial_data) -> None:
         raise serializers.ValidationError(
             gettext_runtime("无 infos 时 {} 请写在 dts_resource，不要写在单据顶层").format(" / ".join(dict.fromkeys(leaked)))
         )
+
+
+def _trim_infos_row_task_defaults(infos: list, raw_details: dict, *, has_top_task: bool) -> None:
+    """顶层 task 存在时，去掉行内 task 由 DRF 补出的未传默认值，避免反向覆盖顶层配置。"""
+    if not has_top_task or not isinstance(raw_details, dict):
+        return
+    raw_infos = raw_details.get("infos") or []
+    for row, raw_row in zip(infos, raw_infos):
+        if not isinstance(row, dict) or not isinstance(row.get("task"), dict):
+            continue
+        raw_task = raw_row.get("task") if isinstance(raw_row, dict) else None
+        if isinstance(raw_task, dict):
+            row["task"] = {k: v for k, v in row["task"].items() if k in raw_task}
 
 
 def _validate_infos_one_to_one(infos: list) -> None:
@@ -1326,11 +1348,20 @@ class DtsMigratePrecheckFlowParamBuilder(builders.FlowParamBuilder):
     controller = MySQLController.mysql_dts_precheck_scene
 
     def format_ticket_data(self):
+        top_task = self.ticket_data.get("task")
         rows = self.ticket_data.get("infos") or [self.ticket_data]
+        infos = []
+        for row in rows:
+            entry = {"migrate": row["migrate"]}
+            if row.get("task"):
+                entry["task"] = row["task"]
+            infos.append(entry)
         self.ticket_data = {
             "bk_biz_id": self.ticket.bk_biz_id,
-            "infos": [{"migrate": row["migrate"]} for row in rows],
+            "infos": infos,
         }
+        if top_task:
+            self.ticket_data["task"] = top_task
 
 
 class DtsMigrateFlowParamBuilder(builders.FlowParamBuilder):

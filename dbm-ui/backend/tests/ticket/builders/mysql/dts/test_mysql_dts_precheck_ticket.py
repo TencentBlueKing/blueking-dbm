@@ -123,6 +123,14 @@ class MysqlDtsPrecheckSerializerTest(SimpleTestCase):
         self.assertFalse(slz.is_valid())
         self.assertIn("不能同时指定", str(slz.errors))
 
+    def test_task_collation_compatible_accepts_loose_and_rejects_invalid(self):
+        slz = MysqlDtsPrecheckDetailSerializer(data=_details(task={"collation_compatible": "loose"}))
+        self.assertTrue(slz.is_valid(), slz.errors)
+
+        bad = MysqlDtsPrecheckDetailSerializer(data=_details(task={"collation_compatible": "bad"}))
+        self.assertFalse(bad.is_valid())
+        self.assertIn("collation_compatible", str(bad.errors))
+
 
 class MysqlDtsPrecheckBuilderTest(SimpleTestCase):
     def test_builder_is_not_registered(self):

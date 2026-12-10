@@ -2850,3 +2850,77 @@ class MysqlDtsMigrateStructurePrecheckTest(SimpleTestCase):
         for scene, builder in zip(scenes, builders):
             self.assertIs(scene.validator, MysqlDtsMigrateFlowValidator)
             self.assertIs(builder.validator, scene.validator)
+
+    def test_collation_compatible_loose_skips_validator_charset_check(self):
+        self.source_collations = [("utf8mb4", "utf8mb4_0900_ai_ci", "db_a.tb_a")]
+        self.target_collations = [("utf8mb4", "utf8mb4_general_ci")]
+        details = _minimal_layered_details(task={"collation_compatible": "loose"})
+        slz = MysqlToMysqlMigrateDetailSerializer(
+            data=details,
+            context={"bk_biz_id": 1, "ticket_type": TicketType.MYSQL_DTS_DATA_MIGRATE.value},
+        )
+        self.assertTrue(slz.is_valid(), slz.errors)
+
+
+class CollationCompatibleTicketTest(SimpleTestCase):
+    def test_task_spec_serializer_default_and_validation(self):
+        from backend.ticket.builders.mysql.dts.mysql_dts_tickets import TaskSpecSerializer
+
+        slz = TaskSpecSerializer(data={})
+        self.assertTrue(slz.is_valid(), slz.errors)
+        self.assertEqual(slz.validated_data["collation_compatible"], "strict")
+
+        loose = TaskSpecSerializer(data={"collation_compatible": "loose"})
+        self.assertTrue(loose.is_valid(), loose.errors)
+        self.assertEqual(loose.validated_data["collation_compatible"], "loose")
+
+        bad = TaskSpecSerializer(data={"collation_compatible": "invalid"})
+        self.assertFalse(bad.is_valid())
+        self.assertIn("collation_compatible", bad.errors)
+
+    def test_infos_inherits_top_task_and_row_overrides(self):
+        from backend.flow.utils.mysql.dts.migrate_plan import build_migrate_plans
+
+        row_base = {
+            "dts_resource": {"dts_cluster_id": 9},
+            "migrate": {
+                "topology": "one_to_one",
+                "one_to_one": {
+                    "source": {"cluster_id": 100, "sync_scope": {"db_patterns": ["db_a"], "table_patterns": ["*"]}},
+                    "target": {"cluster_id": 200},
+                },
+            },
+        }
+        details = {
+            "task": {"collation_compatible": "loose", "on_duplicate": "replace"},
+            "infos": [
+                dict(row_base),
+                {**row_base, "task": {"collation_compatible": "strict"}},
+            ],
+        }
+        plans = build_migrate_plans(details, require_task_name=False)
+        self.assertEqual(plans[0].dts_task_config.collation_compatible, "loose")
+        self.assertEqual(plans[0].dts_task_config.on_duplicate, "replace")
+        self.assertEqual(plans[1].dts_task_config.collation_compatible, "strict")
+        self.assertEqual(plans[1].dts_task_config.on_duplicate, "replace")
+
+    def test_precheck_param_builder_forwards_top_and_row_task(self):
+        from backend.ticket.builders.mysql.dts.mysql_dts_tickets import DtsMigratePrecheckFlowParamBuilder
+
+        ticket = SimpleNamespace(
+            id=1,
+            bk_biz_id=1,
+            creator="tester",
+            ticket_type=TicketType.MYSQL_DTS_DATA_MIGRATE.value,
+            details={
+                "task": {"collation_compatible": "loose"},
+                "infos": [
+                    {"migrate": {"topology": "one_to_one"}},
+                    {"migrate": {"topology": "one_to_one"}, "task": {"collation_compatible": "strict"}},
+                ],
+            },
+        )
+        params = DtsMigratePrecheckFlowParamBuilder(ticket).get_params()["ticket_data"]
+        self.assertEqual(params["task"], {"collation_compatible": "loose"})
+        self.assertNotIn("task", params["infos"][0])
+        self.assertEqual(params["infos"][1]["task"], {"collation_compatible": "strict"})
