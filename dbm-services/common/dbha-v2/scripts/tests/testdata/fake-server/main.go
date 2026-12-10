@@ -168,11 +168,53 @@ func launchGuardDaemon(root, svc string, args []string) {
 	}
 
 	pidFile := filepath.Join(root, "pids", svc+".pid")
+	wantPid := strconv.Itoa(cmd.Process.Pid)
 	for i := 0; i < 50; i++ {
-		if _, err := os.Stat(pidFile); err == nil {
+		if data, err := os.ReadFile(pidFile); err == nil && strings.TrimSpace(string(data)) == wantPid {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func launchWorkerDaemon(root, svc string) {
+	sleepIfConfigured()
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve executable failed, errmsg: %s\n", err)
+		os.Exit(1)
+	}
+
+	cmd := exec.Command(exe, "-c", "./etc/"+svc+".yaml")
+	cmd.Dir = root
+	cmd.Env = envWithout(envGuardProcess)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	devNull, err := detachDevNull(cmd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open devnull failed, errmsg: %s\n", err)
+		os.Exit(1)
+	}
+	err = cmd.Start()
+	_ = devNull.Close()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "spawn worker failed, errmsg: %s\n", err)
+		os.Exit(1)
+	}
+
+	pidDir := filepath.Join(root, "pids")
+	_ = os.MkdirAll(pidDir, 0o755)
+	pidFile := filepath.Join(pidDir, svc+".pid")
+	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+}
+
+func removePidFileIfOwned(root, svc string) {
+	pidFile := filepath.Join(root, "pids", svc+".pid")
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(string(data)) == strconv.Itoa(os.Getpid()) {
+		_ = os.Remove(pidFile)
 	}
 }
 
@@ -193,18 +235,34 @@ func recordStopCronOrder(svc string) {
 
 func firstSubcommand(args []string) string {
 	expectVal := false
+	lastFlag := ""
 	for _, tok := range args {
 		if expectVal {
+			if tok == "" {
+				return lastFlag
+			}
 			expectVal = false
 			continue
 		}
 		switch {
 		case tok == "-c" || tok == "--config":
 			expectVal = true
+			lastFlag = tok
 		case strings.HasPrefix(tok, "--config="):
+			if len(tok) == len("--config=") {
+				return tok
+			}
+		case strings.HasPrefix(tok, "-c="):
+			if len(tok) == len("-c=") {
+				return tok
+			}
+		case strings.HasPrefix(tok, "-c") && len(tok) > 2:
 		default:
 			return tok
 		}
+	}
+	if expectVal {
+		return lastFlag
 	}
 	return ""
 }
@@ -225,12 +283,19 @@ func main() {
 	switch sub {
 	case "":
 		waitForStopSignal()
+		removePidFileIfOwned(root, svc)
 	case "daemon-start":
 		launchGuardDaemon(root, svc, os.Args[1:])
+	case "start":
+		if os.Getenv("FAKE_SERVER_HOLD") == "1" {
+			waitForStopSignal()
+			return
+		}
+		launchWorkerDaemon(root, svc)
 	case "stop":
 		sleepIfConfigured()
 		recordStopCronOrder(svc)
-	case "migrate", "health", "reload", "version":
+	case "migrate", "health", "reload", "version", "help":
 		if os.Getenv("FAKE_SERVER_HOLD") == "1" {
 			waitForStopSignal()
 		}
