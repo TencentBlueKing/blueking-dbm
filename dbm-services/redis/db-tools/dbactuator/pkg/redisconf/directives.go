@@ -56,6 +56,10 @@ func (d Directives) Has(key string) bool {
 // ReplicationDirectiveNames replicaof/slaveof: 同一指令在不同版本下的两种写法
 var ReplicationDirectiveNames = []string{"replicaof", "slaveof"}
 
+// MasterAuthDirectiveNames masterauth/primaryauth: Valkey 8 将规范名改为 primaryauth (valkey-io/valkey#598),
+// masterauth 仍作为 alias; CONFIG REWRITE 写规范名 primaryauth, dbconfig 模板仍用 masterauth.
+var MasterAuthDirectiveNames = []string{"masterauth", "primaryauth"}
+
 // ClusterNoFailoverDirectiveNames "禁止本节点被选为新主"在不同版本下的两种写法
 var ClusterNoFailoverDirectiveNames = []string{"cluster-replica-no-failover", "cluster-slave-no-failover"}
 
@@ -130,6 +134,32 @@ func EffectiveReplicationOf(confData string) (name string, value string) {
 		if lineValue == "" || strings.EqualFold(lineValue, "no one") {
 			name, value = "", ""
 			continue
+		}
+		name, value = lineName, lineValue
+	}
+	return name, value
+}
+
+// EffectiveMasterAuth 返回配置文件中最后生效的 masterauth/primaryauth 写法与取值;
+// 两条指令都没出现时返回 ("", "").
+//
+// masterauth 与 primaryauth 是同一凭据指令在不同版本下的两种写法(Valkey 8 CONFIG REWRITE
+// 写规范名 primaryauth), 必须按行序取最后一次出现, 不能分别查 LastValue.
+// 返回值保留原引号(如 `""` 表示显式空密码), 由调用方按需 Unquote.
+func EffectiveMasterAuth(confData string) (name string, value string) {
+	for _, line := range strings.Split(confData, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.SplitN(line, " ", 2)
+		lineName := strings.ToLower(strings.TrimSpace(fields[0]))
+		if !slices.Contains(MasterAuthDirectiveNames, lineName) {
+			continue
+		}
+		lineValue := ""
+		if len(fields) > 1 {
+			lineValue = strings.TrimSpace(fields[1])
 		}
 		name, value = lineName, lineValue
 	}
