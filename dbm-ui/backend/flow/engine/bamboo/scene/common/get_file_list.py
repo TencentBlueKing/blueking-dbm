@@ -807,7 +807,7 @@ class GetFileList(object):
 class GetFileListV2(GetFileList):
     """
     按模块绑定的版本选择介质包，后续逐步替换 GetFileList 中按版本系列取最新介质的方法。
-    存量模块对应层还没绑定版本时，按传入的版本系列取最新介质；绑定了版本但没有已启用介质包时抛 DBModuleVersionException。
+    存量模块对应层还没绑定版本时，按传入的版本系列取最新介质；绑定了版本但版本下没有介质包时抛 DBModuleVersionException。
     """
 
     def mysql_install_package_with_module(self, db_module_id: int, fallback_version: str) -> list:

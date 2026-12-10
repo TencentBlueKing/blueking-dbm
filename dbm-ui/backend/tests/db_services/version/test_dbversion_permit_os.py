@@ -67,9 +67,8 @@ def _get_permit_os(version_id: int):
 
 
 class TestDBVersionPermitOs:
-    def test_first_enabled_package(self):
+    def test_first_package(self):
         version = _make_version()
-        _make_package(version, "proxy-a.tar.gz", BkOsType.LINUX.value, ["centos-7"], enable=False)
         _make_package(version, "proxy-b.tar.gz", BkOsType.LINUX.value, ["tlinux-3.2", "tlinux-4"])
         _make_package(version, "proxy-c.tar.gz", BkOsType.WINDOWS.value, ["windows-2019"])
 
@@ -78,9 +77,17 @@ class TestDBVersionPermitOs:
         assert response.status_code == 200
         assert response.data == [{"permit_os_type": BkOsType.LINUX.value, "permit_os": ["tlinux-3.2", "tlinux-4"]}]
 
-    def test_no_enabled_package(self):
+    def test_disabled_package_still_returned(self):
         version = _make_version()
         _make_package(version, "proxy-a.tar.gz", BkOsType.LINUX.value, ["tlinux-3.2"], enable=False)
+
+        response = _get_permit_os(version.id)
+
+        assert response.status_code == 200
+        assert response.data == [{"permit_os_type": BkOsType.LINUX.value, "permit_os": ["tlinux-3.2"]}]
+
+    def test_no_package(self):
+        version = _make_version()
 
         response = _get_permit_os(version.id)
 
