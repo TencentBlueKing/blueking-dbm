@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType, InstanceInnerRole, InstanceStatus
+from backend.db_meta.exceptions import DBMetaException
 from backend.db_meta.models import Cluster
 from backend.flow.consts import DBA_SYSTEM_USER, LONG_JOB_TIMEOUT
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
@@ -46,6 +47,8 @@ class MySQLDBTableBackupFlow(object):
     """
 
     def __init__(self, root_id: str, data: Optional[Dict]):
+        if data is None:
+            raise DBMetaException(message=_("构造 {} 流程缺少单据数据".format(self.__class__.__name__)))
         self.root_id = root_id
         self.data = data
 
@@ -80,11 +83,12 @@ class MySQLDBTableBackupFlow(object):
         backup_pipeline = Builder(root_id=self.root_id, data=self.data)
         cluster_flows = []
         for cluster_id, jobs in merged_jobs.items():
+            # 集群只查一次, sub_name 与子流程构造复用同一个对象
+            cluster_obj = Cluster.objects.get(pk=cluster_id, bk_biz_id=self.data["bk_biz_id"])
             cluster_flows.append(
-                self._build_cluster_sub_flow(
-                    cluster_id=cluster_id,
-                    jobs=jobs,
-                ).build_sub_process(sub_name=_("{} 库表备份".format(Cluster.objects.get(id=cluster_id).immute_domain)))
+                self._build_cluster_sub_flow(cluster_obj=cluster_obj, jobs=jobs).build_sub_process(
+                    sub_name=_("{} 库表备份".format(cluster_obj.immute_domain))
+                )
             )
 
         backup_pipeline.add_parallel_sub_pipeline(sub_flow_list=cluster_flows)
@@ -94,14 +98,22 @@ class MySQLDBTableBackupFlow(object):
             init_trans_data_class=MySQLBackupDemandContext(), check_ai_monitor_cluster_list=list(merged_jobs.keys())
         )
 
-    def _build_cluster_sub_flow(self, cluster_id: int, jobs: List):
-        cluster_obj = Cluster.objects.get(pk=cluster_id, bk_biz_id=self.data["bk_biz_id"])
+    def _build_cluster_sub_flow(self, cluster_obj: Cluster, jobs: List):
         if cluster_obj.cluster_type == ClusterType.TenDBHA:
-            instance_obj = cluster_obj.storageinstance_set.get(
-                instance_inner_role=InstanceInnerRole.SLAVE.value, is_stand_by=True, status=InstanceStatus.RUNNING
+            instance_obj = cluster_obj.storageinstance_set.select_related("machine").get(
+                instance_inner_role=InstanceInnerRole.SLAVE.value,
+                is_stand_by=True,
+                status=InstanceStatus.RUNNING.value,
             )
         else:
-            instance_obj = cluster_obj.storageinstance_set.filter(status=InstanceStatus.RUNNING).first()
+            # select_related 把 instance + machine 合成一条 SQL; 无可用实例时抛明确异常
+            instance_obj = (
+                cluster_obj.storageinstance_set.select_related("machine")
+                .filter(status=InstanceStatus.RUNNING.value)
+                .first()
+            )
+            if instance_obj is None:
+                raise DBMetaException(message=_("集群 {} 没有状态正常的存储实例").format(cluster_obj.immute_domain))
 
         cluster_flow = SubBuilder(root_id=self.root_id, data=self.data)
         cluster_flow.add_act(
