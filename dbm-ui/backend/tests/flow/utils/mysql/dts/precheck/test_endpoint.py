@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 
 from backend.db_meta.enums import ClusterType, InstanceRole
 from backend.flow.utils.mysql.dts.precheck.collector import PrecheckCollectError
-from backend.flow.utils.mysql.dts.precheck.endpoint import Side, resolve_endpoint
+from backend.flow.utils.mysql.dts.precheck.endpoint import Side, resolve_endpoint, resolve_tendbcluster_ctl_endpoint
 
 
 def _manager_returning(instance):
@@ -49,6 +49,7 @@ class ResolveEndpointTest(TestCase):
             (ClusterType.TenDBSingle.value, Side.SOURCE, InstanceRole.ORPHAN),
             (ClusterType.TenDBSingle.value, Side.TARGET, InstanceRole.ORPHAN),
             (ClusterType.TenDBCluster.value, Side.SOURCE, InstanceRole.REMOTE_MASTER),
+            (ClusterType.TenDBCluster.value, Side.TARGET, InstanceRole.REMOTE_MASTER),
         )
         for cluster_type, side, role in cases:
             with self.subTest(cluster_type=cluster_type, side=side):
@@ -59,12 +60,6 @@ class ResolveEndpointTest(TestCase):
                     instance_role=role.value
                 )
 
-    def test_tendbcluster_target_uses_spider_master(self):
-        cluster = _cluster(ClusterType.TenDBCluster.value, proxy=self.instance)
-        endpoint = resolve_endpoint(cluster, Side.TARGET)
-        self.assertEqual(endpoint.address, "127.0.0.1:3306")
-        cluster.proxyinstance_set.select_related.return_value.filter.assert_called_once()
-
     def test_explicit_address_overrides_default_mapping(self):
         cluster = _cluster("unsupported")
         endpoint = resolve_endpoint(cluster, Side.SOURCE, address="127.0.0.8:3307")
@@ -73,3 +68,46 @@ class ResolveEndpointTest(TestCase):
     def test_invalid_address_fails(self):
         with self.assertRaises(PrecheckCollectError):
             resolve_endpoint(_cluster(ClusterType.TenDBHA.value), Side.SOURCE, address="bad")
+
+    def test_ctl_endpoint_uses_primary_address(self):
+        cluster = SimpleNamespace(
+            id=9,
+            bk_cloud_id=3,
+            tendbcluster_ctl_primary_address=lambda: "127.0.0.2:26000",
+        )
+        endpoint = resolve_tendbcluster_ctl_endpoint(cluster)
+        self.assertEqual(endpoint.address, "127.0.0.2:26000")
+        self.assertEqual(endpoint.cluster_id, 9)
+        self.assertEqual(endpoint.bk_cloud_id, 3)
+
+    def test_ctl_endpoint_falls_back_to_spider_ctl_metadata(self):
+        ctl = SimpleNamespace(machine=SimpleNamespace(ip="127.0.0.3"), port=25000, admin_port=26000)
+        proxies = MagicMock()
+        proxies.select_related.return_value.filter.return_value.order_by.return_value.first.return_value = ctl
+        cluster = SimpleNamespace(
+            id=9,
+            bk_cloud_id=3,
+            tendbcluster_ctl_primary_address=MagicMock(side_effect=RuntimeError("rpc")),
+            proxyinstance_set=proxies,
+        )
+        endpoint = resolve_tendbcluster_ctl_endpoint(cluster)
+        self.assertEqual(endpoint.address, "127.0.0.3:26000")
+
+    def test_ctl_endpoint_falls_back_to_spider_master_admin_port(self):
+        spider = SimpleNamespace(machine=SimpleNamespace(ip="127.0.0.4"), port=25000, admin_port=0)
+        ctl_query = MagicMock()
+        ctl_query.order_by.return_value.first.return_value = None
+        spider_query = MagicMock()
+        spider_query.order_by.return_value.first.return_value = spider
+        filtered = MagicMock()
+        filtered.side_effect = [ctl_query, spider_query]
+        proxies = MagicMock()
+        proxies.select_related.return_value.filter.side_effect = filtered
+        cluster = SimpleNamespace(
+            id=9,
+            bk_cloud_id=3,
+            tendbcluster_ctl_primary_address=MagicMock(side_effect=RuntimeError("rpc")),
+            proxyinstance_set=proxies,
+        )
+        endpoint = resolve_tendbcluster_ctl_endpoint(cluster)
+        self.assertEqual(endpoint.address, "127.0.0.4:26000")

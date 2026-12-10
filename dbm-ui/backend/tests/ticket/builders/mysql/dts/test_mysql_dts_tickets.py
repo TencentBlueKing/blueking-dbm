@@ -2921,6 +2921,9 @@ class CollationCompatibleTicketTest(SimpleTestCase):
             },
         )
         params = DtsMigratePrecheckFlowParamBuilder(ticket).get_params()["ticket_data"]
+        self.assertEqual(params["uid"], ticket.id)
+        self.assertEqual(params["ticket_type"], ticket.ticket_type)
+        self.assertEqual(params["created_by"], ticket.creator)
         self.assertEqual(params["task"], {"collation_compatible": "loose"})
         self.assertNotIn("task", params["infos"][0])
         self.assertEqual(params["infos"][1]["task"], {"collation_compatible": "strict"})

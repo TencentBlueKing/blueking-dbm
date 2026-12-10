@@ -1356,7 +1356,9 @@ class DtsMigratePrecheckFlowParamBuilder(builders.FlowParamBuilder):
             if row.get("task"):
                 entry["task"] = row["task"]
             infos.append(entry)
+        kept = {key: self.ticket_data[key] for key in ("uid", "ticket_type", "created_by") if key in self.ticket_data}
         self.ticket_data = {
+            **kept,
             "bk_biz_id": self.ticket.bk_biz_id,
             "infos": infos,
         }
