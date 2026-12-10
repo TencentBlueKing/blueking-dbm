@@ -221,7 +221,7 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
         return Response(redis_general_scale_down(request, bk_biz_id, cluster_domain, target_group_num))
 
     @mcp_tools_api_decorator(
-        description=str(_("""redis 整机替换""")),
+        description=str(_("""redis 整机替换,不支持主从版集群(RedisInstance/TendisSSDInstance/TendisplusInstance)""")),
         request_slz=SubmitBillRedisCutoffInputSerializer,
         response_slz=SubmitBillOutputSerializer,
         permission_classes=[McpTicketToolPermission],
