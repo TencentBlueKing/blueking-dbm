@@ -133,7 +133,9 @@ class TenDBClusterApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.TENDBCLUSTER_APPLY, is_apply=True, cluster_type=ClusterType.TenDBCluster)
+@builders.BuilderFactory.register(
+    TicketType.TENDBCLUSTER_APPLY, is_apply=True, cluster_type=ClusterType.TenDBCluster, resource_apply_v2=True
+)
 class TenDBClusterApplyFlowBuilder(BaseTendbTicketFlowBuilder):
     serializer = TenDBClusterApplyDetailSerializer
     inner_flow_builder = TenDBClusterApplyFlowParamBuilder

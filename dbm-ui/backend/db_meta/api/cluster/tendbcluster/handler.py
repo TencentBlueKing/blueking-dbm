@@ -60,9 +60,9 @@ class TenDBClusterClusterHandler(ClusterHandler):
         bk_cloud_id: int,
         shard_infos: Optional[List[ShardInfo]],
         resource_spec: dict,
-        region: str,
         disaster_tolerance_level: str,
-        zone_list: list,
+        bk_cloud_region: str = "",
+        cloud_zone_list: list = None,
     ):
         """「必须」创建spider集群"""
 
@@ -147,9 +147,9 @@ class TenDBClusterClusterHandler(ClusterHandler):
             spiders=spiders,
             storages=storages,
             creator=creator,
-            region=region,
             disaster_tolerance_level=disaster_tolerance_level,
-            zone_list=zone_list,
+            bk_cloud_region=bk_cloud_region,
+            cloud_zone_list=cloud_zone_list,
         )
 
         cc_topo_operator = MysqlCCTopoOperator(cluster)

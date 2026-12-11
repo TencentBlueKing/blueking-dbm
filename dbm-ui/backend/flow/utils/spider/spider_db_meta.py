@@ -66,9 +66,9 @@ class SpiderDBMeta(object):
             "bk_cloud_id": int(self.global_data["bk_cloud_id"]),
             "resource_spec": self.global_data.get("resource_spec") or def_resource_spec,
             "shard_infos": shard_infos,
-            "region": self.global_data["city"],
             "disaster_tolerance_level": self.global_data["disaster_tolerance_level"],
-            "zone_list": self.global_data.get("zone_list", []),
+            "bk_cloud_region": self.global_data["bk_cloud_region"],
+            "cloud_zone_list": self.global_data["bk_cloud_zone_list"],
         }
         TenDBClusterClusterHandler.create(**kwargs)
         return True

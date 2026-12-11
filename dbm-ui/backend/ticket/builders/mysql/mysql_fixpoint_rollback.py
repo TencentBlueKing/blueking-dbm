@@ -155,6 +155,7 @@ class MysqlFixPointRollbackResourceParamBuilder(BaseOperateResourceParamBuilder)
     is_apply=True,
     async_build=True,
     iam=ActionEnum.MYSQL_ROLLBACK_CLUSTER,
+    resource_apply_v2=True,
 )
 class MysqlFixPointRollbackFlowBuilder(BaseMySQLTicketFlowBuilder):
     serializer = MySQLFixPointRollbackDetailSerializer

@@ -130,6 +130,11 @@ class MySQLRollbackDataFlow(object):
                     "clusters": [{"name": cluster_name, "master": master_domain}],
                 }
             ]
+            # 增加可用区改造需要的元数据字段
+            # 临时集群的机器是手动在资源池选择的，理论上没有地域和可用区的约束可言，回填默认值
+            install_ticket["bk_cloud_region"] = "default"
+            install_ticket["bk_cloud_zone_list"] = []
+
             sub_pipeline.add_sub_pipeline(
                 MySQLSingleApplyFlow(root_id=self.root_id, data=install_ticket).deploy_mysql_single_flow()
             )

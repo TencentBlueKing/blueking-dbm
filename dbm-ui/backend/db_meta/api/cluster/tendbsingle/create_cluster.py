@@ -16,9 +16,10 @@ from django.utils.translation import gettext as _
 
 from backend.db_meta import request_validator
 from backend.db_meta.api import common
+from backend.db_meta.api.cloud_region import resolve_logical_city, resolve_zone_list
 from backend.db_meta.enums import ClusterEntryType, ClusterPhase, ClusterStatus, ClusterType
 from backend.db_meta.exceptions import DBMetaException
-from backend.db_meta.models import Cluster, ClusterEntry, StorageInstance
+from backend.db_meta.models import Cluster, ClusterEntry, Machine, StorageInstance
 
 logger = logging.getLogger("root")
 
@@ -49,9 +50,11 @@ def create(
     storage: Dict,
     bk_cloud_id: int,
     time_zone: str,
-    region: str,
+    # region: str,
     creator: str = "",
-    zone_list: list = None,
+    # zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
 ) -> Cluster:
     bk_biz_id = request_validator.validated_integer(bk_biz_id)
     immute_domain = request_validator.validated_domain(immute_domain)
@@ -59,6 +62,12 @@ def create(
     storage = request_validator.validated_storage(storage)
 
     storage_objs = common.filter_out_instance_obj([storage], StorageInstance.objects.all())
+
+    # region/zone_list 兜底解析：按部署机器的实际逻辑城市/园区回填（随机地域时为 default）
+    # todo 全面改造完之后，需要清理这段代码
+    machines = Machine.objects.filter(ip=storage["ip"], bk_cloud_id=bk_cloud_id).select_related(
+        "bk_city__logical_city"
+    )
 
     cluster = Cluster.objects.create(
         bk_biz_id=bk_biz_id,
@@ -72,8 +81,11 @@ def create(
         bk_cloud_id=bk_cloud_id,
         time_zone=time_zone,
         major_version=major_version,
-        region=region,
-        zone_list=zone_list if zone_list else [],
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list if cloud_zone_list else [],
+        # todo 这是为了兼容没有改造好的扩容、替换单据，保留之前的计算申请资源的基本条件，后续会清理
+        region=resolve_logical_city(bk_cloud_region, machines),
+        zone_list=resolve_zone_list(machines, cloud_zone_list),
     )
     cluster.storageinstance_set.add(*storage_objs)
 

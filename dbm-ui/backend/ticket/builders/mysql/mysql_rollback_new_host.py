@@ -357,9 +357,6 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
             "charset": charset,
             "db_version": db_version,
             "disaster_tolerance_level": cluster.disaster_tolerance_level,
-            # 部署流程按云口径写集群元数据：可用区走 bk_cloud_zone_list，园区口径的 zone_list 置空
-            "bk_cloud_region": cluster.bk_cloud_region or "default",
-            "bk_cloud_zone_list": list(cluster.cloud_zone_list or []),
             "zone_list": [],
             "ip_source": IpSource.RESOURCE_POOL,
             "inst_num": 1,
@@ -368,6 +365,9 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
             "domains": [{"key": cluster_name, **domains}],
             # 按源集群机器的规格申请资源
             "resource_spec": get_cluster_resource_spec(cluster),
+            # 增加可用区改造后需要的字段
+            "bk_cloud_region": cluster.bk_cloud_region,
+            "bk_cloud_zone_list": cluster.cloud_zone_list,
         }
         # 主从集群还需要部署Proxy，端口与源集群保持一致
         proxy = cluster.proxyinstance_set.first()
