@@ -111,6 +111,7 @@ interface ResouceListParams {
   for_biz?: number;
   headers?: { id: string; name?: string }[];
   hosts?: string;
+  idle_days?: 30 | 60 | 90 | 180;
   label_names?: string;
   limit?: number;
   mem?: string;
