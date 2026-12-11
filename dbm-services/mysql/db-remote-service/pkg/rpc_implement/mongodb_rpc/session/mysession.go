@@ -25,13 +25,28 @@ type MySession struct {
 	job          Job
 	RunningLock  sync.Mutex // 同一时刻只能有一个routine在运行
 	LastRunTime  time.Time
+	countMu      sync.Mutex
 	ReqCount     int
 	RespCount    int
 }
 
-func (r *MySession) setStopped(stopped bool) {
+func (r *MySession) addReqCount() {
+	r.countMu.Lock()
+	r.ReqCount++
+	r.countMu.Unlock()
+}
+
+func (r *MySession) RequestCount() int {
+	r.countMu.Lock()
+	defer r.countMu.Unlock()
+	return r.ReqCount
+}
+
+func (r *MySession) setStoppedForJob(j Job) {
 	r.stoppedMutex.Lock()
-	r.stopped = stopped
+	if r.job == j {
+		r.stopped = true
+	}
 	r.stoppedMutex.Unlock()
 }
 
@@ -53,17 +68,19 @@ func (r *MySession) Run(j Job) error {
 	wg.Add(1)
 	errChan := make(chan error, 1)
 	go func() {
-		err := r.job.Run(&wg, r.logger)
+		err := j.Run(&wg, r.logger)
 		if err != nil {
 			errChan <- err
 			r.logger.Info(fmt.Sprintf("routine %s done, err: %s", r.Name, err))
 			wg.Done()
+			return
 		}
-		r.setStopped(true)
+		r.setStoppedForJob(j)
 	}()
 	wg.Wait()
 	select {
 	case err := <-errChan:
+		r.stopped = true
 		r.logger.Info(fmt.Sprintf("routine %s done, err: %s", r.Name, err))
 		return err
 	default:
@@ -103,7 +120,7 @@ func (r *MySession) Stop() {
 
 // SendMsg send request to routine.
 func (r *MySession) SendMsg(in []byte) (n int, err error) {
-	r.ReqCount++
+	r.addReqCount()
 	if !r.stoppedMutex.TryLock() {
 		return 0, fmt.Errorf("busy")
 	}
