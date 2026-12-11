@@ -3,11 +3,13 @@ package mongodb_rpc
 
 import (
 	"bytes"
+	"dbm-services/mysql/db-remote-service/pkg/rpc_implement/mongodb_rpc/session"
 	"io"
 	"log/slog"
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -328,4 +330,305 @@ func TestGetUniqSessionToken(t *testing.T) {
 	if p.GetUniqSessionToken() != "m1.a.db_u1_t1" {
 		t.Fatalf("got %q", p.GetUniqSessionToken())
 	}
+}
+
+type funcJob struct {
+	shell *MongoShell
+	argv  []string
+}
+
+func (j *funcJob) Run(startWg *sync.WaitGroup, logger *slog.Logger) error {
+	j.shell.logger = logger
+	return j.shell.runProcess(j.argv, startWg)
+}
+
+func (j *funcJob) Stop()                                    { j.shell.Stop() }
+func (j *funcJob) SendMsg(in []byte) (int, error)           { return j.shell.SendMsg(in) }
+func (j *funcJob) ReceiveMsg(timeout int64) ([]byte, error) { return j.shell.ReceiveMsg(timeout) }
+
+func TestRunProcessStartupExitCapturesStderr(t *testing.T) {
+	var logBuf bytes.Buffer
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(&logBuf, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 2 * time.Second,
+	}
+
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	started := make(chan struct{})
+	go func() {
+		startWg.Wait()
+		close(started)
+	}()
+
+	t0 := time.Now()
+	err := r.runProcess([]string{"/bin/sh", "-c", `echo "MongoServerError: Authentication failed." >&2; exit 1`}, &startWg)
+	elapsed := time.Since(t0)
+
+	if err == nil {
+		t.Fatal("expected startup error, got nil")
+	}
+	if !strings.Contains(err.Error(), "mongosh exited (exit status 1)") {
+		t.Fatalf("expected exit status in error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "MongoServerError: Authentication failed.") {
+		t.Fatalf("expected stderr detail in error, got: %v", err)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("early exit waited too long (%v); should fail fast without sleeping full startupWait", elapsed)
+	}
+	select {
+	case <-started:
+		t.Fatal("startWg.Done() must not be called when process exits during startup")
+	default:
+	}
+	select {
+	case msg := <-r.BufChan:
+		t.Fatalf("unexpected BufChan message on startup failure: %q", string(msg))
+	default:
+	}
+	if !strings.Contains(logBuf.String(), "MongoServerError: Authentication failed.") {
+		t.Fatalf("expected stderr to be logged, got logs: %s", logBuf.String())
+	}
+}
+
+func TestRunProcessStartupExitRedactsPassword(t *testing.T) {
+	var logBuf bytes.Buffer
+	rawPwd := "s3cr@tPwd99"
+	encPwd := EncodeURIComponent(rawPwd)
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(&logBuf, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		MongoHost:   MongoHost{Password: rawPwd},
+		startupWait: 2 * time.Second,
+	}
+
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	script := `echo "MongoParseError: mongodb://_webconsoleuser:` + encPwd + `@127.0.0.1:27001/test raw=` + rawPwd + `" >&2; exit 1`
+	err := r.runProcess([]string{"/bin/sh", "-c", script}, &startWg)
+	if err == nil {
+		t.Fatal("expected startup error, got nil")
+	}
+	if strings.Contains(err.Error(), rawPwd) || strings.Contains(err.Error(), encPwd) {
+		t.Fatalf("password leaked in error: %v", err)
+	}
+	if strings.Contains(logBuf.String(), rawPwd) || strings.Contains(logBuf.String(), encPwd) {
+		t.Fatalf("password leaked in logs: %s", logBuf.String())
+	}
+	if !strings.Contains(err.Error(), "MongoParseError") {
+		t.Fatalf("expected error context to remain intact, got: %v", err)
+	}
+}
+
+func TestRunProcessStartupExitEmptyOutput(t *testing.T) {
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 2 * time.Second,
+	}
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	err := r.runProcess([]string{"/bin/sh", "-c", "exit 1"}, &startWg)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if err.Error() != "mongosh exited (exit status 1)" {
+		t.Fatalf("unexpected error string: %q", err.Error())
+	}
+}
+
+func TestRunProcessExitAfterStartupDrainsStderr(t *testing.T) {
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 50 * time.Millisecond,
+	}
+
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- r.runProcess([]string{"/bin/sh", "-c", `read line; echo "MongoNetworkError: connection closed" >&2; exit 1`}, &startWg)
+	}()
+
+	startWg.Wait()
+	if _, err := r.SendMsg([]byte("db.stats()")); err != nil {
+		t.Fatalf("SendMsg: %v", err)
+	}
+	out, err := r.ReceiveMsg(5)
+	if err == nil || !strings.Contains(err.Error(), "chan closed") {
+		t.Fatalf("expected chan closed error, got out=%q err=%v", string(out), err)
+	}
+	if !strings.Contains(string(out), "MongoNetworkError: connection closed") {
+		t.Fatalf("stderr lost on mid-session exit, got out=%q", string(out))
+	}
+	if runErr := <-runDone; runErr != nil {
+		t.Fatalf("runProcess returned error after startWg.Done(): %v", runErr)
+	}
+}
+
+func TestRunProcessInteractiveSessionAndStop(t *testing.T) {
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 60 * time.Millisecond,
+	}
+
+	script := `printf '[direct: secondary] test> '; while IFS= read -r line; do case "$line" in *` + EndOfOutput + `*) printf '%s\n[direct: secondary] test> ' '` + EndOfOutput + `' ;; ';'*) ;; *) printf 'echo:%s\n' "$line" ;; esac; done`
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- r.runProcess([]string{"/bin/sh", "-c", script}, &startWg)
+	}()
+
+	startWg.Wait()
+
+	if _, err := r.SendMsg([]byte("first")); err != nil {
+		t.Fatalf("SendMsg 1: %v", err)
+	}
+	out1, err := r.ReceiveMsg(5)
+	if err != nil {
+		t.Fatalf("ReceiveMsg 1: %v", err)
+	}
+	if !strings.HasPrefix(string(out1), ConnectToServerMsg) {
+		t.Fatalf("expected ConnectToServerMsg prefix, got %q", string(out1))
+	}
+	if !strings.Contains(string(out1), "echo:first\n") {
+		t.Fatalf("expected command output in out1, got %q", string(out1))
+	}
+
+	if _, err := r.SendMsg([]byte("second")); err != nil {
+		t.Fatalf("SendMsg 2: %v", err)
+	}
+	out2, err := r.ReceiveMsg(5)
+	if err != nil {
+		t.Fatalf("ReceiveMsg 2: %v", err)
+	}
+	if string(out2) != "echo:second\n" {
+		t.Fatalf("out2 = %q, want %q", string(out2), "echo:second\n")
+	}
+
+	r.Stop()
+	select {
+	case runErr := <-runDone:
+		if runErr != nil {
+			t.Fatalf("runProcess returned error after Stop: %v", runErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("runProcess did not exit after Stop")
+	}
+}
+
+func TestRunProcessStopWhenBufChanFullNoLeak(t *testing.T) {
+	r := &MongoShell{
+		logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 40 * time.Millisecond,
+	}
+
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	runDone := make(chan error, 1)
+	go func() {
+		// Emit output continuously after startup with no ReceiveMsg consumer.
+		runDone <- r.runProcess([]string{"/bin/sh", "-c", `sleep 0.1; i=0; while [ $i -lt 50 ]; do echo "line-$i"; i=$((i+1)); done; sleep 10`}, &startWg)
+	}()
+
+	startWg.Wait()
+	time.Sleep(150 * time.Millisecond)
+	r.Stop()
+
+	select {
+	case runErr := <-runDone:
+		if runErr != nil {
+			t.Fatalf("runProcess returned error: %v", runErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("runProcess hung when Stop called with full BufChan")
+	}
+}
+
+func TestRunProcessGrandchildHoldingStdoutDoesNotHang(t *testing.T) {
+	r := &MongoShell{
+		logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		BufChan:        make(chan []byte, 2),
+		StopChan:       make(chan struct{}, 1),
+		ShellBin:       "mongosh",
+		startupWait:    2 * time.Second,
+		drainAfterExit: 80 * time.Millisecond,
+	}
+
+	var startWg sync.WaitGroup
+	startWg.Add(1)
+	t0 := time.Now()
+	err := r.runProcess([]string{"/bin/sh", "-c", `echo "fatal startup err" >&2; sleep 3 & exit 1`}, &startWg)
+	elapsed := time.Since(t0)
+
+	if err == nil {
+		t.Fatal("expected startup error, got nil")
+	}
+	if !strings.Contains(err.Error(), "fatal startup err") {
+		t.Fatalf("expected stderr captured despite leaked grandchild fd, got: %v", err)
+	}
+	if elapsed >= 1500*time.Millisecond {
+		t.Fatalf("runProcess hung waiting on grandchild fd (%v)", elapsed)
+	}
+}
+
+func TestRunProcessWithMySessionEarlyExit(t *testing.T) {
+	pool := session.NewPool(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := pool.Add("rs_test_early_exit")
+
+	badShell := &MongoShell{
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 2 * time.Second,
+	}
+	err := s.Run(&funcJob{
+		shell: badShell,
+		argv:  []string{"/bin/sh", "-c", `echo "MongoServerError: Authentication failed." >&2; exit 1`},
+	})
+	if err == nil {
+		t.Fatal("expected session.Run to return startup error")
+	}
+	if !strings.Contains(err.Error(), "MongoServerError: Authentication failed.") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !s.IsStopped() {
+		t.Fatal("session must be marked stopped immediately after startup failure")
+	}
+
+	// Subsequent Run on the same session token must start a fresh process cleanly.
+	goodShell := &MongoShell{
+		BufChan:     make(chan []byte, 2),
+		StopChan:    make(chan struct{}, 1),
+		ShellBin:    "mongosh",
+		startupWait: 40 * time.Millisecond,
+	}
+	if err := s.Run(&funcJob{
+		shell: goodShell,
+		argv:  []string{"/bin/sh", "-c", `sleep 10`},
+	}); err != nil {
+		t.Fatalf("second session.Run failed: %v", err)
+	}
+	if s.IsStopped() {
+		t.Fatal("session should be running after second Run succeeds")
+	}
+	s.Stop()
 }
