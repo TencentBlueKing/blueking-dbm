@@ -288,7 +288,7 @@
   const impact = computed(() =>
     props.rows.map((row) => {
       if (props.mode !== 'timeout' && row[`editable_${flowKey.value}`] !== true) {
-        return { reason: row[`editable_${flowKey.value}`] === null ? t('逐单判定') : t('单据预设'), row };
+        return { reason: row[`conditional_${flowKey.value}`] ? t('逐单判定') : t('单据预设'), row };
       }
       if (props.mode !== 'timeout' && row.configs[flowKey.value] === formData.flowValue) {
         return { reason: t('无变更'), row };

@@ -44,13 +44,13 @@
             <span class="config-hint ml-8">{{ formData[field.key] ? field.onHint : field.offHint }}</span>
           </template>
           <template v-else>
-            <span>{{ data[`editable_${field.key}`] === null ? t('逐单判定') : flowValueText(field.key) }}</span>
+            <span>{{ flowValueText(field.key) }}</span>
             <DbIcon
               class="ml-4"
               type="lock-fill" />
             <span class="config-hint ml-8">
               {{
-                data[`editable_${field.key}`] === null
+                data[`conditional_${field.key}`]
                   ? t('由该单据在提交时按提单内容判定，不受本页设置影响')
                   : t('由该单据流程预先确定，不受本页设置影响')
               }}
@@ -164,8 +164,10 @@
     need_manual_confirm: false,
   });
 
-  const flowValueText = (key: FlowKey) =>
-    key === 'need_itsm' ? (formData[key] ? t('需审批') : t('免审批')) : formData[key] ? t('需确认') : t('免确认');
+  const flowValueText = (key: FlowKey) => {
+    if (props.data[`conditional_${key}`]) return t('逐单判定');
+    return key === 'need_itsm' ? (formData[key] ? t('需审批') : t('免审批')) : formData[key] ? t('需确认') : t('免确认');
+  };
   const supportedExpireValues = computed(() => props.data.supported_expire_types.map((state) => state.value));
   const expireTypeLabels: Record<ExpireType, string> = {
     confirm_modify: t('待确认修改'),
@@ -178,8 +180,14 @@
   const timeoutStates = computed(() =>
     props.data.orderedExpireTypes.map((value) => {
       // 平台设置免审批仍可能由业务策略进入待审批，仅单据预设免审批禁用待审批。
-      const isApprovalPreset = props.data.editable_need_itsm === false && !props.data.configs.need_itsm;
-      const isConfirmDisabled = props.data.editable_need_manual_confirm === true && !formData.need_manual_confirm;
+      const isApprovalPreset =
+        !props.data.conditional_need_itsm &&
+        props.data.editable_need_itsm === false &&
+        !props.data.configs.need_itsm;
+      const isConfirmDisabled =
+        !props.data.conditional_need_manual_confirm &&
+        props.data.editable_need_manual_confirm === true &&
+        !formData.need_manual_confirm;
       const isSupported = supportedExpireValues.value.includes(value);
       const reason =
         value === 'itsm_expire' && isApprovalPreset

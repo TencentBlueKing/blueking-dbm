@@ -244,7 +244,7 @@
     { key: 'need_manual_confirm', label: t('确认执行') },
   ];
   const flowValueText = (row: TicketFlowDescribeModel, key: FlowKey) => {
-    if (row[`editable_${key}`] === null) return t('逐单判定');
+    if (row[`conditional_${key}`]) return t('逐单判定');
     return key === 'need_itsm'
       ? row.configs[key]
         ? t('需审批')
@@ -254,9 +254,9 @@
         : t('免确认');
   };
   const flowValueClass = (row: TicketFlowDescribeModel, key: FlowKey) =>
-    row[`editable_${key}`] === null ? '' : row.configs[key] ? 'approval-text' : 'no-approval-text';
+    row[`conditional_${key}`] ? '' : row.configs[key] ? 'approval-text' : 'no-approval-text';
   const flowLockedHint = (row: TicketFlowDescribeModel, key: FlowKey) =>
-    row[`editable_${key}`] === null
+    row[`conditional_${key}`]
       ? t('取值不固定；由该单据在提交时按提单内容判定，本页不可修改')
       : t('固定为{value}；由该单据流程预先确定，本页不可修改', { value: flowValueText(row, key) });
 
@@ -281,7 +281,7 @@
       if (filters.db_type && !filters.db_type.split(',').includes(props.dbType)) return false;
       if (filters.ticket_type__in && !filters.ticket_type__in.split(',').includes(row.ticket_type)) return false;
       for (const key of ['need_itsm', 'need_manual_confirm'] as const) {
-        const value = row[`editable_${key}`] === null ? 'null' : String(row.configs[key]);
+        const value = row[`conditional_${key}`] ? 'null' : String(row.configs[key]);
         if (filters[key] && !filters[key].split(',').includes(value)) return false;
       }
       const timestamp = new Date(row.update_at).getTime();
