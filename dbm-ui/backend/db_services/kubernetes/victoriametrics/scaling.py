@@ -17,10 +17,9 @@ from backend.db_meta.models.cluster import Cluster
 from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query import (
     VictoriaMetricsClusterListRetrieveResource,
 )
-from backend.flow.engine.controller.k8s_vm import K8sVmController
 from backend.flow.views.k8s_vmstorage_scale_out import K8sVmStorageScaleOutSerializer
 from backend.ticket.constants import TicketType
-from backend.utils.basic import generate_root_id
+from backend.ticket.models import Ticket
 
 
 def scale_out_vmstorage(validated_data, username):
@@ -57,8 +56,12 @@ def scale_out_vmstorage(validated_data, username):
         }
     )
     serializer.is_valid(raise_exception=True)
-    ticket_data = dict(serializer.validated_data)
-    ticket_data["ticket_type"] = TicketType.K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT.value
-    root_id = generate_root_id()
-    K8sVmController(root_id=root_id, ticket_data=ticket_data).vmstorage_scale_out_scene()
-    return {"root_id": root_id}
+    params = serializer.validated_data
+    ticket = Ticket.create_ticket(
+        ticket_type=TicketType.K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT,
+        creator=params["created_by"],
+        bk_biz_id=params["bk_biz_id"],
+        remark=_("vmstorage 水平扩容"),
+        details={"cluster_id": params["cluster_id"], "target_replicas": params["target_replicas"]},
+    )
+    return {"ticket_id": ticket.id}
