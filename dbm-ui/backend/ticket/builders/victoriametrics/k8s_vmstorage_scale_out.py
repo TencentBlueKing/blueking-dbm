@@ -40,15 +40,3 @@ class K8sVmStorageScaleOutFlowBuilder(BaseK8sVmTicketFlowBuilder):
     serializer = K8sVmStorageScaleOutDetailSerializer
     inner_flow_builder = K8sVmStorageScaleOutFlowParamBuilder
     inner_flow_name = _("vmstorage 水平扩容及实例服务暴露")
-    default_need_itsm = False
-    default_need_manual_confirm = False
-    editable_need_itsm = False
-    editable_need_manual_confirm = False
-
-    @property
-    def need_itsm(self):
-        return False
-
-    @property
-    def need_manual_confirm(self):
-        return False
