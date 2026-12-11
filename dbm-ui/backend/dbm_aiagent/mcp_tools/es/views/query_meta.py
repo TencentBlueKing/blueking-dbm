@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
+from backend.dbm_aiagent.mcp_tools.es.auth_parser.permissions import EsClusterByIpPermission, filter_es_clusters_by_ip
 from backend.dbm_aiagent.mcp_tools.es.impl.cluster_meta import (
     cluster_overview,
     es_list_clusters,
@@ -26,6 +27,8 @@ from backend.dbm_aiagent.mcp_tools.es.serializers.cluster_meta import (
     EsBizDetailSerializer,
     EsBizInputSerializer,
     EsBizNameInputSerializer,
+    EsClusterByIpInputSerializer,
+    EsClusterByIpResultSerializer,
     EsClusterInputSerializer,
     EsClusterOutputSerializer,
     EsTopoOutputSerializer,
@@ -79,6 +82,30 @@ class EsQueryMetaMcpToolsViewSet(McpToolsViewSet):
     def list_es_clusters(self, request, *args, **kwargs):
         bk_biz_id = self.get_param("bk_biz_id")
         return Response(es_list_clusters(bk_biz_id=bk_biz_id))
+
+    @mcp_tools_api_decorator(
+        description=str(
+            _(
+                "根据节点IP和云区域反查所属的ES集群。"
+                "传入一个或多个节点IP以及 bk_cloud_id（可附带 bk_biz_id 限定业务范围），"
+                "返回命中的ES集群列表（含集群域名、别名、版本、地域、状态）"
+                "以及每个IP对应的实例信息（端口、角色、实例状态、bk_host_id、bk_cloud_id）；"
+                "未返回结果的IP会出现在 not_found_ips 中，可能是该IP未部署ES实例，也可能是当前账号无权查看其归属集群。"
+                "权限说明：ES DBA 可跨业务查询；普通用户传 bk_biz_id 时需有该业务的管理权限。"
+            )
+        ),
+        request_slz=EsClusterByIpInputSerializer,
+        response_slz=EsClusterByIpResultSerializer,
+        tags=[DBMMCPTags.READ],
+        mcp=[DBMMcpTools.ES_QUERY_META],
+        permission_classes=[EsClusterByIpPermission],
+        name_prefix="es_query_meta",
+    )
+    def list_clusters_by_ip(self, request, *args, **kwargs):
+        ips = self.get_param("ips")
+        bk_cloud_id = self.get_param("bk_cloud_id")
+        bk_biz_id = self.get_param("bk_biz_id")
+        return Response(filter_es_clusters_by_ip(ips=ips, bk_cloud_id=bk_cloud_id, bk_biz_id=bk_biz_id))
 
     @mcp_tools_api_decorator(
         description=str(_("查询 ES 集群信息")),

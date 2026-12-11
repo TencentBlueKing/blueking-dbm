@@ -9,7 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 from collections import defaultdict
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from django.db.models import Count, Q
 
@@ -58,6 +58,109 @@ def es_list_clusters(bk_biz_id: int) -> List:
         }
         for c in clusters
     ]
+
+
+def dedup_ips(raw_ips) -> List[str]:
+    """规范化入参 IP：兼容单个字符串、去空白、去重并保持顺序
+
+    注意 set 是无序容器，其迭代顺序在不同进程/插入历史下不稳定；为了让 MCP 工具输出可复现，
+    对 set 输入先排序，再走 dict.fromkeys 去重。
+    """
+    if not raw_ips:
+        return []
+    if isinstance(raw_ips, set):
+        raw_ips = sorted(raw_ips, key=str)
+    elif not isinstance(raw_ips, (list, tuple)):
+        raw_ips = [raw_ips]
+    return list(dict.fromkeys(str(ip).strip() for ip in raw_ips if ip and str(ip).strip()))
+
+
+def list_es_clusters_by_ip(ips: List[str], bk_cloud_id: int, bk_biz_id: int = None) -> Dict[str, Any]:
+    """根据节点 IP 和云区域反查所属的 ES 集群
+
+    Args:
+        ips: 节点 IP 列表
+        bk_cloud_id: 云区域 ID
+        bk_biz_id: 业务 ID，指定后只在对应业务范围内查询
+
+    Returns:
+        {"clusters": [...], "not_found_ips": [...]}
+        每个集群包含基本信息以及命中的实例列表（含角色、端口、状态等）
+    """
+    # 去重并保持入参顺序，便于稳定输出；与权限层共用同一套规范化规则
+    unique_ips = dedup_ips(ips)
+    if not unique_ips:
+        return {"clusters": [], "not_found_ips": []}
+
+    queryset = StorageInstance.objects.filter(
+        machine__ip__in=unique_ips,
+        machine__bk_cloud_id=bk_cloud_id,
+        cluster__cluster_type=ClusterType.Es,
+    )
+    if bk_biz_id is not None:
+        queryset = queryset.filter(cluster__bk_biz_id=bk_biz_id)
+
+    instances = list(
+        queryset.select_related("machine")
+        .values(
+            "id",
+            "port",
+            "instance_role",
+            "status",
+            "machine__ip",
+            "machine__bk_host_id",
+            "machine__bk_cloud_id",
+            "cluster__id",
+            "cluster__bk_biz_id",
+            "cluster__bk_cloud_id",
+            "cluster__cluster_type",
+            "cluster__immute_domain",
+            "cluster__alias",
+            "cluster__major_version",
+            "cluster__region",
+            "cluster__phase",
+        )
+        .distinct()
+    )
+
+    matched_ips = set()
+    # 按集群聚合实例信息
+    cluster_map: Dict[int, Dict[str, Any]] = {}
+    for inst in instances:
+        matched_ips.add(inst["machine__ip"])
+        cluster_id = inst["cluster__id"]
+        cluster_info = cluster_map.setdefault(
+            cluster_id,
+            {
+                "bk_biz_id": inst["cluster__bk_biz_id"],
+                "bk_cloud_id": inst["cluster__bk_cloud_id"],
+                "cluster_id": cluster_id,
+                "cluster_type": inst["cluster__cluster_type"],
+                "immute_domain": inst["cluster__immute_domain"],
+                "alias": inst["cluster__alias"],
+                "es_version": inst["cluster__major_version"],
+                "region": inst["cluster__region"],
+                "phase": inst["cluster__phase"],
+                "instances": [],
+            },
+        )
+        cluster_info["instances"].append(
+            {
+                "ip": inst["machine__ip"],
+                "port": inst["port"],
+                "bk_host_id": inst["machine__bk_host_id"],
+                "bk_cloud_id": inst["machine__bk_cloud_id"],
+                "instance_role": inst["instance_role"],
+                "instance_status": inst["status"],
+            }
+        )
+
+    clusters = sorted(cluster_map.values(), key=lambda item: (item["bk_biz_id"], item["cluster_id"]))
+    for cluster in clusters:
+        cluster["instances"].sort(key=lambda item: (item["ip"], item["port"]))
+
+    not_found_ips = [ip for ip in unique_ips if ip not in matched_ips]
+    return {"clusters": clusters, "not_found_ips": not_found_ips}
 
 
 def _get_machine_stats(all_machine_ids) -> Dict:

@@ -44,6 +44,48 @@ class EsClusterOutputSerializer(serializers.Serializer):
     client_count = serializers.IntegerField(help_text=_("Client节点数"))
 
 
+class EsClusterByIpInputSerializer(serializers.Serializer):
+    # 上限 500：避免一次传入过多 IP 触发超大 IN 查询
+    ips = serializers.ListField(
+        child=serializers.IPAddressField(),
+        help_text=_("节点IP列表，支持一次查询多个IP，单次最多500个"),
+        allow_empty=False,
+        max_length=500,
+    )
+    bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID"))
+    bk_biz_id = serializers.IntegerField(help_text=_("业务ID，可选；指定后只在对应业务内查询"), required=False)
+
+
+class EsClusterIpMappingSerializer(serializers.Serializer):
+    ip = serializers.CharField(help_text=_("节点IP"))
+    port = serializers.IntegerField(help_text=_("端口"))
+    bk_host_id = serializers.IntegerField(help_text=_("主机ID"))
+    bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID"))
+    instance_role = serializers.CharField(help_text=_("实例角色，如 es_master/es_datanode_hot 等"))
+    instance_status = serializers.CharField(help_text=_("实例状态"))
+
+
+class EsClusterByIpOutputSerializer(serializers.Serializer):
+    bk_biz_id = serializers.IntegerField(help_text=_("业务ID"))
+    bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID"))
+    cluster_id = serializers.IntegerField(help_text=_("集群ID"))
+    cluster_type = serializers.CharField(help_text=_("集群类型"))
+    immute_domain = serializers.CharField(help_text=_("集群域名"))
+    alias = serializers.CharField(help_text=_("集群别名"))
+    es_version = serializers.CharField(help_text=_("ES版本"))
+    region = serializers.CharField(help_text=_("地域"))
+    phase = serializers.CharField(help_text=_("集群状态"))
+    instances = serializers.ListField(help_text=_("命中的实例列表"), child=EsClusterIpMappingSerializer())
+
+
+class EsClusterByIpResultSerializer(serializers.Serializer):
+    clusters = EsClusterByIpOutputSerializer(many=True, help_text=_("命中的ES集群列表"))
+    not_found_ips = serializers.ListField(
+        help_text=_("未返回归属信息的IP列表，可能是该IP未部署ES实例，也可能是当前账号无权查看其归属集群"),
+        child=serializers.CharField(),
+    )
+
+
 class EsClusterEntrySerializer(serializers.Serializer):
     entry_type = serializers.CharField(help_text=_("入口类型"))
     entry_addr = serializers.CharField(help_text=_("入口地址"))
