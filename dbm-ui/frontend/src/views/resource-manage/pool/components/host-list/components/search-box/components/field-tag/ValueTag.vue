@@ -122,6 +122,10 @@
       return props.value === 0 ? '异常' : '正常';
     }
 
+    if (props.name === 'idle_days') {
+      return t('大于 n 天', { n: props.value });
+    }
+
     if (props.name === 'status') {
       return (props.value as string[]).map((item) => DbResourceModel.ResourceStatusDisplayMap[item] || item).join(',');
     }
