@@ -93,7 +93,7 @@
         col-key="cluster_name"
         ellipsis
         :min-width="140"
-        :title="t('集群名称')" />
+        :title="t('集群标识')" />
       <TableColumn
         col-key="db_module_id"
         ellipsis
