@@ -75,7 +75,7 @@
     <div class="row-item">
       <div class="item-label pr-4">ID:</div>
       <div>{{ data.id || '--' }}</div>
-      <div class="item-label ml-16 pr-4">{{ t('集群名称') }}:</div>
+      <div class="item-label ml-16 pr-4">{{ t('集群标识') }}:</div>
       <div>{{ data.cluster_name || '--' }}</div>
       <div class="item-label ml-16 pr-4">{{ t('状态') }}:</div>
       <div>
