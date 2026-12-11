@@ -86,6 +86,7 @@ type SyntaxCheckParam struct {
 	ClusterType string               `json:"cluster_type"`
 	Versions    []string             `json:"versions"`
 	ClusterInfo []syntax.ClusterInfo `json:"cluster_info"`
+	IsTmysql    bool                 `json:"is_tmysql"`
 }
 
 // CheckFileParam 语法检查请求参数
@@ -202,6 +203,7 @@ func (s *SyntaxHandler) SyntaxCheckSQL(r *gin.Context) {
 		TmysqlParse: syntax.TmysqlParse{
 			TmysqlParseBinPath: tmysqlParserBin,
 			BaseWorkdir:        tpWorkdir,
+			IsTmysql:           param.IsTmysql,
 		},
 		IsLocalFile: true,
 		Param: syntax.CheckSQLFileParam{
@@ -311,6 +313,7 @@ func (s *SyntaxHandler) SyntaxCheckFile(r *gin.Context) {
 		TmysqlParse: syntax.TmysqlParse{
 			TmysqlParseBinPath: tmysqlParserBin,
 			BaseWorkdir:        workdir,
+			IsTmysql:           param.IsTmysql,
 		},
 		Param: syntax.CheckSQLFileParam{
 			BkBizID:        param.BkBizID,

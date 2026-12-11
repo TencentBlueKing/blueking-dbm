@@ -110,6 +110,7 @@ type ColDef struct {
 	DataType            string               `json:"data_type"`
 	FieldLength         int                  `json:"field_length"`
 	Nullable            bool                 `json:"nullable"`
+	DefaultSpecified    bool                 `json:"default_specified"`
 	DefaultVal          *DefaultVal          `json:"default_val"`
 	AutoIncrement       bool                 `json:"auto_increment"`
 	UniqueKey           bool                 `json:"unique_key"`
