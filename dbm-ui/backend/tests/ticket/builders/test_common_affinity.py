@@ -12,13 +12,14 @@ specific language governing permissions and limitations under the License.
 """
 import uuid
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
-from backend.ticket.builders import ResourceApplyParamBuilder
+from backend.ticket.builders import BuilderFactory, ResourceApplyParamBuilder
 from backend.ticket.constants import TicketType
 
 pytestmark = pytest.mark.django_db
@@ -125,13 +126,17 @@ def test_v2_without_cloud_meta_has_no_location():
 
 
 def test_apply_v2_follows_ticket_type():
-    """协议跟随单据类型：MySQL 主从部署单已切 V2，TenDB 部署单仍是 V1"""
+    """协议跟随单据类型：MySQL 主从、TenDB 部署单都已切 V2，未登记的单据类型仍是 V1"""
     builder = object.__new__(ResourceApplyParamBuilder)
     builder.ticket = SimpleNamespace(ticket_type=TicketType.MYSQL_HA_APPLY)
     assert builder.apply_v2 is True
 
     builder.ticket = SimpleNamespace(ticket_type=TicketType.TENDBCLUSTER_APPLY)
-    assert builder.apply_v2 is False
+    assert builder.apply_v2 is True
+
+    # 未登记 resource_apply_v2 的单据类型走 V1
+    with patch.object(BuilderFactory, "ticket_type__resource_apply_v2", set()):
+        assert builder.apply_v2 is False
 
 
 def test_v2_skips_exclusive_host_without_cloud_zone():

@@ -85,8 +85,8 @@ class MySQLDBMeta(object):
             time_zone=self.cluster["time_zone_info"]["time_zone"],
             bk_cloud_id=int(self.ticket_data["bk_cloud_id"]),
             resource_spec=self.ticket_data.get("resource_spec", def_resource_spec),
-            region=self.ticket_data["city"],
-            zone_list=self.ticket_data.get("zone_list", []),
+            bk_cloud_region=self.ticket_data["bk_cloud_region"],
+            cloud_zone_list=self.ticket_data["bk_cloud_zone_list"],
         )
         for tag_key in builtin_cluster_tags:
             builtin_tag = Tag.get_builtin_tag(key=tag_key, value=True, type=TagType.CLUSTER)[0]
@@ -115,9 +115,9 @@ class MySQLDBMeta(object):
             "time_zone": self.cluster["time_zone_info"]["time_zone"],
             "bk_cloud_id": int(self.ticket_data["bk_cloud_id"]),
             "resource_spec": self.ticket_data.get("resource_spec", def_resource_spec),
-            "region": self.ticket_data["city"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
-            "zone_list": self.ticket_data.get("zone_list", []),
+            "bk_cloud_region": self.ticket_data["bk_cloud_region"],
+            "cloud_zone_list": self.ticket_data["bk_cloud_zone_list"],
         }
         TenDBHAClusterHandler.create(**kwargs)
         return True
