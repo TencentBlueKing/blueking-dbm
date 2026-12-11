@@ -27,6 +27,7 @@ import (
 	"log"
 	"math"
 
+	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -58,15 +59,15 @@ func NewK8sClient(k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error)
 	}
 	clientSet, err := kubernetes.NewForConfig(config)
 	if err != nil {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	dynamicClient, err := dynamic.NewForConfig(config)
 	if err != nil {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	metricsClientSet, err := metricsclientset.NewForConfig(config)
 	if err != nil {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	k8sClient := K8sClient{
 		RestConfig:    config,
@@ -85,7 +86,7 @@ func NewK8sClient(k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error)
 func (k *K8sClient) VerifyConnection() error {
 	_, err := k.ClientSet.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
 	if err != nil {
-		return fmt.Errorf("failed to connect to the k8sClient: %v", err)
+		return errors.Wrap(err, "failed to connect to the k8sClient")
 	}
 	return nil
 }

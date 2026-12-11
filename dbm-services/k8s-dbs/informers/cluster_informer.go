@@ -22,22 +22,22 @@ package informers
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"k8s-dbs/infrastructure/thirdapi"
-	infrautil "k8s-dbs/infrastructure/util"
-
-	kbtypes "github.com/apecloud/kbcli/pkg/types"
-	"k8s.io/client-go/tools/cache"
-
-	metaentity "k8s-dbs/metadata/entity"
-	metaprovider "k8s-dbs/metadata/provider"
 	"log/slog"
 
+	"k8s-dbs/infrastructure/thirdapi"
+	infrautil "k8s-dbs/infrastructure/util"
+	"k8s-dbs/logger"
+	metaentity "k8s-dbs/metadata/entity"
+	metaprovider "k8s-dbs/metadata/provider"
+
+	kbtypes "github.com/apecloud/kbcli/pkg/types"
+	appsv1 "github.com/apecloud/kubeblocks/apis/apps/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-
-	appsv1 "github.com/apecloud/kubeblocks/apis/apps/v1alpha1"
 	"k8s.io/client-go/dynamic/dynamicinformer"
+	"k8s.io/client-go/tools/cache"
 )
 
 // ClusterInformer Cluster informer 结构体
@@ -73,38 +73,33 @@ func (o *ClusterInformer) Start(
 		handler,
 		"ClusterInformer",
 	); err != nil {
-		slog.Error("Error starting informer for ClusterInformer. ", "error", err)
 		return err
 	}
 	slog.Info("Shutting down informer...", "k8sClusterName", o.k8sClusterConfig.ClusterName)
 	return nil
 }
 
-// OnUpdate 处理 opsRequest 更新事件
+// OnUpdate 处理 Cluster 更新事件
 func (o *ClusterInformer) OnUpdate(_, newObj interface{}) {
 	// 1. 类型转换
 	newUnstructured, ok := newObj.(*unstructured.Unstructured)
-	if !ok {
-		slog.Error("failed to cast newObj to Unstructured")
+	if !ok || newUnstructured == nil {
+		slog.Error("ClusterInformer: expected newObj to be *unstructured.Unstructured",
+			"objectType", fmt.Sprintf("%T", newObj))
 		return
 	}
 
 	var cluster appsv1.Cluster
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(newUnstructured.Object, &cluster); err != nil {
-		slog.Error("failed to convert to Cluster", "err", err)
+		slog.Error("failed to convert newObj to Cluster", "clusterName", newUnstructured.GetName(),
+			"namespace", newUnstructured.GetNamespace(), "error", err)
 		return
 	}
 
 	// 2. 查询集群实体
-	entity, err := o.clusterMetaProvider.FindByParams(&metaentity.ClusterQueryParams{
-		ClusterName:        cluster.Name,
-		Namespace:          cluster.Namespace,
-		K8sClusterConfigID: o.k8sClusterConfig.ID,
-	})
-
-	if err != nil || entity == nil {
-		slog.Debug("failed to find cluster",
-			"clusterEntity", fmt.Sprintf("%+v", entity), "err", err)
+	entity := findCallbackCluster(o.clusterMetaProvider, o.k8sClusterConfig.ID, cluster.Name, cluster.Namespace,
+		slog.String("informer", "ClusterInformer"))
+	if entity == nil {
 		return
 	}
 
@@ -121,8 +116,8 @@ func (o *ClusterInformer) OnUpdate(_, newObj interface{}) {
 	// 4. 更新元数据
 	entity.Status = newPhase
 	if _, err := o.clusterMetaProvider.UpdateCluster(entity); err != nil {
-		slog.Error("failed to update cluster",
-			"cluster", cluster.Name, "err", err)
+		slog.Error("failed to update cluster", "clusterName", cluster.Name, "namespace", cluster.Namespace,
+			"crdClusterId", entity.ID, "error", metadataUpdateCause(err), logger.ErrorSource(err))
 	}
 
 	// 5. dbm 状态同步
@@ -138,4 +133,32 @@ func (o *ClusterInformer) OnUpdate(_, newObj interface{}) {
 	default:
 		slog.Warn("当前状态无需同步", "phase", phase)
 	}
+}
+
+// findCallbackCluster 区分正常的集群未登记与查询失败。
+func findCallbackCluster(
+	provider metaprovider.K8sCrdClusterProvider, configID uint64,
+	clusterName, namespace string, resource slog.Attr,
+) *metaentity.K8sCrdClusterEntity {
+	entity, err := provider.FindByParams(&metaentity.ClusterQueryParams{
+		ClusterName: clusterName, Namespace: namespace, K8sClusterConfigID: configID,
+	})
+	if err != nil {
+		slog.Error("failed to find cluster", resource, "clusterName", clusterName, "namespace", namespace,
+			"k8sClusterConfigID", configID, "error", err, logger.ErrorSource(err))
+		return nil
+	}
+	if entity == nil {
+		slog.Debug("cluster not found, skipping", resource, "clusterName", clusterName, "namespace", namespace,
+			"k8sClusterConfigID", configID)
+	}
+	return entity
+}
+
+// metadataUpdateCause 跳过包含完整实体和模型的更新错误包装；来源仍从原始错误提取。
+func metadataUpdateCause(err error) error {
+	for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(err) {
+		err = cause
+	}
+	return err
 }
