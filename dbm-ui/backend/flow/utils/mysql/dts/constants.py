@@ -8,13 +8,14 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import posixpath
 import re
-
-from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy as _lazy
+from typing import Any
 
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _lazy
 
 MYSQL_DTS_DEPLOY_BASE_PATH = "/data/dts"
 MYSQL_DTS_MASTER_PORT = 18301
@@ -126,6 +127,7 @@ class MigrateTopology(StrStructuredEnum):
 class MigrateType(StrStructuredEnum):
     MYSQL_TO_MYSQL = EnumField("mysql_to_mysql", _lazy("mysql_to_mysql"))
     HA_TO_CLUSTER = EnumField("ha_to_cluster", _lazy("ha_to_cluster"))
+    CLUSTER_TO_CLUSTER: Any = EnumField("cluster_to_cluster", _lazy("cluster_to_cluster"))
 
 
 class CollationCompatible(StrStructuredEnum):
