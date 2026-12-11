@@ -62,6 +62,7 @@
   import DiskType from './components/DiskType.vue';
   import ForBiz from './components/ForBiz.vue';
   import Hosts from './components/Hosts.vue';
+  import IdleDays from './components/IdleDays.vue';
   import LabelNames from './components/LabelNames.vue';
   import Mem from './components/Mem.vue';
   import MountPoint from './components/MountPoint.vue';
@@ -102,6 +103,7 @@
     disk_type: DiskType,
     for_biz: ForBiz,
     hosts: Hosts,
+    idle_days: IdleDays,
     label_names: LabelNames,
     mem: Mem,
     mount_point: MountPoint,

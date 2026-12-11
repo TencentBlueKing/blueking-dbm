@@ -112,6 +112,10 @@
         :model="localValueMemo"
         name="hosts"
         @change="handleChange" />
+      <ComFactory
+        :model="localValueMemo"
+        name="idle_days"
+        @change="handleChange" />
       <div style="flex: 2; display: flex; align-items: flex-end">
         <div class="action-box">
           <BkButton
