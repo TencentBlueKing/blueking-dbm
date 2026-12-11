@@ -9,19 +9,12 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta.models.spec import Spec
 from backend.db_services.dbresource import apply_protocol
-
-
-class FakeZoneIndex:
-    """只实现协议层用到的索引，避免测试查库"""
-
-    zones = {"ap-guangzhou-3"}
 
 
 def build_spec():
@@ -77,8 +70,7 @@ def test_random_region_without_zones_omits_location_spec():
     detail = build_detail({"bk_cloud_region": "default"}, affinity=AffinityEnum.NONE.value)
     params = {"for_biz_id": 4, "resource_type": "mysql", "details": [detail]}
 
-    with patch.object(apply_protocol, "CloudZoneIndex", return_value=FakeZoneIndex()):
-        payload = apply_protocol.build_v2_apply_params(params)
+    payload = apply_protocol.build_v2_apply_params(params)
 
     assert "location_spec" not in payload["details"][0]
 
@@ -94,8 +86,7 @@ def test_random_region_with_empty_zone_list_omits_location_spec():
     assert detail["location_spec"] == {"bk_cloud_region": "default", "bk_cloud_zone_list": []}
 
     params = {"for_biz_id": 4, "resource_type": "mysql", "details": [detail]}
-    with patch.object(apply_protocol, "CloudZoneIndex", return_value=FakeZoneIndex()):
-        payload = apply_protocol.build_v2_apply_params(params)
+    payload = apply_protocol.build_v2_apply_params(params)
 
     assert "location_spec" not in payload["details"][0]
 
@@ -109,9 +100,8 @@ def test_random_region_with_same_zone_affinity_raises():
     )
     params = {"for_biz_id": 4, "resource_type": "mysql", "details": [detail]}
 
-    with patch.object(apply_protocol, "CloudZoneIndex", return_value=FakeZoneIndex()):
-        with pytest.raises(apply_protocol.ResourceApplyException):
-            apply_protocol.build_v2_apply_params(params)
+    with pytest.raises(apply_protocol.ResourceApplyException):
+        apply_protocol.build_v2_apply_params(params)
 
 
 @pytest.mark.django_db
@@ -136,9 +126,8 @@ def test_legacy_location_spec_raises_on_apply():
     detail = build_detail({"city": "广州", "sub_zone_ids": ["1109"]})
     params = {"for_biz_id": 4, "resource_type": "mysql", "details": [detail]}
 
-    with patch.object(apply_protocol, "CloudZoneIndex", return_value=FakeZoneIndex()):
-        with pytest.raises(apply_protocol.ResourceApplyException):
-            apply_protocol.build_v2_apply_params(params)
+    with pytest.raises(apply_protocol.ResourceApplyException):
+        apply_protocol.build_v2_apply_params(params)
 
 
 @pytest.mark.django_db
@@ -147,8 +136,7 @@ def test_default_region_cluster_sends_location_to_v2():
     detail = build_detail({"bk_cloud_region": "ap-guangzhou", "bk_cloud_zone_list": ["ap-guangzhou-3"]})
     params = {"for_biz_id": 4, "resource_type": "mysql", "details": [detail]}
 
-    with patch.object(apply_protocol, "CloudZoneIndex", return_value=FakeZoneIndex()):
-        payload = apply_protocol.build_v2_apply_params(params)
+    payload = apply_protocol.build_v2_apply_params(params)
 
     location_spec = payload["details"][0]["location_spec"]
     assert location_spec == {"bk_cloud_region": "ap-guangzhou", "bk_cloud_zone_list": ["ap-guangzhou-3"]}

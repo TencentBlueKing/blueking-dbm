@@ -21,8 +21,7 @@ import pytest
 from backend.components.dbresource.client import DBResourceApi
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType
-from backend.db_meta.models import BKCity, Cluster
-from backend.db_meta.models.city_map import BKSubzone
+from backend.db_meta.models import Cluster
 from backend.db_services.dbresource.exceptions import ResourceApplyException
 from backend.ticket.builders import BuilderFactory, ResourceApplyParamBuilder
 from backend.ticket.constants import TicketType
@@ -124,24 +123,8 @@ def test_v1_ticket_with_cloud_location_fails_fast():
     mocked_v1.assert_not_called()
 
 
-def register_cloud_zones():
-    """云可用区必须在 BKSubzone 里登记过，v2 适配层才认"""
-    bk_city = BKCity.objects.first()
-    for index, zone in enumerate(["ap-guangzhou-3", "ap-guangzhou-4"], start=1):
-        BKSubzone.objects.get_or_create(
-            bk_sub_zone_id=890100 + index,
-            defaults={
-                "bk_sub_zone": f"测试-{zone}",
-                "bk_city": bk_city,
-                "bk_cloud_region": "ap-guangzhou",
-                "bk_cloud_zone": zone,
-            },
-        )
-
-
 def test_non_deploy_ticket_switched_to_v2_gets_cloud_params():
     """非部署单据加标记后：公共亲和参数出的云口径能直接过 v2 适配层打到 v2 接口"""
-    register_cloud_zones()
     cluster = Cluster.objects.create(
         name="routing-v2",
         bk_biz_id=0,

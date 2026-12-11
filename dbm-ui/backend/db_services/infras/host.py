@@ -17,7 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
-from backend.db_meta.models import BKCity, Cluster, LogicalCity, Machine
+from backend.db_meta.models import BKCity, Cluster, LogicalCity
 from backend.db_meta.models.city_map import BKSubzone
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.infras.constants import InventoryTag
@@ -138,20 +138,6 @@ def list_cloud_zones(city_code: str = "", region: str = "") -> List:
         )
         if full_name and full_name not in info["sub_zones"]:
             info["sub_zones"].append(full_name)
-
-    # 只有机器、没登记园区的可用区也要能选到，卡片只显示可用区一行
-    zone_qs = (
-        Machine.objects.exclude(bk_cloud_zone__isnull=True)
-        .exclude(bk_cloud_zone="")
-        .exclude(bk_cloud_region__isnull=True)
-        .exclude(bk_cloud_region="")
-    )
-    if city_code:
-        zone_qs = zone_qs.filter(bk_city__bk_idc_city_name=city_code)
-    if region:
-        zone_qs = zone_qs.filter(bk_cloud_region=region)
-    for zone, zone_region in zone_qs.values_list("bk_cloud_zone", "bk_cloud_region").distinct():
-        cloud_zone_map.setdefault(zone, {"bk_cloud_zone": zone, "bk_cloud_region": zone_region or "", "sub_zones": []})
 
     return [cloud_zone_map[zone] for zone in sorted(cloud_zone_map)]
 
