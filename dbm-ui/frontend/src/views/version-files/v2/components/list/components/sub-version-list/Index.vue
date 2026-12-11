@@ -40,7 +40,7 @@
             {{ releaseVersion?.name }}
           </div>
           <I18nT
-            class="ml-12"
+            class="version-count ml-12"
             keypath="共n个版本"
             tag="span">
             <template #n>
@@ -297,6 +297,11 @@
           font-size: 16px;
           font-weight: 700;
           color: #313238;
+        }
+
+        .version-count {
+          flex-shrink: 0;
+          white-space: nowrap;
         }
       }
     }

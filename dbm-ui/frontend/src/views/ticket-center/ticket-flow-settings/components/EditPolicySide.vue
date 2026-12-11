@@ -143,7 +143,7 @@
   interface Props {
     data: TicketFlowDescribeModel;
     isEdit?: boolean;
-    parentApprovalSetting?: boolean;
+    parentApprovalSetting?: boolean | null;
   }
 
   type Emits = (e: 'success') => void;
@@ -203,7 +203,7 @@
   });
 
   const isSameAsParent = computed(() => {
-    if (props.parentApprovalSetting === undefined) {
+    if (props.parentApprovalSetting === undefined || props.parentApprovalSetting === null) {
       return false;
     }
     return formData.need_itsm === props.parentApprovalSetting;

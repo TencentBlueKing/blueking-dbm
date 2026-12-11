@@ -25,30 +25,19 @@ import { type Props } from '@components/db-quick-search/bk-quick-search/Index.vu
  * 仅负责提供 quickSearchData 配置；搜索值的读写与 URL 同步统一由 useFetchData 通过 useUrlSearch 管理，
  * 避免在此处 watch searchValue 自行 router.replace 导致与路由导航冲突。
  */
-export const useSearchSelect = () => {
+export const useSearchSelect = (getDbType: () => string) => {
   const { t } = useI18n();
 
   // 快捷搜索配置（从 List.vue 迁入，保持原字段顺序与表格列对应）
   const quickSearchData: Props['data'] = [
     {
-      id: 'ticket_type_display',
+      id: 'ticket_type__in',
       name: t('单据类型'),
-      props: {
-        checkStrictly: true,
-        showAllLevels: true,
+      remoteMethod: () => {
+        const dbType = getDbType();
+        return getTicketGroupTypes().then((data) => data.find((item) => item.value === dbType)?.children ?? []);
       },
-      remoteMethod: () =>
-        getTicketGroupTypes().then((data) =>
-          data.map((item) => ({
-            children: item.children.map((child) => ({
-              label: child.label,
-              value: `ticket_type__in#${child.value}`,
-            })),
-            label: item.label,
-            value: `db_type#${item.value}`,
-          })),
-        ),
-      type: 'multiple-cascader',
+      type: 'multiple',
     },
     {
       description: t('单个值支持模糊搜索'),
