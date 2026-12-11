@@ -100,10 +100,11 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     def hscaling_component(self, request, *args, **kwargs):
         """组件水平扩容"""
         validated_data = self.params_validate(self.get_serializer_class())
+        ignore_duplication = validated_data.pop("ignoreDuplication")
         scaling = validated_data["horizontalScaling"]
         storage = [item for item in scaling if item.get("componentName") == "vmstorage"]
         if storage:
-            return Response(scale_out_vmstorage(validated_data, request.user.username))
+            return Response(scale_out_vmstorage(validated_data, request.user.username, ignore_duplication))
         return Response(KubernetesApi.hscaling_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(

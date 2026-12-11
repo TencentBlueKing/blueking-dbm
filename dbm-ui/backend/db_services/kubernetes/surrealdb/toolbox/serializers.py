@@ -61,6 +61,7 @@ class KubernetesHscalingSerializer(K8sOperateBaseSerializer):
     """组件水平扩容序列化器"""
 
     horizontalScaling = serializers.ListSerializer(child=serializers.JSONField(), help_text=_("水平扩缩资源详情"))
+    ignoreDuplication = serializers.BooleanField(required=False, default=False, help_text=_("已确认继续提交重复单据"))
 
 
 class KubernetesVscalingSerializer(K8sOperateBaseSerializer):
