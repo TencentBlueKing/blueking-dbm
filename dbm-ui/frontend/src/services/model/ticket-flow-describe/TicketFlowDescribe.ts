@@ -31,12 +31,12 @@ export default class TicketFlowDescribe {
       pause?: number;
       resource_replenish?: number;
     };
-    need_itsm: boolean;
+    need_itsm: boolean | null;
     need_itsm_duplicated: boolean;
-    need_manual_confirm: boolean;
+    need_manual_confirm: boolean | null;
   };
   creator: string;
-  // true：允许编辑，false：单据预设，null：逐单判定。
+  // 仅 true 允许编辑；false 时配置值为 null 表示逐单判定，否则为平台预设。
   editable_need_itsm: boolean | null;
   editable_need_manual_confirm: boolean | null;
   flow_desc: string[];
@@ -99,7 +99,8 @@ export default class TicketFlowDescribe {
 
   get effectiveExpireTypes() {
     return this.supported_expire_types.filter(
-      (item) => item.value !== 'pause' || this.editable_need_manual_confirm !== true || this.configs.need_manual_confirm,
+      (item) =>
+        item.value !== 'pause' || this.editable_need_manual_confirm !== true || this.configs.need_manual_confirm,
     );
   }
 
@@ -134,14 +135,7 @@ export default class TicketFlowDescribe {
 
   // 编辑侧滑固定展示六个状态，按流程顺序排列。
   get orderedExpireTypes(): ExpireType[] {
-    return [
-      'itsm_expire',
-      'pause',
-      'confirm_modify',
-      'resource_replenish',
-      'inner_flow_expire',
-      'flow_todo_expire',
-    ];
+    return ['itsm_expire', 'pause', 'confirm_modify', 'resource_replenish', 'inner_flow_expire', 'flow_todo_expire'];
   }
 
   /**
@@ -203,5 +197,10 @@ export default class TicketFlowDescribe {
 
   get updateAtDisplay() {
     return utcDisplayTime(this.update_at);
+  }
+
+  // 子策略只展示自身配置；父策略不可编辑且值为空时为逐单判定。
+  isFlowConditional(key: 'need_itsm' | 'need_manual_confirm') {
+    return !this.isChildPolicy && this[`editable_${key}`] === false && this.configs[key] === null;
   }
 }
