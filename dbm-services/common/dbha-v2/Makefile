@@ -83,13 +83,9 @@ PROBE_WINDOWS_BIN = dbha-probe.exe
 SERVER_TOOLKITS = dbha-cluster dbha-bwmgr
 SERVER_TOOLKIT_CONFIGS = cluster.yaml bwmgr.yaml
 
-# per-module template/snippet files (relative to etc/templates and
-# etc/templates/snippets respectively)
+# per-module template files (relative to etc/templates)
 SERVER_TEMPLATES = admin.yaml analysis.yaml receiver.yaml
-SERVER_SNIPPETS  = receiver_source_probe.yaml receiver_source_kafka.yaml \
-                   receiver_sink_mysql.yaml
 PROBE_TEMPLATES  = probe.yaml
-PROBE_SNIPPETS   = probe_mysql_shard.yaml probe_redis_shard.yaml
 
 GUARD_UTILS_LIB = scripts/lib/guard-utils.sh
 # probe-only: lifecycle locking/fence helpers, deliberately not shipped to server
@@ -199,6 +195,7 @@ check-generate:
 test-scripts:
 	bash scripts/tests/test-guard-lock.sh
 	bash scripts/tests/test-probe-start-stop-race.sh
+	bash scripts/tests/test-server-start-stop-target-services.sh
 
 # build and package
 package: package-server package-probe package-probe-windows
@@ -217,11 +214,9 @@ package-server: admin analysis receiver toolkits
 	@mkdir -p $(SERVER_PKG_DIR)/lib
 	@cp $(GUARD_UTILS_LIB) $(SERVER_PKG_DIR)/lib/
 	@chmod +x $(SERVER_PKG_DIR)/lib/guard-utils.sh
-	@mkdir -p $(SERVER_PKG_DIR)/etc/templates/snippets
+	@mkdir -p $(SERVER_PKG_DIR)/etc/templates
 	@cp $(addprefix etc/templates/,$(SERVER_TEMPLATES)) \
 		$(SERVER_PKG_DIR)/etc/templates/
-	@cp $(addprefix etc/templates/snippets/,$(SERVER_SNIPPETS)) \
-		$(SERVER_PKG_DIR)/etc/templates/snippets/
 	@cp etc/dbha-v2.server.rc.example \
 		$(SERVER_PKG_DIR)/etc/dbha-v2.server.rc.example
 	@cp $(addprefix etc/,$(SERVER_TOOLKIT_CONFIGS)) $(SERVER_PKG_DIR)/etc/
@@ -244,11 +239,9 @@ package-probe: probe
 	@cp $(GUARD_UTILS_LIB) $(PROBE_LIFECYCLE_LIB) $(PROBE_PKG_DIR)/lib/
 	@chmod +x $(PROBE_PKG_DIR)/lib/guard-utils.sh \
 		$(PROBE_PKG_DIR)/lib/probe-lifecycle-utils.sh
-	@mkdir -p $(PROBE_PKG_DIR)/etc/templates/snippets
+	@mkdir -p $(PROBE_PKG_DIR)/etc/templates
 	@cp $(addprefix etc/templates/,$(PROBE_TEMPLATES)) \
 		$(PROBE_PKG_DIR)/etc/templates/
-	@cp $(addprefix etc/templates/snippets/,$(PROBE_SNIPPETS)) \
-		$(PROBE_PKG_DIR)/etc/templates/snippets/
 	@cp etc/dbha-v2.probe.rc.example \
 		$(PROBE_PKG_DIR)/etc/dbha-v2.probe.rc.example
 	@cd $(BUILD_DIR) && tar -czf $(PROBE_PKG_NAME) $(PROJECT)-probe
@@ -267,11 +260,9 @@ package-probe-windows: probe-windows
 	@cp $(PROBE_WINDOWS_SCRIPTS) $(PROBE_WINDOWS_PKG_DIR)/
 	@mkdir -p $(PROBE_WINDOWS_PKG_DIR)/lib
 	@cp $(PROBE_WINDOWS_LIBS) $(PROBE_WINDOWS_PKG_DIR)/lib/
-	@mkdir -p $(PROBE_WINDOWS_PKG_DIR)/etc/templates/snippets
+	@mkdir -p $(PROBE_WINDOWS_PKG_DIR)/etc/templates
 	@cp $(addprefix etc/templates/,$(PROBE_TEMPLATES)) \
 		$(PROBE_WINDOWS_PKG_DIR)/etc/templates/
-	@cp $(addprefix etc/templates/snippets/,$(PROBE_SNIPPETS)) \
-		$(PROBE_WINDOWS_PKG_DIR)/etc/templates/snippets/
 	@cp etc/dbha-v2.probe.rc.example \
 		$(PROBE_WINDOWS_PKG_DIR)/etc/dbha-v2.probe.rc.example
 	@cd $(BUILD_DIR) && zip -r $(PROBE_WINDOWS_PKG_NAME) $(PROJECT)-probe-windows >/dev/null

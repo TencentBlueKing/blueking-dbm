@@ -50,11 +50,11 @@ const (
 	ReasonUnknownType = "unknown_type"
 	// ReasonDedup means a later message in the same batch replaced this one.
 	ReasonDedup = "dedup"
-	// ReasonDataError means every endpoint rejected the row as a data error.
+	// ReasonDataError means the row was rejected as a permanent data error.
 	ReasonDataError = "data_error"
 	// ReasonRetryTimeout means retries ended before the row was written.
 	ReasonRetryTimeout = "retry_timeout"
-	// ReasonFatal means an endpoint returned an error that stops the batch.
+	// ReasonFatal means the write returned an error that stops the batch.
 	ReasonFatal = "fatal"
 	// ReasonWriteError means a non-batch Save failed, or Save failed for a non-data error.
 	ReasonWriteError = "write_error"

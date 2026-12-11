@@ -280,6 +280,7 @@ status 60s（`readDbMetricOffsetDuration`）、admin `probeMetadata.tombstoneAge
   属于既有的部署前提。
 - migrate 的 `ALTER` 把 `lock_wait_timeout` 和 `innodb_lock_wait_timeout` 临时设为 5 秒，拿不到元数据锁就失败。拿到锁之后的重建时间不受这 5 秒限制，执行前先停写并关闭清理。
 - `DELETE` 不回收表空间。
+- receiver 使用 `binlogMode: off` 时，本清理的 DELETE 仍按服务端 binlog 设置记录。从库可能因缺少行而报 1032。说明见 [binlog 模式设计](receiver-status-binlog-design.md#34-保障的边界已知限制)。
 
 ---
 

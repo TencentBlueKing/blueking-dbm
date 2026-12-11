@@ -41,6 +41,9 @@ import (
 
 const (
 	Name = "redis"
+
+	minCollectInterval     = 1 * time.Second
+	defaultCollectInterval = 20 * time.Second
 )
 
 // Redis redis harvester
@@ -78,7 +81,8 @@ func (r *Redis) Close() error {
 
 // Harvest harvests data from the target instance.
 func (r *Redis) Harvest(ctx context.Context, machineID, serviceID string) (<-chan *plugin.HarvestData, error) {
-	logger.Info("start redis harvest, interval time is: %v", r.cfg.Interval)
+	interval := r.collectInterval()
+	logger.Info("start redis harvest, interval: %s", interval)
 
 	r.machineID = machineID
 	r.serviceID = serviceID
@@ -101,7 +105,7 @@ func (r *Redis) Harvest(ctx context.Context, machineID, serviceID string) (<-cha
 		}
 		collectRound()
 
-		timer := time.NewTimer(r.cfg.Interval)
+		timer := time.NewTimer(interval)
 		defer timer.Stop()
 
 		for {
@@ -112,7 +116,7 @@ func (r *Redis) Harvest(ctx context.Context, machineID, serviceID string) (<-cha
 
 			case <-timer.C:
 				collectRound()
-				timer.Reset(r.cfg.Interval)
+				timer.Reset(interval)
 			}
 		}
 	}(ctx)
@@ -122,6 +126,26 @@ func (r *Redis) Harvest(ctx context.Context, machineID, serviceID string) (<-cha
 	// it again — closing it would panic a worker with "send on closed channel".
 	// runPlugin exits on ctx.Done instead.
 	return dataC, nil
+}
+
+func (r *Redis) collectInterval() time.Duration {
+	if r.cfg == nil || r.cfg.Interval <= 0 {
+		var configured time.Duration
+		if r.cfg != nil {
+			configured = r.cfg.Interval
+		}
+		logger.Warn("redis collect interval is not positive, reset to default, configured: %s, default: %s",
+			configured, defaultCollectInterval)
+		return defaultCollectInterval
+	}
+
+	if r.cfg.Interval < minCollectInterval {
+		logger.Warn("redis collect interval is too small, reset to minimum, configured: %s, minimum: %s",
+			r.cfg.Interval, minCollectInterval)
+		return minCollectInterval
+	}
+
+	return r.cfg.Interval
 }
 
 func (r *Redis) makeCollector(epoint config.DbEndpointConfig, eport int) *collector {

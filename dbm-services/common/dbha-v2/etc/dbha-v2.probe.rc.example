@@ -2,8 +2,8 @@
 # (probe.yaml). Run with:
 #   render_configs.py --module probe --rc etc/dbha-v2.probe.rc \
 #       --ip-detect-udp-connect-host HOST
-# All template placeholders must be set here; the renderer does not inject
-# defaults for any probe key.
+# All template placeholders must be set here. When a key is missing or blank,
+# the renderer fills the defaults listed in scripts/README.md.
 # Syntax: KEY=value or KEY="value with spaces"; use \n \" \\ inside double quotes.
 
 # --- shared (used by probe template) ---
@@ -12,8 +12,7 @@ COMMON_LOG_LEVEL=debug
 COMMON_LOG_FILE_COUNT=10
 COMMON_LOG_FILE_SIZE=100
 
-# --- probe (shard YAML follows the same rules as receiver/admin/analysis;
-#     paths are relative to this rc) ---
+# --- probe ---
 
 # ## probe · process and identity
 PROBE_NAME=probe
@@ -36,8 +35,6 @@ PROBE_CLIENT_PING_TIME=5s
 PROBE_CLIENT_PING_TIMEOUT=10s
 PROBE_CLIENT_MAX_RECEIVE_MESSAGE_SIZE=10485760
 PROBE_CLIENT_MAX_SEND_MESSAGE_SIZE=10485760
-PROBE_CLIENT_RECEIVER_RECONNECT_INTERVAL=5s
-PROBE_CLIENT_RECEIVER_MAX_RECONNECT_ATTEMPTS=10
 
 # ## probe · periodic config sync
 # The probe can refresh its own configuration from admin on a schedule: each round asks admin
@@ -55,12 +52,21 @@ PROBE_ADMIN_LOCAL_IP=""
 # rc files omitting these keys keep sync disabled.
 PROBE_ADMIN_SYNC_INTERVAL=0s
 
+# ## probe · collect
+PROBE_COLLECT_TASK_GOROUTINES=8
+PROBE_COLLECT_HOST_METRIC_INTERVAL=10s
+
 # ## probe · harvester · mysql
-PROBE_MYSQL_SHARD_FILE=templates/snippets/probe_mysql_shard.yaml
 PROBE_MYSQL_USER=root
 PROBE_MYSQL_PASSWORD=root
 PROBE_MYSQL_INTERVAL=20s
+PROBE_MYSQL_HEARTBEAT_INTERVAL=3s
+# Minimum 5s. The repldelay harvest group is not started; this value is stored only.
+# rc files that omit this key are filled with 20s by render_configs.py.
+PROBE_MYSQL_REPL_DELAY_INTERVAL=20s
+PROBE_MYSQL_TIMEOUT=10s
 # mysql endpoints[0] (matches DbEndpointConfig)
+# Empty endpoint user/password keep the block-level account.
 PROBE_MYSQL_EP_PROTO=tcp
 PROBE_MYSQL_EP_CLUSTER_TYPE=""
 PROBE_MYSQL_EP_MACHINE_TYPE=""
@@ -69,27 +75,52 @@ PROBE_MYSQL_EP_ACCESS_LAYER=""
 PROBE_MYSQL_EP_IP=127.0.0.1
 PROBE_MYSQL_EP_PORTS=[1000-2000,20003]
 PROBE_MYSQL_EP_ADMIN_PORTS=[]
+PROBE_MYSQL_EP_CLUSTER_ID=0
+PROBE_MYSQL_EP_USER=""
+PROBE_MYSQL_EP_PASSWORD=""
+
+# ## probe · harvester · mysqlProxyAdmin
+# TendbHA mysql-proxy admin ports. Empty port lists build no collectors.
+# Timing matches admin probeProxyAdmin. Accounts stay empty until set here.
+PROBE_MYSQL_PROXY_ADMIN_USER=""
+PROBE_MYSQL_PROXY_ADMIN_PASSWORD=""
+PROBE_MYSQL_PROXY_ADMIN_INTERVAL=20s
+PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL=3s
+PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL=20s
+PROBE_MYSQL_PROXY_ADMIN_TIMEOUT=5s
+PROBE_MYSQL_PROXY_ADMIN_EP_PROTO=tcp
+PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_TYPE=""
+PROBE_MYSQL_PROXY_ADMIN_EP_MACHINE_TYPE=""
+PROBE_MYSQL_PROXY_ADMIN_EP_INSTANCE_ROLE=""
+PROBE_MYSQL_PROXY_ADMIN_EP_ACCESS_LAYER=""
+PROBE_MYSQL_PROXY_ADMIN_EP_IP=127.0.0.1
+PROBE_MYSQL_PROXY_ADMIN_EP_PORTS=[]
+PROBE_MYSQL_PROXY_ADMIN_EP_ADMIN_PORTS=[]
+PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_ID=0
+PROBE_MYSQL_PROXY_ADMIN_EP_USER=""
+PROBE_MYSQL_PROXY_ADMIN_EP_PASSWORD=""
 
 # ## probe · harvester · redis
-# 1/true: render harvester.redis (shard YAML, see PROBE_REDIS_SHARD_FILE);
-# 0/false: omit redis section
+# 1/true/yes/on: render harvester.redis; 0/false/no/off: omit it.
+# Any other value makes rendering fail.
 PROBE_REDIS_SHARD_ENABLED=1
-PROBE_REDIS_SHARD_FILE=templates/snippets/probe_redis_shard.yaml
-PROBE_REDIS_PASSWORD=""
 PROBE_REDIS_INTERVAL=20s
 PROBE_REDIS_TIMEOUT=5s
 # redis endpoints[0] (matches DbEndpointConfig)
 PROBE_REDIS_EP_PROTO=tcp
 PROBE_REDIS_EP_CLUSTER_TYPE=""
 PROBE_REDIS_EP_MACHINE_TYPE=""
+PROBE_REDIS_EP_INSTANCE_ROLE=""
 PROBE_REDIS_EP_ACCESS_LAYER=""
 PROBE_REDIS_EP_IP=127.0.0.1
-PROBE_REDIS_EP_PORTS=[3306,10000-12000]
-PROBE_REDIS_EP_ADMIN_PORTS=[]
+PROBE_REDIS_EP_CLUSTER_ID=0
+PROBE_REDIS_EP_USER=""
+PROBE_REDIS_EP_PASSWORD=""
+PROBE_REDIS_EP_PORTS=[6379,10000-12000]
 
 # ## probe · health
 # Disk dirs the probe health command writes a marker file into to verify the
-# local disk is writable; List as a YAML array literal; existing rc files that 
+# local disk is writable; List as a YAML array literal; existing rc files that
 # omit this key are auto-defaulted to [] by render_configs.py.
 PROBE_HEALTH_DISK_WRITE_DIRS=[]
 

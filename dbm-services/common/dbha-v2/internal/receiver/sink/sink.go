@@ -42,7 +42,7 @@ type Sinker interface {
 // BatchResult summarizes one SaveBatch call.
 // Valid is the count of messages that passed validation (before dedup).
 // Invalid is JSON-illegal or unknown harvest_type count.
-// Failed is rows that ultimately were not written on any endpoint.
+// Failed is rows that ultimately were not written.
 // Stats counts each input message once: written, or one drop reason.
 type BatchResult struct {
 	Valid   int

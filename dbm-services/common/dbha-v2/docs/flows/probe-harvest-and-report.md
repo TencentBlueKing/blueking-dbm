@@ -26,6 +26,16 @@ Admin 下发默认写入 GSE reporter 块；运行时 gRPC / GSE 二选一见下
    - **GSE**：写入本机 GSE Agent（可选 `localSocketPort`）；下游可经 Kafka 再被 receiver 消费
 5. Receiver sink 写入 `t_dbha_status`，供 analysis 扫描。
 
+### Receiver 入库的 binlog 模式（`binlogMode`）
+
+receiver 的 MySQL sink 写 `t_dbha_status` 时，用 `binlogMode` 控制会话级 binlog。未配置时为 `server`。原理、预检和排障见 [设计：receiver 写 t_dbha_status 的 binlog 模式](receiver-status-binlog-design.md)。
+
+| 取值 | 每个新连接 | 效果 |
+|------|------------|------|
+| `server`（默认） | 不设置 | 沿用服务端 binlog 配置 |
+| `statement` | `SET binlog_format = 'STATEMENT'` | 写入按 STATEMENT 格式记入 binlog |
+| `off` | `SET sql_log_bin = OFF` | receiver 的写入不进 binlog |
+
 ### 采集类别（`harvest_type`）
 
 MySQL harvester 当前运行两个独立定时循环（`default`、`heartbeat`），各自按自己的间隔上报，用 `harvest_type` 区分；`repldelay` 组的采集实现保留但未启动（见 [`mysql.go`](../../internal/provider/mysql/harvest/mysql.go) 中采集组构建处的注释）。Redis 等其他 DB 只有 `default` 一类。
@@ -72,7 +82,15 @@ MySQL harvester 当前运行两个独立定时循环（`default`、`heartbeat`�
 
 **升级顺序（硬约束）**：先停止受管表写入并完成 `dbha-admin migrate` → 再升 receiver → 最后升 probe。若 receiver 已升级而表尚无 `probe` 列，全字段 upsert 会因 `Unknown column 'probe'` 失败，实例状态全部写不进库。多采集组 probe 只能在 `harvest_type` 已经进入主键之后上线。
 
-**回滚 / 止血**：立刻补跑 migrate，或回滚 receiver。probe 侧无需回滚；多出的 `probe` JSON 字段会被旧 receiver 忽略。旧四列主键上已被覆盖的历史采集组无法恢复。
+升级 receiver 前确认 `binlogMode`。未设置时为 `server`，不改会话变量。显式使用 `statement` 或 `off` 时：
+
+1. 存储账号能设置对应的会话变量。
+2. `statement` 且开启 binlog 时，隔离级别为 `REPEATABLE-READ`，存储库未启用组复制，`t_dbha_status` 没有主键以外的唯一索引。
+3. 预检不通过时启动失败。把 rc 改回 `server`，重新渲染后重启。
+
+代码不能代替的上线检查见 [设计文档 3.4 节](receiver-status-binlog-design.md#34-保障的边界已知限制)。
+
+**回滚 / 止血**：立刻补跑 migrate，或回滚 receiver。probe 侧无需回滚。多出的 `probe` JSON 字段会被旧 receiver 忽略。旧四列主键上已被覆盖的历史采集组无法恢复。`binlogMode` 导致启动失败时，将 rc 改为 `server` 并重新渲染配置后重启。
 
 ## 3. 交互顺序图
 

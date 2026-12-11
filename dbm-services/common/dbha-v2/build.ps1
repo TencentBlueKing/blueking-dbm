@@ -60,13 +60,7 @@ $ProbeWindowsBin = "dbha-probe.exe"
 $ServerToolkits = @("dbha-cluster", "dbha-bwmgr")
 $ServerToolkitConfigs = @("cluster.yaml", "bwmgr.yaml")
 $ServerTemplates = @("admin.yaml", "analysis.yaml", "receiver.yaml")
-$ServerSnippets = @(
-    "receiver_source_probe.yaml",
-    "receiver_source_kafka.yaml",
-    "receiver_sink_mysql.yaml"
-)
 $ProbeTemplates = @("probe.yaml")
-$ProbeSnippets = @("probe_mysql_shard.yaml", "probe_redis_shard.yaml")
 $GuardUtilsLib = "scripts/lib/guard-utils.sh"
 $ServerScripts = @(
     "scripts/setup.sh",
@@ -432,7 +426,7 @@ function Invoke-TargetPackageServer {
         (Join-Path $script:ServerPkgDir "pids"),
         (Join-Path $script:ServerPkgDir "toolkits"),
         (Join-Path $script:ServerPkgDir "lib"),
-        (Join-Path $script:ServerPkgDir "etc\templates\snippets")
+        (Join-Path $script:ServerPkgDir "etc\templates")
     )
     foreach ($d in $dirs) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
@@ -458,9 +452,6 @@ function Invoke-TargetPackageServer {
 
     foreach ($t in $ServerTemplates) {
         Copy-Item (Join-Path "etc\templates" $t) (Join-Path $script:ServerPkgDir "etc\templates") -Force
-    }
-    foreach ($s in $ServerSnippets) {
-        Copy-Item (Join-Path "etc\templates\snippets" $s) (Join-Path $script:ServerPkgDir "etc\templates\snippets") -Force
     }
     Copy-Item "etc\dbha-v2.server.rc.example" (Join-Path $script:ServerPkgDir "etc") -Force
     foreach ($c in $ServerToolkitConfigs) {
@@ -492,7 +483,7 @@ function Invoke-TargetPackageProbe {
         (Join-Path $script:ProbePkgDir "logs"),
         (Join-Path $script:ProbePkgDir "pids"),
         (Join-Path $script:ProbePkgDir "lib"),
-        (Join-Path $script:ProbePkgDir "etc\templates\snippets")
+        (Join-Path $script:ProbePkgDir "etc\templates")
     )
     foreach ($d in $dirs) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
@@ -511,9 +502,6 @@ function Invoke-TargetPackageProbe {
 
     foreach ($t in $ProbeTemplates) {
         Copy-Item (Join-Path "etc\templates" $t) (Join-Path $script:ProbePkgDir "etc\templates") -Force
-    }
-    foreach ($s in $ProbeSnippets) {
-        Copy-Item (Join-Path "etc\templates\snippets" $s) (Join-Path $script:ProbePkgDir "etc\templates\snippets") -Force
     }
     Copy-Item "etc\dbha-v2.probe.rc.example" (Join-Path $script:ProbePkgDir "etc") -Force
 
@@ -537,7 +525,7 @@ function Invoke-TargetPackageProbeWindows {
         (Join-Path $script:ProbeWindowsPkgDir "logs"),
         (Join-Path $script:ProbeWindowsPkgDir "pids"),
         (Join-Path $script:ProbeWindowsPkgDir "lib"),
-        (Join-Path $script:ProbeWindowsPkgDir "etc\templates\snippets")
+        (Join-Path $script:ProbeWindowsPkgDir "etc\templates")
     )
     foreach ($d in $dirs) {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
@@ -553,9 +541,6 @@ function Invoke-TargetPackageProbeWindows {
 
     foreach ($t in $ProbeTemplates) {
         Copy-Item (Join-Path "etc\templates" $t) (Join-Path $script:ProbeWindowsPkgDir "etc\templates") -Force
-    }
-    foreach ($s in $ProbeSnippets) {
-        Copy-Item (Join-Path "etc\templates\snippets" $s) (Join-Path $script:ProbeWindowsPkgDir "etc\templates\snippets") -Force
     }
     Copy-Item "etc\dbha-v2.probe.rc.example" (Join-Path $script:ProbeWindowsPkgDir "etc") -Force
 

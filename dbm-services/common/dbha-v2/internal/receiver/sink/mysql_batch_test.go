@@ -52,11 +52,7 @@ type fakeChunkWriter struct {
 	fn      func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error
 }
 
-func (f *fakeChunkWriter) write(
-	ctx context.Context,
-	db *gorm.DB,
-	rows []*hamodel.DbhaDataStatus,
-) error {
+func (f *fakeChunkWriter) write(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
 	f.mu.Lock()
 	f.calls++
 	call := f.calls
@@ -83,25 +79,22 @@ func (f *fakeChunkWriter) callCount() int {
 	return f.calls
 }
 
-func newTestMysql(t *testing.T, nEp int, writer chunkWriter) *mysql {
+func newTestMysql(t *testing.T, writer chunkWriter) *mysql {
 	t.Helper()
-	s := &mysql{
+	gdb, err := gorm.Open(gormmysql.New(gormmysql.Config{
+		Conn:                      &stubConnPool{},
+		SkipInitializeWithVersion: true,
+	}), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open gorm failed, errmsg: %s", err)
+	}
+	return &mysql{
+		db:                hamysql.WithGormDB(gdb, nil),
 		writer:            writer,
 		batchChunkSize:    2,
 		chunkMaxBytes:     defaultChunkMaxBytes,
 		writeRetryTimeout: 200 * time.Millisecond,
 	}
-	for i := 0; i < nEp; i++ {
-		gdb, err := gorm.Open(gormmysql.New(gormmysql.Config{
-			Conn:                      &stubConnPool{},
-			SkipInitializeWithVersion: true,
-		}), &gorm.Config{})
-		if err != nil {
-			t.Fatalf("open gorm failed, errmsg: %s", err)
-		}
-		s.dbs = append(s.dbs, hamysql.WithGormDB(gdb, nil))
-	}
-	return s
 }
 
 type stubConnPool struct {
@@ -162,7 +155,7 @@ func sampleMsg(t *testing.T, ip string, port int, harvest string) *Message {
 func TestSaveBatchDedupAndSort(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 
 	msgs := []*Message{
 		sampleMsg(t, "127.0.0.1", 3306, "default"),
@@ -185,7 +178,7 @@ func TestSaveBatchDedupAndSort(t *testing.T) {
 func TestSaveBatchInvalidJSON(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	result, err := s.SaveBatch(context.Background(), []*Message{
 		{Topic: "t", Data: []byte("not-json")},
 		sampleMsg(t, "127.0.0.1", 3306, "default"),
@@ -201,7 +194,7 @@ func TestSaveBatchInvalidJSON(t *testing.T) {
 func TestSaveBatchChunking(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 2
 	msgs := []*Message{
 		sampleMsg(t, "127.0.0.1", 3306, "default"),
@@ -217,34 +210,12 @@ func TestSaveBatchChunking(t *testing.T) {
 	}
 }
 
-func TestSaveBatchAnyEndpointSuccess(t *testing.T) {
-	t.Parallel()
-	var calls atomic.Int32
-	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
-		n := calls.Add(1)
-		if n%2 == 1 {
-			return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
-		}
-		return nil
-	}}
-	s := newTestMysql(t, 2, w)
-	result, err := s.SaveBatch(context.Background(), []*Message{
-		sampleMsg(t, "127.0.0.1", 3306, "default"),
-	})
-	if err != nil {
-		t.Fatalf("SaveBatch failed, errmsg: %s", err)
-	}
-	if result.Failed != 0 {
-		t.Fatalf("expected Failed=0 when any endpoint ok, got %d", result.Failed)
-	}
-}
-
 func TestSaveBatchRetryThenFail(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
 		return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.writeRetryTimeout = 150 * time.Millisecond
 	start := time.Now()
 	result, err := s.SaveBatch(context.Background(), []*Message{
@@ -266,7 +237,7 @@ func TestSaveBatchRetryBackoffStopsAtDeadline(t *testing.T) {
 	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
 		return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.writeRetryTimeout = time.Second
 	start := time.Now()
 	result, err := s.SaveBatch(context.Background(), []*Message{
@@ -286,7 +257,7 @@ func TestSaveBatchCtxCancel(t *testing.T) {
 	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
 		return context.DeadlineExceeded
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	result, err := s.SaveBatch(ctx, []*Message{
@@ -311,7 +282,7 @@ func TestSaveBatchDataFallback(t *testing.T) {
 		}
 		return nil
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 10
 	result, err := s.SaveBatch(context.Background(), []*Message{
 		sampleMsg(t, "127.0.0.1", 3306, "default"),
@@ -325,10 +296,10 @@ func TestSaveBatchDataFallback(t *testing.T) {
 	}
 }
 
-func TestSaveBatchEndpointPanicRepanic(t *testing.T) {
+func TestSaveBatchWriterPanicRepanic(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{panicOn: 1}
-	s := newTestMysql(t, 2, w)
+	s := newTestMysql(t, w)
 	defer func() {
 		if r := recover(); r == nil {
 			t.Fatal("expected re-panic from SaveBatch")
@@ -388,7 +359,7 @@ func TestSaveBatchRetriesTransientRowBesideDataError(t *testing.T) {
 		}
 		return nil
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 10
 	s.writeRetryTimeout = time.Second
 	result, err := s.SaveBatch(context.Background(), []*Message{
@@ -411,41 +382,6 @@ func TestSaveBatchRetriesTransientRowBesideDataError(t *testing.T) {
 	}
 }
 
-func TestSaveBatchRetriesOtherEndpointAfterDataError(t *testing.T) {
-	t.Parallel()
-	s := newTestMysql(t, 2, nil)
-	badDB := s.dbs[0].DB()
-	var badCalls atomic.Int32
-	var goodCalls atomic.Int32
-	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
-		if db == badDB {
-			badCalls.Add(1)
-			return &mysqldriver.MySQLError{Number: 1406, Message: "too long"}
-		}
-		if goodCalls.Add(1) == 1 {
-			return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
-		}
-		return nil
-	}}
-	s.writer = w
-	s.writeRetryTimeout = time.Second
-	result, err := s.SaveBatch(context.Background(), []*Message{
-		sampleMsg(t, "127.0.0.1", 3306, "default"),
-	})
-	if err != nil {
-		t.Fatalf("SaveBatch failed, errmsg: %s", err)
-	}
-	if result.Failed != 0 {
-		t.Fatalf("expected Failed=0 after the other endpoint recovered, got %d", result.Failed)
-	}
-	if goodCalls.Load() < 2 {
-		t.Fatalf("expected transient endpoint to retry, calls: %d", goodCalls.Load())
-	}
-	if badCalls.Load() != 2 {
-		t.Fatalf("expected data-error endpoint not retried, calls: %d", badCalls.Load())
-	}
-}
-
 func TestSaveBatchFatalSkipsSuccessfulRows(t *testing.T) {
 	t.Parallel()
 	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
@@ -454,7 +390,7 @@ func TestSaveBatchFatalSkipsSuccessfulRows(t *testing.T) {
 		}
 		return sql.ErrConnDone
 	}}
-	s := newTestMysql(t, 1, w)
+	s := newTestMysql(t, w)
 	s.batchChunkSize = 1
 	result, err := s.SaveBatch(context.Background(), []*Message{
 		sampleMsg(t, "127.0.0.1", 3306, "default"),
@@ -471,21 +407,16 @@ func TestSaveBatchFatalSkipsSuccessfulRows(t *testing.T) {
 	}
 }
 
-func TestSaveBatchDurationObservedOncePerEndpoint(t *testing.T) {
+func TestSaveBatchDurationObservedOnce(t *testing.T) {
 	t.Parallel()
-	var mu sync.Mutex
-	attempts := map[*gorm.DB]int{}
+	var calls atomic.Int32
 	w := &fakeChunkWriter{fn: func(ctx context.Context, db *gorm.DB, rows []*hamodel.DbhaDataStatus) error {
-		mu.Lock()
-		attempts[db]++
-		n := attempts[db]
-		mu.Unlock()
-		if n == 1 {
+		if calls.Add(1) == 1 {
 			return &mysqldriver.MySQLError{Number: 1290, Message: "readonly"}
 		}
 		return nil
 	}}
-	s := newTestMysql(t, 2, w)
+	s := newTestMysql(t, w)
 	s.writeRetryTimeout = time.Second
 	var observes atomic.Int32
 	s.recordDuration = func(topic string, ms float64) {
@@ -500,8 +431,16 @@ func TestSaveBatchDurationObservedOncePerEndpoint(t *testing.T) {
 	if result.Failed != 0 {
 		t.Fatalf("expected Failed=0, got %d", result.Failed)
 	}
-	if observes.Load() != 2 {
-		t.Fatalf("expected one duration observe per endpoint, got %d", observes.Load())
+	if observes.Load() != 1 {
+		t.Fatalf("expected one duration observe, got %d", observes.Load())
+	}
+}
+
+func TestGormChunkWriterNilDB(t *testing.T) {
+	t.Parallel()
+	err := (gormChunkWriter{}).write(context.Background(), nil, nil)
+	if !errors.Is(err, sql.ErrConnDone) {
+		t.Fatalf("nil db write, got %v, want ErrConnDone", err)
 	}
 }
 

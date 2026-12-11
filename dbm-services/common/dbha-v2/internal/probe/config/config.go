@@ -87,14 +87,12 @@ func Snapshot() Configuration {
 	return Cfg
 }
 
-// ClientConfig holds gRPC client tuning (ping, message sizes) and receiver reconnect settings for the probe agent.
+// ClientConfig holds gRPC client tuning (ping, message sizes) for the probe agent.
 type ClientConfig struct {
-	PingTime                     time.Duration `yaml:"pingTime"                     mapstructure:"pingTime"`
-	PingTimeout                  time.Duration `yaml:"pingTimeout"                  mapstructure:"pingTimeout"`
-	MaxReceiveMessageSize        int           `yaml:"maxReceiveMessageSize"        mapstructure:"maxReceiveMessageSize"`
-	MaxSendMessageSize           int           `yaml:"maxSendMessageSize"           mapstructure:"maxSendMessageSize"`
-	ReceiverReconnectInterval    time.Duration `yaml:"receiverReconnectInterval"    mapstructure:"receiverReconnectInterval"`
-	ReceiverMaxReconnectAttempts int           `yaml:"receiverMaxReconnectAttempts" mapstructure:"receiverMaxReconnectAttempts"`
+	PingTime              time.Duration `yaml:"pingTime"              mapstructure:"pingTime"`
+	PingTimeout           time.Duration `yaml:"pingTimeout"           mapstructure:"pingTimeout"`
+	MaxReceiveMessageSize int           `yaml:"maxReceiveMessageSize" mapstructure:"maxReceiveMessageSize"`
+	MaxSendMessageSize    int           `yaml:"maxSendMessageSize"    mapstructure:"maxSendMessageSize"`
 }
 
 // AdminConfig tells the probe where to refresh its own configuration from, and how often.

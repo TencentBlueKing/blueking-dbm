@@ -12,7 +12,7 @@
 
 受管表按这个顺序进入目录：
 
-1. `t_dbha_status`
+1. `t_dbha_status`（不得新增主键以外的唯一索引。receiver 显式使用 `binlogMode: statement` 时，这类索引会使启动预检失败。说明见 [binlog 模式设计](../flows/receiver-status-binlog-design.md#31-statement-格式正确性)）
 2. `t_dbm_metadata`
 3. `t_skip_dbinstance`
 4. `t_db_switching_log`
@@ -56,7 +56,7 @@
 
 所有非 inventory 写入都拒绝 `read_only` 或 `super_read_only`。migrator 不预检账号权限，迁移账号需要 `SELECT`、`INSERT`、`UPDATE`、`CREATE`、`ALTER`、`INDEX`，库不存在时还要能建库。权限不足由执行到的语句直接返回 MySQL 错误（例如 1044、1142）。`information_schema` 只返回当前账号可见的对象，权限不足时库或表可能被当成不存在，报错会表现为 `strategy table is not ready` 或 `schema step blocked`，而不是权限错误；对已存在但不可见的表执行 `CREATE TABLE` 会被 MySQL 拒绝，不会产生破坏性写入。
 
-Admin 进程只接受一个 `storage.endpoint`。`migrate` 和 receiver 的 sink 接受以分号分隔的多个端点。同一份配置不能同时把多个端点交给 Admin 常驻进程。
+Admin 进程只接受一个 `storage.endpoint`。`migrate` 仍接受以分号分隔的多个端点。receiver 的 sink 只使用第一个能解析的地址，多写的地址不连接。同一份配置不能同时把多个端点交给 Admin 常驻进程。
 
 迁移连接只设置 10 秒连接超时，不设置读写超时。长 DDL 或回填不会被 30 秒读超时打断；语句卡住时由操作者停止进程。`GET_LOCK` 仍最多等待 30 秒。
 

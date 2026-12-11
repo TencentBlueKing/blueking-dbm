@@ -20,6 +20,7 @@
 - `devenv.rc`: 本地开发环境变量示例
 - `probe-sandbox-full.sh`: 本地 mock 全链路（gen-config → 采集 → 上报），见 [probe-sandbox-mock README](../tools/cmd/probe-sandbox-mock/README.md)
 - `migrate-mysql-smoke.sh`: 对两个环回 MySQL（默认 `127.0.0.1:13306` / `13307`）跑 `admin migrate` 全参数冒烟；需设置 `DBHA_TEST_MYSQL_PASSWORD`，目标实例上已有 `dbha_data` 时拒绝执行，只清理自己创建的库
+- `tune-linux-net-throughput.sh`: 调整本机 TCP 吞吐相关的内核参数，见下文同名章节
 
 ## compare_probe_config.py
 
@@ -184,15 +185,58 @@ python3 scripts/render_configs.py --module server \
     7. `PROBE_INSTALL_DIR` / `ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD` → 默认 `/usr/local/dbha-v2` 与 `cd /usr/local/dbha-v2 && ./bin/dbha-probe health -j`（与 `deploy.sh -t` 及 `start-probe.sh` 一致）。
   - 「本机检测 IPv4」依赖必填参数 `--ip-detect-udp-connect-host`（UDP connect 对端；与上列 (1)–(6) 同一策略）。
   - **例外**（仅 server 模块；下列键未设置或留空时静默填入与 `DefaultRetentionConfig` 相同的值，不写 stderr，rc 里已有的值保持不动）：`ANALYSIS_WORKFLOW_RETENTION_ENABLED=true`、`METADATA_RETENTION=336h`、`STATUS_RETENTION=336h`、`INTERVAL=6h`、`DRAIN_INTERVAL=5m`、`SCAN_WINDOW_ROWS=20000`、`MAX_ROWS_PER_ROUND=10000`、`BATCH_SIZE=500`、`BATCH_SLEEP=200ms`、`SCAN_TIMEOUT=10s`、`HEALTH_CHECK_TIMEOUT=10s`、`DELETE_TIMEOUT=10s`、`SLOW_DELETE_THRESHOLD=1s`、`ROUND_TIME_BUDGET=60s`、`METADATA_HEALTH_WINDOW=10m`、`STATUS_HEALTH_WINDOW=5m`、`STALL_ALERT_AFTER=24h`。键名均带前缀 `ANALYSIS_WORKFLOW_RETENTION_`。
+  - **例外**（仅 server 模块；下列键未设置或留空时填入默认值，并在 stderr 提示）：`RECEIVER_SINK_MYSQL_BINLOG_MODE=server`。该默认值不改会话 binlog，沿用服务端配置，详见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md#21-配置项模式映射与渲染默认值)。
+  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）。除 `MAX_MESSAGE_AGE` 和 `BATCH_SIZE` 外，这些值与改成占位符之前的模板字面量相同。`MAX_MESSAGE_AGE` 填 `1m`，与运行时把 `0s` 当成 `1m` 相同。`BATCH_SIZE` 填 `50`：
+    - `RECEIVER_SOURCE_KAFKA_MAX_MESSAGE_AGE=1m`（小于 0 才关闭过期跳过）
+    - `RECEIVER_SOURCE_KAFKA_BATCH_SIZE=50`
+    - `RECEIVER_SOURCE_KAFKA_BATCH_MAX_BYTES=4194304`
+    - `RECEIVER_SOURCE_KAFKA_BATCH_LINGER=0s`
+    - `RECEIVER_SOURCE_KAFKA_CHANNEL_BUFFER_SIZE=256`
+    - `RECEIVER_SOURCE_KAFKA_MAX_PROCESSING_TIME=1s`
+    - `RECEIVER_SINK_MYSQL_OMIT_DATA_DB_TYPES=["mysql"]`（`[]` 表示各库类型都写入 `data`）
+    - `RECEIVER_SINK_MYSQL_BATCH_CHUNK_SIZE=200`
+    - `RECEIVER_SINK_MYSQL_CHUNK_MAX_BYTES=1048576`
+    - `RECEIVER_SINK_MYSQL_WRITE_RETRY_TIMEOUT=30s`
+    - `RECEIVER_SINK_MYSQL_INTERPOLATE_PARAMS=true`
+    - `RECEIVER_SINK_MYSQL_MAX_OPEN_CONNS=0`
+    - `RECEIVER_SINK_MYSQL_MAX_IDLE_CONNS=16`
+    - `RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME=5m`
+  - **例外**（仅 server 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`ADMIN_PROBE_GSE_LOCAL_SOCKET_PORT=0`、`ADMIN_PROBE_METADATA_CACHE_MAX_AGE=10m`、`ADMIN_PROBE_METADATA_TOMBSTONE_AGE=24h`、`ADMIN_PROBE_HEALTH_DISK_WRITE_DIRS=[]`。
+  - **例外**（仅 probe 模块；下列键未设置或留空时静默填入，不写 stderr，rc 里已有的值保持不动）：`PROBE_REPORTER_LOCAL_SOCKET_PORT=0`、`PROBE_ADMIN_BK_CLOUD_ID=0`、`PROBE_ADMIN_SYNC_INTERVAL=0s`、`PROBE_ADMIN_ENDPOINTS` 为空列表、`PROBE_ADMIN_LOCAL_IP` 为本机检测 IPv4、`PROBE_HEALTH_DISK_WRITE_DIRS=[]`。`PROBE_ADMIN_SYNC_INTERVAL=0s` 表示不开启周期同步。
+  - **例外**（仅 probe 模块）：下列调度与采集键在 rc 里不存在时静默填入，不写 stderr。rc 里已有的值保持不动。显式留空的未加引号占位符仍报错。
+    - `PROBE_COLLECT_TASK_GOROUTINES=8`
+    - `PROBE_COLLECT_HOST_METRIC_INTERVAL=10s`
+    - `PROBE_MYSQL_HEARTBEAT_INTERVAL=3s`
+    - `PROBE_MYSQL_REPL_DELAY_INTERVAL=20s`
+    - `PROBE_MYSQL_TIMEOUT=10s`
+    - `PROBE_MYSQL_EP_CLUSTER_ID=0`
+    - `PROBE_MYSQL_EP_USER` 与 `PROBE_MYSQL_EP_PASSWORD` 为空串
+    - `PROBE_REDIS_EP_CLUSTER_ID=0`
+    - `PROBE_REDIS_EP_INSTANCE_ROLE`、`PROBE_REDIS_EP_USER` 与 `PROBE_REDIS_EP_PASSWORD` 为空串
+    - `PROBE_MYSQL_PROXY_ADMIN_INTERVAL=20s`
+    - `PROBE_MYSQL_PROXY_ADMIN_HEARTBEAT_INTERVAL=3s`
+    - `PROBE_MYSQL_PROXY_ADMIN_REPL_DELAY_INTERVAL=20s`
+    - `PROBE_MYSQL_PROXY_ADMIN_TIMEOUT=5s`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_PROTO=tcp`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_IP=127.0.0.1`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_CLUSTER_ID=0`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_PORTS=[]`
+    - `PROBE_MYSQL_PROXY_ADMIN_EP_ADMIN_PORTS=[]`
+    - proxy-admin 的块级账号与 endpoint 账号为空串
+    - proxy-admin endpoint 的 cluster、machine、role、access 为空串
 - **Scan 白名单接口检查（server）**：`ANALYSIS_WORKFLOW_ENABLE_WHITE_LIST_FOR_SCAN` 为 `true`（或留空，沿用 analysis 默认值 `true`）而 `COMMON_DBHAV1_API_BLACK_WHITELIST_GET_API` 为空时，脚本在 stderr 打 warning 并继续渲染；analysis 启动时 `config.Load()` 会拒绝该组合。填写接口或把开关设为 `false` 即可消除。
-- **receiver `service.source` 分片（server）**：`RECEIVER_SOURCE_PROBE_SHARD_FILE` / `RECEIVER_SOURCE_KAFKA_SHARD_FILE` 各对应一类 source 列表项（默认见 `templates/snippets/receiver_source_probe.yaml`、`receiver_source_kafka.yaml`），占位符与 rc 中 `RECEIVER_SOURCE_PROBE_*` / `RECEIVER_SOURCE_KAFKA_*` 一致。
-- **probe client（probe）**：`probe.yaml` 的 `client.*` 可配置 probe 侧 gRPC client 的 keepalive/msg size，以及 receiver client 的重连参数；未设置时回退到内置默认值。
-- **probe harvester 凭据由 admin 下发（server）**：admin 通过 `GetProbeConfig` 把 `probeMysql` / `probeRedis` 段返回给 probe，probe 侧 `genconfig` 不再硬编码用户名/密码/采集间隔；只有当请求 probe 的元数据包含对应集群家族时才下发对应段。
-  - `ADMIN_PROBE_MYSQL_USER` / `ADMIN_PROBE_MYSQL_PASSWORD` / `ADMIN_PROBE_MYSQL_INTERVAL`：仅当 probe 元数据包含 MySQL 系列（`tendbha` / `tendbcluster`）时返回。
-  - `ADMIN_PROBE_REDIS_USER` / `ADMIN_PROBE_REDIS_PASSWORD` / `ADMIN_PROBE_REDIS_INTERVAL` / `ADMIN_PROBE_REDIS_TIMEOUT`：仅当 probe 元数据包含 Redis 系列（`redis` / `twemproxy*` / `predixy*`）时返回。
-  - 留空或 `0` 视为未设置，将以零值（空字符串）渲染入 `probe.yaml`。
-- **receiver `service.sink` mysql 分片（server）**：`RECEIVER_SINK_MYSQL_SHARD_FILE`（默认 `templates/snippets/receiver_sink_mysql.yaml`），占位符为 `RECEIVER_SINK_MYSQL_*`。
-- **probe 分片（probe）**：`PROBE_MYSQL_SHARD_FILE` / `PROBE_REDIS_SHARD_FILE` 分别描述 `harvester.mysql` / `harvester.redis`（默认见 `templates/snippets/`）。MySQL / Redis 的 `endpoints[0]` 字段通过 `PROBE_MYSQL_EP_*` / `PROBE_REDIS_EP_*` 在 rc 中配置并由分片模板渲染；`PROBE_REDIS_SHARD_ENABLED=0` 时不生成 `redis:` 段。
+- **receiver 完整模板（server）**：`etc/templates/receiver.yaml` 直接包含 probe 与 Kafka 两个 source 和 MySQL sink，不再使用 receiver 分片。占位符与 rc 中 `RECEIVER_*`、`COMMON_*` 一致。`--module server` 遇到非空的 `RECEIVER_SOURCE_PROBE_SHARD_FILE`、`RECEIVER_SOURCE_KAFKA_SHARD_FILE`、`RECEIVER_SINK_MYSQL_SHARD_FILE`、非空 `*_YAML_FILE`，或模板里仍有 `{{RECEIVER_*_BLOCK}}`，直接报错退出。分片键留空或不写则通过。`--module probe` 不检查 receiver 分片键。
+- **probe client（probe）**：`probe.yaml` 的 `client.*` 配置 probe 侧 gRPC keepalive 参数与单消息大小上限；未设置时回退到内置默认值。
+- **probe harvester 凭据由 admin 下发（server）**：`admin` 在每次 `GetProbeConfig` 响应中都会返回 `probeMysql`、`probeRedis`、`probeProxyAdmin`（以及可选的 `probeHarvesters`）。`probe` 侧 `gen-config` 不再硬编码凭据与采集间隔，而是按实例的 `(access_layer, machine_type)` 路由到对应采集块。
+  - `ADMIN_PROBE_MYSQL_*`：用于除 TendbHA `mysql-proxy` 管理端口外的 MySQL 系列实例。
+  - `ADMIN_PROBE_PROXY_ADMIN_*`：用于 `access_layer=proxy` 且 `machine_type=proxy` 的 `mysql-proxy` 管理端口。
+  - `ADMIN_PROBE_REDIS_*`：用于 Redis 系列实例（含 `twemproxy` 与 `predixy`）。
+  - 各采集块的间隔与超时须为合法 Go duration（如 `20s`、`3s`）。留空会使 `admin` 加载配置失败；零值或低于下限的值会在加载时抬升到下限。
+- **receiver MySQL sink（server）**：在 `etc/templates/receiver.yaml` 的 `service.sink` 中配置，占位符为 `RECEIVER_SINK_MYSQL_*`。其中 `RECEIVER_SINK_MYSQL_BINLOG_MODE` 可选 `statement` / `off` / `server`，缺省为 `server`。含义与上线前提见 [binlog 模式设计](../docs/flows/receiver-status-binlog-design.md)。
+- **probe 完整模板（probe）**：`etc/templates/probe.yaml` 直接包含 `harvester.mysql`、`harvester.mysqlProxyAdmin` 与 `harvester.redis`，不再使用 probe 分片。
+  `mysqlProxyAdmin` 的 `ports` 与 `adminPorts` 默认为空列表，默认渲染不会为该块建立采集连接。
+  `PROBE_REDIS_SHARD_ENABLED` 为 `1`、`true`、`yes`、`on` 时输出 `harvester.redis`。设为 `0`、`false`、`no`、`off` 时裁掉该段，且不要求提供 `PROBE_REDIS_*` 占位符。其他值会使渲染报错退出。
+  `--module probe` 遇到非空 `PROBE_MYSQL_SHARD_FILE`、`PROBE_REDIS_SHARD_FILE`、非空 `*_YAML_FILE`，或模板里仍有 `{{PROBE_*_SHARD_BLOCK}}`，直接报错退出。未加引号的标量或列表占位符赋空白值同样报错退出。分片键留空或不写则通过。
 - 若已安装 PyYAML，渲染后会做语法校验；可用 `--no-validate-yaml` 跳过。
 
 发布包：
@@ -219,7 +263,11 @@ python3 scripts/render_configs.py --module server \
 
 - `server`:
   - 安装/更新 `dbha-admin`、`dbha-receiver`、`dbha-analysis`
-  - 安装/更新 `admin.yaml`、`receiver.yaml`、`analysis.yaml`（仅 `install` 下发；`update` 跳过）
+  - 安装/更新 `admin.yaml`、`receiver.yaml`、`analysis.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）
+  - 源包带 `etc/` 时，`install` 与 `update` 都会先检查模板和示例 rc，再同步 `etc/templates/` 与 `etc/dbha-v2.server.rc.example`。无 `etc/` 的最小源包仍然允许
+  - 源包检查失败的情况：缺模板或示例 rc，`receiver.yaml` 仍含 `{{RECEIVER_*_BLOCK}}`，示例 rc 含非空 `RECEIVER_*_SHARD_FILE` 或非空 `*_YAML_FILE`，或仍带 `receiver_*.yaml` 分片
+  - 目标机已有 `etc/` 时，残留的 receiver 分片文件，或 `dbha-v2.server.rc` 中含非空 `RECEIVER_*_SHARD_FILE` / `*_YAML_FILE`，都会使部署在停服前失败。报错给出完整路径。先删除分片文件或清空这些键，再重新执行
+  - 源包不带 `etc/` 时，目标机上仍含 `{{RECEIVER_*_BLOCK}}` 的 `etc/templates/receiver.yaml` 同样失败
   - install 时下发 `etc/cluster.yaml`、`etc/bwmgr.yaml`（toolkit 配置模板）
   - 安装/更新 `toolkits/dbha-cluster`、`toolkits/dbha-bwmgr`（`install` 与 `update` 均更新二进制）
   - 安装 `setup.sh`、`start-server.sh`、`stop-server.sh`、`deploy.sh`
@@ -228,10 +276,14 @@ python3 scripts/render_configs.py --module server \
   - **存量环境**：仅执行 `deploy update` 会更新 toolkit 二进制，不会自动新增或覆盖 `etc/cluster.yaml` / `etc/bwmgr.yaml`；需从包内手工复制或在新装时确认覆盖
 - `probe`:
   - 安装/更新 `dbha-probe`
-  - 安装/更新 `probe.yaml`
-  - 安装 `start-probe.sh`、`stop-probe.sh`、`start-probe-keepalive.sh`、`stop-probe-keepalive.sh`、`deploy.sh`、`compare_probe_config.py`
+  - 安装/更新 `probe.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）
+  - 源包带 `etc/` 时，`install` 与 `update` 都会先检查模板和示例 rc，再同步 `etc/templates/probe.yaml` 与 `etc/dbha-v2.probe.rc.example`。无 `etc/` 的最小源包仍然允许
+  - 源包检查失败的情况：缺 `probe.yaml` 或示例 rc，`probe.yaml` 仍含 `{{PROBE_*_SHARD_BLOCK}}`，示例 rc 含非空 `PROBE_*_SHARD_FILE` 或非空 `*_YAML_FILE`，或仍带 `probe_*_shard.yaml` 分片
+  - 目标机已有 `etc/` 时，残留的 probe 分片文件，或 `dbha-v2.probe.rc` 中含非空 `PROBE_*_SHARD_FILE` / `*_YAML_FILE`，都会使部署在停服前失败。报错给出完整路径。先删除分片文件或清空这些键，再重新执行
+  - 源包不带 `etc/` 时，目标机上仍含 `{{PROBE_*_SHARD_BLOCK}}` 的 `etc/templates/probe.yaml` 同样失败
+  - 安装 `start-probe.sh`、`stop-probe.sh`、`start-probe-keepalive.sh`、`stop-probe-keepalive.sh`、`deploy.sh`、`render_configs.py`、`compare_probe_config.py`
   - 不安装 `setup.sh`，不处理 `toolkits/`
-  - 依赖 `lib/guard-utils.sh`，发布包需包含 `scripts/lib/` 目录
+  - 依赖 `lib/guard-utils.sh` 与 `lib/probe-lifecycle-utils.sh`，发布包需包含 `lib/` 目录
 
 ### 示例
 
@@ -301,16 +353,32 @@ cd /usr/local/dbha-v2
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-admin.log`、
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-receiver.log`、
 `${DBHA_LOG_ROOT:-${XDG_STATE_HOME:-$HOME/.local/state}/dbha-v2/logs}/dbha-v2-analysis.log`。
-`start-server.sh` 支持 `--service` 精确启动单个服务，并对空值/越界参数直接报错退出。
+`start-server.sh` 与 `stop-server.sh` 都支持 `--service` 指定目标服务，并对空值或未知服务直接报错退出。
+`--service` 可用逗号分隔多个服务（首尾空格会自动去掉），也可重复传入；重复的服务只执行一次。
+显式指定多个服务时并行执行，任一服务失败时整体退出码非 0，其他服务仍会执行完。
+显式指定多个服务并行执行时，终端输出行可能交错，单服务顺序日志可查看对应的 `dbha-v2-<service>.log`。
+不传 `--service` 时按 `admin`、`receiver`、`analysis` 顺序串行处理全部三个服务，行为与之前一致。
+只指定部分服务时，只增删这些服务对应的 crontab 守护，不影响其他服务。
+停止服务时先移除对应 crontab 守护再终止进程，且按 `/proc/<pid>/cmdline` 白名单只向常驻服务进程发送信号。
+常驻服务进程涵盖 `daemon-start`、无子命令以及 `start` 形态。
+同二进制下的 `migrate`、`health`、`reload`、`version`、`stop`、`help` 等管理子命令会被跳过并记录原因，停止阶段仅剩管理子命令时仍正常返回 `0`。
+若停止阶段仍有其他未知参数形态的同二进制进程存活，`stop-server.sh` 不会向这些进程发信号，但会记录错误并返回非 `0`。
+`crontab` 读写默认用 `flock` 互斥；缺失 `flock` 时回退到带超时与陈旧锁回收的目录锁。
 
 ```bash
 cd /usr/local/dbha-v2
 ./start-server.sh
 ./stop-server.sh
 
-# 仅启动单个服务
+# 仅启动或停止单个服务
 ./start-server.sh --service admin
+./stop-server.sh --service admin
 ./start-server.sh --from-cron --service receiver
+
+# 启动或停止多个服务（并行）
+./start-server.sh --service receiver,admin
+./stop-server.sh --service "receiver, admin"
+./start-server.sh --service receiver --service analysis
 ```
 
 `--service` 错误示例：
@@ -319,6 +387,9 @@ cd /usr/local/dbha-v2
 # invalid
 ./start-server.sh --service
 ./start-server.sh --service --from-cron
+./start-server.sh --service "admin receiver"
+./stop-server.sh --service receiver,,admin
+./stop-server.sh --service badsvc
 ```
 
 ## start-probe.sh / stop-probe.sh / start-probe-keepalive.sh / stop-probe-keepalive.sh
@@ -509,6 +580,7 @@ DBHA_LOCK_WAIT=5 ./stop-probe.sh
 make test-scripts                             # 在 dbha-v2 目录：锁单测 + 并发启停（需 Go）
 scripts/tests/test-guard-lock.sh              # 锁/分类/栅栏/cron 收敛单测
 scripts/tests/test-probe-start-stop-race.sh   # 并发启停端到端（需 go 构建桩二进制）
+scripts/tests/test-server-start-stop-target-services.sh  # server 指定服务启停与进程隔离（需 go 构建桩二进制）
 ```
 
 ## Windows: start-probe.ps1 / stop-probe.ps1 / start-probe-keepalive.ps1 / stop-probe-keepalive.ps1
@@ -570,6 +642,59 @@ source ./devenv.rc
 ```
 
 可根据你的本地环境修改其中的 etcd 地址、用户名和密码。
+
+## tune-linux-net-throughput.sh
+
+本脚本调整 Linux 内核里和 TCP 吞吐相关的 sysctl。它只改本机内核，不改 dbha 进程配置。
+
+`--dry-run` 只打印当前值和目标值，不需要 root。默认执行需要 root。脚本先改当前内核，再写入配置文件，并只加载该文件。`--apply-only` 需要 root，只改当前运行态内核，不写配置文件，机器重启后恢复原值。
+
+```bash
+./tune-linux-net-throughput.sh --dry-run
+sudo ./tune-linux-net-throughput.sh
+sudo ./tune-linux-net-throughput.sh --apply-only
+```
+
+默认写入 `/etc/sysctl.d/99-net-throughput.conf`。可用 `PERSIST_FILE` 换成同目录下的其他 `.conf`。路径必须是绝对路径，文件名只能包含字母、数字、点、下划线和连字符，并且不能包含 `..`。
+
+数值类环境变量只能是非负整数。单值参数写一段。`TCP_RMEM`、`TCP_WMEM`、`TCP_MEM` 写三段。`IP_LOCAL_PORT_RANGE` 写两段，起始端口不能小于 1024，默认是 `10000 65535`。
+
+| 变量 | 默认值 |
+| --- | --- |
+| `RMEM_MAX` | `16777216` |
+| `WMEM_MAX` | `16777216` |
+| `RMEM_DEFAULT` | `262144` |
+| `WMEM_DEFAULT` | `262144` |
+| `OPTMEM_MAX` | `20480` |
+| `TCP_RMEM` | `4096 262144 16777216` |
+| `TCP_WMEM` | `4096 262144 16777216` |
+| `TCP_MEM` | `945000 1415000 2120000` |
+| `NETDEV_MAX_BACKLOG` | `250000` |
+| `SOMAXCONN` | `65535` |
+| `TCP_MAX_SYN_BACKLOG` | `65535` |
+| `NETDEV_BUDGET` | `600` |
+| `NETDEV_BUDGET_USECS` | `8000` |
+| `IP_LOCAL_PORT_RANGE` | `10000 65535` |
+| `TCP_TW_REUSE` | `1` |
+| `TCP_FIN_TIMEOUT` | `15` |
+| `TCP_MAX_TW_BUCKETS` | `2000000` |
+| `TCP_SLOW_START_AFTER_IDLE` | `0` |
+| `TCP_MTU_PROBING` | `1` |
+| `GC_THRESH1` | `4096` |
+| `GC_THRESH2` | `8192` |
+| `GC_THRESH3` | `16384` |
+
+内核已经提供 `bbr` 时，脚本把 `net.core.default_qdisc` 设为 `fq`，并把 `net.ipv4.tcp_congestion_control` 设为 `bbr`。正式执行时如果还没有 `bbr`，脚本会尝试加载 `tcp_bbr`。加载失败则保持原来的拥塞控制。
+
+回滚使用第一次改写前留下的备份。目标文件已经存在且内容将要变化时，脚本把原文件复制为同名 `.bak`。这份 `.bak` 之后不会被覆盖。内容与将要写入的结果一致时，脚本不改文件，也不改 `.bak`。
+
+```bash
+sudo cp /etc/sysctl.d/99-net-throughput.conf.bak \
+  /etc/sysctl.d/99-net-throughput.conf
+sudo sysctl -p /etc/sysctl.d/99-net-throughput.conf
+```
+
+要重新记录基线，先手工删除对应的 `.bak`，再执行脚本。
 
 ## 推荐流程
 
