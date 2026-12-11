@@ -227,6 +227,8 @@ class ResourceListSerializer(serializers.Serializer):
     ordering = serializers.CharField(help_text=_("排序字段，前缀 - 表示倒序"), required=False)
     headers = serializers.ListField(help_text=_("导出表头顺序"), child=serializers.DictField(), required=False)
 
+    idle_days = serializers.IntegerField(help_text=_("闲置时长"), required=False)
+
     @staticmethod
     def format_fields(attrs, fields):
         # 用逗号方便前端URL渲染，这里统一转换为数组 or obj
