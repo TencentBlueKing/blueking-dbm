@@ -13,9 +13,13 @@ package syntax
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"dbm-services/mysql/db-simulation/app"
+	"dbm-services/mysql/db-simulation/app/config"
 )
 
 const (
@@ -281,4 +285,259 @@ func TestYamlExtraMessageMapLoad(t *testing.T) {
 	assert.Equal(t, extraMsgChangeColumn, msg)
 	assert.Equal(t, extraMsgDropPrimary, R.AlterTableRule.HighRiskType.ExtraMessageMap["drop_primary"])
 	assert.Equal(t, extraMsgConvertCharset, R.AlterTableRule.HighRiskType.ExtraMessageMap[HighRiskConvertCharset])
+}
+
+func TestShouldCheckTmysqlInstantAddColumn(t *testing.T) {
+	orig := config.GAppConfig.AssumeTmysqlByVersion
+	defer func() { config.GAppConfig.AssumeTmysqlByVersion = orig }()
+
+	config.GAppConfig.AssumeTmysqlByVersion = false
+	assert.True(t, shouldCheckTmysqlInstantAddColumn(true, "5.7.20"))
+	assert.True(t, shouldCheckTmysqlInstantAddColumn(true, "8.0.18"))
+	assert.False(t, shouldCheckTmysqlInstantAddColumn(false, "5.7.20"))
+
+	config.GAppConfig.AssumeTmysqlByVersion = true
+	assert.True(t, shouldCheckTmysqlInstantAddColumn(false, "5.5.24"))
+	assert.True(t, shouldCheckTmysqlInstantAddColumn(false, "5.6.24"))
+	assert.True(t, shouldCheckTmysqlInstantAddColumn(false, "5.7.20"))
+	assert.False(t, shouldCheckTmysqlInstantAddColumn(false, "8.0.18"))
+	assert.False(t, shouldCheckTmysqlInstantAddColumn(false, ""))
+}
+
+func TestCheckTmysqlInstantAddColumn(t *testing.T) {
+	addCol := func(col ColDef, after string) AlterCommand {
+		return AlterCommand{Type: AlterTypeAddColumn, ColDef: col, After: after}
+	}
+	defaultAlgLock := []AlterCommand{
+		{Type: "algorithm", Algorithm: "default"},
+		{Type: "lock", Lock: "default"},
+	}
+
+	cases := []struct {
+		name           string
+		version        string
+		sql            string
+		cmds           []AlterCommand
+		wantSubstrings []string
+		wantNoSubstrs  []string
+	}{
+		{
+			name:    "mysql80_ignored",
+			version: "8.0.18",
+			sql:     "ALTER TABLE t ADD COLUMN c INT DEFAULT 0 FIRST;",
+			cmds:    append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: true, DefaultSpecified: true, DefaultVal: &DefaultVal{Type: "int_item", Value: "0"}}, "first")}, defaultAlgLock...),
+		},
+		{
+			name:    "non_add_column_ignored",
+			version: "5.7.20",
+			sql:     "ALTER TABLE t DROP COLUMN c;",
+			cmds:    append([]AlterCommand{{Type: AlterTypeDropColumn, ColDef: ColDef{ColName: "c"}}}, defaultAlgLock...),
+		},
+		{
+			name:    "instant_ok_57",
+			version: "5.7.20",
+			sql:     "ALTER TABLE t ADD COLUMN a INT NOT NULL DEFAULT 0, ADD COLUMN b INT NULL COMMENT 'ALTER x SET DEFAULT 0 FIRST AS (1)';",
+			cmds: append([]AlterCommand{
+				addCol(ColDef{ColName: "a", Nullable: false, DefaultSpecified: true, DefaultVal: &DefaultVal{Type: "int_item", Value: "0"}}, ""),
+				addCol(ColDef{ColName: "b", Nullable: true}, ""),
+			}, defaultAlgLock...),
+		},
+		{
+			name:           "nullable_explicit_default_null",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT DEFAULT NULL;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: true, DefaultSpecified: true}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"字段 c：可空列显式 DEFAULT NULL，不支持快速加字段"},
+		},
+		{
+			name:           "nullable_default_value",
+			version:        "5.6.24",
+			sql:            "ALTER TABLE t ADD COLUMN c INT DEFAULT 1;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: true, DefaultSpecified: true, DefaultVal: &DefaultVal{Type: "int_item", Value: "1"}}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"字段 c：可空列带默认值，不支持快速加字段"},
+		},
+		{
+			name:    "55_nullable_func_item_no_warn",
+			version: "5.5.24",
+			sql:     "ALTER TABLE t ADD COLUMN c TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP;",
+			cmds:    append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: true, DefaultSpecified: true, DefaultVal: &DefaultVal{Type: "func_item", Value: "CURRENT_TIMESTAMP"}}, "")}, defaultAlgLock...),
+		},
+		{
+			name:           "57_nullable_func_item_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: true, DefaultSpecified: true, DefaultVal: &DefaultVal{Type: "func_item", Value: "CURRENT_TIMESTAMP"}}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"字段 c：可空列带默认值，不支持快速加字段"},
+		},
+		{
+			name:           "first_keyword_varchar_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c VARCHAR(10) NOT NULL DEFAULT '' FIRST;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c", Nullable: false}, "first")}, defaultAlgLock...),
+			wantSubstrings: []string{"ALTER TABLE 使用 FIRST 不支持快速加字段"},
+		},
+		{
+			name:           "drop_column_first_no_false_first_warn",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, DROP COLUMN first;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, ""), {Type: AlterTypeDropColumn, ColDef: ColDef{ColName: "first"}}}, defaultAlgLock...),
+			wantSubstrings: []string{"混有 ADD COLUMN 以外的操作"},
+			wantNoSubstrs:  []string{"使用 FIRST"},
+		},
+		{
+			name:           "after_first_with_backtick_drop_index_55",
+			version:        "5.5.24",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0 AFTER first, DROP INDEX `first`;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "first"), {Type: AlterTypeDropKey}}, defaultAlgLock...),
+			wantSubstrings: []string{"混有 ADD COLUMN 以外的操作", "字段 c：tmysql5.5 使用 AFTER 不支持快速加字段"},
+			wantNoSubstrs:  []string{"使用 FIRST"},
+		},
+		{
+			name:           "after_first_with_drop_key_first_55",
+			version:        "5.5.24",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0 AFTER first, DROP KEY first;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "first"), {Type: AlterTypeDropKey}}, defaultAlgLock...),
+			wantSubstrings: []string{"字段 c：tmysql5.5 使用 AFTER 不支持快速加字段"},
+			wantNoSubstrs:  []string{"使用 FIRST"},
+		},
+		{
+			name:    "57_after_col_no_warn",
+			version: "5.7.20",
+			sql:     "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0 AFTER b;",
+			cmds:    append([]AlterCommand{addCol(ColDef{ColName: "c"}, "b")}, defaultAlgLock...),
+		},
+		{
+			name:           "auto_increment_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN id INT NOT NULL AUTO_INCREMENT;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "id", AutoIncrement: true}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"字段 id：AUTO_INCREMENT 列不支持快速加字段"},
+		},
+		{
+			name:           "alter_set_default_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, ALTER a SET DEFAULT 1;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"混有 SET/DROP DEFAULT"},
+		},
+		{
+			name:           "56_algorithm_inplace_warns",
+			version:        "5.6.24",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, ALGORITHM=INPLACE;",
+			cmds:           []AlterCommand{addCol(ColDef{ColName: "c"}, ""), {Type: "algorithm", Algorithm: "inplace"}},
+			wantSubstrings: []string{"ALGORITHM=INPLACE 不支持快速加字段"},
+		},
+		{
+			name:           "57_algorithm_copy_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, ALGORITHM=COPY;",
+			cmds:           []AlterCommand{addCol(ColDef{ColName: "c"}, ""), {Type: "algorithm", Algorithm: "copy"}},
+			wantSubstrings: []string{"ALGORITHM=COPY 不支持快速加字段"},
+		},
+		{
+			name:    "57_algorithm_inplace_ok",
+			version: "5.7.20",
+			sql:     "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, ALGORITHM=INPLACE;",
+			cmds:    []AlterCommand{addCol(ColDef{ColName: "c"}, ""), {Type: "algorithm", Algorithm: "inplace"}},
+		},
+		{
+			name:           "57_generated_column_short_syntax_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT AS (a + b);",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"生成列不支持快速加字段"},
+		},
+		{
+			name:           "57_generated_column_full_syntax_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT GENERATED ALWAYS AS (a + b) STORED;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"生成列不支持快速加字段"},
+		},
+		{
+			name:           "57_backtick_as_index_no_generated_false_positive",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0, ADD INDEX `as` (c);",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, ""), {Type: "add_key"}}, defaultAlgLock...),
+			wantSubstrings: []string{"混有 ADD COLUMN 以外的操作"},
+			wantNoSubstrs:  []string{"生成列不支持快速加字段"},
+		},
+		{
+			name:           "57_compressed_column_warns",
+			version:        "5.7.20",
+			sql:            "ALTER TABLE t ADD COLUMN c BLOB COLUMN_FORMAT COMPRESSED;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"COLUMN_FORMAT COMPRESSED 列不支持快速加字段"},
+		},
+		{
+			name:           "55_alter_ignore_warns",
+			version:        "5.5.24",
+			sql:            "ALTER IGNORE TABLE t ADD COLUMN c INT NOT NULL DEFAULT 0;",
+			cmds:           append([]AlterCommand{addCol(ColDef{ColName: "c"}, "")}, defaultAlgLock...),
+			wantSubstrings: []string{"ALTER IGNORE 不支持快速加字段"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &CheckerResult{ObjName: "t"}
+			res := AlterTableResult{TableName: "t", AlterCommands: tc.cmds}
+			res.checkTmysqlInstantAddColumn(r, tc.version, tc.sql)
+			joined := strings.Join(r.RiskWarns, "\n")
+			if len(tc.wantSubstrings) == 0 {
+				assert.Empty(t, r.RiskWarns, "unexpected risk warns: %s", joined)
+			}
+			for _, sub := range tc.wantSubstrings {
+				assert.Contains(t, joined, sub)
+			}
+			for _, sub := range tc.wantNoSubstrs {
+				assert.NotContains(t, joined, sub)
+			}
+		})
+	}
+}
+
+func TestTruncateSQLText(t *testing.T) {
+	short := "ALTER TABLE t ADD COLUMN a INT;"
+	assert.Equal(t, short, truncateSQLText(short))
+
+	longASCII := strings.Repeat("a", 200)
+	gotASCII := truncateSQLText(longASCII)
+	assert.Len(t, gotASCII, defaultSQLTextMaxBytes)
+
+	// 多字节中文字符在 128 字节边界处不得切出非法 UTF-8
+	longUTF8 := strings.Repeat("中", 60)
+	gotUTF8 := truncateSQLText(longUTF8)
+	assert.LessOrEqual(t, len(gotUTF8), defaultSQLTextMaxBytes)
+	assert.True(t, utf8.ValidString(gotUTF8))
+}
+
+func TestGetCommandArgs_InstantPrintQueryLength(t *testing.T) {
+	orig := config.GAppConfig.AssumeTmysqlByVersion
+	defer func() { config.GAppConfig.AssumeTmysqlByVersion = orig }()
+	config.GAppConfig.AssumeTmysqlByVersion = false
+
+	base := TmysqlParse{tmpWorkdir: t.TempDir()}
+
+	p := base
+	p.IsTmysql = true
+	args, err := p.getCommandArgs("a.sql", "5.7.20", app.MySQL)
+	require.NoError(t, err)
+	assert.Contains(t, args, "--print-query-length=1048576")
+
+	// 8.0 不触发快速加字段，保持默认截断
+	args, err = p.getCommandArgs("a.sql", "8.0.18", app.MySQL)
+	require.NoError(t, err)
+	assert.NotContains(t, args, "--print-query-length=1048576")
+
+	// Spider 不触发快速加字段
+	args, err = p.getCommandArgs("a.sql", "5.7.20", app.Spider)
+	require.NoError(t, err)
+	assert.NotContains(t, args, "--print-query-length=1048576")
+
+	// 未开启 IsTmysql 且未开全局配置，保持默认截断
+	p.IsTmysql = false
+	args, err = p.getCommandArgs("a.sql", "5.7.20", app.MySQL)
+	require.NoError(t, err)
+	assert.NotContains(t, args, "--print-query-length=1048576")
 }
