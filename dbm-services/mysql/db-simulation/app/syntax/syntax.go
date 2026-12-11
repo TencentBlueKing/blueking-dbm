@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 
@@ -86,6 +87,7 @@ type TmysqlParse struct {
 	PrintQueryLength int
 	mu               sync.Mutex
 	Clusters         []ClusterInfo
+	IsTmysql         bool
 	TendbClusterSyntaxCheckOptions
 }
 
@@ -417,7 +419,7 @@ func (tf *TmysqlParseFile) checkSysDbOpInOneFile(sqlFile, version string,
 			(res.DbName == "" || slices.Contains(sysdbs, res.DbName)) {
 			tf.result[sqlFile].BanWarnings = append(tf.result[sqlFile].BanWarnings, RiskInfo{
 				Line:     res.Line,
-				Sqltext:  res.QueryString,
+				Sqltext:  truncateSQLText(res.QueryString),
 				WarnInfo: fmt.Sprintf("不允许直接在系统库%v,操作", targetDbs),
 			})
 		}
@@ -501,7 +503,7 @@ func (tf *TmysqlParseFile) checkConflictUsedbInOneFile(sqlFile, version string,
 			}
 			tf.result[sqlFile].BanWarnings = append(tf.result[sqlFile].BanWarnings, RiskInfo{
 				Line:    res.Line,
-				Sqltext: res.QueryString,
+				Sqltext: truncateSQLText(res.QueryString),
 				WarnInfo: fmt.Sprintf("表单中输入的变更对象%v可能存在多个,但是SQL文件显示的使用use %s,可能会造成SQL文件重复执行,请正确理解表单语义,修改后在提交",
 					dbNames,
 					res.DbName),
@@ -776,10 +778,31 @@ func (t *TmysqlParse) getCommandArgs(filename, version, clusterType string) ([]s
 	} else {
 		args = append(args, "--mysql-variant=mysql")
 	}
-	if t.PrintQueryLength > 0 {
-		args = append(args, fmt.Sprintf("--print-query-length=%d", t.PrintQueryLength))
+	printQueryLen := t.PrintQueryLength
+	if printQueryLen == 0 &&
+		!lo.Contains([]string{app.Spider, app.TendbCluster}, clusterType) &&
+		shouldCheckTmysqlInstantAddColumn(t.IsTmysql, version) &&
+		isInstantAddColumnVersion(version) {
+		printQueryLen = printQueryLengthLimit
+	}
+	if printQueryLen > 0 {
+		args = append(args, fmt.Sprintf("--print-query-length=%d", printQueryLen))
 	}
 	return args, nil
+}
+
+const defaultSQLTextMaxBytes = 128
+
+// truncateSQLText 保持语法检查响应中的 sqltext 与 tmysqlparse 默认 128 字节截断一致，避免拉大返回体。
+func truncateSQLText(s string) string {
+	if len(s) <= defaultSQLTextMaxBytes {
+		return s
+	}
+	n := defaultSQLTextMaxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // Execute runs the TmysqlParse command for each SQL file in parallel.
@@ -888,14 +911,14 @@ func (c *CheckInfo) parseResult(rule *RuleItem, res ParseLineQueryBase, ver stri
 		if rule.Ban {
 			c.BanWarnings = append(c.BanWarnings, RiskInfo{
 				Line:        res.Line,
-				Sqltext:     res.QueryString,
+				Sqltext:     truncateSQLText(res.QueryString),
 				CommandType: res.Command,
 				WarnInfo:    prefixDomains(fmt.Sprintf("[%s]: %s", ver, err.Error()), clusters),
 			})
 		} else {
 			c.RiskWarnings = append(c.RiskWarnings, RiskInfo{
 				Line:        res.Line,
-				Sqltext:     res.QueryString,
+				Sqltext:     truncateSQLText(res.QueryString),
 				CommandType: res.Command,
 				WarnInfo:    prefixDomains(fmt.Sprintf("[%s]: %s", ver, err.Error()), clusters),
 			})
@@ -980,7 +1003,7 @@ func (t *TmysqlParse) getSyntaxErrorResult(res ParseLineQueryBase, mysqlVersion 
 	errMsg = prefixDomains(errMsg, t.Clusters)
 	return FailedInfo{
 		Line:      res.ErrorLine,
-		Sqltext:   res.QueryString,
+		Sqltext:   truncateSQLText(res.QueryString),
 		ErrorCode: int64(res.ErrorCode),
 		ErrorMsg:  errMsg,
 	}
@@ -1002,6 +1025,7 @@ func (t *TmysqlParse) AnalyzeOne(inputfileName, mysqlVersion, dbtype string) (er
 	defer f.Close()
 
 	reader := bufio.NewReader(f)
+	checkInstantAddCol := shouldCheckTmysqlInstantAddColumn(t.IsTmysql, mysqlVersion)
 	for {
 		idx++
 		line, isPrefix, errx := reader.ReadLine()
@@ -1038,7 +1062,7 @@ func (t *TmysqlParse) AnalyzeOne(inputfileName, mysqlVersion, dbtype string) (er
 			t.mu.Lock()
 			checkResult.BanWarnings = append(checkResult.BanWarnings, RiskInfo{
 				Line:     res.Line,
-				Sqltext:  res.QueryString,
+				Sqltext:  truncateSQLText(res.QueryString),
 				WarnInfo: prefixDomains(fmt.Sprintf("禁止操作系统库: %s", res.DbName), t.Clusters),
 			})
 			t.mu.Unlock()
@@ -1049,7 +1073,7 @@ func (t *TmysqlParse) AnalyzeOne(inputfileName, mysqlVersion, dbtype string) (er
 		case app.MySQL:
 			checkResult.parseResult(R.CommandRule.HighRiskCommandRule, res, mysqlVersion, t.Clusters)
 			checkResult.parseResult(R.CommandRule.BanCommandRule, res, mysqlVersion, t.Clusters)
-			err = checkResult.runcheck(res, bs, mysqlVersion, t.Clusters)
+			err = checkResult.runcheck(res, bs, mysqlVersion, t.Clusters, checkInstantAddCol)
 			if err != nil {
 				goto END
 			}
@@ -1179,7 +1203,7 @@ func (c *CheckInfo) runSpidercheck(ddlTbls map[string][]string, res ParseLineQue
 	return err
 }
 
-func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion string, clusters []ClusterInfo) (err error) {
+func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion string, clusters []ClusterInfo, isTmysql bool) (err error) {
 	var mc Checker
 	var result *CheckerResult
 	// 其他规则分析
@@ -1199,6 +1223,9 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 			return err
 		}
 		result = o.checkWithClusterEngines(mysqlVersion, clusters)
+		if isTmysql {
+			o.checkTmysqlInstantAddColumn(result, mysqlVersion, res.QueryString)
+		}
 	case SQLTypeDelete:
 		var o DeleteResult
 		if err = json.Unmarshal(bs, &o); err != nil {
@@ -1243,7 +1270,7 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 	if len(result.BanWarns) > 0 {
 		c.BanWarnings = append(c.BanWarnings, RiskInfo{
 			Line:        res.Line,
-			Sqltext:     res.QueryString,
+			Sqltext:     truncateSQLText(res.QueryString),
 			CommandType: res.Command,
 			WarnInfo:    prettyErrorsOutput(result.BanWarns),
 		})
@@ -1251,7 +1278,7 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 	if len(result.RiskWarns) > 0 {
 		c.RiskWarnings = append(c.RiskWarnings, RiskInfo{
 			Line:        res.Line,
-			Sqltext:     res.QueryString,
+			Sqltext:     truncateSQLText(res.QueryString),
 			CommandType: res.Command,
 			WarnInfo:    prettyErrorsOutput(result.RiskWarns),
 		})
