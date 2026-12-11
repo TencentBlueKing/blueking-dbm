@@ -23,16 +23,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
 	commutil "k8s-dbs/common/util"
 	coreconst "k8s-dbs/core/constant"
 	coreutil "k8s-dbs/core/util"
 	thirdapi "k8s-dbs/infrastructure/thirdapi"
 	infrautil "k8s-dbs/infrastructure/util"
+	"k8s-dbs/logger"
 	metaentity "k8s-dbs/metadata/entity"
 	metaprovider "k8s-dbs/metadata/provider"
-	"log/slog"
-	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
@@ -115,8 +117,8 @@ func (s *ServiceInformer) Start(ctx context.Context) error {
 // onAddOrUpdate 处理 Service 创建和更新事件
 func (s *ServiceInformer) onAddOrUpdate(obj interface{}) {
 	service, ok := obj.(*corev1.Service)
-	if !ok {
-		slog.Error("ServiceInformer: failed to cast obj to *corev1.Service")
+	if !ok || service == nil {
+		slog.Error("ServiceInformer: expected obj to be *corev1.Service", "objectType", fmt.Sprintf("%T", obj))
 		return
 	}
 
@@ -125,8 +127,9 @@ func (s *ServiceInformer) onAddOrUpdate(obj interface{}) {
 		return
 	}
 
-	clusterEntity, err := s.findClusterEntity(clusterName, service.Namespace)
-	if err != nil || clusterEntity == nil {
+	clusterEntity := findCallbackCluster(s.clusterMetaProvider, s.k8sClusterConfig.ID, clusterName, service.Namespace,
+		slog.String("service", service.Name))
+	if clusterEntity == nil {
 		return
 	}
 
@@ -134,7 +137,8 @@ func (s *ServiceInformer) onAddOrUpdate(obj interface{}) {
 
 	if err := s.clusterServiceProvider.UpsertSingleService(entity); err != nil {
 		slog.Error("ServiceInformer: failed to upsert service record",
-			"service", service.Name, "error", err)
+			"service", service.Name, "namespace", service.Namespace, "cluster_id", clusterEntity.ID,
+			"error", err, logger.ErrorSource(err))
 	}
 }
 
@@ -145,14 +149,18 @@ func (s *ServiceInformer) onDelete(obj interface{}) {
 		// 尝试从 DeletedFinalStateUnknown 中获取
 		tombstone, ok := obj.(cache.DeletedFinalStateUnknown)
 		if !ok {
-			slog.Error("ServiceInformer: failed to cast deleted obj")
+			slog.Error("ServiceInformer: failed to cast deleted obj", "objectType", fmt.Sprintf("%T", obj))
 			return
 		}
 		service, ok = tombstone.Obj.(*corev1.Service)
-		if !ok {
-			slog.Error("ServiceInformer: failed to cast tombstone obj to *corev1.Service")
+		if !ok || service == nil {
+			slog.Error("ServiceInformer: failed to cast tombstone obj to *corev1.Service",
+				"objectType", fmt.Sprintf("%T", tombstone.Obj))
 			return
 		}
+	} else if service == nil {
+		slog.Error("ServiceInformer: deleted service is nil")
+		return
 	}
 
 	clusterName, _, ok := s.extractLabels(service)
@@ -160,8 +168,9 @@ func (s *ServiceInformer) onDelete(obj interface{}) {
 		return
 	}
 
-	clusterEntity, err := s.findClusterEntity(clusterName, service.Namespace)
-	if err != nil || clusterEntity == nil {
+	clusterEntity := findCallbackCluster(s.clusterMetaProvider, s.k8sClusterConfig.ID, clusterName, service.Namespace,
+		slog.String("service", service.Name))
+	if clusterEntity == nil {
 		return
 	}
 
@@ -170,7 +179,8 @@ func (s *ServiceInformer) onDelete(obj interface{}) {
 	)
 	if err != nil {
 		slog.Warn("ServiceInformer: failed to delete service record on service deletion, skip DNS delete",
-			"service", service.Name, "error", err)
+			"service", service.Name, "namespace", service.Namespace, "cluster_id", clusterEntity.ID,
+			"error", err, logger.ErrorSource(err))
 		return
 	}
 	if rows == 0 {
@@ -181,7 +191,8 @@ func (s *ServiceInformer) onDelete(obj interface{}) {
 	count, countErr := s.clusterServiceProvider.CountExternalByClusterID(clusterEntity.ID)
 	if countErr != nil {
 		slog.Error("ServiceInformer: failed to count external services",
-			"cluster_id", clusterEntity.ID, "error", countErr)
+			"cluster_id", clusterEntity.ID, "service", service.Name, "namespace", service.Namespace,
+			"error", countErr, logger.ErrorSource(countErr))
 		return
 	}
 	if count == 0 {
@@ -205,27 +216,6 @@ func (s *ServiceInformer) extractLabels(service *corev1.Service) (string, string
 
 	componentName := labels[coreconst.ComponentName]
 	return clusterName, componentName, true
-}
-
-// findClusterEntity 根据集群名称和命名空间查找集群实体
-func (s *ServiceInformer) findClusterEntity(
-	clusterName, namespace string,
-) (*metaentity.K8sCrdClusterEntity, error) {
-	entity, err := s.clusterMetaProvider.FindByParams(&metaentity.ClusterQueryParams{
-		ClusterName:        clusterName,
-		Namespace:          namespace,
-		K8sClusterConfigID: s.k8sClusterConfig.ID,
-	})
-	if err != nil {
-		slog.Debug("ServiceInformer: failed to find cluster entity",
-			"cluster", clusterName, "namespace", namespace, "error", err)
-		return nil, err
-	}
-	if entity == nil {
-		slog.Debug("ServiceInformer: cluster entity not found, skipping",
-			"cluster", clusterName, "namespace", namespace)
-	}
-	return entity, nil
 }
 
 // buildServiceEntity 从 K8s Service 对象构建 K8sClusterServiceEntity
