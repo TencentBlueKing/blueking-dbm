@@ -22,17 +22,18 @@ package informers
 import (
 	"context"
 	"fmt"
-	commconst "k8s-dbs/common/constant"
-	"k8s-dbs/common/types"
-	metaentity "k8s-dbs/metadata/entity"
-	metaprovider "k8s-dbs/metadata/provider"
 	"log/slog"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
+	commconst "k8s-dbs/common/constant"
+	"k8s-dbs/common/types"
+	"k8s-dbs/logger"
+	metaentity "k8s-dbs/metadata/entity"
+	metaprovider "k8s-dbs/metadata/provider"
 
 	kbtypes "github.com/apecloud/kbcli/pkg/types"
 	opv1 "github.com/apecloud/kubeblocks/apis/operations/v1alpha1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic/dynamicinformer"
 	"k8s.io/client-go/tools/cache"
 )
@@ -73,7 +74,6 @@ func (o *OpsRequestInformer) Start(
 		handler,
 		"OpsRequestInformer",
 	); err != nil {
-		slog.Error("Error starting informer for OpsRequestInformer. ", "error", err)
 		return err
 	}
 	slog.Info("Shutting down informer...", "k8sClusterName", o.k8sClusterConfig.ClusterName)
@@ -83,15 +83,17 @@ func (o *OpsRequestInformer) Start(
 // OnUpdate 处理 opsRequest 更新事件
 func (o *OpsRequestInformer) OnUpdate(_, newObj interface{}) {
 	newUnstructured, ok := newObj.(*unstructured.Unstructured)
-	if !ok {
-		slog.Error("failed to cast newObj to Unstructured")
+	if !ok || newUnstructured == nil {
+		slog.Error("OpsRequestInformer: expected newObj to be *unstructured.Unstructured",
+			"objectType", fmt.Sprintf("%T", newObj))
 		return
 	}
 
-	var newOpsRequest *opv1.OpsRequest
+	var newOpsRequest opv1.OpsRequest
 	if err := runtime.
 		DefaultUnstructuredConverter.FromUnstructured(newUnstructured.Object, &newOpsRequest); err != nil {
-		slog.Error("failed to cast oldUnstructured to OpsRequest")
+		slog.Error("failed to convert newObj to OpsRequest", "opsRequestName", newUnstructured.GetName(),
+			"namespace", newUnstructured.GetNamespace(), "error", err)
 		return
 	}
 	clusterName := newOpsRequest.Spec.ClusterName
@@ -99,14 +101,9 @@ func (o *OpsRequestInformer) OnUpdate(_, newObj interface{}) {
 	nameSpace := newOpsRequest.GetNamespace()
 	status := newOpsRequest.Status
 	completionTime := status.CompletionTimestamp
-	clusterEntity, err := o.clusterMetaProvider.FindByParams(&metaentity.ClusterQueryParams{
-		ClusterName:        clusterName,
-		Namespace:          nameSpace,
-		K8sClusterConfigID: o.k8sClusterConfig.ID,
-	})
-	if err != nil || clusterEntity == nil {
-		slog.Debug("failed to find cluster",
-			"clusterEntity", fmt.Sprintf("%+v", clusterEntity), "err", err)
+	clusterEntity := findCallbackCluster(o.clusterMetaProvider, o.k8sClusterConfig.ID, clusterName, nameSpace,
+		slog.String("opsRequestName", opsRequestName))
+	if clusterEntity == nil {
 		return
 	}
 	opsRequestEntities, err := o.opsRequestMetaProvider.FindOpsRequestByParams(&metaentity.OpsRequestQueryParams{
@@ -114,8 +111,18 @@ func (o *OpsRequestInformer) OnUpdate(_, newObj interface{}) {
 		K8sClusterConfigID: o.k8sClusterConfig.ID,
 		OpsRequestName:     opsRequestName,
 	})
-	if err != nil || len(opsRequestEntities) != 1 {
-		slog.Error("failed to find opsRequest", "OpsRequestName", opsRequestName, "err", err)
+	if err != nil {
+		slog.Error("failed to find opsRequest", "opsRequestName", opsRequestName, "crdClusterId", clusterEntity.ID,
+			"error", err, logger.ErrorSource(err))
+		return
+	}
+	if len(opsRequestEntities) == 0 {
+		slog.Debug("opsRequest not found, skipping", "opsRequestName", opsRequestName, "crdClusterId", clusterEntity.ID)
+		return
+	}
+	if len(opsRequestEntities) > 1 {
+		slog.Warn("multiple opsRequests found", "opsRequestName", opsRequestName, "crdClusterId", clusterEntity.ID,
+			"count", len(opsRequestEntities))
 		return
 	}
 	opsRequestEntity := opsRequestEntities[0]
@@ -131,7 +138,8 @@ func (o *OpsRequestInformer) OnUpdate(_, newObj interface{}) {
 		_, err = o.opsRequestMetaProvider.UpdateOpsRequest(opsRequestEntity)
 		if err != nil {
 			slog.Error("failed to update opsRequest entity", "opsRequestName", opsRequestName,
-				"clusterName", clusterName, "err", err)
+				"clusterName", clusterName, "crdClusterId", clusterEntity.ID,
+				"error", metadataUpdateCause(err), logger.ErrorSource(err))
 			return
 		}
 	}

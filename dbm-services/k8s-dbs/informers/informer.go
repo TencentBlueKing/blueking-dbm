@@ -24,6 +24,7 @@ import (
 	"fmt"
 	commconst "k8s-dbs/common/constant"
 	commutil "k8s-dbs/common/util"
+	"k8s-dbs/logger"
 	entitys "k8s-dbs/metadata/entity"
 
 	"k8s-dbs/core/util"
@@ -51,8 +52,12 @@ func StartInformers(ctx context.Context) {
 		GetK8sClusterServiceProvider(metadbaccess.GetClusterServiceDbAccess(util.Db.DbsGormDb))
 
 	k8sClusterConfigs, err := k8sClusterConfigProvider.ListConfigsByLimit(commconst.MaxFetchSize)
-	if err != nil || len(k8sClusterConfigs) == 0 {
-		slog.Error("failed to find k8s cluster config", "error", err)
+	if err != nil {
+		slog.Error("failed to find k8s cluster config", "error", err, logger.ErrorSource(err))
+		return
+	}
+	if len(k8sClusterConfigs) == 0 {
+		slog.Info("No active k8s cluster configurations; skipping informers")
 		return
 	}
 
@@ -70,7 +75,7 @@ func StartInformers(ctx context.Context) {
 		svcInformer := NewServiceInformer(clusterConfig, clusterMetaProvider, clusterServiceProvider)
 		go func(cfg *entitys.K8sClusterConfigEntity) {
 			if err := svcInformer.Start(ctx); err != nil {
-				slog.Error("serviceInformer failed", "k8sCluster", cfg.ClusterName, "error", err)
+				slog.Error("serviceInformer failed", "k8sCluster", cfg.ClusterName, "error", err, logger.ErrorSource(err))
 			}
 		}(clusterConfig)
 	}
@@ -94,7 +99,8 @@ func startGenericInformer(
 
 	k8sClient, err := commutil.NewK8sClient(clusterConfig)
 	if err != nil {
-		slog.Error("failed to create k8s client", "error", err)
+		slog.Error("failed to create k8s client", "informer", informerName, "k8sClusterName", clusterConfig.ClusterName,
+			"error", err, logger.ErrorSource(err))
 		return
 	}
 
@@ -105,7 +111,8 @@ func startGenericInformer(
 	go func() {
 		if err := informerStarter.Start(informerCtx, factory); err != nil {
 			cancelInformer()
-			slog.Error(fmt.Sprintf("%s failed to start", informerName), "error", err)
+			slog.Error(fmt.Sprintf("%s failed to start", informerName), "k8sClusterName", clusterConfig.ClusterName,
+				"error", err, logger.ErrorSource(err))
 			return
 		}
 	}()

@@ -126,7 +126,7 @@ func (d *DbmAPIService) sendDBMRequest(url string, request interface{}) (infresp
 
 	// 检查响应结果
 	if !response.Result {
-		return response, fmt.Errorf("DBM API request failed: %s", response.Message)
+		return response, errors.Errorf("DBM API request failed: %s", response.Message)
 	}
 
 	return response, nil
@@ -145,11 +145,11 @@ func (d *DbmAPIService) SyncClusterCreated(request *infreq.CreateClusterRequest)
 
 	dataMap, ok := response.Data.(map[string]interface{})
 	if !ok {
-		return 0, fmt.Errorf("unexpected response data type: %T", response.Data)
+		return 0, errors.Errorf("unexpected response data type: %T", response.Data)
 	}
 	id, ok := dataMap["id"].(float64)
 	if !ok || id <= 0 {
-		return 0, fmt.Errorf("invalid or missing 'id' in response data: %v", dataMap["id"])
+		return 0, errors.Errorf("invalid or missing 'id' in response data: %v", dataMap["id"])
 	}
 	return uint64(id), nil
 }

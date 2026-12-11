@@ -22,6 +22,8 @@ package config
 import (
 	"dbm-services/common/go-pubpkg/kms"
 	"sync"
+
+	"github.com/pkg/errors"
 )
 
 var kmsOptions = kms.LoadOptions{
@@ -56,7 +58,7 @@ var runtimeCredentials struct {
 func LoadRuntimeCredentials() (*RuntimeCredentials, error) {
 	enabled, err := kms.Enabled()
 	if err != nil || !enabled {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	runtimeCredentials.Do(func() {
 		runtimeCredentials.value, runtimeCredentials.err = loadRuntimeCredentials()
@@ -67,7 +69,7 @@ func LoadRuntimeCredentials() (*RuntimeCredentials, error) {
 func loadRuntimeCredentials() (*RuntimeCredentials, error) {
 	plaintext, enabled, err := kms.LoadEnvelope(kmsOptions)
 	if err != nil || !enabled {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	return parseRuntimeCredentials(plaintext)
 }
@@ -75,7 +77,7 @@ func loadRuntimeCredentials() (*RuntimeCredentials, error) {
 func parseRuntimeCredentials(plaintext string) (*RuntimeCredentials, error) {
 	var credentials RuntimeCredentials
 	if err := kms.DecodeJSON(plaintext, &credentials); err != nil {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	for _, field := range []struct{ name, value string }{
 		{"mysql.k8sDbs.username", credentials.MySQL.K8sDbs.Username},
@@ -84,7 +86,7 @@ func parseRuntimeCredentials(plaintext string) (*RuntimeCredentials, error) {
 		{"bkapp_id_secret.default.app_secret", credentials.BkAppIDSecret.Default.AppSecret},
 	} {
 		if err := kms.RequireNonEmpty(field.value, field.name); err != nil {
-			return nil, err
+			return nil, errors.WithStack(err)
 		}
 	}
 	return &credentials, nil

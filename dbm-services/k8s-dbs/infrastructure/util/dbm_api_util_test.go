@@ -20,11 +20,17 @@ limitations under the License.
 package util
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"k8s-dbs/logger"
 	metaentity "k8s-dbs/metadata/entity"
 )
 
@@ -206,9 +212,10 @@ func TestBuildCreateDomainRequest_EmptyExternalAddrs(t *testing.T) {
 	service := newTestServiceEntity("")
 
 	req, err := BuildCreateDomainRequest(cluster, service)
-	assert.Error(t, err)
+	require.EqualError(t, err, "BuildDomainInstances failed: instances is empty")
 	assert.Nil(t, req)
-	assert.Contains(t, err.Error(), "instances is empty")
+	assert.Contains(t, logger.ErrorSource(err).Value.Group(),
+		slog.String("function", "k8s-dbs/infrastructure/util.BuildCreateDomainRequest"))
 }
 
 func TestBuildCreateDomainRequest_AllInvalidAddrs(t *testing.T) {
@@ -333,4 +340,62 @@ func TestBuildManualCreateRequest_AliasPreserved(t *testing.T) {
 	assert.Equal(t, "my-alias", req.Alias)
 	assert.Equal(t, "immute", req.ImmuteDomain)
 	assert.Equal(t, "default", req.Region)
+}
+
+type asyncLogOutput chan string
+
+func (out asyncLogOutput) Write(p []byte) (int, error) {
+	out <- string(p)
+	return len(p), nil
+}
+
+func TestAsyncDBMErrorLogs(t *testing.T) {
+	out := make(asyncLogOutput, 8)
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	cluster := newTestClusterEntity("unknown_addon", "my-cluster", "bkapp", 100)
+	expectLog := func(message string) {
+		t.Helper()
+		select {
+		case line := <-out:
+			var record struct {
+				Message string      `json:"msg"`
+				Cluster string      `json:"cluster_name"`
+				Error   string      `json:"error"`
+				Source  slog.Source `json:"error_source"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(line), &record))
+			require.Equal(t, message, record.Message)
+			assert.Equal(t, cluster.ClusterName, record.Cluster)
+			assert.Contains(t, record.Error, "unknown_addon")
+			assert.Equal(t, "k8s-dbs/infrastructure/util.GetDbmClusterType", record.Source.Function)
+			assert.True(t, strings.HasSuffix(record.Source.File, "/infrastructure/util/dbm_api_util.go"))
+			assert.Positive(t, record.Source.Line)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("未收到日志: %s", message)
+		}
+	}
+
+	AsyncClusterUpdated(cluster, nil)
+	expectLog("同步集群update信息失败")
+	AsyncDomainCreate(cluster, newTestServiceEntity(""), nil, nil)
+	expectLog("DBM API 创建域名失败")
+	AsyncDomainDelete(cluster, nil)
+	expectLog("DBM API 删除域名失败")
+	// 域名删除失败后仍须继续删除集群。
+	AsyncClusterTeardown(cluster, nil)
+	expectLog("下架集群: DBM 删除域名失败")
+	expectLog("下架集群: DBM 删除集群元数据失败")
+}
+
+func TestSyncClusterDeadlinePreservesCauseAndSource(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	err := syncClusterDeletedWithCtx(ctx, nil, nil)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.EqualError(t, err, "同步任务被取消: context deadline exceeded")
+	require.Contains(t, logger.ErrorSource(err).Value.Group(),
+		slog.String("function", "k8s-dbs/infrastructure/util.checkContextCancelled"))
 }

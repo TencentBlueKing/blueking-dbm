@@ -37,6 +37,7 @@ import (
 	infreq "k8s-dbs/infrastructure/request"
 	infresp "k8s-dbs/infrastructure/response"
 	"k8s-dbs/infrastructure/thirdapi"
+	"k8s-dbs/logger"
 	metaentity "k8s-dbs/metadata/entity"
 	metaprovider "k8s-dbs/metadata/provider"
 )
@@ -57,7 +58,7 @@ func GetDbmClusterType(storageAddonType, topoName string) (string, error) {
 	if clusterType, ok := commconst.ResolveClusterType(storageAddonType, topoName); ok {
 		return clusterType, nil
 	}
-	return "", fmt.Errorf("不支持的存储插件类型: %s (topoName=%s)", storageAddonType, topoName)
+	return "", errors.Errorf("不支持的存储插件类型: %s (topoName=%s)", storageAddonType, topoName)
 }
 
 // AsyncClusterCreated 同步集群创建信息到 DBM。
@@ -222,12 +223,14 @@ func asyncClusterOperation(
 					"cluster_name", clusterEntity.ClusterName,
 					"namespace", clusterEntity.Namespace,
 					"timeout", "30s",
+					logger.ErrorSource(err),
 				)
 			} else {
 				slog.Error("同步集群"+string(operationType)+"信息失败",
 					"cluster_name", clusterEntity.ClusterName,
 					"namespace", clusterEntity.Namespace,
 					"error", err,
+					logger.ErrorSource(err),
 				)
 			}
 		} else {
@@ -361,7 +364,7 @@ func syncClusterWithCtx(
 		coreconst.OperationStatusAbnormal:
 		return syncClusterStatusUpdate(clusterEntity, dbmAPIService, operation)
 	default:
-		return fmt.Errorf("不支持的同步操作类型: %s", operation)
+		return errors.Errorf("不支持的同步操作类型: %s", operation)
 	}
 }
 
@@ -385,7 +388,7 @@ func getStatusByOperation(operation coreconst.ClusterOperationType) coreconst.Cl
 func checkContextCancelled(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("同步任务被取消: %w", ctx.Err())
+		return errors.Wrap(ctx.Err(), "同步任务被取消")
 	default:
 		return nil
 	}
@@ -541,7 +544,7 @@ func BuildCreateDomainRequest(
 	domain := BuildDomainName(clusterType, clusterEntity.ClusterName, clusterEntity.BkAppAbbr)
 	instances := BuildDomainInstances(serviceEntity.ExternalAddrs)
 	if len(instances) == 0 {
-		return nil, fmt.Errorf("BuildDomainInstances failed: instances is empty")
+		return nil, errors.New("BuildDomainInstances failed: instances is empty")
 	}
 	return &infreq.CreateDomainRequest{
 		BkCloudID:   0,
@@ -701,11 +704,11 @@ func AsyncDomainCreate(
 		if err := g.Wait(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				slog.Warn("DBM API 创建域名超时",
-					"cluster_name", clusterEntity.ClusterName)
+					"cluster_name", clusterEntity.ClusterName, logger.ErrorSource(err))
 			} else {
 				slog.Error("DBM API 创建域名失败",
 					"cluster_name", clusterEntity.ClusterName,
-					"error", err)
+					"error", err, logger.ErrorSource(err))
 			}
 			return
 		}
@@ -732,7 +735,7 @@ func AsyncDomainCreate(
 				"cluster_name", clusterEntity.ClusterName,
 				"service_name", serviceEntity.ServiceName,
 				"domain", createReq.Domain,
-				"error", upErr)
+				"error", upErr, logger.ErrorSource(upErr))
 		}
 	}()
 }
@@ -773,11 +776,11 @@ func AsyncDomainDelete(
 		if err := g.Wait(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				slog.Warn("DBM API 删除域名超时",
-					"cluster_name", clusterEntity.ClusterName)
+					"cluster_name", clusterEntity.ClusterName, logger.ErrorSource(err))
 			} else {
 				slog.Error("DBM API 删除域名失败",
 					"cluster_name", clusterEntity.ClusterName,
-					"error", err)
+					"error", err, logger.ErrorSource(err))
 			}
 		} else {
 			slog.Info("DBM API 删除域名成功",
@@ -834,7 +837,7 @@ func AsyncClusterTeardown(
 			slog.Error("下架集群: DBM 删除域名失败",
 				"cluster_name", clusterEntity.ClusterName,
 				"namespace", clusterEntity.Namespace,
-				"error", err)
+				"error", err, logger.ErrorSource(err))
 		} else {
 			slog.Info("下架集群: DBM 删除域名成功",
 				"cluster_name", clusterEntity.ClusterName)
@@ -845,7 +848,7 @@ func AsyncClusterTeardown(
 			slog.Error("下架集群: DBM 删除集群元数据失败",
 				"cluster_name", clusterEntity.ClusterName,
 				"namespace", clusterEntity.Namespace,
-				"error", err)
+				"error", err, logger.ErrorSource(err))
 		} else {
 			slog.Info("下架集群: DBM 删除集群元数据成功",
 				"cluster_name", clusterEntity.ClusterName)
@@ -859,7 +862,7 @@ func handleSyncResponse(err error, response infresp.DbmAPIResponse, operation st
 		return fmt.Errorf("调用%s同步接口失败: %w", operation, err)
 	}
 	if !response.Result {
-		return fmt.Errorf("DBM API返回%s同步失败: %s", operation, response.Message)
+		return errors.Errorf("DBM API返回%s同步失败: %s", operation, response.Message)
 	}
 	slog.Info("DBM API 返回同步成功", "operation", operation, "cluster_name", clusterName)
 	return nil

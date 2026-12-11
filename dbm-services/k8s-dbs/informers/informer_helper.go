@@ -45,7 +45,7 @@ func DoStart(
 	_, err := informer.AddEventHandler(handler)
 	// 添加事件处理器
 	if err != nil {
-		return errors.Wrap(err, fmt.Sprintf("%s: failed to add event handler", informerName))
+		return errors.Wrapf(err, "%s: failed to add event handler", informerName)
 	}
 
 	// 启动 informer（异步）
@@ -58,13 +58,9 @@ func DoStart(
 	// 等待缓存同步
 	if !cache.WaitForCacheSync(syncCtx.Done(), informer.HasSynced) {
 		if errors.Is(syncCtx.Err(), context.DeadlineExceeded) {
-			slog.Error(fmt.Sprintf("%s cache sync timed out", informerName),
-				"timeout", "60s",
-				"resource", resourceGVR.String(),
-			)
-			return fmt.Errorf("%s: cache sync timed out after 60 seconds", informerName)
+			return errors.Errorf("%s: cache sync timed out after 60 seconds (resource %s)", informerName, resourceGVR)
 		}
-		return errors.Wrap(ctx.Err(), "ClusterInformer context cancelled while waiting for cache sync")
+		return errors.Wrapf(ctx.Err(), "%s context cancelled while waiting for cache sync", informerName)
 	}
 
 	slog.Info(fmt.Sprintf("%s Informer started and cache synced successfully", informerName),

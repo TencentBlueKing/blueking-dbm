@@ -34,7 +34,6 @@ import (
 	_ "k8s-dbs/router/dataweb"
 	_ "k8s-dbs/router/metadata"
 	_ "k8s-dbs/router/terminal"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -44,6 +43,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	dbslogger "k8s-dbs/logger"
 	middleHelper "k8s-dbs/middleware"
 )
 
@@ -53,18 +53,22 @@ import (
 // 3. 启动 HTTP 服务并监听终止信号
 // 4. 在接收到终止信号时优雅关闭服务器
 func main() {
+	dbslogger.InitSlog()
 	slog.Info("Dbs server starting...")
 	jwtConfig, err := config.LoadGatewayJWTConfig()
 	if err != nil {
-		log.Fatalf("Failed to load gateway JWT configuration: %v", err)
+		slog.Error("Failed to load gateway JWT configuration", "error", err, dbslogger.ErrorSource(err))
+		os.Exit(1)
 	}
 	verifier, err := middleHelper.NewGatewayJWTVerifier(jwtConfig)
 	if err != nil {
-		log.Fatalf("Failed to initialize gateway JWT verifier: %v", err)
+		slog.Error("Failed to initialize gateway JWT verifier", "error", err, dbslogger.ErrorSource(err))
+		os.Exit(1)
 	}
 	// 初始化核心配置
 	if err := core.Init(); err != nil {
-		log.Fatalf("Failed to initialize core: %v", err)
+		slog.Error("Failed to initialize core", "error", err, dbslogger.ErrorSource(err))
+		os.Exit(1)
 	}
 	slog.Info("Finish initial configuration...")
 

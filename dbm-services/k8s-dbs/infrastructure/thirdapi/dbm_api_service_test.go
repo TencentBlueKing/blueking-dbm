@@ -21,7 +21,9 @@ package thirdapi
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	infreq "k8s-dbs/infrastructure/request"
+	"k8s-dbs/logger"
 )
 
 // testInstance{1,2} 使用回环地址段，仅用于单元测试，不代表任何真实主机。
@@ -36,6 +39,13 @@ const (
 	testInstance1 = "127.0.0.1#6333"
 	testInstance2 = "127.0.0.2#6333"
 )
+
+func newDBMSyncTestService(t *testing.T, handler http.HandlerFunc) *DbmAPIService {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return newDbmAPIServiceForTest(srv.Listener.Addr().String())
+}
 
 func newCreateDomainRequest() *infreq.CreateDomainRequest {
 	return &infreq.CreateDomainRequest{
@@ -51,7 +61,7 @@ func newCreateDomainRequest() *infreq.CreateDomainRequest {
 }
 
 func TestSyncDomainCreated_Success(t *testing.T) {
-	srv, svc := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/apis/proxypass/k8s/domain/create/", r.URL.Path)
 		assert.Equal(t, http.MethodPost, r.Method)
 
@@ -69,7 +79,6 @@ func TestSyncDomainCreated_Success(t *testing.T) {
 			"message": "",
 		})
 	})
-	defer srv.Close()
 
 	resp, err := svc.SyncDomainCreated(newCreateDomainRequest())
 	require.NoError(t, err)
@@ -77,7 +86,7 @@ func TestSyncDomainCreated_Success(t *testing.T) {
 }
 
 func TestSyncDomainCreated_RequestBodyFields(t *testing.T) {
-	srv, svc := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]interface{}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 
@@ -96,14 +105,13 @@ func TestSyncDomainCreated_RequestBodyFields(t *testing.T) {
 
 		respondJSON(w, map[string]interface{}{"result": true, "code": 0, "data": nil, "message": ""})
 	})
-	defer srv.Close()
 
 	_, err := svc.SyncDomainCreated(newCreateDomainRequest())
 	require.NoError(t, err)
 }
 
 func TestSyncDomainCreated_DBMAPIError(t *testing.T) {
-	srv, svc := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, map[string]interface{}{
 			"result":  false,
 			"code":    8700500,
@@ -111,31 +119,61 @@ func TestSyncDomainCreated_DBMAPIError(t *testing.T) {
 			"message": "域名已存在",
 		})
 	})
-	defer srv.Close()
 
-	_, err := svc.SyncDomainCreated(newCreateDomainRequest())
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "DBM API request failed")
+	resp, err := svc.SyncDomainCreated(newCreateDomainRequest())
+	require.EqualError(t, err, "DBM API request failed: 域名已存在")
+	assert.False(t, resp.Result)
+	assert.Equal(t, 8700500, resp.Code)
+	assert.Equal(t, "域名已存在", resp.Message)
+	assert.Contains(t, logger.ErrorSource(err).Value.Group(),
+		slog.String("function", "k8s-dbs/infrastructure/thirdapi.(*DbmAPIService).sendDBMRequest"))
 }
 
 func TestSyncDomainCreated_HTTPError(t *testing.T) {
-	srv, svc := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
-	defer srv.Close()
 
 	_, err := svc.SyncDomainCreated(newCreateDomainRequest())
 	assert.Error(t, err)
 }
 
 func TestSyncDomainCreated_URLContainsDomainCreate(t *testing.T) {
-	srv, svc := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.True(t, strings.Contains(r.URL.Path, "domain/create"),
 			"URL 应包含 domain/create，实际: %s", r.URL.Path)
 		respondJSON(w, map[string]interface{}{"result": true, "code": 0, "data": nil, "message": ""})
 	})
-	defer srv.Close()
 
 	_, err := svc.SyncDomainCreated(newCreateDomainRequest())
 	require.NoError(t, err)
+}
+
+func TestSyncClusterCreatedResponseID(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data any
+		id   uint64
+		err  string
+	}{
+		{"valid", map[string]int{"id": 42}, 42, ""},
+		{"not an object", nil, 0, "unexpected response data type: <nil>"},
+		{"missing id", map[string]int{}, 0, "invalid or missing 'id' in response data: <nil>"},
+		{"nonpositive id", map[string]int{"id": -1}, 0, "invalid or missing 'id' in response data: -1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newDBMSyncTestService(t, func(w http.ResponseWriter, r *http.Request) {
+				respondJSON(w, map[string]any{"result": true, "data": tc.data})
+			})
+			id, err := svc.SyncClusterCreated(&infreq.CreateClusterRequest{})
+			assert.Equal(t, tc.id, id)
+			if tc.err == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tc.err)
+			assert.Contains(t, logger.ErrorSource(err).Value.Group(),
+				slog.String("function", "k8s-dbs/infrastructure/thirdapi.(*DbmAPIService).SyncClusterCreated"))
+		})
+	}
 }

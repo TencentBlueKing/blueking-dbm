@@ -5,10 +5,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
-	"errors"
 	"strings"
 
 	"github.com/caarlos0/env/v6"
+	"github.com/pkg/errors"
 )
 
 // GatewayJWTConfig 网关 JWT 验签配置，仅信任部署提供的单个公钥。

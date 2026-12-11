@@ -34,6 +34,7 @@ import (
 
 	"github.com/caarlos0/env/v6"
 	mysqldriver "github.com/go-sql-driver/mysql"
+	pkgerrors "github.com/pkg/errors"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -53,7 +54,7 @@ type database struct {
 func dbConfig() (*config.DbsDatabaseConfig, error) {
 	dbsDbCfg := &config.DbsDatabaseConfig{}
 	if err := env.Parse(dbsDbCfg); err != nil {
-		return nil, fmt.Errorf("failed to parse dbsDbCfg environment variables: %w", err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to parse dbsDbCfg environment variables: %w", err))
 	}
 	credentials, err := config.LoadRuntimeCredentials()
 	if err != nil {
@@ -72,11 +73,11 @@ func initDatabase(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.DBName, cfg.TLSMode)
 	driverConfig, err := mysqldriver.ParseDSN(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse %s database DSN: %w", cfg.DBName, err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to parse %s database DSN: %w", cfg.DBName, err))
 	}
 	probeConnector, err := mysqldriver.NewConnector(driverConfig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create %s database probe connector: %w", cfg.DBName, err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to create %s database probe connector: %w", cfg.DBName, err))
 	}
 	probeDb := sql.OpenDB(probeConnector)
 	loc, err := detectDatabaseLocation(probeDb)
@@ -87,7 +88,7 @@ func initDatabase(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 	driverConfig.Loc = loc
 	connector, err := mysqldriver.NewConnector(driverConfig)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create %s database connector: %w", cfg.DBName, err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to create %s database connector: %w", cfg.DBName, err))
 	}
 	sqlDb := sql.OpenDB(connector)
 
@@ -105,7 +106,7 @@ func initDatabase(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 	db, err := gorm.Open(mysql.New(mysql.Config{Conn: sqlDb, DSNConfig: driverConfig}), gormConfig)
 	if err != nil {
 		_ = sqlDb.Close()
-		return nil, fmt.Errorf("failed to connect to %s database: %w", cfg.DBName, err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to connect to %s database: %w", cfg.DBName, err))
 	}
 
 	sqlDb.SetMaxOpenConns(cfg.MaxOpenConns)
@@ -115,7 +116,7 @@ func initDatabase(cfg *config.DatabaseConfig) (*gorm.DB, error) {
 
 	if err = sqlDb.Ping(); err != nil {
 		_ = sqlDb.Close()
-		return nil, fmt.Errorf("failed to ping %s database: %w", cfg.DBName, err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to ping %s database: %w", cfg.DBName, err))
 	}
 
 	slog.Info("Database connection established", "database", cfg.DBName, "timezone", loc.String())
@@ -129,13 +130,13 @@ func detectDatabaseLocation(db *sql.DB) (*time.Location, error) {
 		"SELECT @@session.time_zone, @@system_time_zone, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW())",
 	).Scan(&sessionTimeZone, &systemTimeZone, &offsetSeconds)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query database timezone: %w", err)
+		return nil, pkgerrors.WithStack(fmt.Errorf("failed to query database timezone: %w", err))
 	}
 	if sessionTimeZone != "SYSTEM" && !strings.HasPrefix(sessionTimeZone, "+") &&
 		!strings.HasPrefix(sessionTimeZone, "-") {
 		loc, err := time.LoadLocation(sessionTimeZone)
 		if err != nil {
-			return nil, fmt.Errorf("failed to load database timezone %q: %w", sessionTimeZone, err)
+			return nil, pkgerrors.WithStack(fmt.Errorf("failed to load database timezone %q: %w", sessionTimeZone, err))
 		}
 		return loc, nil
 	}
@@ -150,7 +151,6 @@ func (d *database) Init() error {
 		dbsDbCfg, err := dbConfig()
 		if err != nil {
 			initErr = fmt.Errorf("failed to load config: %w", err)
-			slog.Error("Failed to load config", "err", err)
 			return
 		}
 
@@ -158,7 +158,6 @@ func (d *database) Init() error {
 		dbsDb, err := initDatabase(&dbsDbCfg.DatabaseConfig)
 		if err != nil {
 			initErr = err
-			slog.Error("Failed to initialize database", "database", dbsDbCfg.DBName, "err", err)
 			return
 		}
 		Db.DbsGormDb = dbsDb
