@@ -21,20 +21,22 @@
     :rules="formRules">
     <BkLoading :loading="loading">
       <div class="apply-zones-cards">
-        <!-- 跨可用区：默认随机，可自选至少 2 个 -->
+        <!-- 跨可用区：默认随机，可自选至少 2 个；无容灾：默认随机，可单选 1 个 -->
         <ZoneCard
-          v-if="isCrossSubzone"
+          v-if="isCrossSubzone || isNoneAffinity"
           :selected="isRandomSelected"
-          :subzones="[t('所选地域内任选 2 个可用区')]"
+          :subzones="[t('所选地域内任选 {n} 个可用区', { n: isCrossSubzone ? 2 : 1 })]"
           :title="t('随机')"
           @select="handleSelectRandom" />
-        <ZoneCard
-          v-for="zoneItem in zoneList"
-          :key="zoneItem.bk_cloud_zone"
-          :selected="modelValue.bk_cloud_zone_list.includes(zoneItem.bk_cloud_zone)"
-          :subzones="zoneItem.sub_zones"
-          :title="getCloudZoneName(zoneItem.bk_cloud_zone)"
-          @select="handleSelectZone(zoneItem.bk_cloud_zone)" />
+        <template v-if="!isFixedRandom">
+          <ZoneCard
+            v-for="zoneItem in zoneList"
+            :key="zoneItem.bk_cloud_zone"
+            :selected="modelValue.bk_cloud_zone_list.includes(zoneItem.bk_cloud_zone)"
+            :subzones="zoneItem.sub_zones"
+            :title="getCloudZoneName(zoneItem.bk_cloud_zone)"
+            @select="handleSelectZone(zoneItem.bk_cloud_zone)" />
+        </template>
       </div>
     </BkLoading>
   </BkFormItem>
@@ -89,6 +91,9 @@
       props.disasterToleranceLevel as Affinity,
     ),
   );
+  const isNoneAffinity = computed(() => props.disasterToleranceLevel === Affinity.NONE);
+  // 无容灾 + 随机地域：只显示固定随机卡，不拉可用区
+  const isFixedRandom = computed(() => isNoneAffinity.value && (!props.region || props.region === 'default'));
   /** 未选具体可用区时视为随机 */
   const isRandomSelected = computed(() => modelValue.value.bk_cloud_zone_list.length === 0);
 
@@ -103,6 +108,10 @@
             return true;
           }
           return modelValue.value.bk_cloud_zone_list.length >= 2 ? true : t('至少选择n个区', { n: 2 });
+        }
+        // 无容灾：随机或单选 1 个（单选由 handleSelectZone 保证）
+        if (isNoneAffinity.value) {
+          return modelValue.value.bk_cloud_zone_list.length <= 1;
         }
         // 指定可用区：必选 1 个
         return modelValue.value.bk_cloud_zone_list.length === 1 ? true : t('园区不能为空');
@@ -119,8 +128,13 @@
   );
 
   watch(
-    () => props.region,
+    () => [props.region, props.disasterToleranceLevel],
     () => {
+      if (isFixedRandom.value) {
+        zoneList.value = [];
+        modelValue.value.bk_cloud_zone_list = [];
+        return;
+      }
       if (props.region && props.region !== 'default') {
         // 清空上一地域的卡片数据，避免新请求返回前闪现旧数据
         zoneList.value = [];
@@ -152,7 +166,7 @@
   defineExpose<Expose>({
     setInitZoneList(zoneNames: Array<number | string>) {
       const validNames = zoneNames.filter((zoneName): zoneName is string => typeof zoneName === 'string');
-      modelValue.value.bk_cloud_zone_list = validNames;
+      modelValue.value.bk_cloud_zone_list = isNoneAffinity.value ? validNames.slice(0, 1) : validNames;
     },
   });
 </script>

@@ -53,11 +53,14 @@
 
   const affinityText = mongodbAffinityMap[affinity as Affinity] || '--';
 
-  // 仅跨可用区（强/弱）/ 指定可用区展示可用区行
+  // 跨可用区（强/弱）/ 指定可用区 / 无容灾（可选 1 个可用区）都展示可用区行
   const showZoneItem = computed(() =>
-    [Affinity.CROSS_SUBZONE_STRONG, Affinity.CROSS_SUBZONE_WEAK, Affinity.SAME_SUBZONE_CROSS_SWTICH].includes(
-      affinity as Affinity,
-    ),
+    [
+      Affinity.CROSS_SUBZONE_STRONG,
+      Affinity.CROSS_SUBZONE_WEAK,
+      Affinity.NONE,
+      Affinity.SAME_SUBZONE_CROSS_SWTICH,
+    ].includes(affinity as Affinity),
   );
 
   const zonesText = ref('--');

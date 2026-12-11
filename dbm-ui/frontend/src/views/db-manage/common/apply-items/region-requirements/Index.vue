@@ -79,17 +79,18 @@
 
   const zonesRef = useTemplateRef('zonesRef');
 
-  // 跨可用区（含 mongodb 强/弱）/ 指定可用区才填写可用区，跨机架与无只填到地域；地域随机时也不填
+  // 无容灾始终展示可用区（随机地域时只显示固定随机卡）；其余仅可用区级别 + 具体地域才展示
   const showZoneItem = computed(
     () =>
-      [
+      modelValue.value.disaster_tolerance_level === Affinity.NONE ||
+      ([
         Affinity.CROS_SUBZONE,
         Affinity.CROSS_SUBZONE_STRONG,
         Affinity.CROSS_SUBZONE_WEAK,
         Affinity.SAME_SUBZONE_CROSS_SWTICH,
       ].includes(modelValue.value.disaster_tolerance_level as Affinity) &&
-      Boolean(modelValue.value.bk_cloud_region) &&
-      modelValue.value.bk_cloud_region !== 'default',
+        Boolean(modelValue.value.bk_cloud_region) &&
+        modelValue.value.bk_cloud_region !== 'default'),
   );
 
   // 容灾级别 / 地域变化导致可用区隐藏时，zones 组件已卸载、内部清空 watch 不再执行，这里兜底重置
