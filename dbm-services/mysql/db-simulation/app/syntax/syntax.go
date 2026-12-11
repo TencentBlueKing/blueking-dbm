@@ -86,6 +86,7 @@ type TmysqlParse struct {
 	PrintQueryLength int
 	mu               sync.Mutex
 	Clusters         []ClusterInfo
+	IsTmysql         bool
 	TendbClusterSyntaxCheckOptions
 }
 
@@ -1049,7 +1050,7 @@ func (t *TmysqlParse) AnalyzeOne(inputfileName, mysqlVersion, dbtype string) (er
 		case app.MySQL:
 			checkResult.parseResult(R.CommandRule.HighRiskCommandRule, res, mysqlVersion, t.Clusters)
 			checkResult.parseResult(R.CommandRule.BanCommandRule, res, mysqlVersion, t.Clusters)
-			err = checkResult.runcheck(res, bs, mysqlVersion, t.Clusters)
+			err = checkResult.runcheck(res, bs, mysqlVersion, t.Clusters, shouldCheckTmysqlInstantAddColumn(t.IsTmysql, mysqlVersion))
 			if err != nil {
 				goto END
 			}
@@ -1179,7 +1180,7 @@ func (c *CheckInfo) runSpidercheck(ddlTbls map[string][]string, res ParseLineQue
 	return err
 }
 
-func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion string, clusters []ClusterInfo) (err error) {
+func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion string, clusters []ClusterInfo, isTmysql bool) (err error) {
 	var mc Checker
 	var result *CheckerResult
 	// 其他规则分析
@@ -1199,6 +1200,9 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 			return err
 		}
 		result = o.checkWithClusterEngines(mysqlVersion, clusters)
+		if isTmysql {
+			o.checkTmysqlInstantAddColumn(result, mysqlVersion, res.QueryString)
+		}
 	case SQLTypeDelete:
 		var o DeleteResult
 		if err = json.Unmarshal(bs, &o); err != nil {

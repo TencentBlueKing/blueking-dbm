@@ -12,8 +12,12 @@ package syntax
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/samber/lo"
+
+	"dbm-services/mysql/db-simulation/app/config"
 )
 
 // Checker syntax checker
@@ -158,4 +162,174 @@ func (c AlterTableResult) JsonColumInvalidDefaultCheck() (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+const (
+	instantVersion55 = "5.5"
+	instantVersion56 = "5.6"
+	instantVersion57 = "5.7"
+)
+
+var (
+	// 原文匹配前先抹掉注释和字符串字面量，避免列注释里的关键字被误判。
+	instantNoisePattern = regexp.MustCompile("(?s)/\\*.*?\\*/|--\\s[^\\n]*|\\#[^\\n]*|'(?:[^'\\\\]|\\\\.|'')*'|\"(?:[^\"\\\\]|\\\\.|\"\")*\"")
+	// COLUMN 关键字可省略：ALTER c SET DEFAULT 0
+	instantAlterDefaultPattern = regexp.MustCompile("(?i)\\bALTER\\s+(?:COLUMN\\s+)?`?[a-zA-Z0-9_$]+`?\\s+(?:SET|DROP)\\s+DEFAULT\\b")
+	instantGeneratedPattern    = regexp.MustCompile("(?i)\\bGENERATED\\s+ALWAYS\\s+AS\\b")
+	// 表达式括号嵌套层数不定，从 AS ( 匹配到结尾的 VIRTUAL/STORED
+	instantGeneratedShortPattern = regexp.MustCompile("(?is)\\bAS\\s*\\(.*\\)\\s*(?:VIRTUAL|STORED)\\b")
+	instantCompressedPattern     = regexp.MustCompile("(?i)\\bCOLUMN_FORMAT\\s+COMPRESSED\\b")
+	instantAlterIgnorePattern    = regexp.MustCompile("(?i)\\bALTER\\s+IGNORE\\s+TABLE\\b")
+	// 解析器把 FIRST 和 AFTER first 都输出为 after:"first"，只能回原文区分。
+	instantAfterFirstPattern = regexp.MustCompile("(?i)\\bAFTER\\s+`?first`?\\s*(?:,|;|\\z)")
+	instantFirstPattern      = regexp.MustCompile("(?i)\\bfirst`?\\s*(?:,|;|\\z)")
+)
+
+// shouldCheckTmysqlInstantAddColumn 决定本次语法检查是否启用 TenDB 快速加字段规则。
+// 调用方显式传入 is_tmysql=true 始终启用；配置开启时，5.5/5.6/5.7 默认按 tmysql 处理。
+func shouldCheckTmysqlInstantAddColumn(explicit bool, mysqlVersion string) bool {
+	if explicit {
+		return true
+	}
+	if !config.GAppConfig.AssumeTmysqlByVersion {
+		return false
+	}
+	switch versionToken(mysqlVersion) {
+	case instantVersion55, instantVersion56, instantVersion57:
+		return true
+	}
+	return false
+}
+
+// checkTmysqlInstantAddColumn 只对确定不能走 TenDB 快速加字段的 DDL 输出高危预警。
+// 能走快速加字段的语句、以及是否支持无法确定的语句，都不提示。
+func (c AlterTableResult) checkTmysqlInstantAddColumn(r *CheckerResult, mysqlVersion, queryString string) {
+	version := versionToken(mysqlVersion)
+	if version != instantVersion55 && version != instantVersion56 && version != instantVersion57 {
+		return
+	}
+
+	// 不含 ADD COLUMN 的 ALTER 与快速加字段无关。
+	hasAddColumn, hasOtherAlter := false, false
+	for _, alterCmd := range c.AlterCommands {
+		// 解析器会给每条 ALTER 自动追加 algorithm/lock，需排除。
+		switch alterCmd.Type {
+		case AlterTypeAddColumn:
+			hasAddColumn = true
+		case "algorithm", "lock":
+		default:
+			hasOtherAlter = true
+		}
+	}
+	if !hasAddColumn {
+		return
+	}
+	if hasOtherAlter {
+		r.ParseBuiltinRisk(func() (bool, string) {
+			return true, "ALTER TABLE 混有 ADD COLUMN 以外的操作，不支持快速加字段"
+		})
+	}
+
+	plainSQL := instantNoisePattern.ReplaceAllString(queryString, " ")
+	// 子句末尾的 first 数量减去 AFTER first 的数量，即真正写成位置关键字 FIRST 的个数。
+	firstCount := len(instantFirstPattern.FindAllString(plainSQL, -1)) - len(instantAfterFirstPattern.FindAllString(plainSQL, -1))
+
+	for _, alterCmd := range c.AlterCommands {
+		if alterCmd.Type != AlterTypeAddColumn {
+			continue
+		}
+		col := alterCmd.ColDef
+		objDesc := fmt.Sprintf("字段 %s", col.ColName)
+		isAfterFirst := strings.EqualFold(alterCmd.After, "first") && firstCount == 0
+
+		// default_specified 表示语句里是否显式写了 DEFAULT；DEFAULT NULL 的 default_val 为 null。
+		hasDefault := col.DefaultSpecified || col.DefaultVal != nil
+		explicitNullDefault := col.DefaultSpecified && col.DefaultVal == nil
+		if col.Nullable && hasDefault {
+			// iWiki 记录 tendb1 只看 def，函数默认值可能仍走快速路径，无法确定，不提示。
+			if version == instantVersion55 && col.DefaultVal != nil && strings.EqualFold(col.DefaultVal.Type, "func_item") {
+				// 不提示
+			} else if explicitNullDefault {
+				r.ParseBuiltinRisk(func() (bool, string) {
+					return true, fmt.Sprintf("%s：可空列显式 DEFAULT NULL，不支持快速加字段；去掉 DEFAULT 后语义不变，或确认走拷表", objDesc)
+				})
+			} else {
+				r.ParseBuiltinRisk(func() (bool, string) {
+					return true, fmt.Sprintf("%s：可空列带默认值，不支持快速加字段，请去掉 DEFAULT 或确认走拷表", objDesc)
+				})
+			}
+		}
+
+		// AFTER：只有 tendb1 任何 AFTER 都确定不支持；tendb2/3 是否末列无法判断，不提示。
+		if version == instantVersion55 && (isAfterFirst || (alterCmd.After != "" && !strings.EqualFold(alterCmd.After, "first"))) {
+			r.ParseBuiltinRisk(func() (bool, string) {
+				return true, fmt.Sprintf("%s：tmysql5.5 使用 AFTER 不支持快速加字段", objDesc)
+			})
+		}
+
+		// AUTO_INCREMENT 列必须带索引，三个版本都确定不支持快速加字段。
+		if col.AutoIncrement {
+			r.ParseBuiltinRisk(func() (bool, string) {
+				return true, fmt.Sprintf("%s：AUTO_INCREMENT 列不支持快速加字段", objDesc)
+			})
+		}
+	}
+
+	// FIRST 三个版本都确定不支持快速加字段。FIRST 与 AFTER first 解析后无法区分，
+	// 原文里同时出现两种写法时说不清是哪个字段，所以只提示到语句级。
+	if firstCount > 0 {
+		r.ParseBuiltinRisk(func() (bool, string) {
+			return true, "ALTER TABLE 使用 FIRST 不支持快速加字段"
+		})
+	}
+
+	// SET/DROP DEFAULT 被 tmysqlparse 吞掉，不产生 alter command，只能匹配原文。
+	if instantAlterDefaultPattern.MatchString(plainSQL) {
+		r.ParseBuiltinRisk(func() (bool, string) {
+			return true, "ALTER TABLE 混有 SET/DROP DEFAULT，不支持快速加字段"
+		})
+	}
+
+	// ALGORITHM：tendb2 只能 DEFAULT，tendb3 不能 COPY；解析器自动追加 algorithm=default，需忽略。
+	for _, alterCmd := range c.AlterCommands {
+		if alterCmd.Type != "algorithm" {
+			continue
+		}
+		algorithm := strings.ToLower(alterCmd.Algorithm)
+		switch version {
+		case instantVersion56:
+			if algorithm != "" && algorithm != "default" {
+				r.ParseBuiltinRisk(func() (bool, string) {
+					return true, fmt.Sprintf("ALGORITHM=%s 不支持快速加字段，tmysql5.6 只能使用 DEFAULT 或不写", strings.ToUpper(algorithm))
+				})
+			}
+		case instantVersion57:
+			if algorithm == "copy" {
+				r.ParseBuiltinRisk(func() (bool, string) {
+					return true, "ALGORITHM=COPY 不支持快速加字段，tmysql5.7 不能写 COPY"
+				})
+			}
+		}
+	}
+
+	// 生成列与 Percona 压缩列仅 tendb3 确定不支持，解析器无对应字段，匹配原文。
+	if version == instantVersion57 {
+		if instantGeneratedPattern.MatchString(plainSQL) || instantGeneratedShortPattern.MatchString(plainSQL) {
+			r.ParseBuiltinRisk(func() (bool, string) {
+				return true, "生成列不支持快速加字段"
+			})
+		}
+		if instantCompressedPattern.MatchString(plainSQL) {
+			r.ParseBuiltinRisk(func() (bool, string) {
+				return true, "COLUMN_FORMAT COMPRESSED 列不支持快速加字段"
+			})
+		}
+	}
+
+	// ALTER IGNORE 仅 tendb1 语法支持，且确定不支持快速加字段，匹配原文。
+	if version == instantVersion55 && instantAlterIgnorePattern.MatchString(plainSQL) {
+		r.ParseBuiltinRisk(func() (bool, string) {
+			return true, "ALTER IGNORE 不支持快速加字段"
+		})
+	}
 }
