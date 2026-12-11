@@ -289,10 +289,10 @@ class TendbFixPointFlowNewClusterBuilder(TendbFixPointRollbackFlowBuilder):
         apply_details = self.ticket.details.get("apply_details")
         if not apply_details:
             return
-        cluster = Cluster.objects.get(id=self.ticket.details["infos"][0]["cluster_id"])
+        # 这里因为由于是资源池选择ip，本质上临时集群没有地域和可用区可言，填充默认值
         apply_details.update(
-            bk_cloud_region=cluster.bk_cloud_region or "default",
-            bk_cloud_zone_list=list(cluster.cloud_zone_list or []),
+            bk_cloud_region="default",
+            bk_cloud_zone_list=[],
             zone_list=[],
         )
         self.ticket.update_details(apply_details=apply_details)

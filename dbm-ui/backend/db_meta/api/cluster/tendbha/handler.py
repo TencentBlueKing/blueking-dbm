@@ -57,9 +57,9 @@ class TenDBHAClusterHandler(ClusterHandler):
         time_zone: str,
         bk_cloud_id: int,
         resource_spec: dict,
-        region: str,
         disaster_tolerance_level: str,
-        zone_list: list,
+        bk_cloud_region: str,
+        cloud_zone_list: list,
     ):
         """「必须」创建集群,多实例录入方式"""
 
@@ -153,9 +153,9 @@ class TenDBHAClusterHandler(ClusterHandler):
                     bk_cloud_id=bk_cloud_id,
                     time_zone=time_zone,
                     major_version=major_version,
-                    region=region,
                     disaster_tolerance_level=disaster_tolerance_level,
-                    zone_list=zone_list,
+                    bk_cloud_region=bk_cloud_region,
+                    cloud_zone_list=cloud_zone_list,
                 )
             )
 
