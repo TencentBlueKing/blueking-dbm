@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +24,12 @@ const ClusterTypeReplicaSet = "MongoReplicaSet"
 const ClusterTypeShardedCluster = "MongoShardedCluster"
 const EndOfOutput = "_e70725970764b32aa7f8ba468944535f_"
 const ConnectToServerMsg = "connect to server, default db is test\n"
+
+const (
+	defaultStartupWait           = 2 * time.Second
+	defaultDrainAfterExitTimeout = 200 * time.Millisecond
+	maxStartupCaptureSize        = 64 * 1024
+)
 
 var CheckInputError = errors.New("invalid input")
 
@@ -102,10 +110,14 @@ func (h MongoHost) withoutSecrets() MongoHost {
 	return h
 }
 
-func (r *MongoShell) setPid(pid int) {
+func (r *MongoShell) setPid(pid int) bool {
 	r.pidMu.Lock()
+	defer r.pidMu.Unlock()
+	if pid > 0 && r.stopped {
+		return false
+	}
 	r.pid = pid
-	r.pidMu.Unlock()
+	return true
 }
 
 func (r *MongoShell) getPid() int {
@@ -114,23 +126,39 @@ func (r *MongoShell) getPid() int {
 	return r.pid
 }
 
+func (r *MongoShell) stopSignal() <-chan struct{} {
+	r.pidMu.Lock()
+	defer r.pidMu.Unlock()
+	if r.stoppedCh == nil {
+		r.stoppedCh = make(chan struct{})
+		if r.stopped {
+			close(r.stoppedCh)
+		}
+	}
+	return r.stoppedCh
+}
+
 // MongoShell is a routine that can be run and stopped.
 type MongoShell struct {
-	logger        *slog.Logger
-	ProcessStdin  *os.File
-	ProcessOutBuf []byte
-	OutBuf        []byte
-	Cmd           string
-	BufChan       chan []byte
-	pidMu         sync.Mutex
-	pid           int
-	StopChan      chan struct{}
-	MongoHost     MongoHost
-	ClusterType   string
-	MongoVersion  string
-	ShellBin      string // mongo or mongosh
-	ReadPref      string // primary,secondary,nearest,direct
-	OneOff        int
+	logger         *slog.Logger
+	ProcessStdin   *os.File
+	ProcessOutBuf  []byte
+	OutBuf         []byte
+	Cmd            string
+	BufChan        chan []byte
+	pidMu          sync.Mutex
+	pid            int
+	stopped        bool
+	stoppedCh      chan struct{}
+	startupWait    time.Duration
+	drainAfterExit time.Duration
+	StopChan       chan struct{}
+	MongoHost      MongoHost
+	ClusterType    string
+	MongoVersion   string
+	ShellBin       string // mongo or mongosh
+	ReadPref       string // primary,secondary,nearest,direct
+	OneOff         int
 }
 
 // NewMongoShellFromParm create a new MongoShell instance
@@ -281,34 +309,55 @@ func startMongoShellProcess(argv []string, files []*os.File) (*os.Process, error
 	return proc, nil
 }
 
+func appendCapped(buf *bytes.Buffer, data []byte, maxBytes int) {
+	if buf.Len() >= maxBytes || len(data) == 0 {
+		return
+	}
+	remain := maxBytes - buf.Len()
+	if len(data) > remain {
+		data = data[:remain]
+	}
+	buf.Write(data)
+}
+
+func redactMongoSecret(s, rawPwd string) string {
+	if s == "" || rawPwd == "" {
+		return s
+	}
+	encPwd := EncodeURIComponent(rawPwd)
+	if len(encPwd) > 4 {
+		s = strings.ReplaceAll(s, encPwd, "****")
+	}
+	if len(rawPwd) > 4 {
+		s = strings.ReplaceAll(s, rawPwd, "****")
+	}
+	return s
+}
+
+func formatStartupExitError(shellName string, state *os.ProcessState, waitErr error, output, rawPwd string) error {
+	exitInfo := "unknown exit status"
+	switch {
+	case state != nil:
+		exitInfo = state.String()
+	case waitErr != nil:
+		exitInfo = waitErr.Error()
+	}
+	cleanOut := strings.TrimSpace(redactMongoSecret(output, rawPwd))
+	if cleanOut != "" {
+		return fmt.Errorf("%s exited (%s): %s", shellName, exitInfo, cleanOut)
+	}
+	return fmt.Errorf("%s exited (%s)", shellName, exitInfo)
+}
+
 // Run starts the MongoShell process.
 // 如果返回Error，表示进程启动失败，startWg.Done() 不会被调用
 func (r *MongoShell) Run(startWg *sync.WaitGroup, logger *slog.Logger) error {
 	r.logger = logger
 	r.logger.Info("Run")
-	var err error
-
-	var inr, outr, outw *os.File
-	inr, r.ProcessStdin, err = os.Pipe()
-	if err != nil {
-		r.logger.Error("os.Pipe", slog.Any("err", err))
-		return fmt.Errorf("internal error, create pipe failed")
-	}
-	defer r.ProcessStdin.Close()
-	defer inr.Close()
-
-	outr, outw, err = os.Pipe()
-	if err != nil {
-		r.logger.Error("os.Pipe", slog.Any("err", err))
-		return fmt.Errorf("internal error, create pipe failed")
-	}
-	defer outr.Close()
-	defer outw.Close()
-
 	r.logger.Info("createMongoShell", slog.Any("MongoHost", r.MongoHost.withoutSecrets()))
-	// try to create readonly user
 
-	err = createReadOnlyUser(r.MongoHost.Host, r.MongoHost.AdminUsername, r.MongoHost.AdminPassword,
+	// try to create readonly user
+	err := createReadOnlyUser(r.MongoHost.Host, r.MongoHost.AdminUsername, r.MongoHost.AdminPassword,
 		r.MongoHost.UserName, r.MongoHost.Password, r.ClusterType, r.MongoVersion)
 	if err != nil {
 		r.logger.Error("createReadOnlyUser", slog.Any("err", err))
@@ -320,8 +369,53 @@ func (r *MongoShell) Run(startWg *sync.WaitGroup, logger *slog.Logger) error {
 		r.logger.Error("buildArgs", slog.Any("err", err))
 		return err
 	}
-	r.logger.Info("StartProcess", slog.String("cmdPath", argv[0]),
-		slog.Any("argv", replacePassword(argv, r.MongoHost.Password, "")))
+
+	return r.runProcess(argv, startWg)
+}
+
+func (r *MongoShell) runProcess(argv []string, startWg *sync.WaitGroup) error {
+	if r.logger == nil {
+		r.logger = slog.Default()
+	}
+	if r.BufChan == nil {
+		r.BufChan = make(chan []byte, 2)
+	}
+	startupWait := r.startupWait
+	if startupWait <= 0 {
+		startupWait = defaultStartupWait
+	}
+	drainTimeout := r.drainAfterExit
+	if drainTimeout <= 0 {
+		drainTimeout = defaultDrainAfterExitTimeout
+	}
+
+	inr, stdinW, err := os.Pipe()
+	if err != nil {
+		r.logger.Error("os.Pipe", slog.Any("err", err))
+		return fmt.Errorf("internal error, create pipe failed")
+	}
+	r.ProcessStdin = stdinW
+	defer func() {
+		_ = stdinW.Close()
+		if inr != nil {
+			_ = inr.Close()
+		}
+	}()
+
+	outr, outw, err := os.Pipe()
+	if err != nil {
+		r.logger.Error("os.Pipe", slog.Any("err", err))
+		return fmt.Errorf("internal error, create pipe failed")
+	}
+	defer func() {
+		_ = outr.Close()
+		if outw != nil {
+			_ = outw.Close()
+		}
+	}()
+
+	maskedArgv := replacePassword(argv, r.MongoHost.Password, "")
+	r.logger.Info("StartProcess", slog.String("cmdPath", argv[0]), slog.Any("argv", maskedArgv))
 
 	proc, err := startMongoShellProcess(argv, []*os.File{inr, outw, outw})
 	if err != nil {
@@ -329,77 +423,176 @@ func (r *MongoShell) Run(startWg *sync.WaitGroup, logger *slog.Logger) error {
 		return err
 	}
 
-	procCtx, procCancel := context.WithCancel(context.Background())
-	go func() {
-		// 等待进程结束， 进程结束后，关闭 BufChan
-		state, err := proc.Wait()
-		if state != nil {
-			r.logger.Info("proc.exited", slog.String("state", state.String()), slog.Any("err", err))
-		} else {
-			r.logger.Error("proc.Wait", slog.Any("err", err))
-		}
+	// Close child-side pipe ends in the parent so outr hits io.EOF once the child exits
+	// and ProcessStdin returns EPIPE if written after the child exits.
+	_ = inr.Close()
+	inr = nil
+	_ = outw.Close()
+	outw = nil
 
-		r.setPid(0)
-		procCancel()
-		// send a byte to close the pipe
-		_, err = outw.Write([]byte("exit\n"))
-		if err != nil {
-			r.logger.Error("outw.Write", slog.Any("err", err))
+	if !r.setPid(proc.Pid) {
+		_ = proc.Kill()
+		_, _ = proc.Wait()
+		return fmt.Errorf("shell stopped before start completed")
+	}
+
+	stopCh := r.stopSignal()
+	procDone := make(chan struct{})
+	var procState *os.ProcessState
+	var procWaitErr error
+	go func() {
+		defer close(procDone)
+		procState, procWaitErr = proc.Wait()
+		if procState != nil {
+			r.logger.Info("proc.exited", slog.String("state", procState.String()), slog.Any("err", procWaitErr))
+		} else {
+			r.logger.Error("proc.Wait", slog.Any("err", procWaitErr))
 		}
-		r.logger.Info("procCancel")
+		r.setPid(0)
+		// Bound pipe drain in case a grandchild process inherited outw.
+		_ = outr.SetReadDeadline(time.Now().Add(drainTimeout))
 	}()
 
-	r.setPid(proc.Pid)
-	time.Sleep(2 * time.Second)
-	r.logger.Info("startProcess",
-		slog.String("cmdPath", argv[0]), slog.Any("argv", replacePassword(argv, r.MongoHost.Password, "")),
-		slog.Int("pid", r.getPid()), slog.Any("err", err))
-	startWg.Done() // signal to main goroutine
-
-	wg := sync.WaitGroup{}
-	wg.Add(1)
+	// Pump stdout/stderr from process start so startup errors are never lost and
+	// verbose startup output cannot fill the OS pipe buffer.
+	rawOutCh := make(chan []byte, 16)
 	go func() {
-		// read outr -> write BufChan
-		r.logger.Info("pumpStdout: always read from outr, and send to BufChan")
-		// 如果不是一次性的，则发送连接成功消息
-		if r.OneOff != 1 {
-			r.BufChan <- []byte(ConnectToServerMsg)
-		}
-		defer wg.Done()
-		var buf = make([]byte, 1*1024*1024)
+		defer close(rawOutCh)
+		buf := make([]byte, 64*1024)
 		for {
-			select {
-			case <-procCtx.Done():
-				r.logger.Info("pumpStdout stop, because procCtx.Done")
-				// r.BufChan <- []byte("exit\n")
-				goto done
-			default:
-				// 阻塞读取 outr
-				n, readErr := outr.Read(buf)
+			n, readErr := outr.Read(buf)
+			if n > 0 {
 				r.logger.Info("readFromOut",
 					slog.Int("n", n),
-					slog.String("data", shortMsg(string(buf[:n]), 512)),
+					slog.String("data", shortMsg(redactMongoSecret(string(buf[:n]), r.MongoHost.Password), 512)),
 					slog.Any("err", readErr),
 				)
-				if n > 0 {
-					r.logger.Info("sendToBufChan", slog.Int("n", n), slog.String("data", shortMsg(string(buf[:n]), 512)))
-					var tmpBuf = make([]byte, n)
-					copy(tmpBuf, buf[:n])
-					r.BufChan <- tmpBuf
-				}
-				if readErr != nil {
-					r.logger.Error("outr.Read", slog.Any("err", readErr))
-					goto done
+				chunk := make([]byte, n)
+				copy(chunk, buf[:n])
+				select {
+				case rawOutCh <- chunk:
+				case <-stopCh:
+					return
 				}
 			}
+			if readErr != nil {
+				if !errors.Is(readErr, io.EOF) {
+					r.logger.Error("outr.Read", slog.Any("err", readErr))
+				}
+				return
+			}
 		}
-	done:
-
-		r.logger.Info("close chan", slog.String("func", "pumpStdout"))
-		close(r.BufChan)
 	}()
 
-	wg.Wait()
+	startupTimer := time.NewTimer(startupWait)
+	defer startupTimer.Stop()
+
+	var startupBuf bytes.Buffer
+	rawCh := rawOutCh
+	exitedDuringStartup := false
+
+startupLoop:
+	for {
+		select {
+		case chunk, ok := <-rawCh:
+			if !ok {
+				rawCh = nil
+				continue
+			}
+			appendCapped(&startupBuf, chunk, maxStartupCaptureSize)
+		case <-procDone:
+			exitedDuringStartup = true
+			break startupLoop
+		case <-startupTimer.C:
+			break startupLoop
+		}
+	}
+
+	if !exitedDuringStartup {
+		select {
+		case <-procDone:
+			exitedDuringStartup = true
+		default:
+		}
+	}
+
+	if exitedDuringStartup {
+		if rawCh != nil {
+			for chunk := range rawCh {
+				appendCapped(&startupBuf, chunk, maxStartupCaptureSize)
+			}
+		}
+		shellName := r.ShellBin
+		if shellName == "" {
+			shellName = filepath.Base(argv[0])
+		}
+		exitErr := formatStartupExitError(shellName, procState, procWaitErr, startupBuf.String(), r.MongoHost.Password)
+		r.logger.Error("shell exited during startup",
+			slog.String("shell", shellName),
+			slog.String("cmdPath", argv[0]),
+			slog.Any("argv", maskedArgv),
+			slog.String("err", exitErr.Error()),
+		)
+		return exitErr
+	}
+
+	r.logger.Info("startProcess",
+		slog.String("cmdPath", argv[0]),
+		slog.Any("argv", maskedArgv),
+		slog.Int("pid", r.getPid()),
+		slog.Any("err", err))
+	startWg.Done() // signal to main goroutine
+
+	r.logger.Info("pumpStdout: always read from outr, and send to BufChan")
+	sendChunk := func(data []byte) bool {
+		select {
+		case r.BufChan <- data:
+			return true
+		case <-stopCh:
+			return false
+		}
+	}
+
+	keepPumping := true
+	if r.OneOff != 1 {
+		keepPumping = sendChunk([]byte(ConnectToServerMsg))
+	}
+	if keepPumping && startupBuf.Len() > 0 {
+		initial := make([]byte, startupBuf.Len())
+		copy(initial, startupBuf.Bytes())
+		keepPumping = sendChunk(initial)
+	}
+
+	if keepPumping && rawCh != nil {
+	pumpLoop:
+		for {
+			select {
+			case chunk, ok := <-rawCh:
+				if !ok {
+					rawCh = nil
+					break pumpLoop
+				}
+				r.logger.Info("sendToBufChan",
+					slog.Int("n", len(chunk)),
+					slog.String("data", shortMsg(redactMongoSecret(string(chunk), r.MongoHost.Password), 512)))
+				if !sendChunk(chunk) {
+					break pumpLoop
+				}
+			case <-stopCh:
+				break pumpLoop
+			}
+		}
+	}
+
+	r.logger.Info("close chan", slog.String("func", "pumpStdout"))
+	close(r.BufChan)
+
+	// Wait for helper goroutines before defers close outr.
+	<-procDone
+	if rawCh != nil {
+		for range rawCh {
+		}
+	}
 	r.logger.Info("pumpStdout is done")
 	return nil
 }
@@ -409,13 +602,14 @@ func (r *MongoShell) ReceiveMsg(timeout int64) (out []byte, err error) {
 	buf := make([]byte, 0, maxRespSize)
 	msg := bytes.NewBuffer(buf)
 	ctxTimeout, procTimeout := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
-	_ = procTimeout // 暂时不用
+	defer procTimeout()
 	bytesTotal := 0
 	for {
 		select {
 		case v, ok := <-r.BufChan:
 			if !ok {
-				r.logger.Info("chan closed", slog.String("data", shortMsg(string(v), 512)))
+				r.logger.Info("chan closed",
+					slog.String("data", shortMsg(redactMongoSecret(msg.String(), r.MongoHost.Password), 512)))
 				return msg.Bytes(), fmt.Errorf("chan closed")
 			}
 			n, werr := msg.Write(v)
@@ -456,6 +650,11 @@ func (r *MongoShell) Stop() {
 	r.pidMu.Lock()
 	pid := r.pid
 	r.pid = 0
+	wasStopped := r.stopped
+	r.stopped = true
+	if !wasStopped && r.stoppedCh != nil {
+		close(r.stoppedCh)
+	}
 	r.pidMu.Unlock()
 	if r.logger != nil {
 		r.logger.Info("kill process", slog.Int("pid", pid))
@@ -562,12 +761,16 @@ func replacePassword(argv []string, pwd string, newPwd string) []string {
 		return argv
 	}
 	newArgv := make([]string, len(argv))
-	pwd = EncodeURIComponent(pwd)
+	encPwd := EncodeURIComponent(pwd)
 	if newPwd == "" {
-		newPwd = pwd[0:4] + "...." + pwd[len(pwd)-4:]
+		newPwd = encPwd[0:4] + "...." + encPwd[len(encPwd)-4:]
 	}
 	for i, v := range argv {
-		newArgv[i] = strings.ReplaceAll(v, pwd, newPwd)
+		v = strings.ReplaceAll(v, encPwd, newPwd)
+		if pwd != encPwd {
+			v = strings.ReplaceAll(v, pwd, newPwd)
+		}
+		newArgv[i] = v
 	}
 	return newArgv
 }
