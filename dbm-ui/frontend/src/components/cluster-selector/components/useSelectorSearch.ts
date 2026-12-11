@@ -109,7 +109,7 @@ export const useSelectorSearch = (
         },
         {
           id: 'name',
-          name: t('集群名称'),
+          name: t('集群标识'),
           type: 'multiple-input',
         },
         attrs.includes('bk_cloud_id') && {
