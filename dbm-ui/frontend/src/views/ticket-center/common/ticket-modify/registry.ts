@@ -12,7 +12,7 @@
  */
 import _ from 'lodash';
 
-import { affinityMap, ClusterTypes, mongodbAffinityMap, TicketTypes } from '@common/const';
+import { affinityMap, ClusterTypes, getCloudRegionNameDisplay, mongodbAffinityMap, TicketTypes } from '@common/const';
 
 import { redisClusterTypes } from '@views/db-manage/redis/REDIS_CLUSTER_APPLY/common/const';
 
@@ -38,8 +38,8 @@ type ReplicaSetList = { domain: string; name: string }[] | undefined;
  */
 export const RESOURCE_SPEC_DIFF: Required<Pick<DiffOptions, 'formatters' | 'ignorePaths'>> = {
   formatters: {
-    /** 地域标识：default 表示不限地域，展示为「随机」 */
-    bk_cloud_region: (value) => (value === 'default' ? t('随机') : formatValue(value)),
+    /** 地域标识：default 展示为「随机」，其余 code 转中文名 */
+    bk_cloud_region: (value) => formatValue(getCloudRegionNameDisplay(value as string) || value),
     disaster_tolerance_level: (value) =>
       formatValue(
         affinityMap[value as keyof typeof affinityMap] ||

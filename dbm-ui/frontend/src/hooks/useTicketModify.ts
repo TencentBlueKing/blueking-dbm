@@ -23,7 +23,7 @@ import { getTicketDetails } from '@services/source/ticket';
 
 import { useUserProfile } from '@stores';
 
-import { Affinity, cloudZoneNameMap, TicketTypes } from '@common/const';
+import { Affinity, cloudZoneNameMap, getCloudRegionNameDisplay, TicketTypes } from '@common/const';
 
 import { getTicketModifyDiffOptions, isTicketModifiable } from '@views/ticket-center/common/ticket-modify/registry';
 import { diffDetails, type DiffItem, formatValue } from '@views/ticket-center/common/ticket-modify/utils';
@@ -109,8 +109,9 @@ export const useTicketModify = () => {
 
   const ticketData = shallowRef<TicketModel>();
   // 以下映射只用于变更对比把 id / 代码展示为名称；列表未就绪或数据已下线时展示原值
-  // 可用区级别（跨可用区含强/弱、指定可用区）；之外的级别（跨机架 / 无）下可用区无概念
+  // 可用区级别（跨可用区含强/弱、指定可用区、无容灾可选 1 个）；跨机架下可用区无概念
   const zoneLevels: string[] = [
+    Affinity.NONE,
     Affinity.CROS_SUBZONE,
     Affinity.CROSS_SUBZONE_STRONG,
     Affinity.CROSS_SUBZONE_WEAK,
@@ -297,9 +298,14 @@ export const useTicketModify = () => {
           const name = cloudNameMap.value[value as number];
           return name ? `${name}[${value}]` : formatValue(value);
         },
-        // 非 K8s 类型的快照带 city_name；K8s 类型只有地域代码，按地域列表取名
+        // 非 K8s 类型的快照带 city_name 或 bk_cloud_region；K8s 类型只有地域代码，按地域列表取名
         city_code: (value, snapshot) =>
-          formatValue(snapshot.city_name || regionNameMap.value[value as string] || value),
+          formatValue(
+            snapshot.city_name ||
+              getCloudRegionNameDisplay(snapshot.bk_cloud_region as string) ||
+              regionNameMap.value[value as string] ||
+              value,
+          ),
         'resource_spec.*.labels': (value, snapshot, path) => {
           const labelNames = _.get(snapshot, path.replace(/labels$/, 'label_names')) as string[] | undefined;
           if (labelNames?.length) {
