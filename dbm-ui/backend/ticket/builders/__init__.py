@@ -362,6 +362,10 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         # 获取互斥机器的位置信息：V1 用园区，V2 额外带上云可用区（V2 的亲和张量按云可用区算）
         current_hosts = []
         for host in exclusive_hosts:
+            cloud_zone = (host.bk_cloud_zone or "").strip()
+            # V2 协议里存量机缺可用区会整单被拒，拿不到的直接不参与亲和计算
+            if apply_v2 and not cloud_zone:
+                continue
             current_host = {
                 "ip": host.ip,
                 "bk_host_id": host.bk_host_id,
@@ -370,7 +374,7 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
                 "rack_id": str(host.bk_rack_id),
             }
             if apply_v2:
-                current_host["bk_cloud_zone"] = host.bk_cloud_zone or ""
+                current_host["bk_cloud_zone"] = cloud_zone
             current_hosts.append(current_host)
 
         resource_spec[role].update(
