@@ -99,9 +99,9 @@ def test_v1_ticket_requests_v1_api():
     """没登记 resource_apply_v2 的单据走 v1 接口，园区口径原样下发"""
     flow = make_flow(TicketType.TENDBCLUSTER_APPLY, legacy_details())
 
-    with patch.object(DBResourceApi, "resource_apply", return_value=STOP_RESP) as mocked_v1, patch(
-        "backend.ticket.flow_manager.resource.apply_resource_v2"
-    ) as mocked_v2:
+    with patch.object(BuilderFactory, "ticket_type__resource_apply_v2", set()), patch.object(
+        DBResourceApi, "resource_apply", return_value=STOP_RESP
+    ) as mocked_v1, patch("backend.ticket.flow_manager.resource.apply_resource_v2") as mocked_v2:
         with pytest.raises(ResourceApplyException):
             flow.apply_resource({"bk_biz_id": 0, "bk_cloud_id": 0, "resource_spec": {}, "infos": []})
 
@@ -116,7 +116,9 @@ def test_v1_ticket_with_cloud_location_fails_fast():
     """走 v1 的单据带了云口径位置参数，直接报错，避免位置约束被静默忽略"""
     flow = make_flow(TicketType.TENDBCLUSTER_APPLY, cloud_details())
 
-    with patch.object(DBResourceApi, "resource_apply") as mocked_v1:
+    with patch.object(BuilderFactory, "ticket_type__resource_apply_v2", set()), patch.object(
+        DBResourceApi, "resource_apply"
+    ) as mocked_v1:
         with pytest.raises(ResourceApplyException):
             flow.apply_resource({"bk_biz_id": 0, "bk_cloud_id": 0, "resource_spec": {}, "infos": []})
 

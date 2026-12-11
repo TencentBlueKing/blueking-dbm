@@ -17,6 +17,7 @@ from django.utils.translation import gettext as _
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta import request_validator
 from backend.db_meta.api import common
+from backend.db_meta.api.cloud_region import resolve_logical_city, resolve_zone_list
 from backend.db_meta.enums import (
     ClusterEntryRole,
     ClusterEntryType,
@@ -26,7 +27,7 @@ from backend.db_meta.enums import (
     InstanceInnerRole,
 )
 from backend.db_meta.exceptions import DBMetaException
-from backend.db_meta.models import Cluster, ClusterEntry, ProxyInstance, StorageInstance, StorageInstanceTuple
+from backend.db_meta.models import Cluster, ClusterEntry, Machine, ProxyInstance, StorageInstance, StorageInstanceTuple
 
 logger = logging.getLogger("root")
 
@@ -72,13 +73,13 @@ def create(
     db_module_id: int,
     bk_cloud_id: int,
     time_zone: str,
-    region: str,
     disaster_tolerance_level: str = AffinityEnum.NONE.value,
     slave_domain: Optional[str] = None,
     proxies: Optional[List] = None,
     storages: Optional[List] = None,
     creator: str = "",
-    zone_list: Optional[List] = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: Optional[List] = None,
 ) -> Cluster:
     """
     注册 TenDBHA 集群
@@ -97,6 +98,13 @@ def create(
     master_storage_obj = storage_objs.get(instance_inner_role=InstanceInnerRole.MASTER)
     slave_storage_objs = storage_objs.filter(instance_inner_role=InstanceInnerRole.SLAVE)
 
+    # region/zone_list 兜底解析：按部署机器的实际逻辑城市/园区回填（随机地域时为 default）
+    # todo 全面改造完之后，需要清理这段代码
+    machines = Machine.objects.filter(
+        ip__in=[info["ip"] for info in (storages or []) + (proxies or [])],
+        bk_cloud_id=bk_cloud_id,
+    ).select_related("bk_city__logical_city")
+
     # 创建集群, 添加存储和接入实例
 
     cluster = Cluster.objects.create(
@@ -111,9 +119,12 @@ def create(
         bk_cloud_id=bk_cloud_id,
         time_zone=time_zone,
         major_version=major_version,
-        region=region,
         disaster_tolerance_level=disaster_tolerance_level,
-        zone_list=zone_list if zone_list else [],
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list if cloud_zone_list else [],
+        # todo 这是为了兼容没有改造好的扩容、替换单据，保留之前的计算申请资源的基本条件，后续会清理
+        region=resolve_logical_city(bk_cloud_region, machines),
+        zone_list=resolve_zone_list(machines, cloud_zone_list),
     )
     cluster.proxyinstance_set.add(*proxy_objs)
     cluster.storageinstance_set.add(*storage_objs)

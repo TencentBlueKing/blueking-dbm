@@ -16,6 +16,7 @@ from django.utils.translation import gettext as _
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta import request_validator
 from backend.db_meta.api import common
+from backend.db_meta.api.cloud_region import resolve_logical_city, resolve_zone_list
 from backend.db_meta.enums import (
     ClusterEntryType,
     ClusterPhase,
@@ -28,6 +29,7 @@ from backend.db_meta.exceptions import DBMetaException
 from backend.db_meta.models import (
     Cluster,
     ClusterEntry,
+    Machine,
     ProxyInstance,
     StorageInstance,
     StorageInstanceTuple,
@@ -87,8 +89,8 @@ def create(
     storages: Optional[List],
     disaster_tolerance_level: str = AffinityEnum.NONE.value,
     creator: str = "",
-    region: str = "",
-    zone_list: Optional[List] = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: Optional[List] = None,
 ) -> Cluster:
     """
     注册 TenDBCluster 集群
@@ -108,6 +110,13 @@ def create(
     for obj in spiders_objs:
         TenDBClusterSpiderExt.objects.create(instance=obj, spider_role=TenDBClusterSpiderRole.SPIDER_MASTER)
 
+    # region/zone_list 兜底解析：按部署机器的实际逻辑城市/园区回填（随机地域时为 default）
+    # todo 全面改造完之后，需要清理这段代码
+    machines = Machine.objects.filter(
+        ip__in=[info["ip"] for info in (spiders or []) + (storages or [])],
+        bk_cloud_id=bk_cloud_id,
+    ).select_related("bk_city__logical_city")
+
     # 根据信息创建spider集群元信息
 
     cluster = Cluster.objects.create(
@@ -122,9 +131,12 @@ def create(
         bk_cloud_id=bk_cloud_id,
         time_zone=time_zone,
         major_version=major_version,  # 这里存储集群的主版本信息，主要是为展示，存储mysql版本
-        region=region,  # 这里保存申请资源的地域信息
         disaster_tolerance_level=disaster_tolerance_level,
-        zone_list=zone_list if zone_list else [],
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list if cloud_zone_list else [],
+        # todo 这是为了兼容没有改造好的扩容、替换单据，保留之前的计算申请资源的基本条件，后续会清理
+        region=resolve_logical_city(bk_cloud_region, machines),
+        zone_list=resolve_zone_list(machines, cloud_zone_list),
     )
 
     # 添加 cluster 与所有spider实例和storage实例的映射关系

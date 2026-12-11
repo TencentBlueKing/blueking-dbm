@@ -34,6 +34,8 @@ class TestMysqlSingleApplyExerciseTag(SimpleTestCase):
             "created_by": "admin",
             "bk_cloud_id": 0,
             "city": "default",
+            "bk_cloud_region": "default",
+            "bk_cloud_zone_list": [],
             "ticket_type": ticket_type,
         }
 

@@ -375,9 +375,6 @@ class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
             "module": cluster.db_module_id,
             "db_module_id": cluster.db_module_id,
             "disaster_tolerance_level": cluster.disaster_tolerance_level,
-            # 部署流程按云口径写集群元数据：可用区走 bk_cloud_zone_list，园区口径的 zone_list 置空
-            "bk_cloud_region": cluster.bk_cloud_region or "default",
-            "bk_cloud_zone_list": list(cluster.cloud_zone_list or []),
             "zone_list": [],
             "immutable_domain": f"spider.{cluster_name}.{db_app_abbr}.db",
             "slave_domain": f"spider-slave.{cluster_name}.{db_app_abbr}.db",
@@ -389,6 +386,9 @@ class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
             "has_spider_slave": bool(role__machines__map.get("spider_slave")),
             # 按源集群各角色机器的规格申请资源
             "resource_spec": get_cluster_role_resource_spec(cluster),
+            # 增加可用区改造后需要的字段
+            "bk_cloud_region": cluster.bk_cloud_region,
+            "bk_cloud_zone_list": cluster.cloud_zone_list,
         }
         # 填充字符集、版本信息
         self.get_cluster_config(cluster, apply_details)

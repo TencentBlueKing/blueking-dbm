@@ -111,7 +111,7 @@ INIT_TENDBHA_CREATE_API_DATA = {
     "time_zone": DEFAULT_TIME_ZONE,
     "bk_cloud_id": 0,
     "resource_spec": {MachineType.BACKEND.value: {"id": 0}, MachineType.PROXY.value: {"id": 0}},
-    "region": "",
-    "zone_list": [],
+    "bk_cloud_region": "",
+    "cloud_zone_list": [],
     "disaster_tolerance_level": "NONE",
 }
