@@ -35,6 +35,7 @@ type AppConfig struct {
 	MirrorsAddress        []ImgConfig       `yaml:"mirrorsAddress"`
 	Debug                 bool              `yaml:"debug"`
 	LoadRuleFromdb        bool              `yaml:"loadRuleFromdb"`
+	AssumeTmysqlByVersion bool              `yaml:"assumeTmysqlByVersion"`
 	MySQLPodResource      MySQLPodResource  `yaml:"mysqlPodResource"`
 	TdbctlPodResource     TdbctlPodResource `yaml:"tdbctlPodResource"`
 	SimulationNodeLables  []LabelItem       `yaml:"simulationNodeLables"`
@@ -169,6 +170,10 @@ func init() {
 
 	if err := loadConfig(); err != nil {
 		logger.Error("load config file failed:%s", err.Error())
+	}
+	GAppConfig.AssumeTmysqlByVersion = viper.GetBool("assumeTmysqlByVersion")
+	if _, ok := os.LookupEnv("ASSUME_TMYSQL_BY_VERSION"); ok {
+		GAppConfig.AssumeTmysqlByVersion = viper.GetBool("ASSUME_TMYSQL_BY_VERSION")
 	}
 	// KMS：必须在 model/service 等包的 init() 建立 MySQL、Redis、BCS 连接之前完成覆盖。
 	// config 包不依赖其他业务包，其 init() 总是最先执行。
