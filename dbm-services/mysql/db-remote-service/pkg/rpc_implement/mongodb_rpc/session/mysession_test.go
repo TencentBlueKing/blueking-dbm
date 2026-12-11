@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -128,4 +129,43 @@ func TestStopWaitsUntilJobStarted(t *testing.T) {
 	if j.stopCount.Load() < 1 {
 		t.Fatal("Stop should run after start")
 	}
+}
+
+type failingStartJob struct {
+	err error
+}
+
+func (j *failingStartJob) Run(_ *sync.WaitGroup, _ *slog.Logger) error {
+	return j.err
+}
+
+func (j *failingStartJob) Stop()                            {}
+func (j *failingStartJob) SendMsg([]byte) (int, error)      { return 0, nil }
+func (j *failingStartJob) ReceiveMsg(int64) ([]byte, error) { return nil, nil }
+
+func TestRunErrorMarksStoppedImmediately(t *testing.T) {
+	p := NewPool(testLogger())
+	s := p.Add("fail-start")
+
+	wantErr := fmt.Errorf("mongosh exited (exit status 1): Authentication failed")
+	if err := s.Run(&failingStartJob{err: wantErr}); err != wantErr {
+		t.Fatalf("Run err = %v, want %v", err, wantErr)
+	}
+	if !s.IsStopped() {
+		t.Fatal("session must be stopped immediately when Run returns an error")
+	}
+
+	next := &blockingStartJob{
+		entered:  make(chan struct{}),
+		release:  make(chan struct{}),
+		runUntil: make(chan struct{}),
+	}
+	close(next.release)
+	if err := s.Run(next); err != nil {
+		t.Fatalf("subsequent Run failed: %v", err)
+	}
+	if s.IsStopped() {
+		t.Fatal("subsequent Run should keep session running")
+	}
+	s.Stop()
 }

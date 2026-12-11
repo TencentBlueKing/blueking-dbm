@@ -128,7 +128,7 @@ func (r *MongoRPCEmbed) DoCommand(c *gin.Context) {
 
 	// 同一个session只能同时运行一个命令，否则会出现输出混乱
 	if !session.RunningLock.TryLock() {
-		resp.SendError(fmt.Sprintf("session %s is busy", param.Token), session.ReqCount)
+		resp.SendError(fmt.Sprintf("session %s is busy", param.Token), session.RequestCount())
 		return
 	}
 	// 刷新最后运行时间。 用于超时检查
@@ -136,14 +136,14 @@ func (r *MongoRPCEmbed) DoCommand(c *gin.Context) {
 	defer session.RunningLock.Unlock()
 
 	if !session.IsStopped() && len(param.Command) == 0 {
-		resp.SendError("bad param, empty command", session.ReqCount)
+		resp.SendError("bad param, empty command", session.RequestCount())
 		return
 	}
 
 	// Start the session if it is not running
 	err = session.Run(NewMongoShellFromParm(param))
 	if err != nil {
-		resp.SendError(err.Error(), session.ReqCount)
+		resp.SendError(err.Error(), session.RequestCount())
 		return
 	}
 	var v []byte
@@ -161,7 +161,7 @@ func (r *MongoRPCEmbed) DoCommand(c *gin.Context) {
 		if !errors.Is(err, CheckInputError) || param.OneOff == 1 {
 			session.Stop()
 		}
-		resp.SendError(err.Error(), session.ReqCount)
+		resp.SendError(err.Error(), session.RequestCount())
 		return
 	}
 	timeout := getTimeout(param.Timeout, maxTimeout)
@@ -172,13 +172,13 @@ func (r *MongoRPCEmbed) DoCommand(c *gin.Context) {
 	if err != nil {
 		session.Stop()
 		if len(v) > 0 {
-			resp.SendError(fmt.Sprintf("%s\n%s", string(v), err.Error()), session.ReqCount)
+			resp.SendError(fmt.Sprintf("%s\n%s", string(v), err.Error()), session.RequestCount())
 		} else {
-			resp.SendError(err.Error(), session.ReqCount)
+			resp.SendError(err.Error(), session.RequestCount())
 		}
 		return
 	} else {
-		resp.SendResp(string(v), 0, "", session.ReqCount)
+		resp.SendResp(string(v), 0, "", session.RequestCount())
 		if param.OneOff == 1 {
 			session.Stop()
 		}
