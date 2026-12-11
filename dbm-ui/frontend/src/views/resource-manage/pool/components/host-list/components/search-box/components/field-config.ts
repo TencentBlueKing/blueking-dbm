@@ -124,6 +124,11 @@ export default {
       return true;
     },
   },
+  idle_days: {
+    component: 'idle_days',
+    label: t('闲置时长'),
+    type: 'number',
+  },
   label_names: {
     component: 'label_names',
     label: t('标签'),
