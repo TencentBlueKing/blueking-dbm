@@ -36,7 +36,7 @@ from backend.db_meta.models import (
     StorageInstance,
 )
 from backend.db_services.dbbase.constants import IpSource
-from backend.db_services.dbresource.apply_protocol import normalize_location_zones
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.db_services.dbresource.handlers import ResourceHandler
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.db_services.mysql.cluster.handlers import ClusterServiceHandler
@@ -62,35 +62,35 @@ def get_filtered_items(details: Dict[str, Any], match_keys: List[str], valid_typ
 def cluster_location_spec(cluster: Cluster, cloud_zone_list: List = None) -> Optional[Dict[str, Any]]:
     """构造资源申请的位置参数：云地域 + 云可用区，都为空返回 None（不限位置）
 
+    `default` 是「地域随机」的哨兵值，不能当地域下发；可用区同理，空列表不下发。
     @param cloud_zone_list: 指定可用区；不传则用集群记录的 cloud_zone_list（空表示随机）
     """
     zones = cluster.cloud_zone_list if cloud_zone_list is None else cloud_zone_list
+    zones = list(dict.fromkeys(str(zone).strip() for zone in zones or [] if str(zone).strip()))
+    region = (cluster.bk_cloud_region or "").strip()
+
     location_spec: Dict[str, Any] = {}
-    if cluster.bk_cloud_region:
-        location_spec["bk_cloud_region"] = cluster.bk_cloud_region
+    if region and region != RANDOM_REGION:
+        location_spec["bk_cloud_region"] = region
     if zones:
-        location_spec["bk_cloud_zone_list"] = list(zones)
+        location_spec["bk_cloud_zone_list"] = zones
     return location_spec or None
 
 
 def get_location_zones(location_spec: dict) -> List:
-    """取 location_spec 里的云可用区列表；解析不出来直接拒单，不把脏值写进 Cluster.cloud_zone_list"""
-    try:
-        return normalize_location_zones(location_spec, strict=True)
-    except ValueError as error:
-        raise TicketParamsVerifyException(_("以下园区未登记云可用区，无法确定集群的可用区信息：{}").format(error)) from error
+    """取 location_spec 里的云可用区列表"""
+    values = (location_spec or {}).get("bk_cloud_zone_list") or []
+    return list(dict.fromkeys(str(zone).strip() for zone in values if str(zone).strip()))
 
 
 def get_ticket_zone_list(ticket_data, role="backend_group"):
-    """V1 园区口径：只有可用区级容灾（指定园区）才把园区列表写进 zone_list
-
-    前端不传 zone_list，它一直是由 location_spec.sub_zone_ids 推出来的，
-    改造前部署单也是这么取值的。
-    """
+    """V1 园区口径：只有可用区级容灾（指定园区）才把园区列表写进 zone_list"""
     if ticket_data["ip_source"] != IpSource.RESOURCE_POOL or ticket_data["disaster_tolerance_level"] not in [
         AffinityEnum.CROS_SUBZONE,
         AffinityEnum.SAME_SUBZONE,
         AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
+        AffinityEnum.CROSS_SUBZONE_STRONG,
+        AffinityEnum.CROSS_SUBZONE_WEAK,
     ]:
         return []
 
@@ -99,25 +99,23 @@ def get_ticket_zone_list(ticket_data, role="backend_group"):
 
 
 def set_cloud_zone_list(ticket_data, role="backend_group", ticket_type: str = None):
-    """归一顶层的云可用区，和 zone_list 同级
+    """把 location_spec 里的云可用区写到顶层 `bk_cloud_zone_list`，和 zone_list 同级
 
-    走 V2 的部署单按 location_spec 校验云可用区，园区口径的 zone_list 置空；
+    可用区是否限定由前端按容灾级别决定，这里只认 location_spec 里给出的值：
+    给了就采信，没给（或手动录入主机）就是随机。
     走 V1 的部署单沿用园区口径，zone_list 仍由 location_spec 的园区列表推出。
     """
     # 局部导入：builders 包会反向依赖 common.base
     from backend.ticket.builders import BuilderFactory
 
-    if ticket_type and not BuilderFactory.need_resource_apply_v2(ticket_type):
+    if not BuilderFactory.need_resource_apply_v2(ticket_type):
         ticket_data["zone_list"] = get_ticket_zone_list(ticket_data, role)
         return
 
-    cloud_zone_list = list(ticket_data.get("bk_cloud_zone_list") or [])
-    if ticket_data["ip_source"] == IpSource.RESOURCE_POOL and ticket_data["disaster_tolerance_level"] in [
-        AffinityEnum.CROS_SUBZONE,
-        AffinityEnum.SAME_SUBZONE,
-        AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
-    ]:
-        cloud_zone_list = get_location_zones(ticket_data["resource_spec"][role]["location_spec"])
+    cloud_zone_list = []
+    if ticket_data["ip_source"] == IpSource.RESOURCE_POOL:
+        role_spec = (ticket_data.get("resource_spec") or {}).get(role) or {}
+        cloud_zone_list = get_location_zones(role_spec.get("location_spec") or {})
     ticket_data["bk_cloud_zone_list"] = cloud_zone_list
     ticket_data["zone_list"] = []
 

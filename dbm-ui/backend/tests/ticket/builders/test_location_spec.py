@@ -17,10 +17,10 @@ import pytest
 
 from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType
-from backend.db_meta.models import BKCity, Cluster
-from backend.db_meta.models.city_map import BKSubzone
+from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
-from backend.ticket.builders.common.base import get_location_zones, set_cloud_zone_list
+from backend.ticket.builders import BuilderFactory
+from backend.ticket.builders.common.base import set_cloud_zone_list
 from backend.ticket.builders.mysql.dts.mysql_dts_tickets import _patch_resource_location_spec
 from backend.ticket.builders.tendbcluster.tendb_rollback_new_host import (
     TendbRollbackNewHostResourceParamBuilder,
@@ -31,22 +31,6 @@ from backend.ticket.constants import TicketType
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture(autouse=True)
-def guangzhou_subzones():
-    """可用区必须在 BKSubzone 里登记过，否则会被判为解析失败"""
-    bk_city = BKCity.objects.first()
-    for index, zone in enumerate(["ap-guangzhou-3", "ap-guangzhou-4"], start=1):
-        BKSubzone.objects.get_or_create(
-            bk_sub_zone_id=880100 + index,
-            defaults={
-                "bk_sub_zone": f"测试-{zone}",
-                "bk_city": bk_city,
-                "bk_cloud_region": "ap-guangzhou",
-                "bk_cloud_zone": zone,
-            },
-        )
-
-
 def _ticket_data(location_spec, affinity=AffinityEnum.CROS_SUBZONE):
     return {
         "ip_source": IpSource.RESOURCE_POOL,
@@ -55,27 +39,12 @@ def _ticket_data(location_spec, affinity=AffinityEnum.CROS_SUBZONE):
     }
 
 
-def test_location_zones_prefers_new_protocol_field():
-    """部署单据前端传的是 bk_cloud_zone_list"""
-    assert get_location_zones({"bk_cloud_zone_list": ["ap-guangzhou-3"]}) == ["ap-guangzhou-3"]
-
-
-def test_location_zones_ignores_legacy_sub_zone_ids():
-    """园区口径已下线：sub_zone_ids 不再反查，取不到可用区"""
-    assert get_location_zones({"sub_zone_ids": ["ap-guangzhou-4"]}) == []
-
-
-def test_location_zones_handles_missing():
-    assert get_location_zones({}) == []
-    assert get_location_zones(None) == []
-
-
 def test_cloud_zone_list_written_to_separate_field():
     """部署时按可用区部署，可用区写到独立字段，zone_list 保持园区口径置空"""
     data = _ticket_data(
         {"bk_cloud_region": "ap-guangzhou", "bk_cloud_zone_list": ["ap-guangzhou-3", "ap-guangzhou-4"]}
     )
-    set_cloud_zone_list(data)
+    set_cloud_zone_list(data, ticket_type=TicketType.MYSQL_HA_APPLY)
     assert data["bk_cloud_zone_list"] == ["ap-guangzhou-3", "ap-guangzhou-4"]
     assert data["zone_list"] == []
 
@@ -83,26 +52,41 @@ def test_cloud_zone_list_written_to_separate_field():
 def test_cloud_zone_list_ignores_legacy_field():
     """老单据的位置参数不再被识别，写元数据取不到可用区"""
     data = _ticket_data({"city": "广州", "sub_zone_ids": ["ap-guangzhou-3"]})
-    set_cloud_zone_list(data)
+    set_cloud_zone_list(data, ticket_type=TicketType.MYSQL_HA_APPLY)
     assert data["bk_cloud_zone_list"] == []
     assert data["zone_list"] == []
 
 
-def test_cloud_zone_list_ignores_location_for_cross_rack():
-    """跨机架/无 这类级别不限定可用区，取空"""
-    data = _ticket_data({"bk_cloud_zone_list": ["ap-guangzhou-3"]}, affinity=AffinityEnum.CROSS_RACK)
-    set_cloud_zone_list(data)
-    assert data["bk_cloud_zone_list"] == []
+def test_cloud_zone_list_keeps_zones_for_mongo_cross_zone_affinity():
+    """可用区由前端按容灾级别决定：MongoDB 跨可用区强/弱选了可用区就采信"""
+    data = _ticket_data(
+        {"bk_cloud_zone_list": ["ap-guangzhou-3", "ap-guangzhou-4"]},
+        affinity=AffinityEnum.CROSS_SUBZONE_STRONG,
+    )
+    data["resource_spec"] = {"mongo_machine_set": {"location_spec": {"bk_cloud_zone_list": ["ap-guangzhou-3"]}}}
+    # 模拟 MongoDB 部署单切 V2
+    with patch.object(BuilderFactory, "ticket_type__resource_apply_v2", {TicketType.MONGODB_REPLICASET_APPLY}):
+        set_cloud_zone_list(data, role="mongo_machine_set", ticket_type=TicketType.MONGODB_REPLICASET_APPLY)
+
+    assert data["bk_cloud_zone_list"] == ["ap-guangzhou-3"]
 
 
-def test_cloud_zone_list_keeps_frontend_value_for_manual_input():
-    """手动录入的机器由用户指定，不按 location_spec 覆盖前端的可用区"""
+def test_cloud_zone_list_empty_for_manual_input():
+    """手动录入的机器没有 location_spec，可用区留空（不再读顶层字段兜底）"""
     data = _ticket_data({})
     data["ip_source"] = IpSource.MANUAL_INPUT
     data["bk_cloud_zone_list"] = ["ap-guangzhou-3"]
-    set_cloud_zone_list(data)
-    assert data["bk_cloud_zone_list"] == ["ap-guangzhou-3"]
+    set_cloud_zone_list(data, ticket_type=TicketType.MYSQL_HA_APPLY)
+    assert data["bk_cloud_zone_list"] == []
     assert data["zone_list"] == []
+
+
+def test_cloud_zone_list_skips_missing_role():
+    """分组名对不上时不报错，按随机可用区处理"""
+    data = _ticket_data({"bk_cloud_zone_list": ["ap-guangzhou-3"]})
+    data["resource_spec"] = {"spider": {"location_spec": {"bk_cloud_zone_list": ["ap-guangzhou-3"]}}}
+    set_cloud_zone_list(data, ticket_type=TicketType.MYSQL_HA_APPLY)
+    assert data["bk_cloud_zone_list"] == []
 
 
 def test_cloud_zone_list_clears_zone_list_for_v2_ticket():

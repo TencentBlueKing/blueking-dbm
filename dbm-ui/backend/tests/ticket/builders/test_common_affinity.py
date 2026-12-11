@@ -132,3 +132,35 @@ def test_apply_v2_follows_ticket_type():
 
     builder.ticket = SimpleNamespace(ticket_type=TicketType.MYSQL_SINGLE_APPLY)
     assert builder.apply_v2 is False
+
+
+def test_v2_skips_exclusive_host_without_cloud_zone():
+    """V2：没有云可用区的存量机不参与亲和计算，否则整单会被资源池拒绝"""
+    cluster = make_cluster()
+    info = make_info()
+    host = make_machine(bk_cloud_zone="")
+
+    ResourceApplyParamBuilder.build_common_affinity(info, "new_slave", cluster, exclusive_hosts=[host], apply_v2=True)
+
+    assert info["resource_spec"]["new_slave"]["current_hosts"] == []
+
+
+def test_v1_keeps_exclusive_host_without_cloud_zone():
+    """V1 只看园区，缺云可用区不影响"""
+    cluster = make_cluster()
+    info = make_info()
+    host = make_machine(bk_cloud_zone="")
+
+    ResourceApplyParamBuilder.build_common_affinity(info, "new_slave", cluster, exclusive_hosts=[host], apply_v2=False)
+
+    assert info["resource_spec"]["new_slave"]["current_hosts"][0]["sub_zone_id"] == "1101"
+
+
+def test_v2_random_region_is_not_passed_through():
+    """集群地域是 default（随机哨兵）时不下发地域，不能当地域去过滤"""
+    cluster = make_cluster(bk_cloud_region="default", cloud_zone_list=[])
+    info = make_info()
+
+    ResourceApplyParamBuilder.build_common_affinity(info, "new_slave", cluster, apply_v2=True)
+
+    assert info["resource_spec"]["new_slave"]["location_spec"] is None
