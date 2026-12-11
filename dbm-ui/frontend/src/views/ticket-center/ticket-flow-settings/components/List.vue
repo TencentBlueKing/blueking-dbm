@@ -13,17 +13,18 @@
 
 <template>
   <div class="ticket-flow-list-content">
+    <DbQuickSearch
+      :key="dbType"
+      v-model="searchValue"
+      class="mb-16"
+      :data="quickSearchData"
+      style="width: 500px; margin-left: auto" />
     <BkAlert
       class="mb-16"
       closable>
       {{ t('父策略适用于业务下全部集群，不可删除。可按集群或集群标签增加子策略；') }}
       <strong>{{ t('优先级：子策略 > 父策略，按集群 > 按标签') }}</strong>
     </BkAlert>
-    <DbQuickSearch
-      v-model="searchValue"
-      class="mb-16"
-      :data="quickSearchData"
-      style="width: 500px; margin-left: auto" />
     <div
       ref="tableContentRef"
       class="db-tree-table">
@@ -142,9 +143,9 @@
   const editPolicyVisible = ref(false);
   const isEditPolicy = ref(false);
   const currentPolicyData = ref<TicketFlowDescribeModel>(new TicketFlowDescribeModel());
-  const parentApprovalSetting = ref<boolean | undefined>(undefined);
+  const parentApprovalSetting = ref<boolean | null | undefined>(undefined);
 
-  const { quickSearchData } = useSearchSelect();
+  const { quickSearchData } = useSearchSelect(() => props.dbType);
 
   const {
     allTreeData,

@@ -19,28 +19,17 @@ import { getTicketGroupTypes } from '@services/source/ticket';
 import type { Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 // 仅提供搜索项，搜索值与列表刷新由页面管理。
-export const useSearchSelect = () => {
+export const useSearchSelect = (getDbType: () => string) => {
   const { t } = useI18n();
   const searchSelectList: QuickSearchProps['data'] = [
     {
-      id: 'ticket_type_display',
+      id: 'ticket_type__in',
       name: t('单据类型'),
-      props: {
-        checkStrictly: true,
-        showAllLevels: true,
+      remoteMethod: () => {
+        const dbType = getDbType();
+        return getTicketGroupTypes().then((data) => data.find((item) => item.value === dbType)?.children ?? []);
       },
-      remoteMethod: () =>
-        getTicketGroupTypes().then((data) =>
-          data.map((item) => ({
-            children: item.children.map((child) => ({
-              label: child.label,
-              value: `ticket_type__in#${child.value}`,
-            })),
-            label: item.label,
-            value: `db_type#${item.value}`,
-          })),
-        ),
-      type: 'multiple-cascader',
+      type: 'multiple',
     },
     {
       id: 'need_itsm',
