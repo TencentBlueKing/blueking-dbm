@@ -15,6 +15,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	rf "github.com/gin-gonic/gin"
 	"github.com/samber/lo"
@@ -60,7 +61,9 @@ type MachineResourceGetterInputParam struct {
 	ExcludeOsName bool               `json:"exclude_os_name"`
 	StorageSpecs  []meta.DiskSpec    `json:"storage_spec"`
 	CreateTime    string             `json:"create_time"`
-	EmptyLabels   bool               `json:"empty_labels"`
+	// IdleDays 闲置时长筛选（天），查询 create_time 距今超过 N 天的资源
+	IdleDays    *int `json:"idle_days"`
+	EmptyLabels bool `json:"empty_labels"`
 	// 资源状态过滤，默认 Unused；可传多个如 Unused/FaultHazard/Dissolved
 	Status []string `json:"status"`
 	// true,false,""
@@ -193,6 +196,9 @@ func (c *MachineResourceGetterInputParam) paramCheck() (err error) {
 	}
 	if !c.Mem.Legal() {
 		return fmt.Errorf("非法参数 mem min:%d,max:%d", c.Mem.Min, c.Mem.Max)
+	}
+	if c.IdleDays != nil && *c.IdleDays <= 0 {
+		return fmt.Errorf("非法参数 idle_days:%d，必须大于 0", *c.IdleDays)
 	}
 	orderBy := strings.TrimSpace(c.OrderBy)
 	if orderBy != "" && !strings.EqualFold(orderBy, orderBySameSvrOwnerCount) {
@@ -373,6 +379,11 @@ func (c *MachineResourceGetterInputParam) queryBs(db *gorm.DB) (err error) {
 	}
 	if lo.IsNotEmpty(c.CreateTime) {
 		db.Where("create_time >= ?", c.CreateTime)
+	}
+	if c.IdleDays != nil {
+		cutoff := time.Now().AddDate(0, 0, -*c.IdleDays)
+		// 排除 NULL 与零值时间，避免历史无转入时间记录命中筛选
+		db.Where("create_time IS NOT NULL AND create_time > ? AND create_time < ?", "1970-01-02 00:00:00", cutoff)
 	}
 	db.Order("create_time desc")
 	return nil
