@@ -116,7 +116,7 @@ export const useFetchData = () => {
 
     results.forEach((item) => {
       const tableRow: TableRow = {
-        approvalValue: item.conditional_need_itsm ? 'null' : String(item.configs.need_itsm),
+        approvalValue: !item.isChildPolicy && item.conditional_need_itsm ? 'null' : String(item.configs.need_itsm),
         cluster_tags: item.cluster_tags,
         clusters: item.clusters,
         configs: item.configs,
