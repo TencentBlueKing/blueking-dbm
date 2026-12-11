@@ -269,17 +269,15 @@
     }
   };
 
-  // 提交用的域名与表格展示共用同一套域名策略，避免两处拼法漂移
-  const getMasterDomainSegment = () =>
-    getDomainStrategy(ClusterTypes.MONGO_REPLICA_SET)({
-      clusterName: '',
+  const generateDomian = (setId: string) => {
+    const strategy = getDomainStrategy(ClusterTypes.MONGO_REPLICA_SET);
+    const { masterDomain } = strategy({
+      clusterName: setId,
       clusterType: ClusterTypes.MONGO_REPLICA_SET,
       dbAppAbbr: props.appAbbr,
-    }).masterDomain;
+    });
 
-  const generateDomian = (setId: string) => {
-    const { prefix, suffix } = getMasterDomainSegment();
-    return `${prefix}${setId}${suffix}`;
+    return `${masterDomain.prefix}${setId}${masterDomain.suffix}`;
   };
 
   const handleBatchEdit = (values: string[], fieldName: keyof Domain) => {

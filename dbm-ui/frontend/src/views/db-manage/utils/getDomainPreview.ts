@@ -10,6 +10,8 @@
  * on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for
  * the specific language governing permissions and limitations under the License.
  */
+import { useSystemEnviron } from '@stores';
+
 import { ClusterTypes } from '@common/const';
 
 /** 域名占位文字 */
@@ -95,6 +97,8 @@ interface StrategyContext {
   clusterName: string;
   /** 业务代号（有值或占位符） */
   dbAppAbbr: string;
+  /** 环境配置中的集群域名后缀 */
+  domainSuffix: string;
   /** 模块名（有值或占位符） */
   moduleName: string;
 }
@@ -124,25 +128,25 @@ export type DomainStrategy<T extends ClusterTypes = ClusterTypes> = (
 ) => DomainPreviewResult;
 
 /**
- * MySQL / SQLServer 域名策略：{模块名}db.{集群标识}.{业务代号}.db / {模块名}dr.{集群标识}.{业务代号}.db
+ * MySQL / SQLServer 域名策略：{模块名}db.{集群标识}.{业务代号}.{域名后缀} / {模块名}dr.{集群标识}.{业务代号}.{域名后缀}
  */
 const mysqlSqlserverStrategy: BaseDomainStrategy = (ctx, { bizId }) => {
   const dbAppAbbr = ctx.dbAppAbbr || `biz-${bizId}`;
   return {
-    masterDomain: { prefix: `${ctx.moduleName}db.`, suffix: `.${dbAppAbbr}.db` },
-    slaveDomain: { prefix: `${ctx.moduleName}dr.`, suffix: `.${dbAppAbbr}.db` },
+    masterDomain: { prefix: `${ctx.moduleName}db.`, suffix: `.${dbAppAbbr}.${ctx.domainSuffix}` },
+    slaveDomain: { prefix: `${ctx.moduleName}dr.`, suffix: `.${dbAppAbbr}.${ctx.domainSuffix}` },
   };
 };
 
 /**
- * TenDBCluster 域名策略：spider.{集群标识}.{业务代号}.db
+ * TenDBCluster 域名策略：spider.{集群标识}.{业务代号}.{域名后缀}
  */
 const tendbclusterStrategy: BaseDomainStrategy = (ctx) => ({
-  masterDomain: { prefix: 'spider.', suffix: `.${ctx.dbAppAbbr}.db` },
+  masterDomain: { prefix: 'spider.', suffix: `.${ctx.dbAppAbbr}.${ctx.domainSuffix}` },
 });
 
 /**
- * Mongodb 域名策略：固定前缀.{集群标识}.{业务代号}.db
+ * Mongodb 域名策略：固定前缀.{集群标识}.{业务代号}.{域名后缀}
  */
 const mongodbStrategy: BaseDomainStrategy = (ctx, params) => {
   const MongodbTypeMap: Partial<Record<MongodbType, string>> = {
@@ -151,11 +155,11 @@ const mongodbStrategy: BaseDomainStrategy = (ctx, params) => {
   };
   const clusterType = params.clusterType;
   const prefix = MongodbTypeMap[clusterType];
-  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.db` } };
+  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.${ctx.domainSuffix}` } };
 };
 
 /**
- * Redis 域名策略：{集群类型}.{集群标识}.{业务代号}.db
+ * Redis 域名策略：{集群类型}.{集群标识}.{业务代号}.{域名后缀}
  */
 const redisStrategy: BaseDomainStrategy = (ctx, params) => {
   /** Redis 集群类型到域名前缀的映射 */
@@ -170,11 +174,11 @@ const redisStrategy: BaseDomainStrategy = (ctx, params) => {
   console.log('??');
   const redisType = params.clusterType;
   const prefix = RedisClusterTypeMap[redisType];
-  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.db` } };
+  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.${ctx.domainSuffix}` } };
 };
 
 /**
- * 大数据域名策略，无模块（ES/Kafka/Doris/HDFS）：{数据库类型}.{集群标识}.{业务代号}.db
+ * 大数据域名策略，无模块（ES/Kafka/Doris/HDFS）：{数据库类型}.{集群标识}.{业务代号}.{域名后缀}
  */
 const bigDataNoModuleStrategy: BaseDomainStrategy = (ctx, params) => {
   const DbTypeToPrefixMap: Partial<Record<ClusterTypes, string>> = {
@@ -185,11 +189,11 @@ const bigDataNoModuleStrategy: BaseDomainStrategy = (ctx, params) => {
     [ClusterTypes.PULSAR]: 'pulsar',
   };
   const prefix = DbTypeToPrefixMap[params.clusterType as BigDataType];
-  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.db` } };
+  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.${ctx.domainSuffix}` } };
 };
 
 /**
- * 大数据域名策略，有模块（Riak）：{数据库类型}.{集群标识}-{模块名}.{业务代号}.db
+ * 大数据域名策略，有模块（Riak）：{数据库类型}.{集群标识}-{模块名}.{业务代号}.{域名后缀}
  */
 const bigDataWithModuleStrategy: BaseDomainStrategy = (ctx, params) => {
   const DbTypeToPrefixMap: Partial<Record<ClusterTypes, string>> = {
@@ -197,12 +201,12 @@ const bigDataWithModuleStrategy: BaseDomainStrategy = (ctx, params) => {
   };
   const prefix = DbTypeToPrefixMap[params.clusterType as BigDataType];
   return {
-    masterDomain: { prefix: `${prefix}.`, suffix: `-${ctx.moduleName}.${ctx.dbAppAbbr}.db` },
+    masterDomain: { prefix: `${prefix}.`, suffix: `-${ctx.moduleName}.${ctx.dbAppAbbr}.${ctx.domainSuffix}` },
   };
 };
 
 /**
- * k8s域名策略：{数据库类型}.{集群标识}.{业务代号}.db
+ * k8s域名策略：{数据库类型}.{集群标识}.{业务代号}.{域名后缀}
  */
 const k8sStrategy: BaseDomainStrategy = (ctx, params) => {
   const DbTypeToPrefixMap: Partial<Record<ClusterTypes, string>> = {
@@ -213,7 +217,7 @@ const k8sStrategy: BaseDomainStrategy = (ctx, params) => {
     [ClusterTypes.K8S_VICTORIAMETRICS_SELECT]: 'victoriametrics',
   };
   const prefix = DbTypeToPrefixMap[params.clusterType as BigDataType];
-  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.db` } };
+  return { masterDomain: { prefix: `${prefix}.`, suffix: `.${ctx.dbAppAbbr}.${ctx.domainSuffix}` } };
 };
 
 /**
@@ -261,6 +265,7 @@ function buildContext(params: Record<string, unknown>): StrategyContext {
   return {
     clusterName: (params.clusterName as string) || DomainPlaceholders.clusterName,
     dbAppAbbr: (params.dbAppAbbr as string) || DomainPlaceholders.dbAppAbbr,
+    domainSuffix: useSystemEnviron().urls.CLUSTER_DOMAIN_SUFFIX,
     moduleName: (params.moduleName as string) || DomainPlaceholders.moduleName,
   };
 }

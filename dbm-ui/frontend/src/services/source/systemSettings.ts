@@ -50,6 +50,7 @@ export function getSystemEnviron() {
       resource_module_id: number;
       set_id: number;
     };
+    CLUSTER_DOMAIN_SUFFIX: string;
     DBA_APP_BK_BIZ_ID: number;
     DBA_APP_BK_BIZ_NAME: number;
     // DB 模块主 DBA 配置
