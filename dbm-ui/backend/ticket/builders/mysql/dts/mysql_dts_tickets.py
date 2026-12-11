@@ -1211,13 +1211,14 @@ def _patch_migrate_deploy_cluster_names(ticket) -> None:
 
 
 def _related_destroy_ticket_ids(ticket) -> list[int]:
-    flow_set = getattr(ticket, "flow_set", None)
-    if flow_set is None:
+    # Ticket.flows related_name="flows"（不是 Django 默认的 flow_set）
+    flows = getattr(ticket, "flows", None)
+    if flows is None:
         return []
     try:
         return [
             flow.details.get("related_ticket")
-            for flow in flow_set.filter(flow_type=FlowType.DELIVERY.value)
+            for flow in flows.filter(flow_type=FlowType.DELIVERY.value)
             if (flow.details or {}).get("related_ticket")
         ]
     except Exception:
@@ -1299,7 +1300,7 @@ def _collect_destroy_dts_cluster_ids(ticket) -> list[int]:
 DTS_MIGRATE_TICKET_TYPES = frozenset(
     {
         TicketType.MYSQL_DTS_DATA_MIGRATE,
-        TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE,
+        TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO,
         TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME,
     }
 )
@@ -1528,13 +1529,115 @@ class MysqlToMysqlMigrateFlowBuilder(DtsMigrateFlowBuilder):
     validator = MySQLController.mysql_to_mysql_migrate_scene.validator
 
 
-class MysqlHaToClusterMigrateDetailSerializer(MysqlMigrateBaseDetailSerializer):
-    """HA → Cluster 同名迁移：四列契约与 MYSQL_TO_MYSQL 相同。"""
+_HETERO_SOURCE_CLUSTER_TYPES = {ClusterType.TenDBHA.value, ClusterType.TenDBSingle.value}
+
+
+def _validate_hetero_clusters(plans, *, bk_biz_id: int) -> None:
+    """源仅 TenDBHA/TenDBSingle，源和目标都属于当前业务。
+
+    集群是否存在由父类校验；目标必须是 TenDBCluster 由 spider_mnt 校验保证。
+    """
+    clusters = _collect_plans_clusters(plans)
+    for cluster in clusters.values():
+        if bk_biz_id and cluster.bk_biz_id != bk_biz_id:
+            raise serializers.ValidationError(gettext_runtime("集群 {} 不属于当前业务").format(cluster.id))
+    for _index, _spec, source in _iter_plan_sources(plans):
+        cluster = clusters.get(source.cluster_id)
+        if cluster is not None and cluster.cluster_type not in _HETERO_SOURCE_CLUSTER_TYPES:
+            raise serializers.ValidationError(
+                gettext_runtime("异构迁移源集群仅支持 TenDBHA/TenDBSingle，集群 {} 类型为 {}").format(cluster.id, cluster.cluster_type)
+            )
+
+
+class MysqlHaToClusterTargetSerializer(MigrateTargetSerializer):
+    spider_mnt = serializers.CharField(
+        help_text=_("目标 TenDBCluster 的 Spider 运维节点 IP"),
+        error_messages={"required": _("必须指定 Spider 运维节点"), "blank": _("必须指定 Spider 运维节点")},
+    )
 
     def validate(self, attrs):
-        attrs = super().validate(attrs)
-        _validate_same_name_sync_scope_contract(_raw_ticket_details(self, attrs))
+        if attrs.get("target_spider"):
+            raise serializers.ValidationError(gettext_runtime("spider_mnt 与 target_spider 不要同时传，异构迁移只传运维节点 IP"))
+        spider_mnt = attrs["spider_mnt"]
+        cluster_id = attrs["cluster_id"]
+        cluster = Cluster.objects.filter(id=cluster_id).first()
+        if cluster is None:
+            raise serializers.ValidationError({"cluster_id": gettext_runtime("集群 {} 不存在").format(cluster_id)})
+        if cluster.cluster_type != ClusterType.TenDBCluster.value:
+            raise serializers.ValidationError({"spider_mnt": gettext_runtime("spider_mnt 仅适用于 TenDBCluster 目标集群")})
+        matches = list(
+            cluster.proxyinstance_set.filter(
+                machine__ip=spider_mnt,
+                tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MNT,
+            )
+        )
+        if not matches:
+            raise serializers.ValidationError(
+                {"spider_mnt": gettext_runtime("{} 不是目标集群 {} 的 Spider 运维节点").format(spider_mnt, cluster.id)}
+            )
+        if len(matches) > 1:
+            raise serializers.ValidationError(
+                {"spider_mnt": gettext_runtime("目标集群 {} 的运维节点 {} 对应多个实例，无法确定端口").format(cluster.id, spider_mnt)}
+            )
+        attrs["target_spider"] = "{}{}{}".format(spider_mnt, IP_PORT_DIVIDER, matches[0].port)
         return attrs
+
+
+class MysqlHaToClusterOneToOneSerializer(MigrateOneToOneSerializer):
+    target = MysqlHaToClusterTargetSerializer(help_text=_("目标集群"))
+
+    def validate(self, attrs):
+        if (attrs["source"].get("sync_scope") or {}).get("table_routes"):
+            raise serializers.ValidationError(gettext_runtime("异构同名迁移不支持 table_routes"))
+        return attrs
+
+
+class MysqlHaToClusterMigrateSpecSerializer(serializers.Serializer):
+    topology = serializers.ChoiceField(
+        choices=[MigrateTopology.ONE_TO_ONE.value],
+        help_text=_("迁移拓扑"),
+        error_messages={"invalid_choice": _("异构迁移仅支持 one_to_one 拓扑")},
+    )
+    one_to_one = MysqlHaToClusterOneToOneSerializer()
+
+
+class MysqlHaToClusterMigrateRowSerializer(MysqlMigrateRowSerializer):
+    migrate = MysqlHaToClusterMigrateSpecSerializer(help_text=_("迁移拓扑与源/目标"))
+    target_schema_sql = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        trim_whitespace=False,
+        help_text=_("该行目标表结构 SQL 原文，仅用于单据展示；预建表使用 task.schema_file_path"),
+    )
+
+
+class MysqlHaToClusterMigrateDetailSerializer(MysqlMigrateBaseDetailSerializer):
+    """MySQL → TenDBCluster 异构同名迁移。"""
+
+    migrate = MysqlHaToClusterMigrateSpecSerializer(required=False, help_text=_("迁移拓扑与源/目标"))
+    infos = MysqlHaToClusterMigrateRowSerializer(many=True, required=False, help_text=_("多行独立 one_to_one"))
+    target_schema_sql = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        trim_whitespace=False,
+        help_text=_("单行目标表结构 SQL 原文，仅用于单据展示；预建表使用 task.schema_file_path"),
+    )
+
+    def validate(self, attrs):
+        bk_biz_id = self.context.get("bk_biz_id", 0)
+        # 表结构覆盖校验需要业务 ID；只在异构单校验时补入，不写入 details。
+        attrs = super().validate({**attrs, "bk_biz_id": bk_biz_id})
+        attrs.pop("bk_biz_id", None)
+        _validate_same_name_sync_scope_contract(_raw_ticket_details(self, attrs))
+        _validate_hetero_clusters(self.context["migrate_plans"], bk_biz_id=int(bk_biz_id or 0))
+        return attrs
+
+
+class MysqlHaToClusterPrecheckFlowParamBuilder(DtsMigratePrecheckFlowParamBuilder):
+    def format_ticket_data(self):
+        super().format_ticket_data()
+        # 重组 infos 后恢复 FlowTree 需要的单据元数据。
+        self.add_common_params()
 
 
 class MysqlHaToClusterMigrateFlowParamBuilder(DtsMigrateFlowParamBuilder):
@@ -1542,11 +1645,14 @@ class MysqlHaToClusterMigrateFlowParamBuilder(DtsMigrateFlowParamBuilder):
     migrate_type = "ha_to_cluster"
 
 
-@builders.BuilderFactory.register(TicketType.MYSQL_HA_TO_CLUSTER_MIGRATE, is_apply=True)
+@builders.BuilderFactory.register(
+    TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO, iam=ActionEnum.MYSQL_DTS_DATA_MIGRATE_HETERO, is_apply=True
+)
 class MysqlHaToClusterMigrateFlowBuilder(DtsMigrateFlowBuilder):
     serializer = MysqlHaToClusterMigrateDetailSerializer
+    precheck_flow_builder = MysqlHaToClusterPrecheckFlowParamBuilder
     inner_flow_builder = MysqlHaToClusterMigrateFlowParamBuilder
-    inner_flow_name = _("MySQL HA到Cluster数据迁移")
+    inner_flow_name = _("MySQL DTS 异构迁移")
     resource_batch_apply_builder = DtsMigrateResourceParamBuilder
     validator = MySQLController.mysql_ha_to_cluster_migrate_scene.validator
 
