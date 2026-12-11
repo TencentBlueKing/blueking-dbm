@@ -314,7 +314,10 @@ class MongoDBRestoreHandler(object):
         """根据单据ID聚合备份记录"""
         ticket_id__logs = defaultdict(list)
         for log in backup_logs:
-            ticket_id__logs[int(log["releate_bill_id"])].append(log)
+            bill_id = log.get("related_bill_id") or log.get("releate_bill_id")
+            if not bill_id:
+                continue
+            ticket_id__logs[int(bill_id)].append(log)
 
         id__ticket = {ticket.id: ticket for ticket in Ticket.objects.filter(id__in=ticket_id__logs.keys())}
         ticket_backup_logs: List[Dict[str, Any]] = []
