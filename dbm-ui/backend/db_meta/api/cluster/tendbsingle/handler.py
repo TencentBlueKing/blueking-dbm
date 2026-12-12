@@ -108,9 +108,12 @@ class TenDBSingleClusterHandler(ClusterHandler):
         # mysql主机转移模块、添加对应的服务实例
         MysqlCCTopoOperator(new_clusters).transfer_instances_to_cluster_module(new_storage_objs)
 
-    @transaction.atomic
     def decommission(self):
-        """「必须」下架集群"""
+        """
+        「必须」下架集群
+        不在此处包裹 @transaction.atomic：由 tendbsingle.decommission 内部自行拆分短事务，
+        避免密码服务/CC 等外部 HTTP 调用被包进数据库事务，长期持有 InnoDB 行锁引发 1205 锁等待超时。
+        """
         api.cluster.tendbsingle.decommission(self.cluster)
 
     def topo_graph(self):
