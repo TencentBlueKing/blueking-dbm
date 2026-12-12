@@ -20,7 +20,7 @@ from backend.configuration.constants import DBType
 from backend.core.notify.constants import MsgType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache
-from backend.db_monitor import mock_data
+from backend.db_monitor import mock_data, tag_policy
 from backend.db_monitor.constants import (
     AlertLevelEnum,
     AlertRecoveryStatusEnum,
@@ -29,6 +29,8 @@ from backend.db_monitor.constants import (
     DetectAlgEnum,
     OperatorEnum,
     PolicyGlobalCode,
+    PolicyTargetMode,
+    TagMatchType,
     TargetLevel,
 )
 from backend.db_monitor.exceptions import AutofixException
@@ -128,6 +130,9 @@ class RuleTemplateSerializer(AuditedSerializer, serializers.ModelSerializer):
 
 class MonitorPolicySerializer(AuditedSerializer, serializers.ModelSerializer):
     event_url = serializers.SerializerMethodField(method_name="get_event_url")
+    config_mode = serializers.SerializerMethodField(method_name="get_config_mode")
+    tag_condition_status = serializers.SerializerMethodField(method_name="get_tag_condition_status")
+    target_summary = serializers.SerializerMethodField(method_name="get_target_summary")
 
     def get_event_url(self, obj):
         """
@@ -146,6 +151,18 @@ class MonitorPolicySerializer(AuditedSerializer, serializers.ModelSerializer):
         )
 
         return f"{env.BKMONITOR_URL}/?bizId={bk_biz_id}#/event-center?{query_string}"
+
+    def get_config_mode(self, obj):
+        """监控目标的配置方式：按对象条件 / 按集群标签"""
+        return PolicyTargetMode.TAG.value if obj.tag_conditions else PolicyTargetMode.OBJECT.value
+
+    def get_tag_condition_status(self, obj):
+        """标签条件有效性，用于列表置灰、删除线与 tooltip；按对象条件时恒为 valid"""
+        return tag_policy.build_condition_status(obj.bk_biz_id, obj.tag_conditions)
+
+    def get_target_summary(self, obj):
+        """监控目标摘要文本，前端直接展示，不要用 targets 渲染"""
+        return tag_policy.build_summaries(obj)
 
     class Meta:
         model = MonitorPolicy
@@ -188,6 +205,30 @@ class MonitorPolicyUpdateSerializer(AuditedSerializer, serializers.ModelSerializ
 
         level = serializers.ChoiceField(choices=TargetLevel.get_choices())
         rule = TargetRuleSerializer()
+
+    class TagConditionSerializer(serializers.Serializer):
+        """
+        集群标签条件，每条子策略最多一个标签键
+        """
+
+        key = serializers.CharField(help_text=_("标签键"))
+        values = serializers.ListField(
+            child=serializers.CharField(), help_text=_("标签值，任意值时不填"), required=False, default=list
+        )
+        match_type = serializers.ChoiceField(
+            help_text=_("匹配方式"), choices=TagMatchType.get_choices(), required=False, default=TagMatchType.IN.value
+        )
+
+        def validate(self, attrs):
+            values, match_type = attrs.get("values") or [], attrs["match_type"]
+            # 具体值与任意值互斥
+            if match_type == TagMatchType.EXISTS.value and values:
+                raise serializers.ValidationError(_("选择任意值时不能同时选择具体标签值"))
+            if match_type != TagMatchType.EXISTS.value and not values:
+                raise serializers.ValidationError(_("请选择标签值"))
+            if match_type == TagMatchType.EQ.value and len(values) > 1:
+                raise serializers.ValidationError(_("单值匹配只允许选择一个标签值"))
+            return attrs
 
     class TestRuleSerializer(serializers.Serializer):
         """
@@ -240,7 +281,12 @@ class MonitorPolicyUpdateSerializer(AuditedSerializer, serializers.ModelSerializ
         metric_field = serializers.CharField(help_text=_("指标名称"), required=False, allow_null=True)
         promql = serializers.CharField(help_text=_("sql语句"), required=False, allow_null=True)
 
-    targets = serializers.ListField(child=TargetSerializer(), allow_empty=False)
+    # 按对象条件时必填；按集群标签时由后端重建，允许不传
+    targets = serializers.ListField(child=TargetSerializer(), required=False, allow_empty=True)
+    # 按集群标签圈选监控目标。为空代表按对象条件，一次提交只允许一种配置方式
+    tag_conditions = serializers.ListField(
+        child=TagConditionSerializer(), help_text=_("集群标签条件"), required=False, allow_empty=True, default=list
+    )
     test_rules = serializers.ListField(child=TestRuleSerializer(), allow_empty=False)
     detects_config = DetectsConfigSerializer()
     no_data_config = NoDataConfigSerializer()
@@ -253,6 +299,24 @@ class MonitorPolicyUpdateSerializer(AuditedSerializer, serializers.ModelSerializ
     name = serializers.CharField(help_text=_("策略名称"), required=False)
     get_data_time = serializers.DateTimeField(help_text=_("获取到数据的时间"), required=False)
 
+    def validate(self, attrs):
+        """校验监控目标的配置方式：按对象条件 与 按集群标签 互斥
+
+        按集群标签时 targets 全部由后端重建：appid 取策略所属业务，域名按标签条件编译。
+        前端传什么都会被覆盖（包括回显带回的旧域名、切换配置方式时残留的对象条件），
+        """
+        tag_conditions = attrs.get("tag_conditions") or []
+        if len(tag_conditions) > 1:
+            raise serializers.ValidationError(_("每条子策略最多只能配置一个标签键"))
+
+        if tag_conditions:
+            return attrs
+
+        # 按对象条件时 targets 是唯一的配置来源，必须显式提供
+        if not attrs.get("targets"):
+            raise serializers.ValidationError(_("请选择监控目标"))
+        return attrs
+
     class Meta:
         model = MonitorPolicy
         fields = [
@@ -260,6 +324,7 @@ class MonitorPolicyUpdateSerializer(AuditedSerializer, serializers.ModelSerializ
             "is_enabled",
             "policy_tag",
             "targets",
+            "tag_conditions",
             "test_rules",
             "notify_rules",
             "notify_groups",
@@ -311,10 +376,20 @@ class MonitorPolicyCloneSerializer(MonitorPolicyUpdateSerializer):
     def validate(self, attrs):
         """补充校验
         1. 非平台级告警必须指定目标业务
+        2. 监控目标的配置方式校验
         """
+        attrs = super().validate(attrs)
+
+        # 按集群标签时业务维度由后端按 bk_biz_id 重建，不要求前端传 appid
+        if attrs.get("tag_conditions"):
+            return attrs
+
         bk_biz_id = str(attrs["bk_biz_id"])
         target_app = list(
-            filter(lambda x: x["level"] == TargetLevel.APP and x["rule"]["value"] == [bk_biz_id], attrs["targets"])
+            filter(
+                lambda x: x["level"] == TargetLevel.APP.value and x["rule"]["value"] == [bk_biz_id],
+                attrs["targets"],
+            )
         )
 
         if not target_app:
@@ -331,6 +406,7 @@ class MonitorPolicyCloneSerializer(MonitorPolicyUpdateSerializer):
             "bk_biz_id",
             "parent_id",
             "targets",
+            "tag_conditions",
             "test_rules",
             "notify_rules",
             "notify_groups",

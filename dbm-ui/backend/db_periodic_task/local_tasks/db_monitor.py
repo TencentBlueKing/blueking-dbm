@@ -12,6 +12,7 @@ import copy
 import itertools
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 from celery import shared_task
@@ -30,11 +31,13 @@ from backend.core.notify.constants import MsgType
 from backend.core.notify.handlers import BkChatHandler, CmsiHandler
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
+from backend.db_monitor import tag_policy
 from backend.db_monitor.constants import (
     BK_MONITOR_SAVE_DISPATCH_GROUP_TEMPLATE,
     BK_MONITOR_SAVE_USER_GROUP_TEMPLATE,
     DEFAULT_PLAT_PRIORITY,
     MONITOR_EVENTS,
+    TAG_POLICY_SYNC_MAX_WORKERS,
     MonitorEventType,
 )
 from backend.db_monitor.dataclass import BaseEventBody, MonitorEvent
@@ -457,3 +460,88 @@ def fix_dba_administrator_update_at():
                 logger.info("共修复 {} 条 update_at 为空的记录".format(cursor.rowcount))
     except Exception as e:  # pylint: disable=broad-except
         logger.error("定时任务 fix_dba_administrator_update_at 执行失败: {}".format(e))
+
+
+def _sync_tag_condition_policies(policy_ids, force=False):
+    """多线程重算策略的集群域名，返回实际发生变更的策略数"""
+
+    def sync_one(policy_id):
+        """线程内执行单策略同步，结束时释放线程独占的数据库连接"""
+        try:
+            return tag_policy.sync_policy(policy_id, force=force)
+        except Exception as e:  # pylint: disable=broad-except
+            logger.error("[sync_tag_condition_monitor_policy] policy %s failed: %s", policy_id, e)
+            return False
+        finally:
+            connection.close()
+
+    if not policy_ids:
+        return 0
+
+    changed = 0
+    with ThreadPoolExecutor(max_workers=TAG_POLICY_SYNC_MAX_WORKERS) as executor:
+        futures = [executor.submit(sync_one, policy_id) for policy_id in policy_ids]
+        for future in as_completed(futures):
+            if future.result():
+                changed += 1
+    return changed
+
+
+@register_periodic_task(run_every=crontab(minute="*/1"))
+def sync_tag_condition_monitor_policy():
+    """按集群标签配置的告警子策略：集群/标签变化后准实时重算监控目标
+
+    集群部署、卸载、打标签、删标签等场景不侵入业务代码，统一由本任务对比快照发现：
+    只处理有变动的集群，只重算受影响的策略，结果有变化才回写监控。
+    """
+    token = tag_policy.acquire_sync_lock()
+    if not token:
+        # 上一轮还没执行完：变更仍在库里，下一轮会继续处理，不会丢
+        logger.info("[sync_tag_condition_monitor_policy] previous round is running, skip this round")
+        return
+
+    try:
+        biz_ids = tag_policy.list_policy_biz_ids()
+        if not biz_ids:
+            return
+
+        affected_pairs, changed_clusters = tag_policy.diff_cluster_tags(biz_ids)
+        if not affected_pairs:
+            return
+
+        policy_ids = tag_policy.list_sync_policy_ids(affected_pairs)
+        changed_policies = _sync_tag_condition_policies(policy_ids)
+        logger.info(
+            "[sync_tag_condition_monitor_policy] changed clusters: %s, affected policies: %s, synced: %s",
+            changed_clusters,
+            len(policy_ids),
+            changed_policies,
+        )
+    except Exception as e:  # pylint: disable=broad-except
+        logger.error("[sync_tag_condition_monitor_policy] failed: %s", e)
+    finally:
+        tag_policy.release_sync_lock(token)
+
+
+@register_periodic_task(run_every=crontab(minute="30", hour="3"))
+def sync_all_tag_condition_monitor_policy():
+    """按集群标签配置的告警子策略：每日全量重算，修正增量同步的遗漏或不一致"""
+    token = tag_policy.acquire_sync_lock()
+    if not token:
+        logger.info("[sync_all_tag_condition_monitor_policy] previous round is running, skip this round")
+        return
+
+    try:
+        tag_policy.cleanup_snapshots(tag_policy.list_policy_biz_ids())
+
+        policy_ids = tag_policy.list_sync_policy_ids()
+        changed_policies = _sync_tag_condition_policies(policy_ids, force=True)
+        logger.info(
+            "[sync_all_tag_condition_monitor_policy] total policies: %s, synced: %s",
+            len(policy_ids),
+            changed_policies,
+        )
+    except Exception as e:  # pylint: disable=broad-except
+        logger.error("[sync_all_tag_condition_monitor_policy] failed: %s", e)
+    finally:
+        tag_policy.release_sync_lock(token)
