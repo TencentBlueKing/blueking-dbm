@@ -14,7 +14,11 @@ from typing import Dict, List
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE, AffinityEnum
+from backend.configuration.constants import (
+    MYSQL_MASTER_DOMAIN_INITIAL_VALUE,
+    MYSQL_SLAVE_DOMAIN_INITIAL_VALUE,
+    AffinityEnum,
+)
 from backend.db_meta.enums import ClusterType, InstanceRole
 from backend.db_meta.enums.comm import SystemTagEnum, TagType
 from backend.db_meta.models import AppCache, Cluster, DBModule, Machine, Tag
@@ -298,12 +302,12 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
         db_app_abbr = AppCache.get_app_attr(cluster.bk_biz_id)
         # 域名不允许出现下划线，使用连字符替换
         domains = {
-            "master": MASTER_DOMAIN_INITIAL_VALUE.format(
+            "master": MYSQL_MASTER_DOMAIN_INITIAL_VALUE.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=cluster_name
             ).replace("_", "-")
         }
         if cluster.cluster_type == ClusterType.TenDBHA.value:
-            domains["slave"] = SLAVE_DOMAIN_INITIAL_VALUE.format(
+            domains["slave"] = MYSQL_SLAVE_DOMAIN_INITIAL_VALUE.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=cluster_name
             ).replace("_", "-")
         return domains

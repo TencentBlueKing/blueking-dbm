@@ -118,11 +118,12 @@ class KafkaApplyFlowParamBuilder(builders.FlowParamBuilder):
     controller = KafkaController.kafka_apply_scene
 
     def format_ticket_data(self):
+        suffix = ClusterType.get_domain_suffix(ClusterType.Kafka)
         self.ticket_data.update(
             {
                 "username": get_random_string(8),
                 "password": DBPasswordHandler.get_random_password(security_type=DBPrivSecurityType.KAFKA_PASSWORD),
-                "domain": f"kafka.{self.ticket_data['cluster_name']}.{self.ticket_data['db_app_abbr']}.db",
+                "domain": f"kafka.{self.ticket_data['cluster_name']}.{self.ticket_data['db_app_abbr']}.{suffix}",
             }
         )
 

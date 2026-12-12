@@ -113,11 +113,12 @@ class EsApplyFlowParamBuilder(builders.FlowParamBuilder):
             "uid": 346
         }
         """
+        suffix = ClusterType.get_domain_suffix(ClusterType.Es)
         self.ticket_data.update(
             {
                 "username": get_random_string(8),
                 "password": DBPasswordHandler.get_random_password(security_type=DBPrivSecurityType.ES_PASSWORD),
-                "domain": f"es.{self.ticket_data['cluster_name']}.{self.ticket_data['db_app_abbr']}.db",
+                "domain": f"es.{self.ticket_data['cluster_name']}.{self.ticket_data['db_app_abbr']}.{suffix}",
             }
         )
 

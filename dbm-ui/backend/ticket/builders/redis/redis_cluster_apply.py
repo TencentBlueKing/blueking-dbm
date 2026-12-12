@@ -235,10 +235,11 @@ class RedisClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
             ClusterType.TendisPredixyTendisplusInstance,
         ]:
             domain_prefix = "tendisplus"
-        domain_name = "{}.{}.{}.db".format(
+        domain_name = "{}.{}.{}.{}".format(
             domain_prefix,
             self.ticket_data["cluster_name"],
             self.ticket_data["db_app_abbr"],
+            ClusterType.get_domain_suffix(ticket_type),
         )
         # 校验域名是否合法
         CommonValidate._validate_domain_valid(domain_name)

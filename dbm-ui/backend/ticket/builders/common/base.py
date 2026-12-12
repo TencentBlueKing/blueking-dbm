@@ -399,13 +399,14 @@ class CommonValidate(object):
 
     @classmethod
     def validate_generate_domain(cls, cluster_domain_prefix, cluster_name, db_app_abbr):
-        """校验域名是否合法，仅适用于{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.db"""
-        domain = f"{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.db"
+        """校验按组件前缀生成的域名。"""
+        suffix = ClusterType.get_domain_suffix(cluster_domain_prefix)
+        domain = f"{cluster_domain_prefix}.{cluster_name}.{db_app_abbr}.{suffix}"
         cls._validate_domain_valid(domain)
 
     @classmethod
-    def validate_mysql_domain(cls, db_module_name, db_app_abbr, cluster_name):
-        mysql_domain = MASTER_DOMAIN_INITIAL_VALUE.format(
+    def validate_mysql_domain(cls, db_module_name, db_app_abbr, cluster_name, *, template=MASTER_DOMAIN_INITIAL_VALUE):
+        mysql_domain = template.format(
             db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=cluster_name
         )
         cls._validate_domain_valid(mysql_domain)
