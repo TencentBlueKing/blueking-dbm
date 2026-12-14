@@ -93,11 +93,13 @@ var (
 	DetectorSshErrorTotal      *haapm.HaCounter
 
 	// Dbm Metadata*
-	DbmMetadataSaveTimeConsumingMs *haapm.HaHistogram
-	DbmMetadataUpdatedCount        *haapm.HaGauge
-	DbhaDataStatusUpdatedCount     *haapm.HaGauge
-	DbhaDataStatusUpdatedIPCount   *haapm.HaGauge
-	DbhaDataStatusActiveIPCount    *haapm.HaGauge
+	DbmMetadataSaveTimeConsumingMs      *haapm.HaHistogram
+	DbmMetadataUpdatedCount             *haapm.HaGauge
+	DbhaDataStatusUpdatedCount          *haapm.HaGauge
+	DbhaDataStatusUpdatedIPCount        *haapm.HaGauge
+	DbhaDataStatusActiveIPCount         *haapm.HaGauge
+	DbmCacheStatusUpdateTimeConsumingMs *haapm.HaHistogram
+	DbmCacheStatusUpdateErrorTotal      *haapm.HaCounter
 
 	// Retention*
 	RetentionEnabled                           *haapm.HaGauge
@@ -364,6 +366,19 @@ func initDbTableUpdatedMetrics() {
 		"Number of IPs (distinct cloud/ip) that reported within the latest statistics window, by db_type: "+
 			"active (reporting) IPs, not an installed count",
 		haapm.MetricLabelServiceID, haapm.MetricLabelServiceName, MetricLabelDbType,
+	)
+
+	// Switch-time cache status update.
+	DbmCacheStatusUpdateTimeConsumingMs = haapm.NewHaHistogramWithBuckets(
+		"dbm_cache_status_update_time_consuming_ms",
+		"Time consuming of updating status in metadata cache during switch, in milliseconds",
+		haapm.DefaultDurationBuckets,
+		haapm.MetricLabelServiceID, haapm.MetricLabelServiceName, MetricLabelStage,
+	)
+	DbmCacheStatusUpdateErrorTotal = haapm.NewHaCounter(
+		"dbm_cache_status_update_error_total",
+		"Total number of failed status updates in metadata cache during switch, by stage",
+		haapm.MetricLabelServiceID, haapm.MetricLabelServiceName, MetricLabelStage,
 	)
 }
 

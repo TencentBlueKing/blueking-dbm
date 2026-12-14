@@ -120,6 +120,11 @@ _RECEIVER_TUNING_DEFAULTS = {
     "RECEIVER_SINK_MYSQL_CONN_MAX_LIFETIME": "5m",
 }
 
+# Switch-time metadata cache status update defaults. Match config defaults; an rc written
+# before these placeholders existed must still render.
+_DEFAULT_ENABLE_CACHE_STATUS_SYNC = "true"
+_DEFAULT_CACHE_STATUS_SYNC_TIMEOUT = "5s"
+
 # analysis workflow.retention defaults. Values match DefaultRetentionConfig. An rc written
 # before the retention placeholders existed would otherwise fail rendering.
 _RETENTION_DEFAULTS = {
@@ -388,6 +393,18 @@ def apply_analysis_retention_defaults(values: Dict[str, str]) -> None:
     for key, default in _RETENTION_DEFAULTS.items():
         if not values.get(key, "").strip():
             values[key] = default
+
+
+def apply_cache_status_sync_defaults(values: Dict[str, str]) -> None:
+    """Fill switchflow.common cache-status-sync keys when an old rc omits them."""
+    if not values.get("ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_ENABLE_CACHE_STATUS_SYNC", "").strip():
+        values["ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_ENABLE_CACHE_STATUS_SYNC"] = (
+            _DEFAULT_ENABLE_CACHE_STATUS_SYNC
+        )
+    if not values.get("ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_CACHE_STATUS_SYNC_TIMEOUT", "").strip():
+        values["ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_CACHE_STATUS_SYNC_TIMEOUT"] = (
+            _DEFAULT_CACHE_STATUS_SYNC_TIMEOUT
+        )
 
 
 def apply_probe_admin_sync_defaults(values: Dict[str, str], ip_detect_host: str) -> None:
@@ -708,6 +725,7 @@ def main() -> None:
         apply_analysis_retention_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
+        apply_cache_status_sync_defaults(values)
     else:
         reject_probe_shard_file_keys(values)
         apply_probe_reporter_local_socket_port_default(values)

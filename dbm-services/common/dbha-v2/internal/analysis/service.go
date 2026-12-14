@@ -293,6 +293,10 @@ func (s *Service) createNotifier() error {
 }
 
 func (s *Service) createWorkflow(ctx context.Context) error {
+	if err := workflow.InstallDBMetadataStatusUpdater(s.db, s.info.ID); err != nil {
+		return err
+	}
+
 	wflow, err := workflow.New(s.discoveryCli, s.db, s.discovery, s.discoveryCli.GetSelfPrefix(),
 		s.info.ID, s.swSnapshotLogger)
 	if err != nil {

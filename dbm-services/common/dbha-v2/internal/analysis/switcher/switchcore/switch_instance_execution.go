@@ -106,6 +106,14 @@ func setStatusForInstanceSwitch(ctx context.Context, ins SwitchableInstance) err
 	}
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "successfully set instance unavailable")
+
+	if err := updateInstStatusInCache(ins.GetBkCloudID(), ins.GetIP(), ins.GetPort(), dbm.Unavailable); err != nil {
+		ins.ReportLogf(switchlogger.SwitchWarn,
+			"failed to set instance unavailable in metadata cache: %s", err.Error())
+	} else {
+		ins.ReportLogf(switchlogger.SwitchInfo, "successfully set instance unavailable in metadata cache")
+	}
+
 	return nil
 }
 
