@@ -11,7 +11,6 @@ specific language governing permissions and limitations under the License.
 import datetime
 import logging
 
-from celery.schedules import crontab
 from django.utils.translation import gettext as _
 
 from backend import env
@@ -19,12 +18,12 @@ from backend.components.mysql_partition.client import DBPartitionApi
 from backend.configuration.constants import DBType
 from backend.configuration.models import DBAdministrator
 from backend.core.notify.handlers import CmsiHandler
-from backend.db_periodic_task.local_tasks import register_periodic_task
 
 logger = logging.getLogger("root")
 
 
-@register_periodic_task(run_every=crontab(day_of_week="*", hour="14", minute="30"))
+# partition_v1 禁用，改为 v2 巡检
+# @register_periodic_task(run_every=crontab(day_of_week="*", hour="14", minute="30"))
 def mysql_check_partition():
     """
     mysql巡检分区执行日志

@@ -11,10 +11,7 @@ import logging
 import random
 from datetime import timedelta
 
-from celery.schedules import crontab
 from django.utils import timezone
-
-from backend.db_periodic_task.local_tasks import register_periodic_task
 
 from .cluster_apply_destroy import get_city_list
 from .failover_drill_unit import ha_failover_drill_unit, spider_failover_drill_unit
@@ -22,7 +19,7 @@ from .failover_drill_unit import ha_failover_drill_unit, spider_failover_drill_u
 logger = logging.getLogger("celery")
 
 
-@register_periodic_task(run_every=crontab(minute=3, hour=10))
+# @register_periodic_task(run_every=crontab(minute=3, hour=10))
 def mysql_failover_drill_task():
     """
     mysql回档演练定时任务
@@ -41,7 +38,7 @@ def mysql_failover_drill_task():
         ha_failover_drill_unit.apply_async(args=(city,), eta=eta)
 
 
-@register_periodic_task(run_every=crontab(minute=3, hour=10))
+# @register_periodic_task(run_every=crontab(minute=3, hour=10))
 def spider_failover_drill_task():
     """
     spider回档演练定时任务

@@ -26,14 +26,15 @@ func RegisterRouter(engine *gin.Engine) {
 	p.POST("/enable_partition_cluster", handler.EnablePartitionByCluster)
 	// 更新分区配置
 	p.POST("/update_conf", handler.UpdatePartitionsConfig)
-	p.POST("/create_log", handler.CreatePartitionLog)
+	// v1 执行结果写入 mysql_partition_cron_log / spider_partition_cron_log，已停用
+	// p.POST("/create_log", handler.CreatePartitionLog)
 	p.POST("/cron_start", handler.CronStart)
 	p.POST("/cron_entries", handler.CronEntries)
 	p.POST("/cron_stop", handler.CronStop)
 	p.POST("/run_once", handler.RunOnce)
 	p.POST("/init_monitor", handler.InitMonitor)
-	// 巡检
-	p.POST("/check_log", handler.CheckLog)
+	// 巡检：v1 读 mysql_partition_cron_log / spider_partition_cron_log，已停用
+	// p.POST("/check_log", handler.CheckLog)
 	p.POST("/partition_conf_query", handler.PartitionConfQuery)
 
 	// v2 版本路由组 /partition/v2
