@@ -512,7 +512,7 @@ def _collect_sustained_peers(
     return sustained
 
 
-def _apply_zone_city_gates(candidates: List[HostCandidate]) -> List[HostCandidate]:
+def _apply_zone_city_gates(candidates: List[HostCandidate], dedupe_minutes: int = 0) -> List[HostCandidate]:
     """园区/城市熔断，返回通过候选。"""
     zone_totals = count_mongo_hosts_by_zone(c.bk_sub_zone_id for c in candidates)
     breaker = zone_city_circuit_breaker(
@@ -533,6 +533,7 @@ def _apply_zone_city_gates(candidates: List[HostCandidate]) -> List[HostCandidat
             ip=cand.ip,
             ignore_msg="zone_or_city_outage",
             extra={"reason": breaker.reason_by_ip.get(cand.ip, "")},
+            dedupe_minutes=dedupe_minutes,
         )
     return breaker.passed
 
@@ -560,7 +561,7 @@ def _apply_same_rs_gates(
     return candidates
 
 
-def _filter_restart_shielded(candidates: List[HostCandidate]) -> List[HostCandidate]:
+def _filter_restart_shielded(candidates: List[HostCandidate], dedupe_minutes: int = 0) -> List[HostCandidate]:
     """重启单据屏蔽。"""
     shielded_ips, shielded_hosts, cluster_fallback = build_restart_shield_sets()
     surviving: List[HostCandidate] = []
@@ -582,6 +583,7 @@ def _filter_restart_shielded(candidates: List[HostCandidate]) -> List[HostCandid
                 bk_host_id=cand.bk_host_id,
                 ip=cand.ip,
                 ignore_msg="restart_ticket_or_cooldown",
+                dedupe_minutes=dedupe_minutes,
             )
             continue
         surviving.append(cand)
