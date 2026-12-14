@@ -387,6 +387,8 @@ workflow:
       switchLogWriteTimeout: 1s
       dbConnectTimeout: 3s
       clusterLockTimeout: 60s
+      enableCacheStatusSync: true
+      cacheStatusSyncTimeout: 5s
     mysql:
       execSqlTimeout: 6s
       slaveAllowedIgnoreCheckSum: false

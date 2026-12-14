@@ -155,6 +155,15 @@ func setMachineUnavailableForHostSwitch(ctx context.Context, ip string,
 		ins.ReportLogf(switchlogger.SwitchInfo, "successfully set instance unavailable")
 	}
 
+	setCacheMsg := "successfully set machine unavailable in metadata cache"
+	if err := updateMachineStatusInCache(bkCloudID, ip, dbm.Unavailable); err != nil {
+		setCacheMsg = "failed to set machine unavailable in metadata cache, error: " + err.Error()
+	}
+
+	for _, ins := range swInstMap {
+		ins.ReportLogf(switchlogger.SwitchInfo, "%s", setCacheMsg)
+	}
+
 	return nil
 }
 
