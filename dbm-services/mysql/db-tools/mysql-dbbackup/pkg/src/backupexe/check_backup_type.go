@@ -13,10 +13,10 @@ package backupexe
 import (
 	"strings"
 
-	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/logger"
+	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/util"
 )
 
 // CheckBackupType check and fix backup type
@@ -44,7 +44,7 @@ func (r *BackupRunner) CheckBackupType(cnf *config.BackupConfig, storageEngine s
 			cnf.Public.BackupType = cst.BackupLogical
 		}
 		if r.glibcVersion != "" && r.glibcVersion < "2.14" &&
-			cmutil.MySQLVersionCompare(r.mysqlVersion, "8.0.0") >= 0 {
+			util.MysqlVersionCompare(r.mysqlVersion, "8.0.0") >= 0 {
 			// mysql 8.0 的物理备份，不支持 glibc < 2.14
 			// 修复版本的 mydumper 已经支持 glibc < 2.14
 			cnf.Public.BackupType = cst.BackupLogical

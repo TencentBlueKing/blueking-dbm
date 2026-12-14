@@ -10,6 +10,7 @@ import (
 	"gopkg.in/ini.v1"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/filecontext"
 	"dbm-services/common/go-pubpkg/logger"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/native"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util/db_table_filter"
@@ -23,31 +24,56 @@ type LogicalLoader struct {
 	*LoaderUtil
 	MyloaderOpt   *LoaderOpt
 	myloaderRegex string
+	// ShareContext 保存 myloader 线程数等运行时参数，重试时可人工修改上下文文件
+	ShareContext *filecontext.FileContext
 }
 
-// CreateConfigFile 要确保 buildFilter 在这之前运行
-func (l *LogicalLoader) CreateConfigFile() error {
+// DefaultLoaderThreads myloader 默认线程数：机器逻辑 cpu 核数，获取失败用 8
+func DefaultLoaderThreads() int {
 	cpuCores := 8
 	if cpus, err := cmutil.GetCPUInfo(); err == nil {
 		cpuCores = cpus.CoresLogical
 	} else {
 		logger.Warn("fail loader get cpu cores(use 8): ", err.Error())
 	}
+	return cpuCores
+}
+
+// getLoaderThreads 从上下文文件读取 myloader 线程数，key 不存在或值非法(<=0)时回退默认值
+func (l *LogicalLoader) getLoaderThreads(key string) int {
+	if l.ShareContext == nil {
+		return DefaultLoaderThreads()
+	}
+	threads, err := l.ShareContext.GetIntPersistent(key)
+	if err != nil || threads <= 0 {
+		logger.Warn("invalid %s=%d from %s, err: %v, use default threads",
+			key, threads, l.ShareContext.GetContextFilePath(), err)
+		return DefaultLoaderThreads()
+	}
+	return threads
+}
+
+// CreateConfigFile 要确保 buildFilter 在这之前运行
+func (l *LogicalLoader) CreateConfigFile() error {
+	dataWriteThreads := l.getLoaderThreads("logical_loader_data_write_threads")
+	schemaCreateThreads := l.getLoaderThreads("logical_loader_schema_create_threads")
+	logger.Info("myloader threads: data write=%d, schema create=%d", dataWriteThreads, schemaCreateThreads)
 	p := l.LoaderUtil
 	if l.myloaderRegex == "" {
 		return errors.New("myloader config need filter regex")
 	}
 	loaderConfig := config.LogicalLoad{
-		MysqlHost:     p.TgtInstance.Host,
-		MysqlPort:     p.TgtInstance.Port,
-		MysqlUser:     p.TgtInstance.User,
-		MysqlPasswd:   p.TgtInstance.Pwd,
-		MysqlCharset:  l.IndexObj.BackupCharset, // 尽量用备份原始备份里面的字符集
-		MysqlLoadDir:  p.LoaderDir,
-		IndexFilePath: p.IndexFilePath,
-		Threads:       cpuCores,
-		EnableBinlog:  p.EnableBinlog,
-		InitCommand:   p.InitCommand,
+		MysqlHost:           p.TgtInstance.Host,
+		MysqlPort:           p.TgtInstance.Port,
+		MysqlUser:           p.TgtInstance.User,
+		MysqlPasswd:         p.TgtInstance.Pwd,
+		MysqlCharset:        l.IndexObj.BackupCharset, // 尽量用备份原始备份里面的字符集
+		MysqlLoadDir:        p.LoaderDir,
+		IndexFilePath:       p.IndexFilePath,
+		Threads:             dataWriteThreads,
+		ThreadsSchemaCreate: schemaCreateThreads,
+		EnableBinlog:        p.EnableBinlog,
+		InitCommand:         p.InitCommand,
 		TableFilter: config.TableFilter{
 			Regex: l.myloaderRegex,
 		},

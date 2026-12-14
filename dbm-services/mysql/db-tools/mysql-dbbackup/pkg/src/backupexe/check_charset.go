@@ -12,7 +12,6 @@ package backupexe
 
 import (
 	"database/sql"
-	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/samber/lo"
@@ -29,8 +28,7 @@ import (
 func CheckCharset(cnf *config.BackupConfig, mysqlVersion string, dbh *sql.DB) error {
 	confCharset := cnf.Public.MysqlCharset
 	var superCharset string
-	verStr, _ := util.VersionParser(mysqlVersion)
-	if strings.Compare(verStr, "005005003") == -1 { // mysql_version <5.5.3
+	if util.MysqlVersionCompare(mysqlVersion, "5.5.3") < 0 { // mysql_version <5.5.3
 		superCharset = "utf8"
 	} else {
 		superCharset = "utf8mb4"

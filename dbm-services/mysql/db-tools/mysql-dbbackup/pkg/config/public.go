@@ -88,6 +88,16 @@ type Public struct {
 	// issue lock to mysqld: default 10s
 	//  lock-ddl-timeout(xtrabackup57), backup-lock-timeout(xtrabackup80) --lock-wait-timeout(mydumper)
 	AcquireLockWaitTimeout int `ini:"AcquireLockWaitTimeout"` // AcquireBackupLockTimeout?
+	// SlaveConsistencyMethod slave 上备份获取一致性位点的处理方式，物理备份(xtrabackup)、逻辑备份(mydumper)共用：
+	//   single_sql_thread: 仅物理备份支持。仅在 slave 并行多线程复制，且未开启 gtid 时生效，备份期间临时改成单线程复制(备份开始到备份结束全程)
+	//   stop_sql_thread: 仅物理备份支持。仅在 slave 并行多线程复制，且未开启 gtid 时生效，xtrabackup 加 --safe-slave-backup，
+	//     copy 完物理文件后，获取一致性位点时短时间 stop sql_thread
+	//   stop_sql_thread_from_beginning: 任何复制模式下都生效，备份开始前 stop sql_thread 并保持到备份结束，备份结束后启动
+	//     物理备份：xtrabackup 加 --no-lock，不加任何锁；mysql < 5.6 时 xtrabackup 不支持 --no-lock，忽略该配置并打 warning，按正常选项备份
+	//     逻辑备份：mydumper 加 --no-locks(新版本为 --sync-thread-lock-mode=NO_LOCK)，不检查慢查询、不获取锁
+	// 为空时使用默认值 single_sql_thread
+	// 解决 The --slave-info option requires GTID enabled for a multi-threaded slave
+	SlaveConsistencyMethod string `ini:"SlaveConsistencyMethod"`
 	// IsFullBackup yes: true, no: false, empty or auto: 自动判断
 	// 这个选项默认 empty 代表会自动根据备份方式+备份对象 来决定是否将备份上报为全备
 	// 某些情况只需要表结构，可以设置此选项强制上报为全备

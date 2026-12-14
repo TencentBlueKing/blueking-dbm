@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/pkg/errors"
 
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
@@ -258,25 +259,42 @@ func StringSliceToInterfaceSlice(ids []string) []interface{} {
 	return result
 }
 
-// VersionParser parse mysql version.
+var mysqlVersionRegexp = regexp.MustCompile(`^\s*(\d+)\.(\d+)\.(\d+)`)
+
+// ParseMysqlVersion 把 mysql 版本号解析成 semver.Version，用于版本比较
+// 只取开头的 x.y.z 数值部分，忽略 -tmysql-3.4.2-log / -txsql / -log 这类后缀，
+// 所以 5.7.20-tmysql-3.4.2-log 与 5.7.20 是相等的
 // example:
-// tmysql-version: 5.7.20-tmysql-3.4.2-log -> return 005007020, false
-// official-version: 5.7.42-log -> return 005007042, true
-func VersionParser(version string) (parse string, isOfficial bool) {
-	parse = "000000"
-	reg := regexp.MustCompile(`^\s*(\d+)\.(\d+)\.(\d+)`)
-	temp := reg.FindStringSubmatch(version)
-	if len(temp) > 0 {
-		temp = append(temp[:0], temp[1:]...)
-		newTemp := StringSliceToInterfaceSlice(temp)
-		parse = fmt.Sprintf("%03s%03s%03s", newTemp...)
+// tmysql-version: 5.7.20-tmysql-3.4.2-log -> 5.7.20
+// official-version: 5.7.42-log -> 5.7.42
+// 无法解析时返回错误
+func ParseMysqlVersion(version string) (*semver.Version, error) {
+	temp := mysqlVersionRegexp.FindStringSubmatch(version)
+	if len(temp) == 0 {
+		return nil, fmt.Errorf("unrecognized mysql version: %q", version)
 	}
-	if strings.Contains(version, "tmysql") || strings.Contains(version, "txsql") {
-		isOfficial = false
-	} else {
-		isOfficial = true
+	return semver.NewVersion(strings.Join(temp[1:], "."))
+}
+
+// MysqlVersionCompare 比较 mysql 版本号，aVersion > bVersion 返回 1，< 返回 -1，相等返回 0
+// 版本号格式见 ParseMysqlVersion，任一版本号无法解析时按 0.0.0 处理
+func MysqlVersionCompare(aVersion, bVersion string) int {
+	a, b := mustParseMysqlVersion(aVersion), mustParseMysqlVersion(bVersion)
+	return a.Compare(b)
+}
+
+func mustParseMysqlVersion(version string) *semver.Version {
+	v, err := ParseMysqlVersion(version)
+	if err != nil {
+		logger.Log.Warnf("parse mysql version failed, treat it as 0.0.0, err: %s", err.Error())
+		return semver.MustParse("0.0.0")
 	}
-	return parse, isOfficial
+	return v
+}
+
+// IsOfficialMysql 是否官方 mysql 版本(非 tmysql / txsql)
+func IsOfficialMysql(version string) bool {
+	return !strings.Contains(version, "tmysql") && !strings.Contains(version, "txsql")
 }
 
 // FindBackupConfigFiles TODO

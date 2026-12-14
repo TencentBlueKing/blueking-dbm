@@ -68,6 +68,16 @@ func (m *DBLoader) Init() error {
 	if _, err := SContext.Get("untar_remove_original", true); err != nil {
 		SContext.Set("untar_remove_original", false, false)
 	}
+	// myloader 线程数，同样允许人工修改上下文文件后重跑生效
+	// logical_loader_data_write_threads   -> myloader --threads
+	// logical_loader_schema_create_threads -> myloader --max-threads-for-schema-creation
+	loaderDefaultThreads := dbbackup_loader.DefaultLoaderThreads()
+	if _, err := SContext.Get("logical_loader_data_write_threads", true); err != nil {
+		SContext.Set("logical_loader_data_write_threads", loaderDefaultThreads, false)
+	}
+	if _, err := SContext.Get("logical_loader_schema_create_threads", true); err != nil {
+		SContext.Set("logical_loader_schema_create_threads", loaderDefaultThreads, false)
+	}
 	// change_master 每次重跑都重置，避免沿用上一次失败的位点信息
 	SContext.Set("change_master", nil, false)
 	// untar_dir 每次重跑都由 initDirs 重新计算，不沿用上一次的目录
@@ -159,8 +169,9 @@ func (m *DBLoader) chooseDBBackupLoader() error {
 		copier.Copy(myloaderOpt, m.RestoreOpt)
 		logger.Warn("myloaderOpt copied: %+v. src:%+v", myloaderOpt, m.RestoreOpt)
 		m.dbLoader = &dbbackup_loader.LogicalLoader{
-			LoaderUtil:  dbLoaderUtil,
-			MyloaderOpt: myloaderOpt,
+			LoaderUtil:   dbLoaderUtil,
+			MyloaderOpt:  myloaderOpt,
+			ShareContext: SContext,
 		}
 	} else if m.backupType == cst.BackupTypePhysical {
 		// include rocksdb, tokudb
