@@ -17,120 +17,128 @@
     class="resource-pool-list-page">
     <div
       ref="searchBoxRef"
-      class="mb-25">
-      <SearchBox @change="handleSearch" />
-    </div>
-    <div class="action-box mb-16">
-      <template v-if="type === ResourcePool.public">
-        <AuthButton
-          action-id="resource_pool_manage"
-          :disabled="selectionHostIdList.length < 1"
-          theme="primary"
-          @click="handleShowBatchConvertToBusiness">
-          {{ t('转入业务资源池') }}
-        </AuthButton>
-      </template>
-      <template v-else>
-        <DbDropdown :disabled="selectionHostIdList.length < 1">
-          <BkButton :disabled="selectionHostIdList.length < 1">
-            {{ t('批量操作') }}
-            <DbIcon type="down-big" />
-          </BkButton>
-          <template #content>
-            <DbDropdownMenu>
-              <AuthTemplate action-id="resource_pool_manage">
-                <DbDropdownItem @click="() => handleShowBatchAssign()">
-                  {{ t('重新设置资源归属') }}
-                </DbDropdownItem>
-                <DbDropdownItem
-                  :class="isSelectedGlobalResource || !isSelectedSameBiz ? 'disabled-cls' : ''"
-                  @click="() => handleShowBatchAddTags()">
-                  {{ t('添加资源标签') }}
-                </DbDropdownItem>
-                <DbDropdownItem
-                  v-if="type === ResourcePool.business"
-                  @click="handleShowBatchCovertToPublic">
-                  {{ t('退回公共资源池') }}
-                </DbDropdownItem>
-                <DbDropdownItem @click="() => handleShowBatchSetting()"> {{ t('设置主机属性') }} </DbDropdownItem>
-                <DbDropdownItem @click="() => handleShowBatchMoveToFaultPool()"> {{ t('转入故障池') }} </DbDropdownItem>
-                <DbDropdownItem
-                  v-if="type !== ResourcePool.business"
-                  @click="handleShowBatchMoveToRecyclePool">
-                  {{ t('转入待回收池') }}
-                </DbDropdownItem>
-                <DbDropdownItem @click="handleShowBatchUndoImport"> {{ t('撤销导入') }} </DbDropdownItem>
-              </AuthTemplate>
-            </DbDropdownMenu>
+      class="resource-pool-list-search">
+      <SearchBox
+        ref="searchRef"
+        :applied="searchParams"
+        :for-biz="curBizId"
+        :is-business="type === ResourcePool.business"
+        :search="handleSearch">
+        <template #actions>
+          <template v-if="type === ResourcePool.public">
+            <AuthButton
+              action-id="resource_pool_manage"
+              :disabled="selectionHostIdList.length < 1"
+              theme="primary"
+              @click="handleShowBatchConvertToBusiness">
+              {{ t('转入业务资源池') }}
+            </AuthButton>
           </template>
-        </DbDropdown>
-      </template>
-      <DbDropdown>
-        <BkButton
-          class="ml-8"
-          style="width: 80px">
-          {{ t('复制') }}
-          <DbIcon type="down-big" />
-        </BkButton>
-        <template #content>
-          <DbDropdownMenu>
-            <DbDropdownItem @click="handleCopySelectHost">
-              {{ t('已选 IP') }}
-            </DbDropdownItem>
-            <DbDropdownItem @click="handleCopyAllHost">
-              {{ copyAllHostText }}
-            </DbDropdownItem>
-            <DbDropdownItem @click="handleCopyAllAbnormalHost">
-              {{ t('所有异常 IP') }}
-            </DbDropdownItem>
-          </DbDropdownMenu>
+          <template v-else>
+            <DbDropdown :disabled="selectionHostIdList.length < 1">
+              <BkButton :disabled="selectionHostIdList.length < 1">
+                {{ t('批量操作') }}
+                <DbIcon type="down-big" />
+              </BkButton>
+              <template #content>
+                <DbDropdownMenu>
+                  <AuthTemplate action-id="resource_pool_manage">
+                    <DbDropdownItem @click="() => handleShowBatchAssign()">
+                      {{ t('重新设置资源归属') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      :class="isSelectedGlobalResource || !isSelectedSameBiz ? 'disabled-cls' : ''"
+                      @click="() => handleShowBatchAddTags()">
+                      {{ t('添加资源标签') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      v-if="type === ResourcePool.business"
+                      @click="handleShowBatchCovertToPublic">
+                      {{ t('退回公共资源池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem @click="() => handleShowBatchSetting()"> {{ t('设置主机属性') }} </DbDropdownItem>
+                    <DbDropdownItem @click="() => handleShowBatchMoveToFaultPool()">
+                      {{ t('转入故障池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      v-if="type !== ResourcePool.business"
+                      @click="handleShowBatchMoveToRecyclePool">
+                      {{ t('转入待回收池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem @click="handleShowBatchUndoImport"> {{ t('撤销导入') }} </DbDropdownItem>
+                  </AuthTemplate>
+                </DbDropdownMenu>
+              </template>
+            </DbDropdown>
+          </template>
+          <DbDropdown>
+            <BkButton
+              class="ml-8"
+              style="width: 80px">
+              {{ t('复制') }}
+              <DbIcon type="down-big" />
+            </BkButton>
+            <template #content>
+              <DbDropdownMenu>
+                <DbDropdownItem @click="handleCopySelectHost">
+                  {{ t('已选 IP') }}
+                </DbDropdownItem>
+                <DbDropdownItem @click="handleCopyAllHost">
+                  {{ copyAllHostText }}
+                </DbDropdownItem>
+                <DbDropdownItem @click="handleCopyAllAbnormalHost">
+                  {{ t('所有异常 IP') }}
+                </DbDropdownItem>
+              </DbDropdownMenu>
+            </template>
+          </DbDropdown>
+          <DbDropdown>
+            <BkButton
+              class="ml-8"
+              style="width: 80px">
+              {{ t('导出') }}
+              <DbIcon type="down-big" />
+            </BkButton>
+            <template #content>
+              <DbDropdownMenu>
+                <AuthTemplate action-id="resource_pool_manage">
+                  <DbDropdownItem @click="handleExportAll">
+                    {{ isFilter ? t('导出所有（筛选后）') : t('导出所有（全量）') }}
+                  </DbDropdownItem>
+                  <DbDropdownItem
+                    :class="{ 'disabled-cls': selectionHostIdList.length === 0 }"
+                    @click="handleExportSelected">
+                    {{ t('导出已选') }}
+                  </DbDropdownItem>
+                </AuthTemplate>
+              </DbDropdownMenu>
+            </template>
+          </DbDropdown>
+          <BkButton
+            class="ml-8"
+            @click="handleRefresh">
+            <DbIcon
+              class="mr-4"
+              type="refresh" />
+            {{ t('刷新数据') }}
+          </BkButton>
+          <RouterLink
+            class="ml-8"
+            target="_blank"
+            :to="{
+              name: props.type === ResourcePool.global ? 'ticketPlatformManage' : 'bizTicketManage',
+              query: {
+                ticket_type_search: `ticket_type__in#${TicketTypes.RESOURCE_IMPORT}`,
+                ticket_type__in: TicketTypes.RESOURCE_IMPORT,
+              },
+            }">
+            <AuthButton action-id="resource_manage">
+              <DbIcon type="history-2" />
+              <span class="ml-4">{{ t('导入记录') }}</span>
+            </AuthButton>
+          </RouterLink>
         </template>
-      </DbDropdown>
-      <DbDropdown>
-        <BkButton
-          class="ml-8"
-          style="width: 80px">
-          {{ t('导出') }}
-          <DbIcon type="down-big" />
-        </BkButton>
-        <template #content>
-          <DbDropdownMenu>
-            <AuthTemplate action-id="resource_pool_manage">
-              <DbDropdownItem @click="handleExportAll">
-                {{ isFilter ? t('导出所有（筛选后）') : t('导出所有（全量）') }}
-              </DbDropdownItem>
-              <DbDropdownItem
-                :class="{ 'disabled-cls': selectionHostIdList.length === 0 }"
-                @click="handleExportSelected">
-                {{ t('导出已选') }}
-              </DbDropdownItem>
-            </AuthTemplate>
-          </DbDropdownMenu>
-        </template>
-      </DbDropdown>
-      <BkButton
-        class="ml-8"
-        @click="handleRefresh">
-        <DbIcon
-          class="mr-4"
-          type="refresh" />
-        {{ t('刷新数据') }}
-      </BkButton>
-      <RouterLink
-        style="margin-left: auto"
-        target="_blank"
-        :to="{
-          name: props.type === ResourcePool.global ? 'ticketPlatformManage' : 'bizTicketManage',
-          query: {
-            ticket_type_search: `ticket_type__in#${TicketTypes.RESOURCE_IMPORT}`,
-            ticket_type__in: TicketTypes.RESOURCE_IMPORT,
-          },
-        }">
-        <AuthButton action-id="resource_manage">
-          <DbIcon type="history-2" />
-          <span class="ml-4">{{ t('导入记录') }}</span>
-        </AuthButton>
-      </RouterLink>
+      </SearchBox>
     </div>
     <DbTable
       ref="tableRef"
@@ -138,31 +146,39 @@
       class="db-instance-table"
       :container-height="tableContentHeight"
       :data-source="dataSource"
+      :filter-value="tableFilterValue"
       releate-url-query
       row-class-name="my-row-cls"
       row-key="bk_host_id"
       selectable
+      :style="isSearchPreparing ? { pointerEvents: 'none' } : undefined"
       @bk-ui-settings-change="updateTableSettings"
+      @filter-change="handleFilterChange"
+      @request-success="handleRequestSuccess"
       @selection="handleSelection">
       <TableColumn
         col-key="ip"
+        :filter="columnFilter['ip']"
         fixed="left"
         :min-width="130"
         title="IP" />
       <TableColumn
         col-key="bk_cloud_name"
+        :filter="columnFilter['bk_cloud_name']"
         :title="t('管控区域')"
         :width="100" />
       <TableColumn
         col-key="agent_status"
+        :filter="columnFilter['agent_status']"
         :title="t('Agent 状态')"
-        :width="100">
+        :width="120">
         <template #default="{ row }: { row: DbResourceModel }">
           <HostAgentStatus :data="row.agent_status" />
         </template>
       </TableColumn>
       <TableColumn
         col-key="status"
+        :filter="columnFilter['status']"
         :title="t('资源状态')"
         :width="100">
         <template #default="{ row }: { row: DbResourceModel }">
@@ -171,6 +187,7 @@
       </TableColumn>
       <TableColumn
         col-key="resourceOwner"
+        :filter="columnFilter['resourceOwner']"
         :title="t('资源归属')"
         :width="450">
         <template #default="{ row }: { row: DbResourceModel }">
@@ -225,12 +242,14 @@
       </TableColumn>
       <TableColumn
         col-key="city"
+        :filter="columnFilter['city']"
         :title="t('地域')"
         :width="80">
         <template #default="{ row }: { row: DbResourceModel }">{{ row.city || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="sub_zone"
+        :filter="columnFilter['sub_zone']"
         :title="t('园区')"
         :width="90">
         <template #default="{ row }: { row: DbResourceModel }">{{ row.sub_zone || '--' }}</template>
@@ -267,27 +286,32 @@
       </TableColumn> -->
       <TableColumn
         col-key="os_name"
+        :filter="columnFilter['os_name']"
         :title="t('操作系统名称')"
         :width="150">
         <template #default="{ row }: { row: DbResourceModel }">{{ row.os_name || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="device_class"
+        :filter="columnFilter['device_class']"
         :min-width="130"
         :title="t('机型')">
         <template #default="{ row }: { row: DbResourceModel }">{{ row.device_class || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="bk_cpu"
+        :filter="columnFilter['bk_cpu']"
         :title="t('CPU（核）')" />
       <TableColumn
         col-key="bkMemText"
+        :filter="columnFilter['bkMemText']"
         :min-width="90"
         :title="t('内存（G）')" />
       <TableColumn
         col-key="total_data_storage_cap"
+        :filter="columnFilter['total_data_storage_cap']"
         :title="t('数据盘容量（G）')"
-        :width="120">
+        :width="140">
         <template #default="{ row }: { row: DbResourceModel }">
           <DiskPopInfo
             :data="row.storage_device"
@@ -383,9 +407,10 @@
   import BatchMoveToRecyclePool from './components/batch-move-to-recycle-pool/Index.vue';
   import BatchSetting from './components/batch-setting/Index.vue';
   import BatchUndoImport from './components/batch-undo-import/Index.vue';
-  import { isValueEmpty } from './components/search-box/components/utils';
   import SearchBox from './components/search-box/Index.vue';
+  import { normalizeSearch, type SearchParams, toRequestParams } from './components/search-box/search';
   import UpdateAssign from './components/update-assign/Index.vue';
+  import { useColumnFilter } from './hooks/use-column-filter';
 
   interface Props {
     type?: ResourcePool;
@@ -398,6 +423,7 @@
   const { t } = useI18n();
   const { currentBizId } = useGlobalBizs();
   const { getSearchParams } = useUrlSearch();
+  const route = useRoute();
   const tableContentHeight = ref(window.innerHeight - 320);
 
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.RESOURCE_POOL_HOST_LIST_SETTINGS, {
@@ -461,6 +487,10 @@
   const pageRef = useTemplateRef('pageRef');
   const searchBoxRef = useTemplateRef('searchBoxRef');
   const tableRef = useTemplateRef('tableRef');
+  const searchRef = useTemplateRef('searchRef');
+
+  const getHeaderContext = () => searchRef.value?.getHeaderContext();
+  const handleHeaderSearch = (params: SearchParams) => searchRef.value?.query(params) ?? Promise.resolve(false);
 
   const isShowBatchSetting = ref(false);
   const isShowBatchCovertToPublic = ref(false);
@@ -474,14 +504,22 @@
 
   const selectionList = shallowRef<DbResourceModel[]>([]);
   const curEditData = shallowRef<DbResourceModel>({} as DbResourceModel);
-  const searchParams = shallowRef<Record<string, any>>({});
+  const searchParams = shallowRef<SearchParams>(normalizeSearch(route.query));
+  const isSearchPreparing = ref(false);
+
+  const { columnFilter, handleFilterChange, tableFilterValue } = useColumnFilter({
+    getContext: getHeaderContext,
+    search: handleHeaderSearch,
+    searchParams,
+    type: props.type,
+  });
 
   const selectionHostIdList = computed(() => selectionList.value.map((selectionItem) => selectionItem.bk_host_id));
   const isSelectedSameBiz = computed(
     () => new Set(selectionList.value.map((item) => item.for_biz.bk_biz_id)).size === 1,
   );
   const isSelectedGlobalResource = computed(() => selectionList.value.some((item) => item.for_biz.bk_biz_id === 0));
-  const isFilter = computed(() => Object.values(searchParams.value).some((item) => !isValueEmpty(item)));
+  const isFilter = computed(() => Object.keys(searchParams.value).length > 0);
 
   const curBizId = computed(() => {
     let bizId = undefined;
@@ -500,21 +538,36 @@
     return `${t('所有 IP')}（${isFilter.value ? t('筛选后') : t('全量')}）`;
   });
 
-  useResizeObserver(searchBoxRef, () => {
-    const targetPageHeight = window.innerHeight - 200;
-    const pageHeightDiff = pageRef.value!.getBoundingClientRect().height - targetPageHeight;
-    tableContentHeight.value -= pageHeightDiff;
+  useResizeObserver([pageRef, searchBoxRef], () => {
+    if (!pageRef.value || !searchBoxRef.value || pageRef.value.clientHeight === 0) {
+      return;
+    }
+    // 容器剩余高度包含表格和分页，随窗口及搜索条件区变化同步更新。
+    tableContentHeight.value = Math.max(61, pageRef.value.clientHeight - searchBoxRef.value.offsetHeight);
     tableRef.value?.updateTableHeight(tableContentHeight.value);
   });
 
-  const dataSource = (params: ServiceParameters<typeof fetchList>) =>
-    fetchList({
-      for_biz: curBizId.value,
-      ...params,
-    });
+  type ResourceListData = ServiceReturnType<typeof fetchList>;
+  let lastTableParams: ServiceParameters<typeof fetchList> = { limit: 20, offset: 0 };
+  let preparedPage: ResourceListData | undefined;
+  let requestSuccess: (() => void) | undefined;
+  let searchSequence = 0;
+  let isActive = true;
+
+  const dataSource = (params: ServiceParameters<typeof fetchList>) => {
+    if ((params.limit ?? 20) > 0) {
+      lastTableParams = params;
+    }
+    if (preparedPage) {
+      const data = preparedPage;
+      preparedPage = undefined;
+      return Promise.resolve(data);
+    }
+    return fetchList({ for_biz: curBizId.value, ...params });
+  };
 
   const fetchData = () => {
-    tableRef.value!.fetchData(searchParams.value);
+    tableRef.value!.fetchData(toRequestParams(searchParams.value));
   };
 
   /**
@@ -526,9 +579,41 @@
     return ordering ? { ordering } : {};
   };
 
-  const handleSearch = (params: Record<string, any>) => {
-    searchParams.value = params;
-    fetchData();
+  const handleRequestSuccess = () => {
+    requestSuccess?.();
+    requestSuccess = undefined;
+  };
+
+  // 先取得新条件的第一页，失败不触碰表格的分页、选中和上次结果。
+  const handleSearch = async (params: SearchParams) => {
+    const sequence = ++searchSequence;
+    isSearchPreparing.value = true;
+    try {
+      const queryParams = toRequestParams(params);
+      const { limit, ...previousParams } = lastTableParams;
+      const ordering = 'ordering' in previousParams ? previousParams.ordering : undefined;
+      const data = await fetchList({
+        for_biz: curBizId.value,
+        ...queryParams,
+        limit: limit ?? 20,
+        offset: 0,
+        ...(ordering ? { ordering } : {}),
+      });
+      if (!isActive || sequence !== searchSequence || !tableRef.value) {
+        throw new Error('Resource pool search superseded');
+      }
+      preparedPage = data;
+      searchParams.value = normalizeSearch(params);
+      // 已取得的结果交给表格消费，避免成功后再次发起可能失败的请求。
+      await new Promise<void>((resolve) => {
+        requestSuccess = resolve;
+        tableRef.value!.fetchData(queryParams);
+      });
+    } finally {
+      if (sequence === searchSequence) {
+        isSearchPreparing.value = false;
+      }
+    }
   };
 
   // 批量设置
@@ -542,7 +627,7 @@
       for_biz: curBizId.value,
       limit: -1,
       offset: 0,
-      ...searchParams.value,
+      ...toRequestParams(searchParams.value),
       ...getSortParams(),
     }).then((data) => {
       if (!data.results.length) {
@@ -566,7 +651,7 @@
       for_biz: curBizId.value,
       limit: -1,
       offset: 0,
-      ...searchParams.value,
+      ...toRequestParams(searchParams.value),
       ...getSortParams(),
     }).then((data) => {
       if (!data.results.length) {
@@ -588,7 +673,7 @@
   const handleExportAll = () => {
     resourceExport({
       for_biz: curBizId.value,
-      ...(isFilter.value ? searchParams.value : {}),
+      ...(isFilter.value ? toRequestParams(searchParams.value) : {}),
       ...getSortParams(),
       headers: exportHeaders.value,
       limit: -1,
@@ -654,8 +739,9 @@
   };
 
   const handleRefresh = () => {
-    // tableRef.value!.clearSelected();
-    fetchData();
+    if (!isSearchPreparing.value) {
+      fetchData();
+    }
   };
 
   // 复制同母机 IP
@@ -670,12 +756,52 @@
     });
   };
 
+  let hasActivated = false;
+  onActivated(() => {
+    isActive = true;
+    if (!hasActivated) {
+      hasActivated = true;
+      return;
+    }
+    const params = normalizeSearch(route.query);
+    if (JSON.stringify(toRequestParams(params)) !== JSON.stringify(toRequestParams(searchParams.value))) {
+      handleSearch(params).catch(() => {
+        // 重新进入时查询失败，保留上次生效的条件和结果。
+      });
+    } else {
+      fetchData();
+    }
+  });
+
+  onDeactivated(() => {
+    isActive = false;
+    searchSequence += 1;
+    isSearchPreparing.value = false;
+    preparedPage = undefined;
+    requestSuccess?.();
+    requestSuccess = undefined;
+  });
+
   onMounted(() => {
     fetchData();
   });
 </script>
 <style lang="less">
   .resource-pool-list-page {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+
+    .resource-pool-list-search {
+      display: flow-root;
+      flex-shrink: 0;
+    }
+
+    .db-instance-table {
+      min-height: 0;
+    }
+
     .action-box {
       display: flex;
       align-items: center;

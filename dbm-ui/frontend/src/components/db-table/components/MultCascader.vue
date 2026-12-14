@@ -43,7 +43,13 @@
             <Checkbox
               :checked="Boolean(localValueIdMap[item.value])"
               style="pointer-events: none" />
-            {{ item.searchLabel }}
+            <slot
+              :item="item"
+              :label="item.searchLabel"
+              name="label"
+              :parent-label="item.parentLabel">
+              {{ item.searchLabel }}
+            </slot>
           </div>
         </div>
         <template v-if="!isSearch">
@@ -71,7 +77,12 @@
               <Checkbox
                 :checked="Boolean(localValueIdMap[item.value])"
                 style="pointer-events: none" />
-              {{ item.label }}
+              <slot
+                :item="item"
+                :label="item.label"
+                name="label">
+                {{ item.label }}
+              </slot>
             </div>
           </div>
         </template>
@@ -111,9 +122,9 @@
     // 可以选择任意一项
     checkStrictly?: boolean;
     list?: IListItem[];
-    // eslint-disable-next-line vue/no-unused-properties
+
     remoteMethod?: (params: { defaultValue?: string; keyword?: string }) => Promise<IListItem[]>;
-    // eslint-disable-next-line vue/no-unused-properties
+
     remoteSearch?: boolean;
     value?: string;
   }
@@ -129,6 +140,10 @@
   });
 
   const emits = defineEmits<Emits>();
+
+  defineSlots<{
+    label?: (props: { item: IListItem['children'][number]; label: string; parentLabel?: string }) => unknown;
+  }>();
 
   const { t } = useI18n();
   const { filterKey, list, loading: isRemoteListLoading } = useMenuList<IListItem>(props);
@@ -152,6 +167,7 @@
           if (isLabelMatch(childItem.label, keyword)) {
             result.push({
               ...childItem,
+              parentLabel: parentItem.label,
               searchLabel: `${parentItem.label} / ${childItem.label}`,
             });
           }
@@ -159,6 +175,7 @@
         return result;
       },
       [] as ({
+        parentLabel: string;
         searchLabel: string;
       } & IListItem['children'][number])[],
     );

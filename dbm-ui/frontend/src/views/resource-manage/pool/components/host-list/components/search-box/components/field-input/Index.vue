@@ -4,7 +4,7 @@
  * Copyright (C) 2017-2023 THL A29 Limited, a Tencent company. All rights reserved.
  *
  * Licensed under the MIT License (the "License"); you may not use this file except in compliance with the License.
- * You may obtain a copy of the License athttps://opensource.org/licenses/MIT
+ * You may obtain a copy of the License at https://opensource.org/licenses/MIT
  *
  * Unless required by applicable law or agreed to in writing, software distributed under the License is distributed
  * on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for
@@ -12,271 +12,477 @@
 -->
 
 <template>
-  <div class="search-field-input">
-    <div class="row">
-      <ComFactory
-        v-if="!isBusiness"
-        :ref="(el: any) => initInputRefCallback(el, 'for_biz')"
-        :model="localValueMemo"
-        name="for_biz"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'resource_type')"
-        :model="localValueMemo"
-        name="resource_type"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'spec_id')"
-        :model="localValueMemo"
-        name="spec_id"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'label_names')"
-        :model="localValueMemo"
-        name="label_names"
-        @change="handleChange" />
-    </div>
-    <div class="row">
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'city')"
-        :model="localValueMemo"
-        name="city"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'os_type')"
-        :model="localValueMemo"
-        name="os_type"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'os_names')"
-        :model="localValueMemo"
-        name="os_names"
-        @change="handleChange" />
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'device_class')"
-        :model="localValueMemo"
-        name="device_class"
-        @change="handleChange" />
-    </div>
-    <KeepAlive>
-      <template v-if="isShowMore">
-        <div class="row">
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'cpu')"
-            :model="localValueMemo"
-            name="cpu"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'mem')"
-            :model="localValueMemo"
-            name="mem"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'bk_cloud_ids')"
-            :model="localValueMemo"
-            name="bk_cloud_ids"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'agent_status')"
-            :model="localValueMemo"
-            name="agent_status"
-            @change="handleChange" />
-        </div>
-        <div class="row">
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'disk')"
-            :model="localValueMemo"
-            name="disk"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'disk_type')"
-            :model="localValueMemo"
-            name="disk_type"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'mount_point')"
-            :model="localValueMemo"
-            name="mount_point"
-            @change="handleChange" />
-          <ComFactory
-            :ref="(el: any) => initInputRefCallback(el, 'status')"
-            :model="localValueMemo"
-            name="status"
-            @change="handleChange" />
-        </div>
-      </template>
-    </KeepAlive>
-    <div class="row">
-      <ComFactory
-        :ref="(el: any) => initInputRefCallback(el, 'hosts')"
-        :model="localValueMemo"
-        name="hosts"
-        @change="handleChange" />
-      <ComFactory
-        :model="localValueMemo"
-        name="idle_days"
-        @change="handleChange" />
-      <div style="flex: 2; display: flex; align-items: flex-end">
-        <div class="action-box">
-          <BkButton
-            class="ml-8 w-88"
-            @click="handleClear">
-            {{ t('清空') }}
-          </BkButton>
-          <CollectSearchParams
-            class="ml-8 w-88"
-            :search-params="modelValue"
-            style="flex: 1"
-            @change="handleCollectParamsChange" />
-        </div>
+  <div
+    ref="rootRef"
+    class="resource-pool-search-fields">
+    <div class="resource-pool-search-grid">
+      <div
+        v-for="field in basicFields"
+        :key="field"
+        class="resource-pool-search-field"
+        :class="{ 'resource-pool-search-wide': field === 'spec_id' || (field === 'resource_type' && isBusiness) }"
+        :data-search-field="field"
+        tabindex="-1">
+        <template v-if="field === 'spec_id'">
+          <div class="resource-pool-search-label">
+            <span>{{ fieldLabels[field] }}</span>
+            <BkCheckbox
+              :model-value="enableSpec"
+              @change="(value: boolean) => emits('update:enableSpec', value)">
+              {{ t('仅显示【已启用】') }}
+            </BkCheckbox>
+          </div>
+          <div class="resource-pool-search-grid">
+            <DbSelect
+              clearable
+              :disabled="!specDbType || specDbType === 'PUBLIC'"
+              filterable
+              :model-value="modelValue.spec_machine_type ?? ''"
+              :placeholder="t('请选择规格类型')"
+              @change="(value: unknown) => handleChange('spec_machine_type', value)">
+              <DbOption
+                v-for="item in machineList"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value" />
+            </DbSelect>
+            <DbSelect
+              clearable
+              :disabled="!modelValue.spec_machine_type"
+              filterable
+              :loading="isSpecLoading"
+              :model-value="modelValue.spec_id ?? ''"
+              :placeholder="t('请选择匹配规格')"
+              @change="(value: unknown) => handleChange('spec_id', value)">
+              <DbOption
+                v-for="item in specOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value" />
+            </DbSelect>
+          </div>
+        </template>
+        <template v-else>
+          <div class="resource-pool-search-label">{{ fieldLabels[field] }}</div>
+          <DbAppSelect
+            v-if="field === 'for_biz'"
+            class="resource-pool-search-biz-select"
+            clearable
+            :list="globalBizs.bizs"
+            :min-width="0"
+            :model-value="selectedBiz"
+            tabindex="-1"
+            @change="handleBizChange" />
+          <DbSelect
+            v-else-if="field === 'idle_days'"
+            clearable
+            :model-value="modelValue.idle_days ? Number(modelValue.idle_days) : undefined"
+            :placeholder="t('请选择闲置时长')"
+            @change="(value: number | '') => handleChange(field, value)">
+            <DbOption
+              v-for="value in [30, 60, 90, 180]"
+              :key="value"
+              :label="t('大于 n 天', { n: value })"
+              :value="value" />
+          </DbSelect>
+          <DbSelect
+            v-else
+            clearable
+            collapse-tags
+            :disabled="field === 'subzone_ids' && !modelValue.city"
+            filterable
+            :model-value="
+              multipleFields.includes(field) ? (modelValue[field]?.split(',') ?? []) : (modelValue[field] ?? '')
+            "
+            :multiple="multipleFields.includes(field)"
+            multiple-mode="tag"
+            @change="(value: unknown) => handleChange(field, value)">
+            <DbOption
+              v-for="item in options[field]"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value" />
+          </DbSelect>
+        </template>
       </div>
     </div>
-    <div class="toggle-input-btn">
-      <BkButton
-        class="ml-8 w-88"
-        text
-        theme="primary"
-        @click="handleShowMore">
-        {{ t('更多条件') }}
-        <DbIcon
-          v-if="isShowMore"
-          type="up-big" />
-        <DbIcon
+    <BkButton
+      v-if="!isShowMore"
+      class="resource-pool-search-more"
+      text
+      theme="primary"
+      @click="isShowMore = true">
+      {{ t('更多条件') }}
+      <DbIcon type="down-big" />
+    </BkButton>
+    <div
+      v-if="isShowMore"
+      class="resource-pool-search-grid resource-pool-search-more-fields">
+      <div
+        v-for="field in moreFields"
+        :key="field"
+        class="resource-pool-search-field"
+        :data-search-field="field"
+        tabindex="-1">
+        <div class="resource-pool-search-label">{{ fieldLabels[field] }}</div>
+        <div
+          v-if="rangeFields.includes(field)"
+          class="resource-pool-search-range">
+          <DbInput
+            allow-empty-value
+            :disabled="Boolean(modelValue.spec_id)"
+            :min="0"
+            :model-value="modelValue[field]?.split('-')[0] ?? ''"
+            :placeholder="t('下限')"
+            :show-control="false"
+            type="number"
+            @input="(value: string | number) => handleRangeChange(field, 0, value)" />
+          <span>{{ t('至') }}</span>
+          <DbInput
+            allow-empty-value
+            :disabled="Boolean(modelValue.spec_id)"
+            :min="0"
+            :model-value="modelValue[field]?.split('-')[1] ?? ''"
+            :placeholder="t('上限')"
+            :show-control="false"
+            type="number"
+            @input="(value: string | number) => handleRangeChange(field, 1, value)" />
+        </div>
+        <DbSelect
           v-else
-          type="down-big" />
-      </BkButton>
+          clearable
+          collapse-tags
+          filterable
+          :model-value="field === 'bk_cloud_ids' ? (modelValue[field]?.split(',') ?? []) : (modelValue[field] ?? '')"
+          :multiple="field === 'bk_cloud_ids'"
+          multiple-mode="tag"
+          @change="(value: unknown) => handleChange(field, value)">
+          <DbOption
+            v-for="item in options[field]"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value" />
+        </DbSelect>
+      </div>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-  import _ from 'lodash';
-  import { onActivated, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
-  import ComFactory from '../com-factory/Index.vue';
+  import DbResourceModel from '@services/model/db-resource/DbResource';
+  import type ResourceSpecModel from '@services/model/resource-spec/resourceSpec';
+  import { getBizs } from '@services/source/cmdb';
+  import { getResourceSpec, getResourceSpecList } from '@services/source/dbresourceSpec';
+  import type { getCommonCities, getInfrasSubzonesByCity } from '@services/source/infras';
 
-  import CollectSearchParams from './components/CollectSearchParams.vue';
+  import { useGlobalBizs } from '@stores';
+
+  import {
+    type ClusterTypes,
+    DBTypeInfos,
+    DBTypes,
+    readResourceDbTypes,
+    specialOptionLabelMap,
+    SpecialOptions,
+  } from '@common/const';
+
+  import DbAppSelect from '@components/db-app-select/Index.vue';
+
+  import { moreFields, type SearchParams } from '../../search';
+  import fieldLabels from '../field-labels';
 
   interface Props {
-    modelValue: Record<string, any>;
+    cities?: ServiceReturnType<typeof getCommonCities>;
+    enableSpec: boolean;
+    inventory: DbResourceModel[];
+    isBusiness: boolean;
+    modelValue: SearchParams;
+    subzones: ServiceReturnType<typeof getInfrasSubzonesByCity>;
   }
-  interface Emits {
-    (e: 'update:modelValue', params: Record<string, any>): void;
-    (e: 'submit'): void;
-  }
+
+  type Emits = ((e: 'update:modelValue', params: SearchParams) => void) &
+    ((e: 'update:enableSpec', value: boolean) => void);
+  type Option = { label: string; value: string };
 
   const props = defineProps<Props>();
   const emits = defineEmits<Emits>();
-
   const { t } = useI18n();
-  const route = useRoute();
+  const globalBizs = useGlobalBizs();
+  const rootRef = useTemplateRef('rootRef');
 
-  const isShowMore = ref(false);
-  const inputRef = shallowRef<Record<string, typeof ComFactory>>({});
-  const localValueMemo = shallowRef<Record<string, any>>({});
-  const moreKeys: Record<string, true> = {
-    bk_cloud_ids: true,
-    cpu: true,
-    disk: true,
-    disk_type: true,
-    mem: true,
-    mount_point: true,
-    // os_type: true,
-  };
-  const isBusiness = route.name === 'BizResourcePool';
+  const rangeFields = ['cpu', 'mem', 'disk'];
+  const multipleFields = ['status', 'subzone_ids', 'label_names'];
+  const basicFields = computed(() => [
+    ...(!props.isBusiness ? ['for_biz'] : []),
+    'resource_type',
+    'spec_id',
+    'status',
+    'idle_days',
+    'city',
+    'subzone_ids',
+    'device_class',
+    'label_names',
+  ]);
+  const isShowMore = ref(moreFields.some((key) => props.modelValue[key] !== undefined));
+  const specDetail = shallowRef<ResourceSpecModel>();
+  const inferredDbType = ref('');
+  const specList = shallowRef<ResourceSpecModel[]>([]);
+  const isSpecLoading = ref(false);
+  const specDbType = computed(() => props.modelValue.resource_type || inferredDbType.value);
+  const machineList = computed(() => DBTypeInfos[specDbType.value as DBTypes]?.machineList ?? []);
+  const selectedBiz = computed(() => globalBizs.bizIdMap.get(Number(props.modelValue.for_biz)));
 
-  const initInputRefCallback = (com: typeof ComFactory, name: string) => {
-    inputRef.value[name] = com;
-  };
+  const specOptions = computed(() => {
+    const items = specList.value.map((item) => ({ label: item.spec_name, value: String(item.spec_id) }));
+    if (specDetail.value && !items.some((item) => item.value === props.modelValue.spec_id)) {
+      items.push({ label: specDetail.value.spec_name, value: String(specDetail.value.spec_id) });
+    }
+    return items;
+  });
 
-  // 同步外部值的改动
-  watch(
-    () => props.modelValue,
-    () => {
-      localValueMemo.value = { ...props.modelValue };
-      // isShowMore.value = Object.keys(props.modelValue).some((key) => moreKeys[key]);
-    },
-    {
-      immediate: true,
-    },
-  );
+  // 库存候选只在库存变化时重算，编辑条件不重复扫描主机列表。
+  const inventoryOptions = computed<Record<string, Option[]>>(() => {
+    return {
+      bk_cloud_ids: props.inventory.map((host) => ({
+        label: host.bk_cloud_name || String(host.bk_cloud_id),
+        value: String(host.bk_cloud_id),
+      })),
+      resource_type: [
+        ...readResourceDbTypes,
+        { label: specialOptionLabelMap[SpecialOptions.PUBLIC], value: SpecialOptions.PUBLIC },
+      ],
+      ...Object.fromEntries(
+        ['device_class', 'label_names', 'disk_type', 'mount_point', 'os_names', 'os_type'].map((field) => {
+          const values = props.inventory.flatMap((host) => {
+            if (field === 'disk_type') {
+              return Object.values(host.storage_device).map((disk) => disk.disk_type);
+            }
+            if (field === 'mount_point') {
+              return Object.keys(host.storage_device);
+            }
+            if (field === 'label_names') {
+              return Array.isArray(host.labels) ? host.labels.map((label) => label.name) : [];
+            }
+            const fields: Record<string, string> = {
+              device_class: host.device_class,
+              os_names: host.os_name,
+              os_type: host.os_type,
+            };
+            return [fields[field] ?? ''];
+          });
+          return [
+            field,
+            [...new Set(values)].map((value) => ({
+              label: value || specialOptionLabelMap[SpecialOptions.EMPTY],
+              value: value || SpecialOptions.EMPTY,
+            })),
+          ];
+        }),
+      ),
+    };
+  });
 
-  // 提交搜索，更新外部值
-  const handleSubmit = _.debounce(
-    () => {
-      Promise.all(Object.values(inputRef.value).map((inputItem) => inputItem?.getValue())).then(() => {
-        emits('update:modelValue', {
-          ...localValueMemo.value,
+  const options = computed<Record<string, Option[]>>(() => {
+    const fields: Record<string, Option[]> = {
+      ...inventoryOptions.value,
+      agent_status: [
+        { label: t('正常'), value: '1' },
+        { label: t('异常'), value: '0' },
+      ],
+      city: [...(props.cities?.common ?? []), ...(props.cities?.internal ?? [])]
+        .filter((item) => item.city_code !== 'default')
+        .map((item) => ({ label: item.city_name, value: item.city_code })),
+      status: Object.entries(DbResourceModel.ResourceStatusDisplayMap).map(([value, label]) => ({ label, value })),
+      subzone_ids: props.subzones
+        .filter((item) => !props.modelValue.city || item.bk_city_code === props.modelValue.city)
+        .map((item) => ({ label: item.bk_sub_zone, value: String(item.bk_sub_zone_id) })),
+    };
+    return Object.fromEntries(
+      Object.entries(fields).map(([field, items]) => {
+        const result = new Map(items.map((item) => [item.value, item]));
+        if (['city', 'subzone_ids'].includes(field)) {
+          result.set(SpecialOptions.EMPTY, {
+            label: specialOptionLabelMap[SpecialOptions.EMPTY],
+            value: SpecialOptions.EMPTY,
+          });
+        }
+        // 老收藏和下钻值可能已不在库存中，仍保留回填项。
+        (props.modelValue[field]?.split(',') ?? []).forEach((value) => {
+          if (!result.has(value)) {
+            result.set(value, { label: value, value });
+          }
         });
-        emits('submit');
-      });
+        return [field, [...result.values()]];
+      }),
+    );
+  });
+
+  const handleChange = (field: string, value: unknown) => {
+    const result = { ...props.modelValue };
+    const text = Array.isArray(value) ? value.join(',') : String(value ?? '');
+    if (text) {
+      result[field] = text;
+    } else {
+      delete result[field];
+    }
+    if (field === 'resource_type') {
+      inferredDbType.value = '';
+      delete result.spec_id;
+      delete result.spec_machine_type;
+    } else if (field === 'spec_id' && text) {
+      // 规格已包含资源范围，沿用现有控件的互斥规则。
+      delete result.cpu;
+      delete result.mem;
+      delete result.disk;
+    } else if (field === 'spec_machine_type') {
+      delete result.spec_id;
+    } else if (field === 'city') {
+      delete result.subzone_ids;
+    }
+    emits('update:modelValue', result);
+  };
+
+  const handleBizChange = (value?: ServiceReturnType<typeof getBizs>[number]) => {
+    handleChange('for_biz', value?.bk_biz_id);
+  };
+
+  const handleRangeChange = (field: string, index: number, value: string | number) => {
+    const bounds = props.modelValue[field]?.split('-') ?? ['', ''];
+    bounds[index] = value === '' ? '' : String(Math.max(0, Number(value)));
+    handleChange(field, bounds.every((item) => item === '') ? '' : bounds.join('-'));
+  };
+
+  let detailSeq = 0;
+  watch(
+    () => props.modelValue.spec_id,
+    async (value) => {
+      const seq = ++detailSeq;
+      specDetail.value = undefined;
+      if (!value) {
+        return;
+      }
+      try {
+        const data = await getResourceSpec({ spec_id: Number(value) });
+        if (seq === detailSeq) {
+          specDetail.value = data;
+          inferredDbType.value = data.spec_cluster_type;
+          if (!props.modelValue.spec_machine_type) {
+            emits('update:modelValue', { ...props.modelValue, spec_machine_type: data.spec_machine_type });
+          }
+        }
+      } catch {
+        // 请求层显示错误，保留原规格 ID，允许重试查询。
+      }
     },
-    200,
-    {
-      trailing: true,
-    },
+    { immediate: true },
   );
 
-  // 搜索项值改变，临时缓存
-  const handleChange = (name: string, value: any) => {
-    const result = { ...localValueMemo.value };
-    result[name] = value;
-    localValueMemo.value = result;
-    // 搜索项改变立即搜索
-    handleSubmit();
+  let specSeq = 0;
+  watch(
+    [specDbType, () => props.modelValue.spec_machine_type, () => props.enableSpec],
+    async ([dbType, machineType]) => {
+      const seq = ++specSeq;
+      specList.value = [];
+      isSpecLoading.value = false;
+      if (!dbType || !machineType) {
+        return;
+      }
+      isSpecLoading.value = true;
+      try {
+        const data = await getResourceSpecList({
+          ...(props.isBusiness ? { biz_ids: String(globalBizs.currentBizId) } : {}),
+          ...(props.enableSpec ? { enable: true } : {}),
+          limit: -1,
+          spec_cluster_type: dbType as ClusterTypes,
+          spec_machine_type: machineType,
+        });
+        if (seq === specSeq) {
+          specList.value = data.results;
+        }
+      } catch {
+        // 请求层显示错误，不改变编辑中的条件。
+      } finally {
+        if (seq === specSeq) {
+          isSpecLoading.value = false;
+        }
+      }
+    },
+    { immediate: true },
+  );
+
+  const locateField = async (field: string) => {
+    if (moreFields.includes(field)) {
+      isShowMore.value = true;
+    }
+    await nextTick();
+    const target = rootRef.value?.querySelector<HTMLElement>(`[data-search-field="${field}"]`);
+    if (!target) {
+      return;
+    }
+    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // 业务选择器没有可见输入框，通过触发器展开菜单。
+    const bizSelect = target.querySelector<HTMLElement>('.resource-pool-search-biz-select:not(.is-disabled)');
+    if (bizSelect) {
+      bizSelect.focus({ preventScroll: true });
+      bizSelect.firstElementChild?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return;
+    }
+    const select = target.querySelector<HTMLElement>('.dbm-select:not(.is-disabled) .dbm-select-trigger');
+    if (select) {
+      select.click();
+      return;
+    }
+    const input = target.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not(:disabled), textarea:not(:disabled)');
+    (input ?? target).focus({ preventScroll: true });
+    if (input && (input instanceof HTMLTextAreaElement || input.type === 'text')) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   };
 
-  // 清空搜索项
-  const handleClear = () => {
-    localValueMemo.value = {};
-    emits('update:modelValue', {});
-    Object.values(inputRef.value).map((inputItem) => inputItem.reset());
-    handleSubmit();
-  };
-
-  // 展开更多搜索项
-  const handleShowMore = () => {
-    isShowMore.value = !isShowMore.value;
-  };
-
-  const handleCollectParamsChange = (value: Props['modelValue']) => {
-    emits('update:modelValue', value);
-    emits('submit');
-  };
-
-  onBeforeMount(() => {
-    // 父组件挂载或激活时，会解析url，此时需要判断是否要自动展开更多条件
-    isShowMore.value = Object.keys(props.modelValue).some((key) => moreKeys[key]);
-  });
-
-  onActivated(() => {
-    // 组件激活时需要校验一次值
-    Promise.all(Object.values(inputRef.value).map((inputItem) => inputItem.getValue()));
-  });
+  defineExpose({ locateField });
 </script>
 <style lang="less" scoped>
-  .search-field-input {
-    position: relative;
-    padding-right: 76px;
+  .resource-pool-search-fields {
+    margin-top: 24px;
 
-    .row {
-      display: flex;
-
-      & ~ .row {
-        margin-top: 24px;
-      }
+    .resource-pool-search-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px 16px;
     }
 
-    .action-box {
-      display: flex;
-      width: 100%;
-      // padding: 0 20px;
+    .resource-pool-search-field {
+      min-width: 0;
     }
 
-    .toggle-input-btn {
-      position: absolute;
-      top: 117px;
-      right: 0;
+    :deep(.resource-pool-search-biz-select:focus) {
+      border-color: #3a84ff;
+      outline: none;
+    }
+
+    .resource-pool-search-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: #63656e;
+    }
+
+    .resource-pool-search-wide {
+      grid-column: span 2;
+    }
+
+    .resource-pool-search-range {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .resource-pool-search-more,
+    .resource-pool-search-more-fields {
+      margin-top: 24px;
     }
   }
 </style>
