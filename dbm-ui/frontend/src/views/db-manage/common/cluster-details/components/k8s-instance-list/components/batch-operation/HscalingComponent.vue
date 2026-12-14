@@ -67,9 +67,10 @@
 
 <script setup lang="tsx">
   import { useI18n } from 'vue-i18n';
-  import { useRequest } from 'vue-request';
 
   import { hscalingComponent } from '@services/source/kubernetesToolbox';
+
+  import { useCreateTicketFeedback } from '@hooks';
 
   import { useUserProfile } from '@stores';
 
@@ -92,6 +93,7 @@
 
   const { t } = useI18n();
   const userProfile = useUserProfile();
+  const { confirmDuplicateTicket, showTicketSuccessMessage } = useCreateTicketFeedback();
 
   const dialogRef = useTemplateRef('dialog');
   const formRef = useTemplateRef('form');
@@ -99,6 +101,8 @@
   const formData = ref({
     count: '' as number | '',
   });
+
+  const isSubmittingLoading = ref(false);
 
   const min = computed(() => props.count + 1);
 
@@ -136,13 +140,60 @@
     return limitMap[props.role as keyof typeof limitMap];
   });
 
-  const { loading: isSubmittingLoading, run: runHscalingComponent } = useRequest(hscalingComponent, {
-    manual: true,
-    onSuccess() {
-      isShow.value = false;
-      emits('success');
-    },
-  });
+  const getHscalingParams = (ignoreDuplication = false) => {
+    const { count } = formData.value;
+    return {
+      bk_username: userProfile.username,
+      clusterName: props.clusterData.cluster_name,
+      horizontalScaling: [
+        {
+          componentName: props.role,
+          scaleOut: {
+            replicaChanges: Number(count) - props.count,
+          },
+        },
+      ],
+      k8sClusterName: props.clusterData.k8s_cluster_name,
+      namespace: props.clusterData.namespace,
+      ...(ignoreDuplication ? { ignoreDuplication: true } : {}),
+    };
+  };
+
+  const requestHscaling = async (ignoreDuplication = false) => {
+    const response = await hscalingComponent(getHscalingParams(ignoreDuplication));
+    isShow.value = false;
+    // vmstorage 专用 flow 返回 ticket_id，展示带单据链接的成功提示；其余组件返回 success 事件，展示普通成功提示
+    if ('ticket_id' in response) {
+      showTicketSuccessMessage(response.ticket_id);
+      return response;
+    }
+    emits('success');
+    return response;
+  };
+
+  const handleSubmit = async () => {
+    try {
+      isSubmittingLoading.value = true;
+      await requestHscaling();
+    } catch (error) {
+      const { code, data } = error as {
+        code: number;
+        data?: {
+          duplicate_ticket_id?: number;
+        };
+      } & Error;
+      if (code !== 8704005 || !data?.duplicate_ticket_id) {
+        return;
+      }
+
+      await confirmDuplicateTicket(data.duplicate_ticket_id, async () => {
+        const response = await requestHscaling(true);
+        return 'ticket_id' in response ? response.ticket_id : undefined;
+      });
+    } finally {
+      isSubmittingLoading.value = false;
+    }
+  };
 
   watch(isShow, () => {
     if (isShow.value) {
@@ -157,22 +208,7 @@
   const handleConfirm = async () => {
     await formRef.value!.validate();
 
-    const { count } = formData.value;
-
-    runHscalingComponent({
-      bk_username: userProfile.username,
-      clusterName: props.clusterData.cluster_name,
-      horizontalScaling: [
-        {
-          componentName: props.role,
-          scaleOut: {
-            replicaChanges: Number(count) - props.count,
-          },
-        },
-      ],
-      k8sClusterName: props.clusterData.k8s_cluster_name,
-      namespace: props.clusterData.namespace,
-    });
+    await handleSubmit();
   };
 
   // 点取消按钮：内容编辑过先弹离开确认
