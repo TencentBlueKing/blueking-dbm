@@ -23,6 +23,8 @@ from backend.ticket.constants import TicketType
 
 class K8sVmStorageScaleOutDetailSerializer(TicketBaseValidateSerializerMixin, serializers.Serializer):
     cluster_id = serializers.IntegerField(min_value=1, help_text=_("集群 ID"))
+    clusters = serializers.DictField(read_only=True, help_text=_("集群信息"))
+    current_replicas = serializers.IntegerField(read_only=True, help_text=_("扩容前副本数"))
     target_replicas = serializers.IntegerField(min_value=1, max_value=480, help_text=_("目标总副本数"))
 
 
