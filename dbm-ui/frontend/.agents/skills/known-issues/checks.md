@@ -10,6 +10,9 @@
 
 ## A 类：命中即修
 
+- [表头筛选优先使用 TableColumn filter](doc/filter-panel-fork.md) —— 新增或修改 `TableColumn` 筛选，却在 `#title`
+  中自写筛选弹层及「查询 / 清空 / 取消」底栏；统一使用 `filter.component` 和
+  `showConfirmAndReset: true`，IP、枚举、组合字段与范围输入分别复用面板或薄适配，保留原查询契约，不因复杂字段保留自定义标题槽。
 - [已限定 DB 的单据类型筛选不再级联选择 DB](doc/ticket-type-filter-db-scope.md) —— 新增或修改 `DbTab` / `DbTabForBiz`
   页签下或单一 DB 查询范围内的单据类型搜索项，仍使用 `multiple-cascader` / `MultCascader` 展示 DB
   → 单据类型；跨 DB 搜索保留级联。
@@ -60,11 +63,11 @@
   `DbTable` / `PrimaryTable` 传 `max-height` / `:max-height`，且取值是 `'auto'` 这类非数字
 - [内容区里的 sticky 元素要抵消 `.db-navigation-content-wrapper` 的上内边距](doc/sticky-offset-content-padding.md)
   —— 在页面 / 组件里写 `position: sticky; top: 0`，且该元素位于 `.db-navigation-content-wrapper` 内
-- [不要插入临时 DOM + 读几何属性来测文本宽度，溢出判断走 Range 矩形](doc/text-measure-without-reflow.md) ——
-  在 ResizeObserver / `useResizeObserver` 回调里调用 `getBoundingClientRect()` **且用于测文本尺寸或判断溢出**
-  （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），
-  或写「`appendChild` → 读宽度/高度 → `removeChild`」测文本尺寸，
-  或改到 `src/utils/calcTextWidth.ts` / `src/components/text-overflow-layout/Index.vue`
+- [不要插入临时 DOM + 读几何属性来测文本宽度，溢出判断走 Range 矩形](doc/text-measure-without-reflow.md)
+  ——在 ResizeObserver / `useResizeObserver` 回调里调用 `getBoundingClientRect()` **且用于测文本尺寸或判断溢出**
+  （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），或写「`appendChild`
+  → 读宽度/高度 → `removeChild`」测文本尺寸，或改到 `src/utils/calcTextWidth.ts` /
+  `src/components/text-overflow-layout/Index.vue`
 
 ## B 类：只报告，改法未定
 

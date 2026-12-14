@@ -94,7 +94,13 @@
 
 <style lang="less" scoped>
   .pool-container {
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    flex-direction: column;
+
     .pool-tab {
+      flex-shrink: 0;
       padding: 0 24px;
       background: #fff;
       box-shadow: 0 3px 4px 0 rgb(0 0 0 / 4%);
@@ -105,7 +111,10 @@
     }
 
     .pool-content {
+      flex: 1;
+      min-height: 0;
       padding: 24px;
+      overflow: hidden;
     }
   }
 </style>

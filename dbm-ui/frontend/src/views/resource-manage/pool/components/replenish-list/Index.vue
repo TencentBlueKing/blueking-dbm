@@ -78,12 +78,16 @@
         </BkButton>
       </div>
     </div>
-    <BkLoading :loading="isLoading">
+    <BkLoading
+      class="resource-pool-replenish-content"
+      :loading="isLoading">
       <Exclusive
         v-if="waterLevelData"
-        class="mb-12"
+        class="resource-pool-replenish-exclusive mb-12"
         :data="waterLevelData" />
-      <div ref="tableWrapper">
+      <div
+        ref="tableWrapper"
+        class="resource-pool-replenish-table">
         <PrimaryTable
           :data="tableData"
           ellipsis
@@ -222,7 +226,9 @@
 
   import { DBTypeInfos } from '@common/const';
 
-  import { exportExcelFile, getOffset, messageSuccess } from '@utils';
+  import { exportExcelFile, messageSuccess } from '@utils';
+
+  import { useResizeObserver } from '@vueuse/core';
 
   import Exclusive from './components/Exclusive.vue';
   import useFetchData from './hooks/use-fetch-data';
@@ -246,7 +252,13 @@
     waterLevelData,
   } = useFetchData();
 
-  const tableHeight = ref<number | 'auto'>('auto');
+  const tableHeight = ref(0);
+  useResizeObserver(rootRef, ([entry]) => {
+    if (entry.contentRect.height > 0) {
+      // 扣除固定分页栏，表体只在剩余空间内滚动。
+      tableHeight.value = Math.max(1, Math.floor(entry.contentRect.height) - 60);
+    }
+  });
   const handleRef = ref();
   const popRef = ref();
   let tippyIns: Instance;
@@ -366,7 +378,6 @@
   };
 
   onActivated(() => {
-    tableHeight.value = window.innerHeight - getOffset(rootRef.value as HTMLElement).top - 140;
     fetchData({
       cache: true,
     });
@@ -401,14 +412,35 @@
 </script>
 <style lang="less">
   .resource-pool-replenish-list {
+    display: flex;
+    height: 100%;
+    min-height: 0;
     padding: 16px 24px;
     background: #fff;
     box-shadow: 0 2px 4px 0 rgb(25 25 41 / 5%);
+    flex-direction: column;
 
     .top-operation {
       display: flex;
+      flex-shrink: 0;
       justify-content: space-between;
       align-items: center;
+    }
+
+    .resource-pool-replenish-content {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+    }
+
+    .resource-pool-replenish-exclusive {
+      flex-shrink: 0;
+    }
+
+    .resource-pool-replenish-table {
+      flex: 1;
+      min-height: 0;
     }
 
     .bold-number {
