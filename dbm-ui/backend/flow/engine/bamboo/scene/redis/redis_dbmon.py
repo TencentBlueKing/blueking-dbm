@@ -21,7 +21,7 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine
 from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
-from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_upgrade_sub_flow
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import (
     ClusterDbmonInstallAtomJob,
@@ -32,6 +32,7 @@ from backend.flow.plugins.components.collections.redis.redis_db_meta import Redi
 from backend.flow.utils.base.payload_handler import PayloadHandler
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 
 logger = logging.getLogger("flow")
 
@@ -64,10 +65,8 @@ class RedisDbmonSceneFlow(object):
           "ticket_type": "REDIS_INSTALL_DBMON"
         }
         """
-        # 去重
-        hosts_set = set()
-        for host in self.data["hosts"]:
-            hosts_set.add(host)
+        # 去重；hosts 可选，不传时 __get_cluster_info 会取业务下所有 redis 机器
+        hosts_set = set(self.data.get("hosts") or [])
 
         hosts_cluster_info = self.__get_cluster_info(self.data["bk_biz_id"], list(hosts_set))
 
@@ -76,6 +75,10 @@ class RedisDbmonSceneFlow(object):
             if not ips_group_by_cluster.get(one_host["cluster"]):
                 ips_group_by_cluster[one_host["cluster"]] = []
             ips_group_by_cluster[one_host["cluster"]].append(one_host["ip"])
+
+        # 实际需要标准化的机器以查询结果为准：hosts 不传时这里是业务下全部 redis 机器，
+        # 不能用 hosts_set，否则探针配置刷新会被整体跳过
+        probe_ips = list({one_host["ip"] for one_host in hosts_cluster_info})
 
         redis_pipeline = Builder(root_id=self.root_id, data=self.data)
         trans_files = GetFileList(db_type=DBType.Redis)
@@ -98,17 +101,21 @@ class RedisDbmonSceneFlow(object):
         redis_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
         # ### 部署DBMON ########################################################################## 完毕 ###
 
-        # 探针升级（停止旧探针 + 下发最新介质包 + 生成配置并启动）
+        # 探针升级（停止旧探针 + 下发最新介质包 + 按指定元数据生成配置并启动）
         # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时禁用
         if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
-            redis_pipeline.add_sub_pipeline(
-                sub_flow=probe_upgrade_sub_flow(
-                    root_id=self.root_id,
-                    data=self.data,
-                    bk_cloud_id=self.data["bk_cloud_id"],
-                    ips=list(hosts_set),
+            ip_metadata_map = collect_ip_metadata_map(probe_ips)
+            if ip_metadata_map:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=deploy_probe_with_metadata_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=self.data["bk_cloud_id"],
+                        ip_metadata_map=ip_metadata_map,
+                    )
                 )
-            )
+            else:
+                logger.warning("skip probe upgrade, probe metadata is incomplete, ips: %s", probe_ips)
 
         redis_pipeline.run_pipeline()
 
@@ -208,20 +215,24 @@ class RedisDbmonSceneFlow(object):
             )
         redis_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
 
-        # 探针升级（停止旧探针 + 下发最新介质包 + 生成配置并启动）
+        # 探针升级（停止旧探针 + 下发最新介质包 + 按指定元数据生成配置并启动）
         # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时禁用
         if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
             probe_ips = set()
             for c in clusters:
                 probe_ips.update(c.proxyinstance_set.values_list("machine__ip", flat=True))
                 probe_ips.update(c.storageinstance_set.values_list("machine__ip", flat=True))
-            redis_pipeline.add_sub_pipeline(
-                sub_flow=probe_upgrade_sub_flow(
-                    root_id=self.root_id,
-                    data=self.data,
-                    bk_cloud_id=self.data["bk_cloud_id"],
-                    ips=list(probe_ips),
+            ip_metadata_map = collect_ip_metadata_map(list(probe_ips))
+            if ip_metadata_map:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=deploy_probe_with_metadata_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=self.data["bk_cloud_id"],
+                        ip_metadata_map=ip_metadata_map,
+                    )
                 )
-            )
+            else:
+                logger.warning("skip probe upgrade, probe metadata is incomplete, ips: %s", list(probe_ips))
 
         redis_pipeline.run_pipeline()

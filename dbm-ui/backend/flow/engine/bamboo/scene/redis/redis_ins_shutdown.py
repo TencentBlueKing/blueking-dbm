@@ -15,11 +15,17 @@ from typing import Dict, Optional
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterEntryRole, InstanceRole
 from backend.db_meta.models import Cluster
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.flow.consts import DEFAULT_MONITOR_TIME, DEFAULT_REDIS_SYSTEM_CMDS, DnsOpType, RedisBackupEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import (
+    probe_start_with_metadata_sub_flow,
+    probe_stop_sub_flow,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import AccessManagerAtomJob
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -32,6 +38,7 @@ from backend.flow.plugins.components.collections.redis.trans_flies import TransF
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 
 logger = logging.getLogger("flow")
 
@@ -252,5 +259,32 @@ class RedisInsShutdownFlow(object):
                 }
             )
         redis_pipeline.add_parallel_acts(acts_list=acts_list)
+
+        # 探针处理：主从版一台机器上可能部署多个主从对（多个 cluster），本次只下架其中一部分，
+        # 此时必须按「本机剩余实例」刷新探针配置，直接停探针会让同机其它实例掉出监控
+        # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时禁用
+        if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
+            # 编排期元数据尚未删除，需显式排除本次下架的 ip:port
+            remaining_metadata = collect_ip_metadata_map(list(ip_ports.keys()), exclude=ip_ports)
+            if remaining_metadata:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=probe_start_with_metadata_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=all_ins_info["bk_cloud_id"],
+                        ip_metadata_map=remaining_metadata,
+                        # 探针可能未接入，刷新失败不阻断下架单据
+                        error_ignorable=True,
+                    )
+                )
+            else:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=probe_stop_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=all_ins_info["bk_cloud_id"],
+                        ips=list(ip_ports.keys()),
+                    )
+                )
 
         redis_pipeline.run_pipeline()

@@ -20,7 +20,10 @@ from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.flow.consts import DEFAULT_MONITOR_TIME, DEFAULT_REDIS_SYSTEM_CMDS
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
-from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_stop_sub_flow
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import (
+    probe_start_with_metadata_sub_flow,
+    probe_stop_sub_flow,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.plugins.components.collections.common.pause import PauseComponent
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -29,6 +32,7 @@ from backend.flow.plugins.components.collections.redis.trans_flies import TransF
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("flow")
@@ -163,17 +167,34 @@ def RedisBatchShutdownAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, shutd
         kwargs=asdict(act_kwargs),
     )
 
-    # 整机下架后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
+    # 探针处理：
+    # 1. 整机下架（替换/迁移后的旧机）：停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
+    # 2. 部分实例下架（缩容/slots 迁移/数据构造删除）：以「本机剩余实例」刷新探针配置，
+    #    否则直接停探针会让同机其它仍然存活的实例掉出监控
     # 当 env.ENABLE_DBHA_V2 = False 或处于回档演练场景时跳过
     if env.ENABLE_DBHA_V2 and not ticket_data.get("is_rollback_drill", False):
-        sub_pipeline.add_sub_pipeline(
-            sub_flow=probe_stop_sub_flow(
-                root_id=root_id,
-                data=ticket_data,
-                bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
-                ips=[exec_ip],
+        # 编排期元数据尚未删除，需显式排除本次下架的端口
+        remaining_metadata = collect_ip_metadata_map([exec_ip], exclude={exec_ip: shutdown_param["ports"]})
+        if remaining_metadata:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_start_with_metadata_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
+                    ip_metadata_map=remaining_metadata,
+                    # 探针可能未接入，刷新失败不阻断下架单据
+                    error_ignorable=True,
+                )
             )
-        )
+        else:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_stop_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
+                    ips=[exec_ip],
+                )
+            )
 
     sub_name = _("Redis-{}-下架").format(exec_ip)
     if act_kwargs.cluster["cluster_type"] == ClusterType.TendisRedisInstance.value:
@@ -307,17 +328,33 @@ def RedisFaultShutdownAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, shutd
         kwargs=asdict(act_kwargs),
     )
 
-    # 整机下架后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
+    # 探针处理：
+    # 1. 整机下架（故障机替换、自愈替换）：停止探针进程，目录由机器回收流程（probe_clean_sub_flow）清理
+    # 2. 部分实例下架（REDIS_CLUSTER_INSTANCE_SHUTDOWN 下掉某个 slave 等）：本机还有其它实例存活，
+    #    直接停探针会误伤，改为按剩余实例刷新探针配置
     # 当 env.ENABLE_DBHA_V2 = False 时禁用
     if env.ENABLE_DBHA_V2:
-        sub_pipeline.add_sub_pipeline(
-            sub_flow=probe_stop_sub_flow(
-                root_id=root_id,
-                data=ticket_data,
-                bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
-                ips=[exec_ip],
+        remaining_metadata = collect_ip_metadata_map([exec_ip], exclude={exec_ip: shutdown_param["ports"]})
+        if remaining_metadata:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_start_with_metadata_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
+                    ip_metadata_map=remaining_metadata,
+                    # 探针可能未接入，刷新失败不阻断下架单据
+                    error_ignorable=True,
+                )
             )
-        )
+        else:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_stop_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
+                    ips=[exec_ip],
+                )
+            )
 
     sub_name = _("Redis-{}-下架").format(exec_ip)
     if act_kwargs.cluster["cluster_type"] == ClusterType.TendisRedisInstance.value:

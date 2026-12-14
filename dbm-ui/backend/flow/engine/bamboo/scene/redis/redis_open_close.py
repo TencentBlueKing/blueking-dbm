@@ -15,10 +15,12 @@ from typing import Dict, Optional
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterPhase, InstanceRole, MachineType
 from backend.db_meta.enums.cluster_type import ClusterType
 from backend.db_meta.models import AppCache, Cluster
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.flow.consts import (
     DEFAULT_MONITOR_TIME,
     DEFAULT_REDIS_SYSTEM_CMDS,
@@ -27,6 +29,7 @@ from backend.flow.consts import (
     RedisActuatorActionEnum,
 )
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_start_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs.redis_change_password import RedisChangePwdAtomJob
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -37,6 +40,7 @@ from backend.flow.utils.base.payload_handler import PayloadHandler
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import build_storage_metadata, collect_ip_metadata_map
 from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("flow")
@@ -383,6 +387,8 @@ class RedisInsOpenCloseFlow(object):
 
         sub_pipeline_list = []
         suffix = "_shutdown"
+        # 改密码后探针配置里仍是旧密码，需要同步刷新；此处按实例收集新密码
+        probe_metadata = []
         for ins_info in all_ins_info["ins_info_list"]:
             # 获取ip:port的密码
             old_pwd = PayloadHandler.redis_get_password_by_cluster_id(ins_info["cluster_id"]).get("redis_password")
@@ -403,7 +409,49 @@ class RedisInsOpenCloseFlow(object):
                 "domain_name": ins_info["domain_name"],
             }
             sub_pipeline_list.append(RedisChangePwdAtomJob(self.root_id, self.data, act_kwargs, params))
+
+            # 主从实例各自独立，密码与端口均逐个实例传入
+            for ip, instance_role in (
+                (ins_info["master_ip"], InstanceRole.REDIS_MASTER.value),
+                (ins_info["slave_ip"], InstanceRole.REDIS_SLAVE.value),
+            ):
+                probe_metadata.extend(
+                    build_storage_metadata(
+                        cloud_id=int(ins_info["bk_cloud_id"]),
+                        biz_id=int(self.data["bk_biz_id"]),
+                        cluster_type=cluster_type,
+                        ip=ip,
+                        ports=[ins_info["port"]],
+                        instance_role=instance_role,
+                        passwd=new_pwd,
+                        # CLOSE 单据实例实际状态为 unavailable，元数据跟随
+                        status=status,
+                    )
+                )
         redis_pipeline.add_parallel_sub_pipeline(sub_pipeline_list)
+
+        # 改密码后按新密码刷新探针配置，否则探针仍用旧密码认证必然失败
+        # 必须放在改密子流程之后、且整机维度一次性下发（gen-config 的 --instance 是整体替换语义）
+        # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时跳过
+        if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
+            # 编排期密码服务里仍是旧密码，同 ip:port 的条目由 probe_metadata 中的新密码覆盖
+            ip_metadata_map = collect_ip_metadata_map(list(ip_ports.keys()), probe_metadata)
+            if ip_metadata_map:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=probe_start_with_metadata_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=all_ins_info["bk_cloud_id"],
+                        ip_metadata_map=ip_metadata_map,
+                        # 探针可能未接入，刷新失败不阻断启停单据
+                        error_ignorable=True,
+                    )
+                )
+            else:
+                logger.warning(
+                    "skip probe config refresh after password change, probe metadata is incomplete, ips: %s",
+                    list(ip_ports.keys()),
+                )
 
         # master kill 连接
         acts_list = []
