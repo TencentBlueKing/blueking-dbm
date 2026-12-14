@@ -3006,6 +3006,7 @@ class ActKwargs:
         command = "rs.isMaster().primary"
         primary_ip = ""
         primary_port = 0
+        checked_results = []
         for instance_relationship in instance_relationships:
             ip = instance_relationship["ip"]
             port = instance_relationship["instances"][0]["port"]
@@ -3019,13 +3020,21 @@ class ActKwargs:
 
             rpc_results = DRSApi.mongodb_rpc(param)
             # 去除空白字符
-            result = rpc_results.strip()
+            result = (rpc_results or "").strip()
+            checked_results.append("{}:{} -> {!r}".format(ip, port, result))
             if not re.match(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$", result):
                 continue
             else:
                 primary_ip = result.split(":")[0]
                 primary_port = int(result.split(":")[1])
                 break
+
+        if not primary_ip:
+            raise Exception(
+                "cluster_id:{} failed to get primary node via rs.isMaster().primary, checked nodes: {}".format(
+                    cluster_id, ", ".join(checked_results)
+                )
+            )
 
         instance_relationships_node_role = []
         primary_instance_relationship = {}
@@ -3041,6 +3050,15 @@ class ActKwargs:
             else:
                 instance_relationship["instances"][0]["role_status"] = "secondary"
                 instance_relationships_node_role.append(instance_relationship)
+
+        if not primary_instance_relationship:
+            node_addrs = ["{}:{}".format(item["ip"], item["instances"][0]["port"]) for item in instance_relationships]
+            raise Exception(
+                "cluster_id:{} primary node {}:{} not found in migrate nodes: {}".format(
+                    cluster_id, primary_ip, primary_port, ", ".join(node_addrs)
+                )
+            )
+
         # PRIMARY 加到最后
         instance_relationships_node_role.append(primary_instance_relationship)
 
