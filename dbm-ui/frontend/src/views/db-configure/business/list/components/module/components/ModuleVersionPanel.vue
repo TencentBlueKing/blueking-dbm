@@ -31,7 +31,7 @@
             v-if="layer.info"
             class="ml-8"
             :theme="layer.info.follow_package ? '' : 'warning'">
-            {{ layer.info.follow_package ? t('跟随版本包') : t('指定版本包') }}
+            {{ layer.info.follow_package ? t('跟随版本包') : t('指定范围') }}
           </DbTag>
         </span>
         <!-- 协议 §2：只能修改已经设置过版本的组件；存量模块该层没有版本时禁止编辑 -->

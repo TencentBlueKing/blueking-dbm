@@ -337,7 +337,8 @@
       }
 
       if (props.data) {
-        if (!props.data.permit_os) {
+        // 已应用的 OS 只展示为固定标签，不重复回填到可编辑列表。
+        if (!props.data.permit_os || existVersionList.value.length > 0) {
           localData.value.permit_os = [];
         } else {
           localData.value.permit_os = props.data.permit_os.length ? props.data.permit_os : ['all'];
