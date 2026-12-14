@@ -82,6 +82,12 @@ func InstallDBMetadataStatusUpdater(db *hamysql.GormDB, serviceID string) error 
 	return nil
 }
 
+// UninstallDBMetadataStatusUpdater resets the updater to noop, dropping its
+// reference to the storage DB. Call it during service shutdown.
+func UninstallDBMetadataStatusUpdater() {
+	switchcore.SetMetadataStatusUpdater(nil)
+}
+
 func (u *dbMetadataStatusUpdater) Enabled() bool {
 	return u.enabled
 }

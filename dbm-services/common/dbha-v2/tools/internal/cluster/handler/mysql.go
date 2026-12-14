@@ -494,70 +494,80 @@ func (hdl *MysqlClusterHandler) resetSingleMysqlCluster(cluster *config.MysqlClu
 	instanceList := hdl.getInstanceList(cluster)
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceList, dbm.StatusUnavailable); err != nil {
-		logResetStep(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
+		logResetStepAuto(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(0, instanceList, dbm.StatusUnavailable); err != nil {
+		logResetStepAuto(1, "failed to sync cache status to unavailable, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
 
 	if err := hdl.switchAllProxiesBackend(cluster.Proxy, "1.1.1.1", 3306); err != nil {
-		logResetStep(2, "failed to refresh all proxies' backends to 1.1.1.1, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to refresh all proxies' backends to 1.1.1.1, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(2, "successfully refreshed all proxies' backends to 1.1.1.1, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully refreshed all proxies' backends to 1.1.1.1, domain: %s", cluster.Domain)
 
 	binlogFile, binlogPos, err := hdl.stopSlaveForMaster(cluster.Master.Host, cluster.Master.Port)
 	if err != nil {
-		logResetStep(3, "failed to stop slave for master backend, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to stop slave for master backend, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(3, "successfully stopped slave for master backend, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully stopped slave for master backend, domain: %s", cluster.Domain)
 
 	if err := hdl.changeMasterForAllSlave(cluster.Slave, cluster.Master.Host, cluster.Master.Port,
 		binlogFile, binlogPos); err != nil {
-		logResetStep(4, "failed to change master for all slaves, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to change master for all slaves, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(4, "successfully changed master for all slaves, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully changed master for all slaves, domain: %s", cluster.Domain)
 
 	if err := hdl.correctBackendRole(cluster); err != nil {
-		logResetStep(5, "failed to correct backend role, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to correct backend role, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(5, "successfully corrected backend role, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully corrected backend role, domain: %s", cluster.Domain)
 
 	if err := hdl.switchAllProxiesBackend(cluster.Proxy, cluster.Master.Host, cluster.Master.Port); err != nil {
-		logResetStep(6, "failed to refresh all proxies' backends to master backend, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to refresh all proxies' backends to master backend, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(6, "successfully refreshed all proxies' backends to master backend, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully refreshed all proxies' backends to master backend, domain: %s", cluster.Domain)
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceList, dbm.StatusRunning); err != nil {
-		logResetStep(7, "failed to update all instances status to running, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to update all instances status to running, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(7, "successfully updated all instances status to running, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(0, instanceList, dbm.StatusRunning); err != nil {
+		logResetStepAuto(0, "failed to sync cache status to running, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(0, "successfully updated all instances status to running, domain: %s", cluster.Domain)
 
 	if err := hdl.addAllNodesToDomain(cluster); err != nil {
-		logResetStep(8, "failed to add nodes to corresponding domain, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to add nodes to corresponding domain, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(8, "successfully added nodes to corresponding domain, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully added nodes to corresponding domain, domain: %s", cluster.Domain)
 
 	if len(cluster.Clb) > 0 {
 		if err := hdl.resetAllClbBindings(cluster.Clb); err != nil {
-			logResetStep(9, "failed to reset clb binding, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to reset clb binding, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(9, "successfully reset clb binding, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully reset clb binding, domain: %s", cluster.Domain)
 	}
 
 	return nil
