@@ -709,91 +709,101 @@ func (hdl *TenDBClusterHandler) resetSingleTenDBCluster(cluster *config.TenDBClu
 	instanceListForDbm := hdl.getInstanceListForDbmStatusUpdate(cluster)
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceListForDbm, dbm.StatusUnavailable); err != nil {
-		logResetStep(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
+		logResetStepAuto(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(0, instanceListForDbm, dbm.StatusUnavailable); err != nil {
+		logResetStepAuto(1, "failed to sync cache status to unavailable, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
 
 	binLogList, err := hdl.stopSlaveForRemoteMasterAndGetBinlogList(cluster)
 	if err != nil {
-		logResetStep(2, "failed to stop slave for remote master, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to stop slave for remote master, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(2, "successfully stopped slave for remote master, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully stopped slave for remote master, domain: %s", cluster.Domain)
 
 	if err := hdl.changeMasterForAllRemoteSlave(cluster.RemoteSlave, binLogList); err != nil {
-		logResetStep(3, "failed to change master for all remote slaves, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to change master for all remote slaves, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(3, "successfully changed master for all remote slaves, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully changed master for all remote slaves, domain: %s", cluster.Domain)
 
 	if err := hdl.correctRemoteDBRole(cluster); err != nil {
-		logResetStep(4, "failed to correct remoteDB role, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to correct remoteDB role, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(4, "successfully corrected remoteDB role, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully corrected remoteDB role, domain: %s", cluster.Domain)
 
 	if err = hdl.stopSlaveForTdbCtlMaster(cluster.CtlMaster.Host, cluster.CtlMaster.Port); err != nil {
-		logResetStep(5, "failed to stop slave for tdbctl master, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to stop slave for tdbctl master, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(5, "successfully stopped slave for tdbctl master, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully stopped slave for tdbctl master, domain: %s", cluster.Domain)
 
 	if err := hdl.changeTdbCtlMasterForAllTdbCtlSlave(cluster.CtlSlave, cluster.CtlMaster.Host,
 		cluster.CtlMaster.Port); err != nil {
-		logResetStep(6, "failed to change tdbctl master for all slaves, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to change tdbctl master for all slaves, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(6, "successfully changed tdbctl master for all slaves, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully changed tdbctl master for all slaves, domain: %s", cluster.Domain)
 
 	if err := hdl.disablePrimaryForAllTdbCtlSlave(cluster.CtlSlave); err != nil {
-		logResetStep(7, "failed to disable primary for all tdbctl slaves, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to disable primary for all tdbctl slaves, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(7, "successfully disabled primary for all tdbctl slaves, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully disabled primary for all tdbctl slaves, domain: %s", cluster.Domain)
 
 	if err := hdl.enablePrimaryForTdbCtlMaster(cluster.CtlMaster); err != nil {
-		logResetStep(8, "failed to enable primary for tdbctl master, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to enable primary for tdbctl master, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(8, "successfully enabled primary for tdbctl master, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully enabled primary for tdbctl master, domain: %s", cluster.Domain)
 
 	if err := hdl.resetMysqlServersTableForTdbCtlMaster(cluster); err != nil {
-		logResetStep(9, "failed to reset mysql.servers table for tdbctl master, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to reset mysql.servers table for tdbctl master, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(9, "successfully reset mysql.servers table for tdbctl master, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully reset mysql.servers table for tdbctl master, domain: %s", cluster.Domain)
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceListForDbm, dbm.StatusRunning); err != nil {
-		logResetStep(10, "failed to update all instances status to running, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to update all instances status to running, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(10, "successfully updated all instances status to running, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(0, instanceListForDbm, dbm.StatusRunning); err != nil {
+		logResetStepAuto(0, "failed to sync cache status to running, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(0, "successfully updated all instances status to running, domain: %s", cluster.Domain)
 
 	if err := hdl.addAllSpidersToDomain(cluster); err != nil {
-		logResetStep(11, "failed to add all spiders to the domain, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to add all spiders to the domain, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(11, "successfully added all spiders to the domain, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully added all spiders to the domain, domain: %s", cluster.Domain)
 
 	if len(cluster.Clb) > 0 {
 		if err := hdl.resetAllClbBindings(cluster.Clb); err != nil {
-			logResetStep(12, "failed to reset clb binding, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to reset clb binding, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(12, "successfully reset clb binding, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully reset clb binding, domain: %s", cluster.Domain)
 	}
 
 	return nil
