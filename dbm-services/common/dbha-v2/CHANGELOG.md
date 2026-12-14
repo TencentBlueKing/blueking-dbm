@@ -1,5 +1,23 @@
 # DBHA-v2 Change Log
 
+## v2.1.0-beta.5
+- 【新增】receiver 写 t_dbha_status 时可按会话设置 binlog：binlogMode 为 statement 时执行 SET binlog_format='STATEMENT'，为 off 时执行 SET sql_log_bin=OFF，为 server、未配置或为空时沿用服务端配置；取值非法或启动预检失败时 receiver 拒绝启动。
+- 【新增】receiver 写 MySQL 状态行时 data 列默认为 NULL，如需保留可将 omitDataDbTypes 设为 []（目前仅支持 mysql）。
+- 【新增】server rc 增加 receiver 的 Kafka 批量参数与 MySQL sink 调优参数，probe 模板补齐 mysqlProxyAdmin、clusterID、endpoint 账号与复制延迟等字段；旧 rc 缺少的项按默认值自动补齐。
+- 【新增】start-server.sh、stop-server.sh 支持用 --service 指定 admin、receiver、analysis，多个服务并行执行，不指定时按三个服务串行处理。
+- 【新增】新增 tune-linux-net-throughput.sh，用于调整本机 TCP 吞吐相关的 sysctl 参数；--apply-only 仅对当前内核生效，重启后失效。
+- 【新增】扫描阶段过滤未接入 DB 类型的元数据。
+- 【优化】切换日志改为异步批量写库，减少切换关键路径上的数据库写入开销。
+- 【优化】Redis 存储切换时，代理刷新后端的超时和重试参数可单独配置，默认值调小，通过多次快速重试避免不可达的代理拖慢整个切换。
+- 【优化】Kafka batchSize 默认值由 500 调整为 50。
+- 【优化】receiver、probe 配置分别改为单份 receiver.yaml、probe.yaml，部署时拒绝残留的 receiver 分片文件和分片键；PROBE_REDIS_SHARD_ENABLED 关闭时不渲染 Redis 采集段，Redis 采集密码只从 endpoint 读取，旧 rc 中块级的 PROBE_REDIS_PASSWORD 不再生效。
+- 【修复】Redis 存储切换中，已判定为 unavailable 的代理刷新后端失败时，不再导致整个切换失败。
+- 【修复】重复切换改为按主机维度限制；实例维度的 key 仍保留，可通过 inflightKeyOf 指定使用的 key。
+- 【修复】AM 释放业务锁（Unlock）支持配置超时。
+- 【修复】非白名单日志告警会重复报告同一实例在不同日志批次中记录的不同事件，现已去重。
+- 【修复】旧版 probe rc 去掉分片键后无法渲染，现可正常渲染，缺少的采集协程数、主机指标间隔、MySQL 心跳与超时、Redis endpoint 账号沿用原分片配置中的默认值。
+- 【修复】停止脚本未覆盖以 start 子命令或 -c 连写配置启动的常驻进程，现已纳入停止与拉起范围；停止时只向本安装目录下的常驻进程发信号、跳过管理子命令，如仍有参数形态无法识别的同源进程，则不发信号并返回非 0。
+
 ## v2.1.0-beta.4
 - 【新增】不在白名单内而跳过切换的实例写入快照日志，日志接口中可显示该实例由原有版本接入。
 - 【新增】非白名单实例和仅通知策略的日志与告警增加实例缓存，reportedInstanceTTL（默认 10 分钟）内只推送一次滑动窗口；快照日志写入前也会查库，过滤该周期内已写入的实例，避免重复报告。
