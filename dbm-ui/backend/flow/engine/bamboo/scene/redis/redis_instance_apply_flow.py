@@ -26,7 +26,7 @@ from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enab
 from backend.db_services.version.constants import RedisVersion
 from backend.flow.consts import DEPENDENCIES_PLUGINS, ClusterStatus, DnsOpType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
-from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_sub_flow
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.plugins.components.collections.common.download_backup_client import DownloadBackupClientComponent
 from backend.flow.plugins.components.collections.common.install_nodeman_plugin import (
@@ -45,6 +45,7 @@ from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext, DnsKwargs
 from backend.flow.utils.redis.redis_databases import validate_apply_databases
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import build_storage_metadata, collect_ip_metadata_map
 from backend.flow.utils.redis.redis_proxy_util import get_cache_backup_mode
 from backend.flow.utils.redis.redis_util import add_batch_summary_output_act
 
@@ -525,17 +526,39 @@ class RedisInstanceApplyFlow(object):
                 )
             sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
-            # 部署 dbha-v2 探针（下发介质包 + 解压 + 生成配置并启动），此时实例元数据已写入
+            # 部署 dbha-v2 探针（下发介质包 + 解压 + 按指定元数据生成配置并启动），此时实例元数据已写入
             # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时禁用
             if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
-                sub_pipeline.add_sub_pipeline(
-                    sub_flow=deploy_probe_sub_flow(
-                        root_id=self.root_id,
-                        data=self.data,
-                        bk_cloud_id=self.data["bk_cloud_id"],
-                        ips=list({master_ip, slave_ip}),
+                new_metadata = []
+                for install_rule in info["ip_install_dict"][master_ip]:
+                    for ip, instance_role in (
+                        (master_ip, InstanceRole.REDIS_MASTER.value),
+                        (slave_ip, InstanceRole.REDIS_SLAVE.value),
+                    ):
+                        new_metadata.extend(
+                            build_storage_metadata(
+                                cloud_id=int(self.data["bk_cloud_id"]),
+                                biz_id=int(self.data["bk_biz_id"]),
+                                cluster_type=self.data["cluster_type"],
+                                ip=ip,
+                                ports=[install_rule["port"]],
+                                instance_role=instance_role,
+                                passwd=install_rule["redis_pwd"],
+                            )
+                        )
+                # 同机存量实例 + 本次新增实例一起下发，避免覆盖掉其它集群/实例的探针配置
+                ip_metadata_map = collect_ip_metadata_map([master_ip, slave_ip], new_metadata)
+                if ip_metadata_map:
+                    sub_pipeline.add_sub_pipeline(
+                        sub_flow=deploy_probe_with_metadata_sub_flow(
+                            root_id=self.root_id,
+                            data=self.data,
+                            bk_cloud_id=self.data["bk_cloud_id"],
+                            ip_metadata_map=ip_metadata_map,
+                        )
                     )
-                )
+                else:
+                    logger.warning("skip probe deploy, probe metadata is incomplete, ips: %s", [master_ip, slave_ip])
 
             # 批量写入主从实例信息摘要(地区/域名/端口)，供前端"执行摘要"展示。
             # 一个master_ip下可能有多个主从实例(rule)，一次性合并为一个节点写入。
