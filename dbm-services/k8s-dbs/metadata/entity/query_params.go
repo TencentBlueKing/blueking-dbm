@@ -176,6 +176,12 @@ type AddonSpecPlanQueryParams struct {
 	SpecLevel     string `gorm:"column:spec_level" json:"specLevel"`
 }
 
+// VMClusterBindingQueryParams VM 绑定查询，nil 表示未指定该端。
+type VMClusterBindingQueryParams struct {
+	SelectClusterID  *uint64 `json:"selectClusterId"`
+	StorageClusterID *uint64 `json:"storageClusterId"`
+}
+
 // ComponentSpecPlanQueryParams component spec plan 查询参数
 type ComponentSpecPlanQueryParams struct {
 	ID              uint64 `gorm:"column:id" json:"id"`
