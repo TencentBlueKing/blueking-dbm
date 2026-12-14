@@ -27,6 +27,7 @@ class MongoAutofixCtlItem(StrStructuredEnum):
     ENABLE_CONFIGSVR = EnumField("enable_configsvr", _("是否允许 configsvr 自愈"))
     DRY_RUN = EnumField("dry_run", _("仅发现不出单"))
     DBHA_ID = EnumField("last_id", _("mongos DBHA 切换队列游标"))
+    DBHA_WAITS = EnumField("mongos_dbha_waits", _("mongos DBHA 切换等待状态"))
     FOLLOWUP_NEED_APPROVAL = EnumField(
         "followup_need_approval",
         _("重启/修状态跟单是否需要审批(默认 on)"),

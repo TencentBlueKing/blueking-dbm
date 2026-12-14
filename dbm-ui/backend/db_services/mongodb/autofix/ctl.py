@@ -57,12 +57,28 @@ def is_dry_run() -> bool:
 
 
 def set_ctl_value(ctl_name: str, ctl_value: str, bk_cloud_id: int = 0, bk_biz_id: int = 0) -> None:
-    MongoAutofixCtl.objects.update_or_create(
-        ctl_name=ctl_name,
-        bk_cloud_id=bk_cloud_id,
-        bk_biz_id=bk_biz_id,
-        defaults={"ctl_value": str(ctl_value)},
+    value_str = str(ctl_value)
+    rows = list(
+        MongoAutofixCtl.objects.filter(
+            ctl_name=ctl_name,
+            bk_cloud_id=bk_cloud_id,
+            bk_biz_id=bk_biz_id,
+        ).order_by("id")
     )
+    if not rows:
+        MongoAutofixCtl.objects.create(
+            ctl_name=ctl_name,
+            bk_cloud_id=bk_cloud_id,
+            bk_biz_id=bk_biz_id,
+            ctl_value=value_str,
+        )
+        return
+    primary = rows[0]
+    if primary.ctl_value != value_str:
+        primary.ctl_value = value_str
+        primary.save(update_fields=["ctl_value", "update_at"])
+    if len(rows) > 1:
+        MongoAutofixCtl.objects.filter(id__in=[r.id for r in rows[1:]]).delete()
 
 
 def is_configsvr_enabled() -> bool:
