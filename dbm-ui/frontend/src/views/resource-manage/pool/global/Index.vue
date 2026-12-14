@@ -12,7 +12,9 @@
 -->
 
 <template>
-  <div>
+  <div
+    class="resource-pool-global-page"
+    :class="{ 'is-table-layout': activeTab !== 'summary-view' }">
     <Teleport to="#dbContentTitleAppend">
       <DbTag
         class="ml-8 mr-8"
@@ -125,6 +127,23 @@
 </script>
 
 <style lang="less" scoped>
+  .resource-pool-global-page.is-table-layout {
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    flex-direction: column;
+
+    .pool-tab {
+      flex-shrink: 0;
+    }
+
+    .pool-content {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+
   .pool-tab {
     padding: 0 24px;
     background: #fff;
