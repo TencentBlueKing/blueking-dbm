@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from datetime import datetime, timedelta
 from typing import Optional
 
 from django.utils import timezone
@@ -105,6 +106,142 @@ def create_autofix_pre_ticket(core: MongoAutofixCore) -> Optional[Ticket]:
     return ticket
 
 
+def _extract_core_sw_max_id(fault_machines) -> int:
+    if not isinstance(fault_machines, list):
+        return 0
+    max_id = 0
+    for item in fault_machines:
+        if isinstance(item, dict):
+            try:
+                val = int(item.get("sw_max_id") or 0)
+            except (TypeError, ValueError):
+                val = 0
+            if val > max_id:
+                max_id = val
+    return max_id
+
+
+LEGACY_SWITCH_CLOCK_SKEW_SECONDS = 120
+
+
+def _normalize_aware_dt(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if timezone.is_naive(dt):
+        return timezone.make_aware(dt, timezone.get_current_timezone())
+    return dt
+
+
+def _is_mongos_core_row(row: dict) -> bool:
+    roles = row.get("roles") or []
+    if MachineType.MONGOS.value in roles:
+        return True
+    fault_machines = row.get("fault_machines") or []
+    if isinstance(fault_machines, list):
+        return any(
+            isinstance(item, dict) and item.get("machine_type") == MachineType.MONGOS.value for item in fault_machines
+        )
+    return False
+
+
+def _is_legacy_switch_replay(detected_at: Optional[datetime], sw_latest_time: Optional[datetime]) -> bool:
+    """部署前的 mongos core 没有 sw_max_id；只有发现时间不早于本次切换时间（允许时钟偏差）才判定为同次切换重放。"""
+    det = _normalize_aware_dt(detected_at)
+    sw_time = _normalize_aware_dt(sw_latest_time)
+    if det is None or sw_time is None:
+        return False
+    return det >= sw_time - timedelta(seconds=LEGACY_SWITCH_CLOCK_SKEW_SECONDS)
+
+
+def _switch_skip_reason(
+    recorded: int,
+    sw_max_id: int,
+    detected_at: Optional[datetime],
+    sw_latest_time: Optional[datetime] = None,
+    is_mongos: bool = True,
+) -> str:
+    if sw_max_id <= 0:
+        return ""
+    if recorded >= sw_max_id:
+        return "handled"
+    if recorded == 0 and is_mongos and _is_legacy_switch_replay(detected_at, sw_latest_time):
+        return "legacy_replay"
+    return ""
+
+
+def _backfill_core_sw_max_id(core_id: int, fault_machines, sw_max_id: int) -> None:
+    """旧 core 没有 sw_max_id 时仅在 fault_machines 已有有效机器 dict 时回填，避免构造残缺元素。"""
+    if not isinstance(fault_machines, list) or not fault_machines or not isinstance(fault_machines[0], dict):
+        return
+    machines = list(fault_machines)
+    machines[0] = {**machines[0], "sw_max_id": sw_max_id}
+    MongoAutofixCore.objects.filter(id=core_id).update(fault_machines=machines)
+
+
+def find_handled_mongos_core(
+    ip: str,
+    sw_max_id: int = 0,
+    sw_latest_time: Optional[datetime] = None,
+) -> Optional[dict]:
+    """检查该 IP 是否已有活跃 core 或已处理当前 sw_max_id（不排除 FAIL，避免失败后循环建单）。"""
+    active_core = (
+        MongoAutofixCore.objects.filter(ip=ip, deal_status__in=MONGO_AUTOFIX_ACTIVE_STATUSES)
+        .order_by("-id")
+        .values("id", "deal_status", "fault_machines", "roles", "detected_at")
+        .first()
+    )
+    if active_core:
+        recorded = _extract_core_sw_max_id(active_core.get("fault_machines"))
+        if sw_max_id > 0 and recorded == 0 and _is_mongos_core_row(active_core):
+            if _is_legacy_switch_replay(active_core.get("detected_at"), sw_latest_time):
+                _backfill_core_sw_max_id(active_core["id"], active_core.get("fault_machines"), sw_max_id)
+        return {
+            "reason": "active_core",
+            "core_id": active_core["id"],
+            "deal_status": active_core["deal_status"],
+            "recorded": recorded,
+        }
+
+    if sw_max_id <= 0:
+        return None
+
+    recent_cores = list(
+        MongoAutofixCore.objects.filter(ip=ip)
+        .order_by("-id")
+        .values("id", "deal_status", "fault_machines", "roles", "detected_at")[:5]
+    )
+    for row in recent_cores:
+        recorded = _extract_core_sw_max_id(row.get("fault_machines"))
+        if recorded >= sw_max_id:
+            return {
+                "reason": "handled",
+                "core_id": row["id"],
+                "deal_status": row["deal_status"],
+                "recorded": recorded,
+            }
+
+    if recent_cores:
+        latest = recent_cores[0]
+        recorded = _extract_core_sw_max_id(latest.get("fault_machines"))
+        skip_reason = _switch_skip_reason(
+            recorded,
+            sw_max_id,
+            latest.get("detected_at"),
+            sw_latest_time=sw_latest_time,
+            is_mongos=_is_mongos_core_row(latest),
+        )
+        if skip_reason:
+            if skip_reason == "legacy_replay":
+                _backfill_core_sw_max_id(latest["id"], latest.get("fault_machines"), sw_max_id)
+            return {
+                "reason": skip_reason,
+                "core_id": latest["id"],
+                "deal_status": latest["deal_status"],
+                "recorded": recorded,
+            }
+    return None
+
+
 def create_one_mongos_autofix_pre(
     *,
     ip: str,
@@ -115,8 +252,10 @@ def create_one_mongos_autofix_pre(
     cluster_type: str,
     immute_domain: str,
     city: str = "",
+    sw_max_id: int = 0,
+    sw_latest_time: Optional[datetime] = None,
 ) -> Optional[Ticket]:
-    """按 mongos 机器写 MongoAutofixCore 并出 PRE。已有进行中 Core 则跳过。"""
+    """按 mongos 机器写 MongoAutofixCore 并出 PRE。已有进行中 Core 或已处理同批次切换则跳过。"""
     qs = ProxyInstance.objects.select_related("machine").prefetch_related("cluster")
     if bk_host_id:
         proxies = list(qs.filter(machine__bk_host_id=bk_host_id))
@@ -131,8 +270,17 @@ def create_one_mongos_autofix_pre(
     if not proxies:
         logger.error("create mongos PRE skip, no mongos proxy ip=%s host_id=%s", ip, bk_host_id)
         return None
-    if MongoAutofixCore.objects.filter(ip=ip, deal_status__in=MONGO_AUTOFIX_ACTIVE_STATUSES).exists():
-        logger.info("create mongos PRE skip, active core exists ip=%s", ip)
+    handled = find_handled_mongos_core(ip, sw_max_id=sw_max_id, sw_latest_time=sw_latest_time)
+    if handled:
+        logger.info(
+            "create mongos PRE skip ip=%s sw_max_id=%s core_id=%s status=%s recorded=%s reason=%s",
+            ip,
+            sw_max_id,
+            handled["core_id"],
+            handled["deal_status"],
+            handled["recorded"],
+            handled["reason"],
+        )
         return None
     primary = proxies[0]
     cluster_obj = primary.cluster.first()
@@ -142,15 +290,16 @@ def create_one_mongos_autofix_pre(
         cluster_ids = [cluster_id]
     resolved_cluster_id = cluster_obj.id if cluster_obj else cluster_id
     resolved_domain = cluster_obj.immute_domain if cluster_obj else immute_domain
-    fault_machines = [
-        {
-            "ip": ip,
-            "bk_host_id": primary.machine.bk_host_id,
-            "ports": ports,
-            "roles": [MachineType.MONGOS.value],
-            "machine_type": MachineType.MONGOS.value,
-        }
-    ]
+    fault_machine = {
+        "ip": ip,
+        "bk_host_id": primary.machine.bk_host_id,
+        "ports": ports,
+        "roles": [MachineType.MONGOS.value],
+        "machine_type": MachineType.MONGOS.value,
+    }
+    if sw_max_id > 0:
+        fault_machine["sw_max_id"] = sw_max_id
+    fault_machines = [fault_machine]
     core = MongoAutofixCore.objects.create(
         bk_cloud_id=bk_cloud_id,
         bk_biz_id=bk_biz_id,
