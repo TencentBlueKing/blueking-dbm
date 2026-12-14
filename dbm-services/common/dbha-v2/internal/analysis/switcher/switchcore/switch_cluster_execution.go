@@ -93,6 +93,18 @@ func setStatusForClusterSwitch(ctx context.Context, swCluster SwitchableCluster)
 		return err
 	}
 
+	insts := make([]CacheInst, 0, len(swCluster.GetSwitchInstances()))
+	for _, meta := range swCluster.GetSwitchInstances() {
+		insts = append(insts, CacheInst{BkCloudID: meta.BkCloudID, IP: meta.IP, Port: meta.Port})
+	}
+
+	if cacheErr := updateBatchInstsStatusInCache(insts, dbm.Unavailable); cacheErr != nil {
+		swCluster.ReportClusterLogf(switchlogger.SwitchWarn,
+			"failed to set instances unavailable in metadata cache: %s", cacheErr.Error())
+	} else {
+		swCluster.ReportClusterLogf(switchlogger.SwitchInfo, "successfully set instances unavailable in metadata cache")
+	}
+
 	return nil
 }
 

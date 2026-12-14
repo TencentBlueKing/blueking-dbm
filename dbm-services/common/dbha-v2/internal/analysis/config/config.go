@@ -74,6 +74,8 @@ var Cfg = Configuration{
 				SwitchLogWriteTimeout:            1 * time.Second,
 				DbConnectTimeout:                 10 * time.Second,
 				ClusterLockTimeout:               60 * time.Second,
+				EnableCacheStatusSync:            true,
+				CacheStatusSyncTimeout:           5 * time.Second,
 			},
 			Mysql: SwitchFlowMysqlConfig{
 				ExecSqlTimeout:                30 * time.Second,
@@ -148,6 +150,8 @@ type SwitchFlowCommonConfig struct {
 	SwitchLogWriteTimeout            time.Duration `yaml:"switchLogWriteTimeout"            mapstructure:"switchLogWriteTimeout"`
 	DbConnectTimeout                 time.Duration `yaml:"dbConnectTimeout"                 mapstructure:"dbConnectTimeout"`
 	ClusterLockTimeout               time.Duration `yaml:"clusterLockTimeout"               mapstructure:"clusterLockTimeout"`
+	EnableCacheStatusSync            bool          `yaml:"enableCacheStatusSync" mapstructure:"enableCacheStatusSync"`
+	CacheStatusSyncTimeout           time.Duration `yaml:"cacheStatusSyncTimeout" mapstructure:"cacheStatusSyncTimeout"`
 }
 
 // SwitchFlowMysqlConfig holds MySQL / TenDB switch-flow settings.
@@ -185,9 +189,9 @@ type WorkflowConfig struct {
 	ReadDbMetaOffsetDuration     time.Duration    `yaml:"readDbMetaOffsetDuration"     mapstructure:"readDbMetaOffsetDuration"`
 	ReadDbMetricOffsetDuration   time.Duration    `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
 	ReadDbEventOffsetDuration    time.Duration    `yaml:"readDbEventOffsetDuration"    mapstructure:"readDbEventOffsetDuration"`
-	EnableSwitching              bool             `yaml:"enableSwitching"              mapstructure:"enableSwitching"`
-	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"     mapstructure:"enableWhiteListForSwitch"`
-	EnableWhiteListForScan       bool             `yaml:"enableWhiteListForScan"       mapstructure:"enableWhiteListForScan"`
+	EnableSwitching              bool             `yaml:"enableSwitching"               mapstructure:"enableSwitching"`
+	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"      mapstructure:"enableWhiteListForSwitch"`
+	EnableWhiteListForScan       bool             `yaml:"enableWhiteListForScan"        mapstructure:"enableWhiteListForScan"`
 	WindowDuration               time.Duration    `yaml:"windowDuration"               mapstructure:"windowDuration"`
 	PopInterval                  time.Duration    `yaml:"popInterval"                  mapstructure:"popInterval"`
 	PopSwitchSemSize             int              `yaml:"popSwitchSemSize"             mapstructure:"popSwitchSemSize"`
