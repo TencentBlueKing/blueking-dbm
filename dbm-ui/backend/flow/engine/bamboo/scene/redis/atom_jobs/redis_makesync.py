@@ -27,22 +27,22 @@ from backend.flow.plugins.components.collections.redis.redis_trans_files import 
 from backend.flow.plugins.components.collections.redis.trans_flies import TransFileComponent
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs
-from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("flow")
 
 
-def _need_clean_before_replicate(act_kwargs: ActKwargs, ticket_data: Dict) -> bool:
+def _need_clean_before_replicate(act_kwargs: ActKwargs) -> bool:
     """是否需要在建立主从关系前先对 slave 清档
 
-    仅 tendisplus 标准版(TendisPredixyTendisplusInstance) 的整机替换单据需要:
-    该架构下新实例以 master 角色启动, 若机器为复用机或残留过旧数据,
-    直接 slaveof 可能因 slave 侧已有数据而同步异常, 故先清档再建同步。
-    其余架构/单据保持原行为, 不下发 is_clean。
+    tendisplus 标准版(TendisPredixyTendisplusInstance) 为 standalone 模式(cluster-enabled=no),
+    新实例安装后以 master 角色启动, 安装监控(bk-dbmon)后心跳任务会立即向其写入心跳 key,
+    或复用机残留旧数据; 而 standalone TendisPlus 执行 SLAVEOF 要求所有 RocksDB store 为空,
+    否则返回 `ERR:4,msg:store not empty`。
+    因此该架构下所有走 RedisMakeSyncAtomJob 的单据(整机替换、重建从库、自愈、扩缩容、迁移等)
+    建立主从前均需下发 is_clean=True 先清档(actuator 侧已有 dbsize>20 保护且已停 dbmon)。
+    其余架构保持原行为, 不下发 is_clean。
     """
-    if act_kwargs.cluster.get("cluster_type") != ClusterType.TendisPredixyTendisplusInstance.value:
-        return False
-    return ticket_data.get("ticket_type") == TicketType.REDIS_CLUSTER_CUTOFF.value
+    return act_kwargs.cluster.get("cluster_type") == ClusterType.TendisPredixyTendisplusInstance.value
 
 
 def RedisMakeSyncAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, params: Dict) -> SubBuilder:
@@ -132,8 +132,8 @@ def RedisMakeSyncAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, params: Di
         "server_shards",
         "cache_backup_mode",
     )
-    # tendisplus标准版整机替换: 建立主从关系前需要先清档, 通过 is_clean 下发给 actuator
-    need_clean = _need_clean_before_replicate(act_kwargs, ticket_data)
+    # tendisplus标准版: 建立主从关系前需要先清档, 通过 is_clean 下发给 actuator
+    need_clean = _need_clean_before_replicate(act_kwargs)
     for split_params in sync_params_split:
         for _k in _fallback_keys:
             if _k not in split_params and _k in params:
