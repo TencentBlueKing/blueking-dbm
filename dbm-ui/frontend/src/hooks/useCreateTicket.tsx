@@ -1,6 +1,6 @@
 import { Message } from 'bkui-vue';
 import InfoBox from 'bkui-vue/lib/info-box';
-import { type Ref } from 'vue';
+import { h, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -63,6 +63,95 @@ interface CreateTicketReturn<T, RequireTicketType extends boolean> {
   ): Promise<number | undefined>;
 }
 
+export function useCreateTicketFeedback() {
+  const router = useRouter();
+  const { locale, t } = useI18n();
+
+  const getTicketHref = (ticketId: number) =>
+    router.resolve({
+      name: 'bizTicketManage',
+      params: {
+        ticketId,
+      },
+    }).href;
+
+  const showTicketSuccessMessage = (ticketId: number, message?: string | false) => {
+    if (message === false) {
+      return;
+    }
+
+    Message({
+      delay: 6000,
+      dismissable: false,
+      message: h('div', { style: 'width: 100%; display: flex; justify-content: space-between;' }, [
+        h('span', {}, message || t('单据提交成功！您可以继续提交新单据')),
+        h(
+          'a',
+          {
+            href: getTicketHref(ticketId),
+            target: '_blank',
+          },
+          t('查看详情'),
+        ),
+      ]),
+      theme: 'success',
+    });
+  };
+
+  const confirmDuplicateTicket = (ticketId: number, retry: () => Promise<number | undefined>) =>
+    new Promise<number | undefined>((resolve) => {
+      setTimeout(() => {
+        const href = getTicketHref(ticketId);
+        InfoBox({
+          cancelText: t('取消提单'),
+          confirmText: t('继续提单'),
+          content: () => {
+            if (locale.value === 'en') {
+              return (
+                <span>
+                  The system has detected that a similar ticket has already been submitted
+                  <a
+                    href={href}
+                    target='_blank'>
+                    {' '}
+                    ticket[{ticketId}]{' '}
+                  </a>
+                  with the same target cluster, continue?
+                </span>
+              );
+            }
+
+            return (
+              <span>
+                系统检测到已提交过包含相同集群的同类
+                <a
+                  href={href}
+                  target='_blank'>
+                  单据[{ticketId}]
+                </a>
+                ，是否继续？
+              </span>
+            );
+          },
+          onCancel: () => {
+            resolve(undefined);
+          },
+          onConfirm: async () => {
+            try {
+              resolve(await retry());
+            } catch (error: unknown) {
+              messageError((error as { message?: string })?.message ?? t('系统错误'));
+              resolve(undefined);
+            }
+          },
+          title: t('是否继续提交单据'),
+        });
+      });
+    });
+
+  return { confirmDuplicateTicket, showTicketSuccessMessage };
+}
+
 // 创建时传入 ticketType：run 的 ticket_type 可选，默认取创建时的值
 export function useCreateTicket<T>(
   ticketType: TicketTypes,
@@ -76,9 +165,8 @@ export function useCreateTicket<T>(
   options?: CreateTicketOptions,
 ): CreateTicketReturn<T, false> | CreateTicketReturn<T, true> {
   const loading = ref(false);
-  const router = useRouter();
   const eventBus = useEventBus();
-  const { locale, t } = useI18n();
+  const { confirmDuplicateTicket, showTicketSuccessMessage } = useCreateTicketFeedback();
 
   const isToolbox = options?.isToolbox ?? true;
 
@@ -115,31 +203,7 @@ export function useCreateTicket<T>(
 
       window.changeConfirm = false;
 
-      if (options?.successMessage !== false) {
-        const route = router.resolve({
-          name: 'bizTicketManage',
-          params: {
-            ticketId,
-          },
-        });
-
-        Message({
-          delay: 6000,
-          dismissable: false,
-          message: h('div', { style: 'width: 100%; display: flex; justify-content: space-between;' }, [
-            h('span', {}, options?.successMessage || t('单据提交成功！您可以继续提交新单据')),
-            h(
-              'a',
-              {
-                href: route.href,
-                target: '_blank',
-              },
-              t('查看详情'),
-            ),
-          ]),
-          theme: 'success',
-        });
-      }
+      showTicketSuccessMessage(ticketId, options?.successMessage);
 
       eventBus.emit('db-toolbox-success');
 
@@ -168,65 +232,12 @@ export function useCreateTicket<T>(
         showError();
 
         // 重复单据：返回挂起的 Promise，待用户在确认弹窗中操作后再落定，与调用方 await 语义对齐
-        return new Promise<number | undefined>((resolve) => {
-          setTimeout(() => {
-            InfoBox({
-              cancelText: t('取消提单'),
-              confirmText: t('继续提单'),
-              content: () => {
-                const route = router.resolve({
-                  name: 'bizTicketManage',
-                  params: {
-                    ticketId: id,
-                  },
-                });
-
-                if (locale.value === 'en') {
-                  return (
-                    <span>
-                      The system has detected that a similar ticket has already been submitted
-                      <a
-                        href={route.href}
-                        target='_blank'>
-                        {' '}
-                        ticket[{id}]{' '}
-                      </a>
-                      with the same target cluster, continue?
-                    </span>
-                  );
-                }
-
-                return (
-                  <span>
-                    系统检测到已提交过包含相同集群的同类
-                    <a
-                      href={route.href}
-                      target='_blank'>
-                      单据[{id}]
-                    </a>
-                    ，是否继续？
-                  </span>
-                );
-              },
-              onCancel: () => {
-                resolve(undefined);
-              },
-              onConfirm: async () => {
-                try {
-                  const retryTicketId = await run({
-                    ...params,
-                    ignore_duplication: true,
-                  });
-                  resolve(retryTicketId);
-                } catch (e: any) {
-                  messageError(e?.message);
-                  resolve(undefined);
-                }
-              },
-              title: t('是否继续提交单据'),
-            });
-          });
-        });
+        return confirmDuplicateTicket(id, () =>
+          run({
+            ...params,
+            ignore_duplication: true,
+          }),
+        );
       } else if (errorList && errorList.length > 0) {
         if (typeof errorList[0] === 'string') {
           showError(errorList.join('\n'));
