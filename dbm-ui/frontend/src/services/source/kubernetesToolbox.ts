@@ -151,10 +151,20 @@ export function hscalingComponent(params: {
     /** 扩容：增加的副本数（扩容后节点数 - 扩容前节点数） */
     scaleOut?: { replicaChanges: number };
   }[];
+  ignoreDuplication?: boolean;
   k8sClusterName: string;
   namespace: string;
 }) {
-  return http.post(`${getRootPath()}/hscaling_component/`, params);
+  return http.post<
+    | {
+        ticket_id: number;
+      }
+    | {
+        kind: string;
+        namespace: string;
+        opsRequestName: string;
+      }
+  >(`${getRootPath()}/hscaling_component/`, params, { catchErrorCodes: [8704005] });
 }
 
 /**

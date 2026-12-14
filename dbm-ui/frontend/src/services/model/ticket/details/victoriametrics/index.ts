@@ -4,3 +4,4 @@ export * from './enable';
 export * from './queryApply';
 export * from './restart';
 export * from './standardApply';
+export * from './vmstorageScaleOut';
