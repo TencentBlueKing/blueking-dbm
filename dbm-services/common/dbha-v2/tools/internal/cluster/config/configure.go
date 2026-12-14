@@ -46,8 +46,17 @@ type Config struct {
 	PredixyRedisCluster        []RedisCluster `yaml:"PredixyRedisCluster"`
 	PredixyTendisplusCluster   []RedisCluster `yaml:"PredixyTendisplusCluster"`
 
-	DbmServices DbmApis  `yaml:"dbmServices"`
-	AuthInfo    AuthInfo `yaml:"authInfo"`
+	DbmServices     DbmApis       `yaml:"dbmServices"`
+	AuthInfo        AuthInfo      `yaml:"authInfo"`
+	AnalysisStorage StorageConfig `yaml:"analysisStorage"`
+}
+
+// StorageConfig locates the analysis service's local metadata cache DB (t_dbm_metadata).
+// When Endpoint is empty the tool skips cache status synchronization.
+type StorageConfig struct {
+	Endpoint string `yaml:"endpoint"`
+	User     string `yaml:"user"`
+	Password string `yaml:"password"`
 }
 
 type redisClusterGroup struct {

@@ -68,6 +68,19 @@ func logResetStep(step int, format string, args ...any) {
 	fmt.Printf("reset step %d: "+format+"\n", append([]any{step}, args...)...)
 }
 
+var lastResetStep int
+
+// logResetStepAuto wraps logResetStep. A non-positive step means "the step after
+// the last one printed". It returns the step number actually printed.
+func logResetStepAuto(step int, format string, args ...any) int {
+	if step <= 0 {
+		step = lastResetStep + 1
+	}
+	lastResetStep = step
+	logResetStep(step, format, args...)
+	return step
+}
+
 // ClusterHandler is the command surface of one cluster kind.
 // baseHandler supplies a default "not implemented" for every command;
 // each concrete handler overrides the commands it supports.

@@ -144,6 +144,7 @@ func (s *Service) Run(ctx context.Context) error {
 // Close gracefully shuts down analysis service resources.
 func (s *Service) Close() {
 	s.wflow.Close()
+	workflow.UninstallDBMetadataStatusUpdater()
 	if s.discovery != nil {
 		s.discovery.Close()
 		s.discovery = nil

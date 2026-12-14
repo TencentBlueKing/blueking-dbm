@@ -228,4 +228,11 @@ authInfo:
   proxyPassword: "xxx"
   replUser: "repl"
   replPassword: "xxx"
+
+# analysis service local metadata cache DB (t_dbm_metadata).
+# Leave endpoint empty to skip cache status sync during reset.
+analysisStorage:
+  endpoint: "tcp://127.0.0.1:3306"
+  user: "mysql"
+  password: "xxx"
     

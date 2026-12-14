@@ -679,36 +679,36 @@ func (hdl *RedisClusterHandler) resetRedisInstanceDomain(cluster *config.RedisCl
 // has nothing to restore, so both skip these steps.
 func (hdl *RedisClusterHandler) resetMasterSlaveSteps(cluster *config.RedisCluster) error {
 	if config.IsClusterProtocolRedisClusterType(cluster.ClusterType) {
-		logResetf("reset step 2-4: skip restore storage topology, domain: %s, cluster_type: %s, "+
+		logResetf("skip restore storage topology, domain: %s, cluster_type: %s, "+
 			"reason: cluster-protocol type", cluster.Domain, cluster.ClusterType)
 		return nil
 	}
 	if len(cluster.Shards) == 0 {
-		logResetf("reset step 2-4: skip restore storage topology, domain: %s, reason: no shards configured",
+		logResetf("skip restore storage topology, domain: %s, reason: no shards configured",
 			cluster.Domain)
 		return nil
 	}
 
 	passwd, err := hdl.storagePassword(cluster)
 	if err != nil {
-		logResetStep(2, "failed to restore master-slave topology, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to restore master-slave topology, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
 
 	if err := hdl.restoreReplicationTopology(cluster, passwd); err != nil {
-		logResetStep(2, "failed to restore master-slave topology, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to restore master-slave topology, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(2, "successfully restored master-slave topology, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully restored master-slave topology, domain: %s", cluster.Domain)
 
 	if err := hdl.correctShardRoles(cluster); err != nil {
-		logResetStep(3, "failed to correct instance roles in dbm, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to correct instance roles in dbm, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(3, "successfully corrected instance roles in dbm, domain: %s", cluster.Domain)
+	logResetStepAuto(0, "successfully corrected instance roles in dbm, domain: %s", cluster.Domain)
 
 	return hdl.resetProxyBackends(cluster)
 }
@@ -719,20 +719,20 @@ func (hdl *RedisClusterHandler) resetProxyBackends(cluster *config.RedisCluster)
 	switch {
 	case config.IsTwemproxyRedisClusterType(cluster.ClusterType):
 		if err := hdl.resetTwemproxyBackends(cluster); err != nil {
-			logResetStep(4, "failed to reset twemproxy backends, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to reset twemproxy backends, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(4, "successfully reset twemproxy backends, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully reset twemproxy backends, domain: %s", cluster.Domain)
 	case cluster.ClusterType == config.ClusterTypePredixyTendisplusInstance:
 		if err := hdl.resetPredixyBackends(cluster); err != nil {
-			logResetStep(4, "failed to reset predixy backends, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to reset predixy backends, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(4, "successfully reset predixy backends, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully reset predixy backends, domain: %s", cluster.Domain)
 	default:
-		logResetStep(4, "skip reset proxy backends, domain: %s, cluster_type: %s, "+
+		logResetStepAuto(0, "skip reset proxy backends, domain: %s, cluster_type: %s, "+
 			"reason: no proxy backend to reset", cluster.Domain, cluster.ClusterType)
 	}
 	return nil
@@ -754,11 +754,16 @@ func (hdl *RedisClusterHandler) resetSingleRedisCluster(cluster *config.RedisClu
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatusInCloud(
 		cluster.BkCloudId, instanceList, dbm.StatusUnavailable); err != nil {
-		logResetStep(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
+		logResetStepAuto(1, "failed to update all instances status to unavailable, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(cluster.BkCloudId, instanceList, dbm.StatusUnavailable); err != nil {
+		logResetStepAuto(1, "failed to sync cache status to unavailable, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(1, "successfully updated all instances status to unavailable, domain: %s", cluster.Domain)
 
 	if err := hdl.resetMasterSlaveSteps(cluster); err != nil {
 		return err
@@ -766,43 +771,48 @@ func (hdl *RedisClusterHandler) resetSingleRedisCluster(cluster *config.RedisClu
 
 	if err := hdl.dbmClient.UpdateAllInstancesStatusInCloud(
 		cluster.BkCloudId, instanceList, dbm.StatusRunning); err != nil {
-		logResetStep(5, "failed to update all instances status to running, domain: %s, errmsg: %s",
+		logResetStepAuto(0, "failed to update all instances status to running, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
 		return err
 	}
-	logResetStep(5, "successfully updated all instances status to running, domain: %s", cluster.Domain)
+	if err := syncCacheStatus(cluster.BkCloudId, instanceList, dbm.StatusRunning); err != nil {
+		logResetStepAuto(0, "failed to sync cache status to running, domain: %s, errmsg: %s",
+			cluster.Domain, err.Error())
+		return err
+	}
+	logResetStepAuto(0, "successfully updated all instances status to running, domain: %s", cluster.Domain)
 
 	// Only proxies are unbound from the name service by the switch, so a proxyless
 	// cluster type such as RedisInstance has no domain binding to restore.
 	if proxyList := hdl.getProxyList(cluster); len(proxyList) > 0 {
 		if err := hdl.addNodesToDomainInCloud(
 			cluster.BkCloudId, proxyList, cluster.Domain, cluster.BkBizId); err != nil {
-			logResetStep(6, "failed to add proxies to cluster domain, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to add proxies to cluster domain, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(6, "successfully added proxies to cluster domain, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully added proxies to cluster domain, domain: %s", cluster.Domain)
 	} else {
-		logResetStep(6, "skip add proxies to cluster domain, domain: %s, cluster_type: %s, "+
+		logResetStepAuto(0, "skip add proxies to cluster domain, domain: %s, cluster_type: %s, "+
 			"reason: no proxy layer", cluster.Domain, cluster.ClusterType)
 	}
 
 	if len(cluster.Clb) > 0 {
 		if err := hdl.resetAllClbBindings(cluster.Clb); err != nil {
-			logResetStep(7, "failed to reset clb binding, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to reset clb binding, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(7, "successfully reset clb binding, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully reset clb binding, domain: %s", cluster.Domain)
 	}
 
 	if cluster.ClusterType == config.ClusterTypeRedisInstance {
 		if err := hdl.resetRedisInstanceDomain(cluster); err != nil {
-			logResetStep(8, "failed to restore RedisInstance main domain binding, domain: %s, errmsg: %s",
+			logResetStepAuto(0, "failed to restore RedisInstance main domain binding, domain: %s, errmsg: %s",
 				cluster.Domain, err.Error())
 			return err
 		}
-		logResetStep(8, "successfully restored RedisInstance main domain binding, domain: %s", cluster.Domain)
+		logResetStepAuto(0, "successfully restored RedisInstance main domain binding, domain: %s", cluster.Domain)
 	}
 
 	return nil
