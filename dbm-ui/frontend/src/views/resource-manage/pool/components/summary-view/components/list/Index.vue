@@ -208,16 +208,18 @@
   };
 
   const handleClick = (row: SummaryModel, subzoneId?: number) => {
+    const boardParams = getSearchParams();
     const params = {
-      city: row.cityValue,
-      device_class: row.device_class,
-      disk: row.disk_summary?.[0]?.size ? `${row.disk_summary[0].size}-` : '',
-      disk_type: row.disk_summary?.[0]?.disk_type,
-      for_biz: row.dedicated_biz,
-      mount_point: row.disk_summary?.[0]?.mount_point,
-      resource_type: getSearchParams().db_type,
+      city: row.city || boardParams.city,
+      device_class: row.device_class || boardParams.device_class,
+      disk: row.disk_summary?.[0]?.size !== undefined ? `${row.disk_summary[0].size}-` : boardParams.disk,
+      disk_type: row.disk_summary?.[0]?.disk_type || boardParams.disk_type,
+      for_biz: row.dedicated_biz ?? boardParams.for_biz,
+      mount_point: row.disk_summary?.[0]?.mount_point || boardParams.mount_point,
+      resource_type: row.spec_cluster_type || boardParams.db_type,
       spec_id: row.spec_id,
-      subzone_ids: subzoneId || '',
+      spec_machine_type: row.spec_machine_type || boardParams.machine_type,
+      subzone_ids: subzoneId ?? boardParams.subzone_ids,
     };
     const routerInfo = router.resolve({
       name: 'resourcePool',
