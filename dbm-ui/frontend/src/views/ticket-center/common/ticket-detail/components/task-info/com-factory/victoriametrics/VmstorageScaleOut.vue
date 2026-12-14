@@ -17,10 +17,10 @@
     row-key="id">
     <TicketInfoTableColumn
       col-key="id"
-      :get-copy-value="(row: RowData) => ticketDetails.details.clusters?.[row.id]?.immute_domain || '--'"
+      :get-copy-value="(row: RowData) => ticketDetails.details.clusters?.[row.id]?.name || '--'"
       :title="t('集群')">
       <template #default="{ row }: { row: RowData }">
-        {{ ticketDetails.details.clusters?.[row.id]?.immute_domain || '--' }}
+        {{ ticketDetails.details.clusters?.[row.id]?.name || '--' }}
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
