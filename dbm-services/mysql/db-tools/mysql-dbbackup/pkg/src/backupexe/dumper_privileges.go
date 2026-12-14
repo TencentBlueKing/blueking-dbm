@@ -117,7 +117,6 @@ func (r *BackupRunner) BackupGrant(cfg *config.Public) error {
 	writer := bufio.NewWriter(file)
 
 	version, verErr := mysqlconn.GetMysqlVersion(db)
-	verStr, _ := util.VersionParser(version)
 	if verErr != nil {
 		return verErr
 	}
@@ -130,7 +129,7 @@ func (r *BackupRunner) BackupGrant(cfg *config.Public) error {
 		}
 
 		var grantInfo string
-		if strings.Compare(verStr, "005007000") >= 0 { // mysql.version >=5.7
+		if util.MysqlVersionCompare(version, "5.7.0") >= 0 { // mysql.version >=5.7
 			sqlString := strings.Join([]string{"show create user `", user, "`@`", host, "`"}, "")
 			gRows, err := db.Query(sqlString)
 			if err != nil {
@@ -183,7 +182,7 @@ func (r *BackupRunner) BackupGrant(cfg *config.Public) error {
 		return err
 	}
 
-	if strings.Compare(verStr, "005007000") >= 0 { // mysql.version >=5.7
+	if util.MysqlVersionCompare(version, "5.7.0") >= 0 { // mysql.version >=5.7
 		cmdStr := fmt.Sprintf(`sed -i 's/CREATE USER IF NOT EXISTS /CREATE USER /g' %s`, filepath)
 		err := exec.Command("/bin/bash", "-c", cmdStr).Run()
 		if err != nil {

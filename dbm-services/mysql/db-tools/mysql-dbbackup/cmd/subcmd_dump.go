@@ -266,7 +266,15 @@ func dumpExecute(cmd *cobra.Command, args []string) (err error) {
 			errList = errs.Join(errList, doneErr)
 			time.Sleep(cst.KillDelayMilliSec * time.Millisecond)
 			syscall.Kill(os.Getpid(), syscall.SIGINT) // 确保子进程能够获取到中断信号
-			continue                                  //break  // 同一批发起的备份任务，某个任务超时，后续任务也不进行
+			// 备份命令被杀后，dumper 会先把 slave 复制状态恢复再返回，等它结束再退出。
+			// 否则进程直接退出，会留下 sql_thread 停着没启动、slave_parallel_workers 没恢复
+			select {
+			case <-done:
+			case <-time.After(cst.BackupInterruptWaitSec * time.Second):
+				logger.Log.Warnf("backup task for %d does not exit in %ds after interrupt, give up waiting",
+					cnf.Public.MysqlPort, cst.BackupInterruptWaitSec)
+			}
+			break // 同一批发起的备份任务，某个任务超时，后续任务也不进行
 		}
 	}
 	if errList != nil {
@@ -371,6 +379,11 @@ func (t *backupTask) run(ctx context.Context, cnf *config.BackupConfig) (err err
 	if exeErr != nil {
 		return exeErr
 	}
+	// 角色与备份元数据里的 show slave status 信息不一致时，只发送事件，不影响备份流程
+	if msg := checkRoleSlaveStatus(&cnf.Public, metaInfo); msg != "" {
+		logger.Log.Warn("dbbackup role check: ", msg)
+		sendDbbackupEvent("dbbackup", msg, &cnf.Public)
+	}
 
 	indexFilePath := path.Join(cnf.Public.BackupDir, cnf.Public.TargetName()+cst.SuffixIndex)
 	err = metaInfo.SaveIndexContent(indexFilePath)
@@ -400,6 +413,45 @@ func (t *backupTask) run(ctx context.Context, cnf *config.BackupConfig) (err err
 	}
 	logger.Log.Infof("Dbbackup Success for %d", cnf.Public.MysqlPort)
 	return nil
+}
+
+// checkRoleSlaveStatus 校验备份元数据里的 show slave status 信息与实例角色是否一致：
+// master 不应该有 show slave status 信息，slave 应该有。
+// 一致返回 ""，不一致返回原因。只备份权限时不采集位点信息，不校验
+func checkRoleSlaveStatus(cnf *config.Public, metaInfo *dbareport.IndexContent) string {
+	if metaInfo == nil || cnf.IfBackupGrantOnly() {
+		return ""
+	}
+	slaveStatus := metaInfo.BinlogInfo.ShowSlaveStatus
+	hasSlaveStatus := slaveStatus != nil && (slaveStatus.BinlogFile != "" || slaveStatus.MasterHost != "")
+	instance := fmt.Sprintf("%s:%d", cnf.MysqlHost, cnf.MysqlPort)
+	switch strings.ToLower(cnf.MysqlRole) {
+	case cst.RoleMaster:
+		if hasSlaveStatus {
+			return fmt.Sprintf("instance %s role=%s but backup meta has show slave status info: %s",
+				instance, cnf.MysqlRole, slaveStatus.String())
+		}
+	case cst.RoleSlave:
+		if !hasSlaveStatus {
+			return fmt.Sprintf("instance %s role=%s but backup meta has no show slave status info",
+				instance, cnf.MysqlRole)
+		}
+	}
+	return ""
+}
+
+// sendDbbackupEvent 发送 dbbackup 事件，发送失败只记录日志
+func sendDbbackupEvent(name, content string, cnf *config.Public) {
+	manager := ma.NewManager(cst.MysqlCrondUrl)
+	dimension := map[string]interface{}{
+		"bk_biz_id":      cnf.BkBizId,
+		"cluster_id":     cnf.ClusterId,
+		"cluster_domain": cnf.ClusterAddress,
+		"instance":       fmt.Sprintf("%s:%d", cnf.MysqlHost, cnf.MysqlPort),
+	}
+	if sendErr := manager.SendEvent(name, content, dimension); sendErr != nil {
+		logger.Log.Error("SendEvent failed for ", cnf.MysqlPort, sendErr.Error())
+	}
 }
 
 func initSshClient(cnf *config.BackupConfig) (sshClient *sshgo.Client, err error) {
@@ -659,7 +711,7 @@ func backupTarAndUpload(
 		if !logReport.RemoteSide {
 			err2 := logReport.ReportToLocalBackup(indexFilePath)
 			if err2 != nil {
-				logger.Log.Warnf("failed to write %d local_backup_report, err: %s. ignore", metaInfo.BackupPort, err2)
+				logger.Log.Warnf("failed to write local_backup_report %d, err: %s. ignore", metaInfo.BackupPort, err2)
 			}
 		}
 	}()

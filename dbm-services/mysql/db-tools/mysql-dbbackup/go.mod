@@ -1,8 +1,9 @@
 module dbm-services/mysql/db-tools/mysql-dbbackup
 
-go 1.25.0
+go 1.26.0
 
 require (
+	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/Masterminds/squirrel v1.5.4
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/go-viper/mapstructure/v2 v2.5.0

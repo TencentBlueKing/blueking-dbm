@@ -93,7 +93,7 @@ func (p *PhysicalTokudbDumper) initConfig(serverVersion string, logBinDisabled b
 		_ = db.Close()
 	}()
 
-	p.mysqlVersion, p.isOfficial = util.VersionParser(serverVersion)
+	p.mysqlVersion, p.isOfficial = serverVersion, util.IsOfficialMysql(serverVersion)
 	p.storageEngine, err = mysqlconn.GetStorageEngine(db)
 	if err != nil {
 		logger.Log.Errorf("can not get the storage engine from the mysql, host:%s, port:%d, errmsg:%s",
@@ -189,6 +189,11 @@ func (p *PhysicalTokudbDumper) Execute(ctx context.Context) error {
 	}
 
 	logger.Log.Infof("dump tokudb success, command:%s", cmd.String())
+	// 物理备份的一致性时间接近备份结束时间，要用备份结束时的延迟修正
+	// slaveStatus 在 initConfig 里是备份前获取的，这里重新获取；失败时保留原来那份
+	if slaveStatus := showSlaveStatusAfterBackup(&p.cnf.Public, p.mysqlVersion); slaveStatus != nil {
+		p.slaveStatus = slaveStatus
+	}
 	return nil
 }
 
@@ -257,6 +262,7 @@ func (p *PhysicalTokudbDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, m
 		metaInfo.BackupEndTime = p.backupEndTime
 	}
 	metaInfo.BackupConsistentTime = metaInfo.BackupEndTime
+	fixConsistentTimeBySlaveDelay(cnf, metaInfo, p.slaveStatus)
 
 	// teh mark indicating whether the update is a full backup or not
 	metaInfo.JudgeBackupMethod(cnf)

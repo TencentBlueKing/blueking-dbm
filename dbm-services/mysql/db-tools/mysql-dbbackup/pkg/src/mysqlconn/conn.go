@@ -19,6 +19,7 @@ import (
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/logger"
+	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/util"
 
 	// mysql driver
 	_ "github.com/go-sql-driver/mysql"
@@ -50,30 +51,15 @@ func InitConnx(cfg *config.Public, ctx context.Context) (*sqlx.DB, error) {
 }
 
 // GetSingleGlobalVar get single global variable
-// 兼容 8.4 去除了 slave 关键字
-func GetSingleGlobalVar(variableName string, dbh *sql.DB) (val string, err error) {
+// 兼容 8.4 去除了 slave/master 关键字
+func GetSingleGlobalVar(variableName string, dbh *sql.DB, serverVersion string) (val string, err error) {
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
+		variableName = strings.ReplaceAll(variableName, "slave_", "replica_")
+		variableName = strings.ReplaceAll(variableName, "master_", "source_")
+	}
 	var varName, varValue string
 	sqlStr := fmt.Sprintf("show global variables like '%s'", variableName)
 	row := dbh.QueryRow(sqlStr)
-	if err = row.Scan(&varName, &varValue); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			if strings.Contains(varName, "slave_") || strings.Contains(varName, "master_") {
-				varName = strings.ReplaceAll(varName, "slave_", "replica_")
-				varName = strings.ReplaceAll(varName, "master_", "source_")
-				return GetSingleGlobalVar(varName, dbh)
-			}
-			return "", err
-		}
-		return "", err
-	}
-	return varValue, nil
-}
-
-// GetSingleGlobalVarWithConn get single global variable
-func GetSingleGlobalVarWithConn(variableName string, dbc *sqlx.Conn) (val string, err error) {
-	var varName, varValue string
-	sqlStr := fmt.Sprintf("show global variables like '%s'", variableName)
-	row := dbc.QueryRowContext(context.Background(), sqlStr)
 	if err = row.Scan(&varName, &varValue); err != nil {
 		return "", err
 	}
@@ -81,20 +67,24 @@ func GetSingleGlobalVarWithConn(variableName string, dbc *sqlx.Conn) (val string
 }
 
 // SetGlobalVarAndReturnOrigin set global and return origin value
-func SetGlobalVarAndReturnOrigin(variableName, varValue string, dbh *sql.DB) (originVal string, err error) {
-	originValue, err := GetSingleGlobalVar(variableName, dbh)
+func SetGlobalVarAndReturnOrigin(variableName, varValue string, dbh *sql.DB, serverVersion string) (originVal string, err error) {
+	originValue, err := GetSingleGlobalVar(variableName, dbh, serverVersion)
 	if err != nil {
 		return "", err
 	}
-	err = SetSingleGlobalVar(variableName, varValue, dbh)
+	err = SetSingleGlobalVar(variableName, varValue, dbh, serverVersion)
 	return originValue, err
 }
 
 // SetSingleGlobalVar set global
-// 已兼容 8.4 的 slave -> replica
-func SetSingleGlobalVar(varName, varValue string, dbh *sql.DB) error {
+// 兼容 8.4 去除了 slave/master 关键字
+func SetSingleGlobalVar(varName, varValue string, dbh *sql.DB, serverVersion string) error {
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
+		varName = strings.ReplaceAll(varName, "slave_", "replica_")
+		varName = strings.ReplaceAll(varName, "master_", "source_")
+	}
 	var sqlStr = ""
-	if _, e := cast.ToBoolE(varValue); e == nil {
+	if _, e := cmutil.ToBoolExtE(varValue); e == nil {
 		sqlStr = fmt.Sprintf("SET GLOBAL %s=%s", varName, varValue)
 	} else if _, e := cast.ToFloat64E(varValue); e == nil { // fix Incorrect argument type to variable
 		sqlStr = fmt.Sprintf("SET GLOBAL %s=%s", varName, varValue)
@@ -102,15 +92,6 @@ func SetSingleGlobalVar(varName, varValue string, dbh *sql.DB) error {
 		sqlStr = fmt.Sprintf("SET GLOBAL %s='%s'", varName, varValue)
 	}
 	if _, err := dbh.Exec(sqlStr); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "error 1193 ") {
-			// ERROR 1193 (HY000): Unknown system variable 'xxx'
-			if strings.Contains(varName, "slave_") || strings.Contains(varName, "master_") {
-				varName = strings.ReplaceAll(varName, "slave_", "replica_")
-				varName = strings.ReplaceAll(varName, "master_", "source_")
-				return SetSingleGlobalVar(varName, varValue, dbh)
-			}
-			return err
-		}
 		return err
 	}
 	return nil
@@ -147,11 +128,11 @@ func GetMysqlVersion(dbh *sql.DB) (string, error) {
 	return version[0], nil
 }
 
-func GetBinlogFormat(dbh *sql.DB) (string, string) {
-	binlogEnabled, _ := GetSingleGlobalVar("log_bin", dbh)
+func GetBinlogFormat(dbh *sql.DB, serverVersion string) (string, string) {
+	binlogEnabled, _ := GetSingleGlobalVar("log_bin", dbh, serverVersion)
 	if cmutil.ToBoolExt(binlogEnabled) {
-		binlogFormat, _ := GetSingleGlobalVar("binlog_format", dbh)
-		binlogRowImage, _ := GetSingleGlobalVar("binlog_row_image", dbh)
+		binlogFormat, _ := GetSingleGlobalVar("binlog_format", dbh, serverVersion)
+		binlogRowImage, _ := GetSingleGlobalVar("binlog_row_image", dbh, serverVersion)
 		return binlogFormat, binlogRowImage
 	}
 	return "", ""
@@ -302,17 +283,19 @@ func GetAllMysqlCharset(server, db, table, column bool, dbh *sql.DB) ([]string, 
 
 // ShowMysqlSlaveStatus Show the slave status of mysql server
 // if server is master, return local ip:port
+// if there is no output, return err
 func ShowMysqlSlaveStatus(db *sql.DB, serverVersion string) (result *mysqlcomm.SlaveStatus, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	result = &mysqlcomm.SlaveStatus{}
 	dbx := sqlx.NewDb(db, "mysql")
 
-	sqlStr := "show slave status"
-	if cmutil.MySQLVersionCompare(serverVersion, "8.4.0") >= 0 {
+	sqlStr := "show slave status /* from dbbackup */"
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
 	}
 	if err := dbx.Unsafe().GetContext(ctx, result, sqlStr); err != nil {
+		// empty will return error
 		return nil, errors.WithMessage(err, "show slave status")
 	}
 	result.ReplicaToSlave() // 兼容 8.4 的 slave -> replica
@@ -363,19 +346,78 @@ func StartSlaveThreads(ioThread, sqlThread bool, db *sql.DB, serverVersion strin
 	sqlStr := ""
 	switch {
 	case ioThread && sqlThread:
-		sqlStr = "START SLAVE"
+		sqlStr = "START SLAVE /* from dbbackup */"
 	case ioThread:
-		sqlStr = "START SLAVE io_thread"
+		sqlStr = "START SLAVE io_thread /* from dbbackup */"
 	case sqlThread:
-		sqlStr = "START SLAVE sql_thread"
+		sqlStr = "START SLAVE sql_thread /* from dbbackup */"
 	default:
 		return nil
 	}
-	if cmutil.MySQLVersionCompare(serverVersion, "8.4.0") >= 0 {
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "SLAVE", "REPLICA")
 	}
 	_, err := db.Exec(sqlStr)
 	return err
+}
+
+// StopSlaveThreads 用法同 StartSlaveThreads
+// stop slave 可能需要很久的时间，这里不设置超时(设置超时反而可能因超时失败，但实际 stop 成功)
+func StopSlaveThreads(ioThread, sqlThread bool, db *sql.DB, serverVersion string) error {
+	sqlStr := ""
+	switch {
+	case ioThread && sqlThread:
+		sqlStr = "STOP SLAVE /* from dbbackup */"
+	case ioThread:
+		sqlStr = "STOP SLAVE io_thread /* from dbbackup */"
+	case sqlThread:
+		sqlStr = "STOP SLAVE sql_thread /* from dbbackup */"
+	default:
+		return nil
+	}
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
+		sqlStr = strings.ReplaceAll(sqlStr, "SLAVE", "REPLICA")
+	}
+	_, err := db.Exec(sqlStr)
+	return err
+}
+
+// IsSlaveSqlThreadRunning 判断 sql_thread 是否在运行
+func IsSlaveSqlThreadRunning(db *sql.DB, serverVersion string) (bool, error) {
+	slaveStatus, err := ShowMysqlSlaveStatus(db, serverVersion)
+	if err != nil {
+		return false, err
+	}
+	return strings.EqualFold(slaveStatus.SlaveSqlRunning, "Yes"), nil
+}
+
+// SetGlobalAndRestartSqlThread 设置全局变量，并重启 sql_thread 使其生效
+// slave_parallel_workers 这类变量在 sql_thread 运行时修改不会立即生效，需要 stop/start sql_thread
+// sql_thread 未运行时，只设置变量，不会去启动 sql_thread
+func SetGlobalAndRestartSqlThread(varName, varValue string, db *sql.DB, serverVersion string) error {
+	sqlThreadRunning, err := IsSlaveSqlThreadRunning(db, serverVersion)
+	if err != nil {
+		// 非 slave(没有复制关系)时 show slave status 会报错，此时直接设置变量
+		logger.Log.Warnf("get slave status failed, will set %s=%s without restarting sql_thread, err: %s",
+			varName, varValue, err.Error())
+		return SetSingleGlobalVar(varName, varValue, db, serverVersion)
+	}
+	if !sqlThreadRunning {
+		return SetSingleGlobalVar(varName, varValue, db, serverVersion)
+	}
+	if err := StopSlaveThreads(false, true, db, serverVersion); err != nil {
+		return errors.WithMessage(err, "stop slave sql_thread")
+	}
+	logger.Log.Infof("stopped slave sql_thread to set %s=%s", varName, varValue)
+	setErr := SetSingleGlobalVar(varName, varValue, db, serverVersion)
+	if err := StartSlaveThreads(false, true, db, serverVersion); err != nil {
+		if setErr != nil {
+			return errors.WithMessagef(setErr, "set %s=%s", varName, varValue)
+		}
+		return errors.WithMessage(err, "start slave sql_thread")
+	}
+	logger.Log.Infof("started slave sql_thread after set %s=%s", varName, varValue)
+	return setErr
 }
 
 // IsPrimaryCtl check tc_is_primary

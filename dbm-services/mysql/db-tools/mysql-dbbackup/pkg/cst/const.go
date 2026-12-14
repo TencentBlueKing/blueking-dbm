@@ -54,6 +54,20 @@ const (
 	LogicalMysqldumpAuto = "auto"
 )
 
+// Public.SlaveConsistencyMethod 的取值
+// slave 上备份获取一致性位点的处理方式，物理备份、逻辑备份共用，每种备份方式只应用自己支持的取值
+const (
+	// SlaveConsistencySingleSqlThread 备份期间临时改成单线程复制(备份开始到备份结束全程)
+	SlaveConsistencySingleSqlThread = "single_sql_thread"
+	// SlaveConsistencyStopSqlThread xtrabackup 加 --safe-slave-backup，
+	// copy 完物理文件后，获取一致性位点时短时间 stop sql_thread (8.0好像有变化?)
+	SlaveConsistencyStopSqlThread = "stop_sql_thread"
+	// SlaveConsistencyStopSqlThreadFromBeginning 备份开始前 stop sql_thread(整个备份期间保持停止)，备份结束后启动
+	// 配合 xtrabackup --no-lock，在不加任何锁的情况下完成一致性备份
+	// sql_thread 停止后备份在任何复制模式下都是一致的，所以不要求是多线程复制
+	SlaveConsistencyStopSqlThreadFromBeginning = "stop_sql_thread_from_beginning"
+)
+
 const (
 	// WrapperRemote TODO
 	WrapperRemote = "mysql"
@@ -146,5 +160,8 @@ const (
 
 // KillDelayMilliSec 中断信号延迟毫秒数
 const KillDelayMilliSec = 100
+
+// BackupInterruptWaitSec 备份超时后发出中断信号，等待备份命令退出(恢复 slave 复制状态)的最长秒数
+const BackupInterruptWaitSec = 30
 
 const LocalRemoved = "local_removed"
