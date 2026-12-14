@@ -14,6 +14,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"time"
 )
 
 // Manager TODO
@@ -22,11 +23,14 @@ type Manager struct {
 	client *http.Client
 }
 
+// defaultClientTimeout http client 的默认超时时间
+const defaultClientTimeout = 5 * time.Second
+
 // NewManager TODO
 func NewManager(apiUrl string) *Manager {
 	return &Manager{
 		apiUrl: apiUrl,
-		client: &http.Client{},
+		client: &http.Client{Timeout: defaultClientTimeout},
 	}
 }
 

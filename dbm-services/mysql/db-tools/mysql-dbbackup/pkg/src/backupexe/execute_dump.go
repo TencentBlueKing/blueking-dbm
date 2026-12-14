@@ -37,7 +37,7 @@ type BackupRunner struct {
 	glibcVersion  string
 	// dataDirSize bytes
 	dataDirSize uint64
-	// show slave status 信息，如果有
+	// show slave status 信息(如果有)，在备份一开始获取
 	slaveStatusInfo *mysqlcomm.SlaveStatus
 	// skipTriggers 实例上没有触发器，逻辑备份时跳过 --triggers 参数；检测失败时保持 false，避免漏备份
 	skipTriggers bool
@@ -53,7 +53,7 @@ func (r *BackupRunner) ExecuteBackup(ctx context.Context, cnf *config.BackupConf
 		_ = db.Close()
 	}()
 	logBinDisabled := false
-	if logBinStr, err := mysqlconn.GetSingleGlobalVar("log_bin", db); err == nil {
+	if logBinStr, err := mysqlconn.GetSingleGlobalVar("log_bin", db, r.mysqlVersion); err == nil {
 		if logBin, err := cmutil.ToBoolExtE(logBinStr); err == nil {
 			logBinDisabled = !logBin
 		}
@@ -84,12 +84,6 @@ func (r *BackupRunner) ExecuteBackup(ctx context.Context, cnf *config.BackupConf
 		return nil, envErr
 	}
 
-	// 考虑到 role 更新可能没那么及时，不论 master slave 都会去尝试获取 show slave status : master ip/port
-	slaveStatusInfo, err := mysqlconn.ShowMysqlSlaveStatus(db, r.mysqlVersion)
-	if err != nil && !strings.EqualFold(cnf.Public.MysqlRole, cst.RoleMaster) {
-		logger.Log.Warnf("show slave status failed for %d: %v", cnf.Public.MysqlPort, err)
-	}
-	// needn't set timeout for slave
 	if err = dumper.Execute(ctx); err != nil {
 		// when backup failed, we try to get processlist for later analyze
 		processlist, _ := mysqlconn.GetProcesslist(ctx, db)
@@ -100,29 +94,6 @@ func (r *BackupRunner) ExecuteBackup(ctx context.Context, cnf *config.BackupConf
 		return nil, err
 	}
 
-	// 物理备份完成之后，重新获取一下 slave status 的 master ip/port,delay
-	if cnf.Public.BackupType == cst.BackupPhysical {
-		slaveStatusInfo, err = mysqlconn.ShowMysqlSlaveStatus(db, r.mysqlVersion)
-		if err != nil && !strings.EqualFold(cnf.Public.MysqlRole, cst.RoleMaster) {
-			logger.Log.Warnf("show slave status failed for physical %d: %v", cnf.Public.MysqlPort, err)
-		}
-	}
-	if slaveStatusInfo != nil && slaveStatusInfo.MasterHost != "" {
-		if metaInfo.BinlogInfo.ShowSlaveStatus == nil {
-			metaInfo.BinlogInfo.ShowSlaveStatus = &dbareport.StatusInfo{}
-		}
-		metaInfo.BinlogInfo.ShowSlaveStatus.MasterHost = slaveStatusInfo.MasterHost
-		metaInfo.BinlogInfo.ShowSlaveStatus.MasterPort = slaveStatusInfo.MasterPort
-		// 修正 backup_consistent_time, 在有从库延迟的情况下，从库的备份一致性时间点 要减去延迟时间
-		// 在 stop slave 情况下，Seconds_Behind_Master=NULL，无法获取一致性时间，默认不处理
-		if slaveStatusInfo.SecondsBehindMaster.Int64 > 5 {
-			fixedBackupConsistentTime := metaInfo.BackupConsistentTime.Add(
-				-time.Duration(slaveStatusInfo.SecondsBehindMaster.Int64) * time.Second)
-			metaInfo.BackupConsistentTime = fixedBackupConsistentTime
-			logger.Log.Infof("backup_consistent_time is fixed for %d=[%s] original=[%s]",
-				cnf.Public.MysqlPort, fixedBackupConsistentTime.String(), metaInfo.BackupConsistentTime.String())
-		}
-	}
 	// get datadir size
 	if metaInfo.IsFullBackup {
 		datadirSizeMB, err := mysqlconn.GetMysqlDataSize(db)
@@ -220,8 +191,8 @@ func buildMetaInfo(cnf *config.BackupConfig, metaInfo *dbareport.IndexContent) e
 	if err != nil {
 		return err
 	}
-	binlogFormat, rowImage := mysqlconn.GetBinlogFormat(db)
-	sqlMode, _ := mysqlconn.GetSingleGlobalVar("sql_mode", db)
+	binlogFormat, rowImage := mysqlconn.GetBinlogFormat(db, versionStr)
+	sqlMode, _ := mysqlconn.GetSingleGlobalVar("sql_mode", db, versionStr)
 
 	metaInfo.BackupType = strings.ToLower(cnfPub.BackupType)
 	metaInfo.BackupHost = cnfPub.MysqlHost

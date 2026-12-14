@@ -201,7 +201,11 @@ func (l *LogicalLoader) Execute() (err error) {
 	if l.cnf.Threads > 0 {
 		// cpus, err := cmutil.GetCPUInfo()
 		args = append(args, fmt.Sprintf("--threads=%d", l.cnf.Threads))
-		args = append(args, fmt.Sprintf("--max-threads-for-schema-creation=%d", l.cnf.Threads))
+		threadsSchemaCreate := l.cnf.ThreadsSchemaCreate
+		if threadsSchemaCreate <= 0 {
+			threadsSchemaCreate = l.cnf.Threads
+		}
+		args = append(args, fmt.Sprintf("--max-threads-for-schema-creation=%d", threadsSchemaCreate))
 	}
 	if l.cnf.EnableBinlog {
 		args = append(args, "--enable-binlog")

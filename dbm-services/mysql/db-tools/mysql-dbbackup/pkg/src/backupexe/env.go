@@ -56,61 +56,56 @@ func (i *InnodbCommand) GetXtrabackupVersion() string {
 }
 
 // ChooseXtrabackupTool Decide the version of xtrabackup tool
+// mysqlVersion 是 select version() 的原始值，例如 5.7.20-tmysql-3.4.2-log
 func (i *InnodbCommand) ChooseXtrabackupTool(mysqlVersion string, isOfficial bool) error {
 	if !isOfficial {
-		if strings.Compare(mysqlVersion, "005005000") >= 0 &&
-			strings.Compare(mysqlVersion, "005006000") < 0 {
+		switch {
+		case versionInRange(mysqlVersion, "5.5.0", "5.6.0"):
 			// tmysql 5.5
 			i.innobackupexBin = "/bin/xtrabackup/innobackupex_55.pl"
 			i.xtrabackupBin = "/bin/xtrabackup/xtrabackup_55"
 			i.xbcryptBin = "/bin/xtrabackup/xbcrypt"
-		} else if strings.Compare(mysqlVersion, "005006000") >= 0 &&
-			strings.Compare(mysqlVersion, "005007000") < 0 {
+		case versionInRange(mysqlVersion, "5.6.0", "5.7.0"):
 			// tmysql 5.6
 			i.innobackupexBin = "/bin/xtrabackup/innobackupex_56.pl"
 			i.xtrabackupBin = "/bin/xtrabackup/xtrabackup_56"
 			i.xbcryptBin = "/bin/xtrabackup/xbcrypt"
-		} else if strings.Compare(mysqlVersion, "005007000") >= 0 &&
-			strings.Compare(mysqlVersion, "008000000") < 0 {
+		case versionInRange(mysqlVersion, "5.7.0", "8.0.0"):
 			// tmysql 5.7
 			i.innobackupexBin = "/bin/xtrabackup/xtrabackup_57"
 			i.xtrabackupBin = "/bin/xtrabackup/xtrabackup_57"
 			i.xbcryptBin = "/bin/xtrabackup/xbcrypt_57"
-		} else if strings.Compare(mysqlVersion, "008000000") >= 0 &&
-			strings.Compare(mysqlVersion, "008004000") < 0 {
+		case versionInRange(mysqlVersion, "8.0.0", "8.4.0"):
 			// txsql 8.0
 			i.innobackupexBin = "/bin/xtrabackup/xtrabackup_80"
 			i.xtrabackupBin = "/bin/xtrabackup/xtrabackup_80"
 			i.xbcryptBin = "/bin/xtrabackup/xbcrypt_80"
-		} else if strings.Compare(mysqlVersion, "008004000") >= 0 &&
-			strings.Compare(mysqlVersion, "009007000") < 0 {
-			// txsql 8.0
+		case versionInRange(mysqlVersion, "8.4.0", "9.7.0"):
+			// txsql 8.4
 			i.innobackupexBin = "/bin/xtrabackup/xtrabackup_84"
 			i.xtrabackupBin = "/bin/xtrabackup/xtrabackup_84"
 			i.xbcryptBin = "/bin/xtrabackup/xbcrypt_84"
-		} else {
+		default:
 			return fmt.Errorf("unrecognizable mysql version:%s", mysqlVersion)
 		}
 	} else {
-		if strings.Compare(mysqlVersion, "005007000") >= 0 &&
-			strings.Compare(mysqlVersion, "008000000") < 0 {
+		switch {
+		case versionInRange(mysqlVersion, "5.7.0", "8.0.0"):
 			// official_mysql_5.7
 			i.innobackupexBin = "/bin/xtrabackup_official/xtrabackup_57/xtrabackup"
 			i.xtrabackupBin = "/bin/xtrabackup_official/xtrabackup_57/xtrabackup"
 			i.xbcryptBin = "/bin/xtrabackup_official/xtrabackup_57/xbcrypt"
-		} else if strings.Compare(mysqlVersion, "008000000") >= 0 &&
-			strings.Compare(mysqlVersion, "008004000") < 0 {
-			//official_mysql_8.0
+		case versionInRange(mysqlVersion, "8.0.0", "8.4.0"):
+			// official_mysql_8.0
 			i.innobackupexBin = "/bin/xtrabackup_official/xtrabackup_80/xtrabackup"
 			i.xtrabackupBin = "/bin/xtrabackup_official/xtrabackup_80/xtrabackup"
 			i.xbcryptBin = "/bin/xtrabackup_official/xtrabackup_80/xbcrypt"
-		} else if strings.Compare(mysqlVersion, "008004000") >= 0 &&
-			strings.Compare(mysqlVersion, "009007000") < 0 {
-			//official_mysql_8.4
+		case versionInRange(mysqlVersion, "8.4.0", "9.7.0"):
+			// official_mysql_8.4
 			i.innobackupexBin = "/bin/xtrabackup_official/xtrabackup_84/xtrabackup"
 			i.xtrabackupBin = "/bin/xtrabackup_official/xtrabackup_84/xtrabackup"
 			i.xbcryptBin = "/bin/xtrabackup_official/xtrabackup_84/xbcrypt"
-		} else {
+		default:
 			return fmt.Errorf("unrecognizable mysql version:%s", mysqlVersion)
 		}
 	}
@@ -118,13 +113,17 @@ func (i *InnodbCommand) ChooseXtrabackupTool(mysqlVersion string, isOfficial boo
 	return nil
 }
 
-// GetXbcryptBin get xbcrypt path for encryption, maybe for mydumper to encrypt file
-// mysqlVersion format:008000018
-func GetXbcryptBin(mysqlVersion string) string {
-	parsedVersion, isOfficial := util.VersionParser(mysqlVersion)
+// versionInRange 判断版本号是否在 [lowVersion, highVersion) 区间内
+func versionInRange(mysqlVersion, lowVersion, highVersion string) bool {
+	return util.MysqlVersionCompare(mysqlVersion, lowVersion) >= 0 &&
+		util.MysqlVersionCompare(mysqlVersion, highVersion) < 0
+}
 
+// GetXbcryptBin get xbcrypt path for encryption, maybe for mydumper to encrypt file
+// mysqlVersion 是 select version() 的原始值
+func GetXbcryptBin(mysqlVersion string) string {
 	innoCmdBin := InnodbCommand{}
-	_ = innoCmdBin.ChooseXtrabackupTool(parsedVersion, isOfficial)
+	_ = innoCmdBin.ChooseXtrabackupTool(mysqlVersion, util.IsOfficialMysql(mysqlVersion))
 	return innoCmdBin.xbcryptBin
 }
 
@@ -141,7 +140,7 @@ func SetEnv(backupType string, mysqlVersionStr string) error {
 		libPath = append(libPath, filepath.Join(ExecuteHome, "lib/libmydumper"))
 	} else if strings.ToLower(backupType) == cst.BackupPhysical {
 		libPath = append(libPath, filepath.Join(ExecuteHome, "lib/libmydumper"))
-		_, isOfficial := util.VersionParser(mysqlVersionStr)
+		isOfficial := util.IsOfficialMysql(mysqlVersionStr)
 		majorVer := getMajorVersion(mysqlVersionStr)
 		if isOfficial {
 			switch majorVer {

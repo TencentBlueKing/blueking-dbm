@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mattn/go-shellwords"
@@ -14,6 +15,7 @@ import (
 	"github.com/spf13/cast"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/mysqlcomm"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/dbareport"
@@ -27,13 +29,18 @@ type PhysicalDumper struct {
 	cnf           *config.BackupConfig
 	metaInfo      *dbareport.IndexContent
 	dbbackupHome  string
-	mysqlVersion  string // parsed
+	mysqlVersion  string // select version() 原始值
 	isOfficial    bool
 	innodbCmd     InnodbCommand
 	storageEngine string
-	//backupStartTime             time.Time
-	//backupEndTime               time.Time
-	tmpDisableSlaveMultiThreads bool
+
+	// slaveStatus 备份结束后重新获取的 show slave status，用于修正 backup_consistent_time
+	slaveStatus             *mysqlcomm.SlaveStatus
+	tmpSlaveSingleSqlThread bool
+	// safeSlaveBackup 多线程复制且未开启 gtid 的 slave，使用 --safe-slave-backup 备份
+	safeSlaveBackup bool
+	// stopSqlThreadFromBeginning 备份开始前 stop sql_thread 并保持到备份结束，xtrabackup 使用 --no-lock 不加任何锁
+	stopSqlThreadFromBeginning bool
 }
 
 func (p *PhysicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) error {
@@ -52,7 +59,8 @@ func (p *PhysicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) err
 	defer func() {
 		_ = db.Close()
 	}()
-	p.mysqlVersion, p.isOfficial = util.VersionParser(mysqlVerStr)
+	p.mysqlVersion = mysqlVerStr
+	p.isOfficial = util.IsOfficialMysql(mysqlVerStr)
 	p.storageEngine, err = mysqlconn.GetStorageEngine(db)
 	if err != nil {
 		return err
@@ -64,18 +72,46 @@ func (p *PhysicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) err
 	}
 	p.storageEngine = strings.ToLower(p.storageEngine)
 
-	varSlaveParallelWorkers, err := mysqlconn.GetSingleGlobalVar("slave_parallel_workers", db)
-	if err != nil && cmutil.NewMySQLError(err).Code == 1193 { // Unknown system variable
-		logger.Log.Infof("fail to query slave_parallel_workers, err:%s", err.Error())
-	} else if cast.ToInt(varSlaveParallelWorkers) > 0 &&
-		p.cnf.PhysicalBackup.DisableSlaveMultiThread &&
-		p.cnf.Public.MysqlRole == cst.RoleSlave {
-		varGtidMode, err := mysqlconn.GetSingleGlobalVar("gtid_mode", db)
+	consistencyMethod := strings.ToLower(strings.TrimSpace(p.cnf.Public.SlaveConsistencyMethod))
+	switch consistencyMethod {
+	case "", cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencyStopSqlThread,
+		cst.SlaveConsistencyStopSqlThreadFromBeginning:
+	default:
+		return fmt.Errorf("unknown Public.SlaveConsistencyMethod %s",
+			p.cnf.Public.SlaveConsistencyMethod)
+	}
+
+	if strings.ToLower(p.cnf.Public.MysqlRole) == cst.RoleSlave &&
+		consistencyMethod == cst.SlaveConsistencyStopSqlThreadFromBeginning {
+		// sql_thread 停止后，不加锁的备份在任何复制模式下都是一致的，所以不需要判断是否多线程复制、是否开启 gtid
+		if util.MysqlVersionCompare(p.mysqlVersion, "5.6.0") >= 0 {
+			logger.Log.Infof("will stop slave sql_thread until backup finished, and backup with --no-lock")
+			p.stopSqlThreadFromBeginning = true
+		} else {
+			logger.Log.Warnf("xtrabackup for mysql %s does not support --no-lock, "+
+				"ignore Public.SlaveConsistencyMethod=%s and backup with normal options",
+				p.mysqlVersion, consistencyMethod)
+		}
+	}
+	if !p.stopSqlThreadFromBeginning {
+		varSlaveParallelWorkers, err := mysqlconn.GetSingleGlobalVar("slave_parallel_workers", db, p.mysqlVersion)
 		if err != nil && cmutil.NewMySQLError(err).Code == 1193 { // Unknown system variable
-			logger.Log.Warnf("fail to query gtid_mode, err:%s", err.Error())
-		} else if !cast.ToBool(varGtidMode) {
-			logger.Log.Infof("will set slave_parallel_workers=0 temporary for slave backup")
-			p.tmpDisableSlaveMultiThreads = true
+			logger.Log.Infof("fail to query slave_parallel_workers, err:%s", err.Error())
+		} else if cast.ToInt(varSlaveParallelWorkers) > 0 &&
+			strings.EqualFold(p.cnf.Public.MysqlRole, cst.RoleSlave) {
+			varGtidMode, _ := mysqlconn.GetSingleGlobalVar("gtid_mode", db, p.mysqlVersion)
+			if varGtidMode != "" && !cmutil.ToBoolExt(varGtidMode) {
+				switch consistencyMethod {
+				case "", cst.SlaveConsistencySingleSqlThread:
+					logger.Log.Infof("will set slave_parallel_workers=0 temporary for slave backup")
+					p.tmpSlaveSingleSqlThread = true
+				case cst.SlaveConsistencyStopSqlThread:
+					logger.Log.Infof("will backup slave with --safe-slave-backup")
+					p.safeSlaveBackup = true
+				}
+			}
+			// 如果 gtid_mode=on, 获取一致性位点用 gtid 而不是 position, 能保证数据和 binlog 一致
+			// 但要保证 binlog change master 使用 gtid auto_position
 		}
 	}
 
@@ -104,48 +140,54 @@ func (p *PhysicalDumper) buildArgs() ([]string, error) {
 	}
 
 	targetPath := filepath.Join(p.cnf.Public.BackupDir, p.cnf.Public.TargetName())
-	if strings.Compare(p.mysqlVersion, "005007000") < 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") < 0 {
 		args = append(args, targetPath)
 	} else {
 		args = append(args, fmt.Sprintf("--target-dir=%s", targetPath), "--backup")
 	}
-	if strings.Compare(p.mysqlVersion, "005007000") > 0 {
-		if strings.Compare(p.mysqlVersion, "008000000") < 0 { // ver >=5.7 and ver < 8.0
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") > 0 {
+		if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") < 0 { // ver >=5.7 and ver < 8.0
 			args = append(args, "--binlog-info=ON")
 		}
 	}
 
-	if p.cnf.Public.KillLongQueryTime > 0 { // all version support
+	// noLock 模式下不加任何锁，lock-ddl 和获取锁的超时参数都不传
+	noLock := p.stopSqlThreadFromBeginning
+	if noLock {
+		args = append(args, "--no-lock")
+	}
+
+	if !noLock && p.cnf.Public.KillLongQueryTime > 0 { // all version support
 		args = append(args, fmt.Sprintf("--kill-long-queries-timeout=%d", p.cnf.Public.KillLongQueryTime))
 	}
-	if p.cnf.Public.FtwrlWaitTimeout > 0 {
-		if strings.Compare(p.mysqlVersion, "005007000") >= 0 {
+	if !noLock && p.cnf.Public.FtwrlWaitTimeout > 0 {
+		if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") >= 0 {
 			args = append(args, fmt.Sprintf("--ftwrl-wait-timeout=%d", p.cnf.Public.FtwrlWaitTimeout))
 		} else { // 5.5, 5.6
 			args = append(args, fmt.Sprintf("--lock-wait-timeout=%d", p.cnf.Public.FtwrlWaitTimeout))
 		}
 	}
-	if p.cnf.Public.AcquireLockWaitTimeout > 0 {
-		if strings.Compare(p.mysqlVersion, "005007000") > 0 {
+	if !noLock && p.cnf.Public.AcquireLockWaitTimeout > 0 {
+		if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") > 0 {
 			args = append(args, fmt.Sprintf("--lock-ddl-timeout=%d", p.cnf.Public.AcquireLockWaitTimeout))
 		}
-		if strings.Compare(p.mysqlVersion, "008000000") >= 0 {
+		if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 {
 			args = append(args, fmt.Sprintf("--backup-lock-timeout=%d", p.cnf.Public.AcquireLockWaitTimeout))
 		}
 	}
 
-	if p.cnf.PhysicalBackup.Throttle > 0 && strings.Compare(p.mysqlVersion, "005007000") > 0 {
+	if p.cnf.PhysicalBackup.Throttle > 0 && util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") > 0 {
 		// 只在 5.7+ 加限速。5.5 限速可能有 bug，导致备份很慢
 		args = append(args, fmt.Sprintf("--throttle=%d", p.cnf.PhysicalBackup.Throttle))
 		args = append(args, "--log-copy-interval=300")
 	}
-	if p.cnf.PhysicalBackup.LockDDL {
+	if !noLock && p.cnf.PhysicalBackup.LockDDL {
 		// will block all ddl and non-innodb dml from the backup beginning
-		if strings.Compare(p.mysqlVersion, "005007000") >= 0 {
+		if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") >= 0 {
 			args = append(args, "--lock-ddl")
 		}
-	} else {
-		if strings.Compare(p.mysqlVersion, "008000000") >= 0 {
+	} else if !noLock {
+		if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 {
 			args = append(args, "--skip-lock-ddl")
 		}
 	}
@@ -154,8 +196,17 @@ func (p *PhysicalDumper) buildArgs() ([]string, error) {
 		// --safe-slave-backup will stop sql_thread
 		// 只要有 show slave 就要 --slave-info
 		args = append(args, "--slave-info")
+		if p.safeSlaveBackup && util.MysqlVersionCompare(p.mysqlVersion, "5.6.0") >= 0 {
+			// copy 完物理文件后，获取一致性位点时短时间 stop sql_thread，备份结束后 xtrabackup 会重新启动
+			args = append(args, "--safe-slave-backup")
+		}
+		if p.stopSqlThreadFromBeginning {
+			// xtrabackup 要求 --slave-info 与 --no-lock 同时使用时必须带 --safe-slave-backup，否则报错退出
+			// sql_thread 已在备份开始前 stop，这里只是满足参数检查
+			args = append(args, "--safe-slave-backup")
+		}
 	}
-	if strings.Compare(p.mysqlVersion, "008000000") >= 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 {
 		if p.isOfficial {
 			args = append(args, "--skip-strict")
 		}
@@ -174,7 +225,24 @@ func (p *PhysicalDumper) buildArgs() ([]string, error) {
 }
 
 // Execute excute dumping backup with physical backup tool
+// 备份结束后重新获取 slave status，用于修正 backup_consistent_time
 func (p *PhysicalDumper) Execute(ctx context.Context) error {
+	if err := p.execute(ctx); err != nil {
+		return err
+	}
+	// 物理备份的一致性时间接近备份结束时间，要用备份结束时的延迟修正
+	// 必须在 execute 返回之后再获取：恢复复制状态(启动 sql_thread)的 defer 在那之前才执行完，
+	// stop sql_thread 期间 Seconds_Behind_Master=NULL，拿不到延迟
+	// 获取失败时保留 BuildDumper 里备份开始前的那份
+	if slaveStatus := showSlaveStatusAfterBackup(&p.cnf.Public, p.mysqlVersion); slaveStatus != nil {
+		p.slaveStatus = slaveStatus
+	}
+	return nil
+}
+
+// execute 执行 xtrabackup，返回之前通过 defer 恢复备份期间改动过的复制状态
+// execute 里面只保持最小的备份命令开始和结束，前后不要涉及耗时操作
+func (p *PhysicalDumper) execute(ctx context.Context) error {
 	if p.storageEngine != "innodb" {
 		err := fmt.Errorf("%s engine not support", p.storageEngine)
 		logger.Log.Error(err.Error())
@@ -195,26 +263,35 @@ func (p *PhysicalDumper) Execute(ctx context.Context) error {
 		}
 	}
 
-	// DisableSlaveMultiThreads 这个选项要在主函数里设置，备份结束(成功/失败)后 defer 关闭
-	if p.tmpDisableSlaveMultiThreads {
-		db, err := mysqlconn.InitConn(&p.cnf.Public)
+	// 备份期间收到退出信号时杀掉 xtrabackup，保证下面改过的复制状态能恢复。
+	// 放在停复制、改 slave_parallel_workers 前面，因为 stop slave 要等当前事务回放完才返回
+	backupSig := newBackupSignal()
+	defer backupSig.stop()
+
+	// 这两个选项要在备份前设置，备份结束(成功/失败)后通过 defer 恢复
+	if p.tmpSlaveSingleSqlThread {
+		restoreSlaveParallelWorkers, err := slaveSingleSqlThreadForBackup(&p.cnf.Public, p.mysqlVersion)
 		if err != nil {
+			logger.Log.Errorf("set slave single sql thread for backup failed, err: %s", err.Error())
 			return err
 		}
-		defer func() {
-			_ = db.Close()
-		}()
-		if originVal, err := mysqlconn.SetGlobalVarAndReturnOrigin("slave_parallel_workers", "0", db); err != nil {
-			logger.Log.Errorf("set global slave_parallel_workers=0 failed, err: %s", err.Error())
+		defer restoreSlaveParallelWorkers()
+	}
+
+	if p.stopSqlThreadFromBeginning {
+		startSqlThread, err := stopSlaveSqlThreadForBackup(&p.cnf.Public, p.mysqlVersion)
+		if err != nil {
+			logger.Log.Errorf("stop slave sql_thread for backup failed, err: %s", err.Error())
 			return err
-		} else {
-			logger.Log.Infof("will set global slave_parallel_workers=%s after backup finished", originVal)
-			defer func() {
-				if err := mysqlconn.SetSingleGlobalVar("slave_parallel_workers", originVal, db); err != nil {
-					logger.Log.Errorf("set global slave_parallel_workers=%s failed, err: %s", originVal, err.Error())
-				}
-			}()
 		}
+		defer startSqlThread()
+	}
+
+	if p.safeSlaveBackup {
+		// --safe-slave-backup 模式下 sql_thread 由 xtrabackup 自己 stop/start。
+		// xtrabackup 被强杀(退出信号、超时)时来不及启动 sql_thread，备份结束后兜底检查并恢复
+		restoreSqlThread := restoreSlaveSqlThreadAfterBackup(&p.cnf.Public, p.mysqlVersion)
+		defer restoreSqlThread()
 	}
 
 	var cmd *exec.Cmd
@@ -239,7 +316,17 @@ func (p *PhysicalDumper) Execute(ctx context.Context) error {
 	defer func() {
 		p.metaInfo.BackupEndTime = cmutil.TimeToSecondPrecision(time.Now())
 	}()
-	err = cmd.Run()
+
+	// xtrabackup 是通过 sh -c 启动的，放在独立的进程组里，收到退出信号时把整个进程组杀掉
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setpgid: true,
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	backupSig.attach(cmd)
+
+	err = cmd.Wait()
 	if err != nil {
 		errStrPrefix := fmt.Sprintf("tail 5 error from %s", xtrabackupLogFile)
 		errStrDetail, _ := cmutil.NewGrepLines(xtrabackupLogFile, true, false).
@@ -253,6 +340,7 @@ func (p *PhysicalDumper) Execute(ctx context.Context) error {
 		logger.Log.Error("run physical backup failed: ", err, p.cnf.Public.MysqlPort)
 		return errors.WithMessagef(err, fmt.Sprintf("%s\n%s", errStrPrefix, errStrDetail))
 	}
+
 	return nil
 }
 
@@ -288,10 +376,10 @@ func (p *PhysicalDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, metaInf
 			logger.Log.Warnf("xtrabackup_timestamp_info file not found, "+
 				"use current time as Consistent Time, err: %s", err.Error())
 			metaInfo.BackupConsistentTime = cmutil.TimeToSecondPrecision(metaInfo.BackupEndTime)
-			// 如果是 slave，判断当前的延迟，需要用这个时间减去延时的时间才是 consistent_time
 			// 所以这个一致性时间，只是个大概，可能有 1s 左右的误差
 		}
 	}
+	fixConsistentTimeBySlaveDelay(cnf, metaInfo, p.slaveStatus)
 
 	masterStatus := &dbareport.StatusInfo{}
 	// parse xtrabackup_binlog_info 本机的 binlog file,pos
@@ -319,10 +407,14 @@ func (p *PhysicalDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, metaInf
 			}
 			metaInfo.BinlogInfo.ShowSlaveStatus.BinlogFile = slaveStatus.BinlogFile
 			metaInfo.BinlogInfo.ShowSlaveStatus.BinlogPos = slaveStatus.BinlogPos
+			// 打包阶段(tarball)新建的 PhysicalDumper 没有 slave status，保留 index 文件里已有的 master ip:port
+			if p.slaveStatus != nil {
+				metaInfo.BinlogInfo.ShowSlaveStatus.MasterHost = p.slaveStatus.MasterHost
+				metaInfo.BinlogInfo.ShowSlaveStatus.MasterPort = p.slaveStatus.MasterPort
+			}
 			if masterStatus != nil {
 				metaInfo.BinlogInfo.ShowSlaveStatus.Gtid = masterStatus.Gtid // gtid 是共享的
 			}
-			// 在外层补充 master ip:port
 		}
 	}
 	if err = os.Remove(tmpFileName); err != nil {

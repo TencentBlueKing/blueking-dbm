@@ -47,6 +47,8 @@ type PhysicalRocksdbDumper struct {
 	masterPort      int
 	backupStartTime time.Time
 	backupEndTime   time.Time
+	// slaveStatus 备份结束后获取的 show slave status，用于修正 backup_consistent_time
+	slaveStatus *mysqlcomm.SlaveStatus
 }
 
 // buildArgs construct the instruction parameters for data recovery.
@@ -95,7 +97,7 @@ func (p *PhysicalRocksdbDumper) initConfig(serverVersion string, logBinDisabled 
 		_ = db.Close()
 	}()
 
-	p.mysqlVersion, p.isOfficial = util.VersionParser(serverVersion)
+	p.mysqlVersion, p.isOfficial = serverVersion, util.IsOfficialMysql(serverVersion)
 	p.storageEngine, err = mysqlconn.GetStorageEngine(db)
 
 	if err != nil {
@@ -192,6 +194,8 @@ func (p *PhysicalRocksdbDumper) Execute(ctx context.Context) error {
 	}
 
 	logger.Log.Infof("dump rocksdb success, command:%s", cmd.String())
+	// 物理备份的一致性时间接近备份结束时间，要用备份结束时的延迟修正
+	p.slaveStatus = showSlaveStatusAfterBackup(&p.cnf.Public, p.mysqlVersion)
 	return nil
 }
 
@@ -220,6 +224,7 @@ func (p *PhysicalRocksdbDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, 
 			"use current time as Consistent Time, err: %s", err.Error())
 		metaInfo.BackupConsistentTime = cmutil.TimeToSecondPrecision(metaInfo.BackupEndTime)
 	}
+	fixConsistentTimeBySlaveDelay(cnf, metaInfo, p.slaveStatus)
 	// parse the binlog
 	masterStatus, err := parseXtraBinlogInfo(qpressPath, xtrabackupBinlogInfoFileName, tmpFileName)
 	if err != nil {

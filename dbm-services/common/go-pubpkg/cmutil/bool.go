@@ -4,6 +4,7 @@ import "fmt"
 
 // ToBoolExtE 扩展 bool string， 支持 y/Y yes/YES on/off
 func ToBoolExtE(val interface{}) (bool, error) {
+	// cast.ToBool 是不支持 on,off 的
 	return parseBool(val)
 }
 

@@ -32,7 +32,7 @@ func SetDefaults() {
 	viper.SetDefault("Public.AcquireLockWaitTimeout", 10)
 
 	viper.SetDefault("PhysicalBackup.MaxMyisamTables", 10)
-	viper.SetDefault("PhysicalBackup.DisableSlaveMultiThread", false)
+	viper.SetDefault("Public.SlaveConsistencyMethod", cst.SlaveConsistencySingleSqlThread)
 	viper.SetDefault("LogicalBackup.Threads", 4)
 	viper.SetDefault("LogicalBackup.InsertMode", "insert")
 	viper.SetDefault("LogicalBackup.UseMysqldump", cst.LogicalMysqldumpAuto)

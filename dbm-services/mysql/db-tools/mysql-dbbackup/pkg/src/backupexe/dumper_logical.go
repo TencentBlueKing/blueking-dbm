@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/spf13/cast"
 
 	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/common/go-pubpkg/mysqlcomm"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/dbareport"
@@ -42,6 +42,12 @@ type LogicalDumper struct {
 	backupEndTime   time.Time
 	// skipTriggers 实例上没有触发器，跳过 --triggers（由 BackupRunner 统一检测）
 	skipTriggers bool
+	// mysqlVersion select version() 原始值
+	mysqlVersion string
+	// noLocks slave 上备份前 stop sql_thread，mydumper 不检查慢查询、不获取锁
+	noLocks bool
+	// slaveStatus 备份开始前的 show slave status，用于修正 backup_consistent_time
+	slaveStatus *mysqlcomm.SlaveStatus
 }
 
 func (l *LogicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) error {
@@ -53,6 +59,25 @@ func (l *LogicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) erro
 	} else {
 		l.dbbackupHome = filepath.Dir(cmdPath)
 	}
+	l.mysqlVersion = mysqlVerStr
+
+	switch method := strings.ToLower(strings.TrimSpace(l.cnf.Public.SlaveConsistencyMethod)); method {
+	case "":
+	case cst.SlaveConsistencyStopSqlThreadFromBeginning:
+		if strings.ToLower(l.cnf.Public.MysqlRole) == cst.RoleSlave {
+			logger.Log.Infof("will stop slave sql_thread until backup finished, and mydumper will not check long query or lock tables")
+			l.noLocks = true
+		} else {
+			logger.Log.Warnf("Public.SlaveConsistencyMethod=%s is ignored for role=%s",
+				method, l.cnf.Public.MysqlRole)
+		}
+	case cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencyStopSqlThread:
+		// 这两个取值只对物理备份(xtrabackup)有意义，mydumper 不处理
+		logger.Log.Infof("Public.SlaveConsistencyMethod=%s is only used by physical backup, ignore it for mydumper", method)
+	default:
+		return fmt.Errorf("unknown Public.SlaveConsistencyMethod %s", l.cnf.Public.SlaveConsistencyMethod)
+	}
+
 	BackupTool = cst.ToolMydumper
 	return nil
 }
@@ -66,8 +91,6 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 		"-u", l.cnf.Public.MysqlUser,
 		fmt.Sprintf("--password=%s", cmutil.ShellQuote(l.cnf.Public.MysqlPasswd)),
 		"-o", filepath.Join(l.cnf.Public.BackupDir, l.cnf.Public.TargetName()),
-		"--long-query-retry-interval=10",
-		fmt.Sprintf("--long-query-retries=%d", l.cnf.LogicalBackup.FlushRetryCount),
 		fmt.Sprintf("--chunk-filesize=%d", l.cnf.LogicalBackup.ChunkFilesize),
 		fmt.Sprintf("--threads=%d", l.cnf.LogicalBackup.Threads),
 		// "--disk-limits=1GB:5GB",
@@ -84,7 +107,20 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 	if ok, _ := MydumperHasOption(binPath, "--source-data"); ok {
 		args = append(args, "--source-data", "--replica-data")
 	}
-	if !l.cnf.Public.IfBackupData() { // 如果不备份数据，不加 lock 了
+	if !l.noLocks {
+		args = append(args,
+			"--long-query-retry-interval=10",
+			fmt.Sprintf("--long-query-retries=%d", l.cnf.LogicalBackup.FlushRetryCount))
+	}
+
+	if l.noLocks { // 不获取锁
+		if ok, _ := MydumperHasOption(binPath, "--sync-thread-lock-mode", "NO_LOCK"); ok {
+			// no-locks 会默认强制 --trx-tables=1，当遇到非事务表时，会打个 warning，不会报错
+			args = append(args, "--sync-thread-lock-mode=NO_LOCK")
+		} else {
+			args = append(args, "--no-locks")
+		}
+	} else if !l.cnf.Public.IfBackupData() { // 如果不备份数据，不加 lock 了
 		if ok, _ := MydumperHasOption(binPath, "--sync-thread-lock-mode", "NO_LOCK"); ok {
 			args = append(args, "--trx-tables=0 --sync-thread-lock-mode=NO_LOCK") //NO_LOCK
 		} else {
@@ -105,17 +141,19 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 		}
 	}
 
-	if l.cnf.Public.KillLongQueryTime > 0 {
-		args = append(args, "--kill-long-queries",
-			fmt.Sprintf("--long-query-guard=%d", l.cnf.Public.KillLongQueryTime))
-	} else {
-		if l.cnf.Public.FtwrlWaitTimeout > 0 {
-			args = append(args, fmt.Sprintf("--long-query-guard=%d", l.cnf.Public.FtwrlWaitTimeout))
+	if !l.noLocks {
+		if l.cnf.Public.KillLongQueryTime > 0 {
+			args = append(args, "--kill-long-queries",
+				fmt.Sprintf("--long-query-guard=%d", l.cnf.Public.KillLongQueryTime))
 		} else {
-			args = append(args, "--long-query-guard=999999") // 不退出
+			if l.cnf.Public.FtwrlWaitTimeout > 0 {
+				args = append(args, fmt.Sprintf("--long-query-guard=%d", l.cnf.Public.FtwrlWaitTimeout))
+			} else {
+				args = append(args, "--long-query-guard=999999") // 不退出
+			}
 		}
 	}
-	if l.cnf.Public.AcquireLockWaitTimeout > 0 {
+	if !l.noLocks && l.cnf.Public.AcquireLockWaitTimeout > 0 {
 		if ok, _ := MydumperHasOption(binPath, "--lock-wait-timeout", "1"); ok {
 			args = append(args, fmt.Sprintf("--lock-wait-timeout=%d", l.cnf.Public.AcquireLockWaitTimeout))
 		} else {
@@ -187,16 +225,41 @@ func (l *LogicalDumper) buildArgs() ([]string, error) {
 	return args, nil
 }
 
-// Execute excute dumping backup with logical backup tool
 func (l *LogicalDumper) Execute(ctx context.Context) error {
+	if err := l.execute(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Execute execute dumping backup with logical backup tool
+// execute 里面只保持最小的备份命令开始和结束，前后不要涉及耗时操作
+func (l *LogicalDumper) execute(ctx context.Context) error {
 	l.backupStartTime = time.Now()
 	defer func() {
 		l.backupEndTime = time.Now()
 	}()
+
 	binPath := filepath.Join(l.dbbackupHome, "/bin/mydumper")
 	args, err := l.buildArgs()
 	if err != nil {
 		return err
+	}
+
+	// 备份期间收到退出信号时杀掉 mydumper，保证下面停掉的 sql_thread 能启动回来。
+	// 放在 stop slave 前面，因为它要等当前事务回放完才返回
+	backupSig := newBackupSignal()
+	defer backupSig.stop()
+
+	// 备份命令退出后要立即调用，所以定义在 if 外面；未启用 noLocks 时为 nil，不会调用
+	var startSqlThread func()
+	if l.noLocks {
+		startSqlThread, err = stopSlaveSqlThreadForBackup(&l.cnf.Public, l.mysqlVersion)
+		if err != nil {
+			logger.Log.Error("stop slave sql_thread for backup failed: ", err)
+			return err
+		}
+		defer startSqlThread()
 	}
 
 	var cmd *exec.Cmd
@@ -217,28 +280,21 @@ func (l *LogicalDumper) Execute(ctx context.Context) error {
 	cmd.Stdout = outFile
 	cmd.Stderr = outFile
 
+	// mydumper 是通过 sh -c 启动的，放在独立的进程组里，收到退出信号时把整个进程组杀掉
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid: true,
 	}
-
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-
-	sig := make(chan os.Signal)
-	signal.Notify(sig, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT) // syscall.SIGKILL
-	go func() {
-		select {
-		case s := <-sig:
-			logger.Log.Warnf("dbbackup got signal: %v", s)
-			if cmd.Process != nil {
-				err := cmd.Process.Kill() // syscall.Kill(-cmd.Process.Pid,syscall.SIGKILL)
-				logger.Log.Warnf("kill mydumper %d exit with %v", cmd.Process.Pid, err)
-			}
-		}
-	}()
+	backupSig.attach(cmd)
 
 	err = cmd.Wait()
+	if l.noLocks {
+		// mydumper 已经退出，位点已经写进 metadata，立即恢复复制。不必等后面的完整性检查、文件改写做完
+		// startSqlThread 重复调用是安全的
+		startSqlThread()
+	}
 	if err != nil {
 		// mydumper 的错误信息要从头往后看，看最近的日志因为多线程的原因，不准确
 		errStrPrefix := fmt.Sprintf("head 5 error from %s", mydumperLogFile)
@@ -283,6 +339,7 @@ func (l *LogicalDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, metaInfo
 		return errors.Wrapf(err, "parse BackupEndTime %s", metadata.DumpFinished)
 	}
 	metaInfo.BackupConsistentTime = metaInfo.BackupBeginTime // 逻辑备份开始时间认为是一致性位点时间
+	fixConsistentTimeBySlaveDelay(cnf, metaInfo, l.slaveStatus)
 	metaInfo.BinlogInfo.ShowMasterStatus = &dbareport.StatusInfo{
 		BinlogFile: metadata.MasterStatus["source_log_file"],
 		BinlogPos:  metadata.MasterStatus["source_log_pos"],

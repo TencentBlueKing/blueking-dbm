@@ -26,6 +26,9 @@ type LogicalLoad struct {
 
 	// Threads logical loader concurrency for myloader
 	Threads int `ini:"Threads"`
+	// ThreadsSchemaCreate logical loader concurrency for myloader schema creation
+	// (--max-threads-for-schema-creation), <=0 means use Threads
+	ThreadsSchemaCreate int `ini:"ThreadsSchemaCreate"`
 	// SchemaOnly import schema,trigger,func,proc (--no-data), for myloader
 	//  if you want only table schema, use ExtraOpt = --skip-triggers --skip-post
 	SchemaOnly bool `ini:"SchemaOnly"`

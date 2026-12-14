@@ -12,7 +12,6 @@ import (
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/dbareport"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/logger"
-	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/util"
 
 	"github.com/pkg/errors"
 )
@@ -36,7 +35,7 @@ func (p *PhysicalTokudbLoader) initConfig(indexContent *dbareport.IndexContent) 
 		p.dbbackupHome = filepath.Dir(cmdPath)
 	}
 
-	p.mysqlVersion, _ = util.VersionParser(indexContent.MysqlVersion)
+	p.mysqlVersion = indexContent.MysqlVersion
 	p.storageEngine = strings.ToLower(indexContent.StorageEngine)
 	return nil
 }

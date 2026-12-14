@@ -19,9 +19,6 @@ type PhysicalBackup struct {
 	// 默认 false，表示用户的 ddl 优先，备份无效。如果存在 Non-InnoDB 表，在拷贝这些非事务引擎表的时候，会阻塞对 Non-InnoDB dml
 	// 为 true 时，备份一开始就发送 lock tables for backup，全程不允许 ddl 和 Non-InnoDB dml
 	LockDDL bool `ini:"LockDDL"`
-	// DisableSlaveMultiThread 在 slave并行多线程复制，且未开启 gtid 时，是否可临时关闭并行复制。默认值 false
-	// 解决 The --slave-info option requires GTID enabled for a multi-threaded slave
-	DisableSlaveMultiThread bool `ini:"DisableSlaveMultiThread"`
 	// MaxMyisamTables 最大允许的 myisam tables 数量，默认 10，设置 大于 99999 表示不检查。不包含系统库
 	// 只有在 master 上进行物理备份数据时，才执行检查
 	MaxMyisamTables int `int:"MaxMyisamTables"`

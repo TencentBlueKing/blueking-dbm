@@ -38,7 +38,8 @@ func (p *PhysicalLoader) initConfig(indexContent *dbareport.IndexContent) error 
 		p.dbbackupHome = filepath.Dir(cmdPath)
 	}
 
-	p.mysqlVersion, p.isOfficial = util.VersionParser(indexContent.MysqlVersion)
+	p.mysqlVersion = indexContent.MysqlVersion
+	p.isOfficial = util.IsOfficialMysql(indexContent.MysqlVersion)
 	p.storageEngine = strings.ToLower(indexContent.StorageEngine)
 	if err := p.innodbCmd.ChooseXtrabackupTool(p.mysqlVersion, p.isOfficial); err != nil {
 		return err
@@ -83,7 +84,7 @@ func (p *PhysicalLoader) decompress() error {
 		"--decompress",
 		fmt.Sprintf("--parallel=%d --compress-threads=%d", decompressThreads, decompressThreads),
 	}
-	if strings.Compare(p.mysqlVersion, "005007000") < 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") < 0 {
 		// xtrabackup <=5.6 没有 removal original 选项
 		args = append(args, p.cnf.MysqlLoadDir)
 	} else {
@@ -92,7 +93,7 @@ func (p *PhysicalLoader) decompress() error {
 			fmt.Sprintf("--target-dir=%s", p.cnf.MysqlLoadDir),
 		}...)
 	}
-	if strings.Compare(p.mysqlVersion, "008000000") >= 0 && p.isOfficial {
+	if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 && p.isOfficial {
 		args = append(args, "--skip-strict")
 	}
 
@@ -133,20 +134,20 @@ func (p *PhysicalLoader) apply() error {
 			args = append(args, fmt.Sprintf("--ibbackup=%s", filepath.Join(p.dbbackupHome, p.innodbCmd.xtrabackupBin)))
 		}
 	*/
-	if strings.Compare(p.mysqlVersion, "008000000") >= 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 {
 		if p.isOfficial {
 			args = append(args, "--skip-strict")
 		}
 	} else {
 		args = append(args, fmt.Sprintf("--ibbackup=%s", filepath.Join(p.dbbackupHome, p.innodbCmd.xtrabackupBin)))
 	}
-	if strings.Compare(p.mysqlVersion, "005007000") < 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") < 0 {
 		args = append(args, "--apply-log")
 	} else {
 		args = append(args, "--prepare")
 	}
 
-	if strings.Compare(p.mysqlVersion, "005007000") < 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") < 0 {
 		args = append(args, p.cnf.MysqlLoadDir)
 	} else {
 		args = append(args, []string{
@@ -203,14 +204,14 @@ func (p *PhysicalLoader) load() error {
 		args = append(args, "--move-back")
 	}
 
-	if strings.Compare(p.mysqlVersion, "008000000") >= 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "8.0.0") >= 0 {
 		if p.isOfficial {
 			args = append(args, "--skip-strict")
 		}
 	} else {
 		args = append(args, fmt.Sprintf("--ibbackup=%s", filepath.Join(p.dbbackupHome, p.innodbCmd.xtrabackupBin)))
 	}
-	if strings.Compare(p.mysqlVersion, "005007000") < 0 {
+	if util.MysqlVersionCompare(p.mysqlVersion, "5.7.0") < 0 {
 		args = append(args, p.cnf.MysqlLoadDir)
 	} else {
 		args = append(args, []string{

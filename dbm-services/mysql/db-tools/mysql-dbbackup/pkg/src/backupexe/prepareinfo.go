@@ -67,7 +67,7 @@ func parseMysqldumpMetadata(sqlFilePath string, serverVersion string) (*mydumper
 
 	var l string                                                                   // one line
 	reMaster := `CHANGE MASTER TO MASTER_LOG_FILE='([^']+)', MASTER_LOG_POS=(\d+)` // 本机的位点
-	if cmutil.MySQLVersionCompare(serverVersion, "8.4") >= 0 {
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
 		reMaster = `CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='([^']+)', SOURCE_LOG_POS=(\d+)`
 	}
 	//reSlave := `CHANGE SLAVE TO MASTER_LOG_FILE='([^']+)', MASTER_LOG_POS=(\d+)`   // 本机的 远端master 的位点
