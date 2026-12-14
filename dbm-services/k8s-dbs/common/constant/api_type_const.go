@@ -127,6 +127,13 @@ const (
 	APIMetaComponentSpecPlanUpdate = "v4_dbs_meta_component_spec_plan_update"
 )
 
+// APIMetaVMClusterBindingCreate VM 集群绑定关系元数据接口标识。
+const (
+	APIMetaVMClusterBindingCreate = "v4_dbs_meta_vm_cluster_binding_create"
+	APIMetaVMClusterBindingDelete = "v4_dbs_meta_vm_cluster_binding_delete"
+	APIMetaVMClusterBindingList   = "v4_dbs_meta_vm_cluster_binding_list"
+)
+
 // APIMetaAddonRepoDetail addon 仓库元数据接口标识
 const (
 	APIMetaAddonRepoDetail = "v4_dbs_meta_addon_repo_detail"
@@ -315,6 +322,11 @@ func initK8sGroups(groups map[string]string) {
 }
 
 func initMetaGroups(groups map[string]string) {
+	add(groups, APIGroupMeta,
+		APIMetaVMClusterBindingCreate,
+		APIMetaVMClusterBindingDelete,
+		APIMetaVMClusterBindingList,
+	)
 	initAddonCategoryMetaGroups(groups)
 	initAddonMetaGroups(groups)
 	initAddonSpecPlanMetaGroups(groups)

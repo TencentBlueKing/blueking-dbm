@@ -65,6 +65,8 @@ const (
 	TbAddonSpecPlan = "tb_addon_spec_plan"
 	// TbComponentSpecPlan 存储套餐组件配置表
 	TbComponentSpecPlan = "tb_component_spec_plan"
+	// TbVMClusterBinding VM 集群绑定关系表
+	TbVMClusterBinding = "tb_vm_cluster_binding"
 	// TbAuthUserRole 用户角色表
 	TbAuthUserRole = "bkdata_basic.auth_user_role"
 )
