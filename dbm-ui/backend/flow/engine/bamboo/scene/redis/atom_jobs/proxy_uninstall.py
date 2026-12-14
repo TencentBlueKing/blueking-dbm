@@ -22,7 +22,10 @@ from backend.db_meta.enums.machine_type import MachineType
 from backend.db_meta.models import AppCache
 from backend.flow.consts import DBActuatorTypeEnum, RedisActuatorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
-from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_stop_sub_flow
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import (
+    probe_start_with_metadata_sub_flow,
+    probe_stop_sub_flow,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.plugins.components.collections.common.pause import PauseComponent
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -31,6 +34,7 @@ from backend.flow.plugins.components.collections.redis.trans_flies import TransF
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 from backend.ticket.constants import TicketType
 
 cluster_apply_ticket = [TicketType.REDIS_SINGLE_APPLY.value, TicketType.REDIS_CLUSTER_APPLY.value]
@@ -140,18 +144,33 @@ def ProxyUnInstallAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, param: Di
         kwargs=asdict(act_kwargs),
     )
 
-    # proxy 卸载后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
+    # 探针处理：
+    # 1. 整机下架（替换/迁移后的旧机）：停止探针进程，探针目录由机器回收流程清理
+    # 2. 机器上还有其它实例（proxy 缩容等场景）：以「本机剩余实例」刷新探针配置
     # 当 env.ENABLE_DBHA_V2 = False 或处于回档演练场景时跳过
     # 注意：此时 act_kwargs.cluster 已被"删除元数据"步骤重置，不含 bk_cloud_id，从 sub_kwargs 取
     if env.ENABLE_DBHA_V2 and not ticket_data.get("is_rollback_drill", False):
-        sub_pipeline.add_sub_pipeline(
-            sub_flow=probe_stop_sub_flow(
-                root_id=root_id,
-                data=ticket_data,
-                bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
-                ips=[exec_ip],
+        remaining_metadata = collect_ip_metadata_map([exec_ip], exclude={exec_ip: [param["proxy_port"]]})
+        if remaining_metadata:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_start_with_metadata_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
+                    ip_metadata_map=remaining_metadata,
+                    # 探针可能未接入，刷新失败不阻断下架单据
+                    error_ignorable=True,
+                )
             )
-        )
+        else:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_stop_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
+                    ips=[exec_ip],
+                )
+            )
 
     return sub_pipeline.build_sub_process(sub_name=_("Proxy-{}-卸载原子任务").format(exec_ip))
 
@@ -252,17 +271,33 @@ def ProxyFaultShutdownAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, param
         kwargs=asdict(act_kwargs),
     )
 
-    # proxy 卸载后停止探针进程，探针目录由机器回收流程（probe_clean_sub_flow）清理
+    # 探针处理：
+    # 1. 整机下架（故障机替换、自愈替换）：停止探针进程，目录由机器回收流程（probe_clean_sub_flow）清理
+    # 2. 部分 proxy 下架（REDIS_CLUSTER_INSTANCE_SHUTDOWN 下掉某个 proxy）：本机还有其它实例存活，
+    #    直接停探针会误伤，改为按剩余实例刷新探针配置
     # 当 env.ENABLE_DBHA_V2 = False 时禁用
     # 注意：此时 act_kwargs.cluster 已被"卸载实例"步骤重置，不含 bk_cloud_id，从 sub_kwargs 取
     if env.ENABLE_DBHA_V2:
-        sub_pipeline.add_sub_pipeline(
-            sub_flow=probe_stop_sub_flow(
-                root_id=root_id,
-                data=ticket_data,
-                bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
-                ips=[exec_ip],
+        remaining_metadata = collect_ip_metadata_map([exec_ip], exclude={exec_ip: [param["proxy_port"]]})
+        if remaining_metadata:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_start_with_metadata_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
+                    ip_metadata_map=remaining_metadata,
+                    # 探针可能未接入，刷新失败不阻断下架单据
+                    error_ignorable=True,
+                )
             )
-        )
+        else:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=probe_stop_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=sub_kwargs.cluster["bk_cloud_id"],
+                    ips=[exec_ip],
+                )
+            )
 
     return sub_pipeline.build_sub_process(sub_name=_("Proxy-{}-下架").format(exec_ip))

@@ -23,7 +23,7 @@ from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enab
 from backend.db_services.redis.redis_modules.util import get_cluster_redis_modules_detail
 from backend.flow.consts import DEPENDENCIES_PLUGINS
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
-from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_sub_flow
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.plugins.components.collections.common.download_backup_client import DownloadBackupClientComponent
 from backend.flow.plugins.components.collections.common.install_nodeman_plugin import (
@@ -36,6 +36,7 @@ from backend.flow.utils.common_act_dataclass import DownloadBackupClientKwargs, 
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import build_proxy_metadata, collect_ip_metadata_map
 from backend.ticket.constants import TicketType
 
 cluster_apply_ticket = [TicketType.REDIS_SINGLE_APPLY.value, TicketType.REDIS_CLUSTER_APPLY.value]
@@ -206,20 +207,34 @@ def ProxyBatchInstallAtomJob(
             kwargs=asdict(act_kwargs),
         )
 
-    # 部署 dbha-v2 探针（下发介质包 + 解压 + 生成配置并启动），此时实例元数据已写入
+    # 部署 dbha-v2 探针（下发介质包 + 解压 + 按指定元数据生成配置并启动），此时实例元数据已写入
     # 当 env.ENABLE_DBHA_V2 = False、处于回档演练场景，或业务不在 probe_deploy_bizs 白名单内时跳过
     if (
         env.ENABLE_DBHA_V2
         and not ticket_data.get("is_rollback_drill", False)
         and is_probe_deploy_biz_enabled(ticket_data.get("bk_biz_id"))
     ):
-        sub_pipeline.add_sub_pipeline(
-            sub_flow=deploy_probe_sub_flow(
-                root_id=root_id,
-                data=ticket_data,
-                bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
-                ips=[exec_ip],
-            )
+        new_metadata = build_proxy_metadata(
+            cloud_id=int(act_kwargs.cluster["bk_cloud_id"]),
+            biz_id=int(act_kwargs.cluster["bk_biz_id"]),
+            cluster_type=act_kwargs.cluster["cluster_type"],
+            ip=exec_ip,
+            port=param["proxy_port"],
+            machine_type=act_kwargs.cluster.get("machine_type", ""),
+            passwd=param.get("proxy_pwd", ""),
         )
+        # 同机存量实例 + 本次新增实例一起下发，避免覆盖掉其它集群/实例的探针配置
+        ip_metadata_map = collect_ip_metadata_map([exec_ip], new_metadata)
+        if ip_metadata_map:
+            sub_pipeline.add_sub_pipeline(
+                sub_flow=deploy_probe_with_metadata_sub_flow(
+                    root_id=root_id,
+                    data=ticket_data,
+                    bk_cloud_id=act_kwargs.cluster["bk_cloud_id"],
+                    ip_metadata_map=ip_metadata_map,
+                )
+            )
+        else:
+            logger.warning("skip probe deploy, probe metadata is incomplete, ip: %s", exec_ip)
 
     return sub_pipeline.build_sub_process(sub_name=_("Proxy-{}-安装原子任务").format(exec_ip))
