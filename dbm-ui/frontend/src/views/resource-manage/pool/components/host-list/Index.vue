@@ -15,122 +15,127 @@
   <div
     ref="pageRef"
     class="resource-pool-list-page">
-    <div
-      ref="searchBoxRef"
-      class="mb-25">
-      <SearchBox @change="handleSearch" />
-    </div>
-    <div class="action-box mb-16">
-      <template v-if="type === ResourcePool.public">
-        <AuthButton
-          action-id="resource_pool_manage"
-          :disabled="selectionHostIdList.length < 1"
-          theme="primary"
-          @click="handleShowBatchConvertToBusiness">
-          {{ t('转入业务资源池') }}
-        </AuthButton>
-      </template>
-      <template v-else>
-        <DbDropdown :disabled="selectionHostIdList.length < 1">
-          <BkButton :disabled="selectionHostIdList.length < 1">
-            {{ t('批量操作') }}
-            <DbIcon type="down-big" />
-          </BkButton>
-          <template #content>
-            <DbDropdownMenu>
-              <AuthTemplate action-id="resource_pool_manage">
-                <DbDropdownItem @click="() => handleShowBatchAssign()">
-                  {{ t('重新设置资源归属') }}
-                </DbDropdownItem>
-                <DbDropdownItem
-                  :class="isSelectedGlobalResource || !isSelectedSameBiz ? 'disabled-cls' : ''"
-                  @click="() => handleShowBatchAddTags()">
-                  {{ t('添加资源标签') }}
-                </DbDropdownItem>
-                <DbDropdownItem
-                  v-if="type === ResourcePool.business"
-                  @click="handleShowBatchCovertToPublic">
-                  {{ t('退回公共资源池') }}
-                </DbDropdownItem>
-                <DbDropdownItem @click="() => handleShowBatchSetting()"> {{ t('设置主机属性') }} </DbDropdownItem>
-                <DbDropdownItem @click="() => handleShowBatchMoveToFaultPool()"> {{ t('转入故障池') }} </DbDropdownItem>
-                <DbDropdownItem
-                  v-if="type !== ResourcePool.business"
-                  @click="handleShowBatchMoveToRecyclePool">
-                  {{ t('转入待回收池') }}
-                </DbDropdownItem>
-                <DbDropdownItem @click="handleShowBatchUndoImport"> {{ t('撤销导入') }} </DbDropdownItem>
-              </AuthTemplate>
-            </DbDropdownMenu>
+    <div ref="searchBoxRef">
+      <SearchBox
+        :applied="searchParams"
+        :for-biz="curBizId"
+        :is-business="type === ResourcePool.business"
+        :search="handleSearch">
+        <template #actions>
+          <template v-if="type === ResourcePool.public">
+            <AuthButton
+              action-id="resource_pool_manage"
+              :disabled="selectionHostIdList.length < 1"
+              theme="primary"
+              @click="handleShowBatchConvertToBusiness">
+              {{ t('转入业务资源池') }}
+            </AuthButton>
           </template>
-        </DbDropdown>
-      </template>
-      <DbDropdown>
-        <BkButton
-          class="ml-8"
-          style="width: 80px">
-          {{ t('复制') }}
-          <DbIcon type="down-big" />
-        </BkButton>
-        <template #content>
-          <DbDropdownMenu>
-            <DbDropdownItem @click="handleCopySelectHost">
-              {{ t('已选 IP') }}
-            </DbDropdownItem>
-            <DbDropdownItem @click="handleCopyAllHost">
-              {{ copyAllHostText }}
-            </DbDropdownItem>
-            <DbDropdownItem @click="handleCopyAllAbnormalHost">
-              {{ t('所有异常 IP') }}
-            </DbDropdownItem>
-          </DbDropdownMenu>
+          <template v-else>
+            <DbDropdown :disabled="selectionHostIdList.length < 1">
+              <BkButton :disabled="selectionHostIdList.length < 1">
+                {{ t('批量操作') }}
+                <DbIcon type="down-big" />
+              </BkButton>
+              <template #content>
+                <DbDropdownMenu>
+                  <AuthTemplate action-id="resource_pool_manage">
+                    <DbDropdownItem @click="() => handleShowBatchAssign()">
+                      {{ t('重新设置资源归属') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      :class="isSelectedGlobalResource || !isSelectedSameBiz ? 'disabled-cls' : ''"
+                      @click="() => handleShowBatchAddTags()">
+                      {{ t('添加资源标签') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      v-if="type === ResourcePool.business"
+                      @click="handleShowBatchCovertToPublic">
+                      {{ t('退回公共资源池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem @click="() => handleShowBatchSetting()"> {{ t('设置主机属性') }} </DbDropdownItem>
+                    <DbDropdownItem @click="() => handleShowBatchMoveToFaultPool()">
+                      {{ t('转入故障池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem
+                      v-if="type !== ResourcePool.business"
+                      @click="handleShowBatchMoveToRecyclePool">
+                      {{ t('转入待回收池') }}
+                    </DbDropdownItem>
+                    <DbDropdownItem @click="handleShowBatchUndoImport"> {{ t('撤销导入') }} </DbDropdownItem>
+                  </AuthTemplate>
+                </DbDropdownMenu>
+              </template>
+            </DbDropdown>
+          </template>
+          <DbDropdown>
+            <BkButton
+              class="ml-8"
+              style="width: 80px">
+              {{ t('复制') }}
+              <DbIcon type="down-big" />
+            </BkButton>
+            <template #content>
+              <DbDropdownMenu>
+                <DbDropdownItem @click="handleCopySelectHost">
+                  {{ t('已选 IP') }}
+                </DbDropdownItem>
+                <DbDropdownItem @click="handleCopyAllHost">
+                  {{ copyAllHostText }}
+                </DbDropdownItem>
+                <DbDropdownItem @click="handleCopyAllAbnormalHost">
+                  {{ t('所有异常 IP') }}
+                </DbDropdownItem>
+              </DbDropdownMenu>
+            </template>
+          </DbDropdown>
+          <DbDropdown>
+            <BkButton
+              class="ml-8"
+              style="width: 80px">
+              {{ t('导出') }}
+              <DbIcon type="down-big" />
+            </BkButton>
+            <template #content>
+              <DbDropdownMenu>
+                <AuthTemplate action-id="resource_pool_manage">
+                  <DbDropdownItem @click="handleExportAll">
+                    {{ isFilter ? t('导出所有（筛选后）') : t('导出所有（全量）') }}
+                  </DbDropdownItem>
+                  <DbDropdownItem
+                    :class="{ 'disabled-cls': selectionHostIdList.length === 0 }"
+                    @click="handleExportSelected">
+                    {{ t('导出已选') }}
+                  </DbDropdownItem>
+                </AuthTemplate>
+              </DbDropdownMenu>
+            </template>
+          </DbDropdown>
+          <BkButton
+            class="ml-8"
+            @click="handleRefresh">
+            <DbIcon
+              class="mr-4"
+              type="refresh" />
+            {{ t('刷新数据') }}
+          </BkButton>
+          <RouterLink
+            class="ml-8"
+            target="_blank"
+            :to="{
+              name: props.type === ResourcePool.global ? 'ticketPlatformManage' : 'bizTicketManage',
+              query: {
+                ticket_type_search: `ticket_type__in#${TicketTypes.RESOURCE_IMPORT}`,
+                ticket_type__in: TicketTypes.RESOURCE_IMPORT,
+              },
+            }">
+            <AuthButton action-id="resource_manage">
+              <DbIcon type="history-2" />
+              <span class="ml-4">{{ t('导入记录') }}</span>
+            </AuthButton>
+          </RouterLink>
         </template>
-      </DbDropdown>
-      <DbDropdown>
-        <BkButton
-          class="ml-8"
-          style="width: 80px">
-          {{ t('导出') }}
-          <DbIcon type="down-big" />
-        </BkButton>
-        <template #content>
-          <DbDropdownMenu>
-            <AuthTemplate action-id="resource_pool_manage">
-              <DbDropdownItem @click="handleExportAll">
-                {{ isFilter ? t('导出所有（筛选后）') : t('导出所有（全量）') }}
-              </DbDropdownItem>
-              <DbDropdownItem
-                :class="{ 'disabled-cls': selectionHostIdList.length === 0 }"
-                @click="handleExportSelected">
-                {{ t('导出已选') }}
-              </DbDropdownItem>
-            </AuthTemplate>
-          </DbDropdownMenu>
-        </template>
-      </DbDropdown>
-      <BkButton
-        class="ml-8"
-        @click="handleRefresh">
-        <DbIcon
-          class="mr-4"
-          type="refresh" />
-        {{ t('刷新数据') }}
-      </BkButton>
-      <RouterLink
-        style="margin-left: auto"
-        target="_blank"
-        :to="{
-          name: props.type === ResourcePool.global ? 'ticketPlatformManage' : 'bizTicketManage',
-          query: {
-            ticket_type_search: `ticket_type__in#${TicketTypes.RESOURCE_IMPORT}`,
-            ticket_type__in: TicketTypes.RESOURCE_IMPORT,
-          },
-        }">
-        <AuthButton action-id="resource_manage">
-          <DbIcon type="history-2" />
-          <span class="ml-4">{{ t('导入记录') }}</span>
-        </AuthButton>
-      </RouterLink>
+      </SearchBox>
     </div>
     <DbTable
       ref="tableRef"
@@ -142,7 +147,9 @@
       row-class-name="my-row-cls"
       row-key="bk_host_id"
       selectable
+      :style="isSearchPreparing ? { pointerEvents: 'none' } : undefined"
       @bk-ui-settings-change="updateTableSettings"
+      @request-success="handleRequestSuccess"
       @selection="handleSelection">
       <TableColumn
         col-key="ip"
@@ -383,8 +390,8 @@
   import BatchMoveToRecyclePool from './components/batch-move-to-recycle-pool/Index.vue';
   import BatchSetting from './components/batch-setting/Index.vue';
   import BatchUndoImport from './components/batch-undo-import/Index.vue';
-  import { isValueEmpty } from './components/search-box/components/utils';
   import SearchBox from './components/search-box/Index.vue';
+  import { normalizeSearch, type SearchParams, toRequestParams } from './components/search-box/search';
   import UpdateAssign from './components/update-assign/Index.vue';
 
   interface Props {
@@ -397,6 +404,7 @@
 
   const { t } = useI18n();
   const { currentBizId } = useGlobalBizs();
+  const route = useRoute();
   const tableContentHeight = ref(window.innerHeight - 320);
 
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.RESOURCE_POOL_HOST_LIST_SETTINGS, {
@@ -473,14 +481,15 @@
 
   const selectionList = shallowRef<DbResourceModel[]>([]);
   const curEditData = shallowRef<DbResourceModel>({} as DbResourceModel);
-  const searchParams = shallowRef<Record<string, any>>({});
+  const searchParams = shallowRef<SearchParams>(normalizeSearch(route.query));
+  const isSearchPreparing = ref(false);
 
   const selectionHostIdList = computed(() => selectionList.value.map((selectionItem) => selectionItem.bk_host_id));
   const isSelectedSameBiz = computed(
     () => new Set(selectionList.value.map((item) => item.for_biz.bk_biz_id)).size === 1,
   );
   const isSelectedGlobalResource = computed(() => selectionList.value.some((item) => item.for_biz.bk_biz_id === 0));
-  const isFilter = computed(() => Object.values(searchParams.value).some((item) => !isValueEmpty(item)));
+  const isFilter = computed(() => Object.keys(searchParams.value).length > 0);
 
   const curBizId = computed(() => {
     let bizId = undefined;
@@ -506,19 +515,64 @@
     tableRef.value?.updateTableHeight(tableContentHeight.value);
   });
 
-  const dataSource = (params: ServiceParameters<typeof fetchList>) =>
-    fetchList({
-      for_biz: curBizId.value,
-      ...params,
-    });
+  type ResourceListData = ServiceReturnType<typeof fetchList>;
+  let lastTableParams: ServiceParameters<typeof fetchList> = { limit: 20, offset: 0 };
+  let preparedPage: ResourceListData | undefined;
+  let requestSuccess: (() => void) | undefined;
+  let searchSequence = 0;
+  let isActive = true;
 
-  const fetchData = () => {
-    tableRef.value!.fetchData(searchParams.value);
+  const dataSource = (params: ServiceParameters<typeof fetchList>) => {
+    if ((params.limit ?? 20) > 0) {
+      lastTableParams = params;
+    }
+    if (preparedPage) {
+      const data = preparedPage;
+      preparedPage = undefined;
+      return Promise.resolve(data);
+    }
+    return fetchList({ for_biz: curBizId.value, ...params });
   };
 
-  const handleSearch = (params: Record<string, any>) => {
-    searchParams.value = params;
-    fetchData();
+  const fetchData = () => {
+    tableRef.value!.fetchData(toRequestParams(searchParams.value));
+  };
+
+  const handleRequestSuccess = () => {
+    requestSuccess?.();
+    requestSuccess = undefined;
+  };
+
+  // 先取得新条件的第一页，失败不触碰表格的分页、选中和上次结果。
+  const handleSearch = async (params: SearchParams) => {
+    const sequence = ++searchSequence;
+    isSearchPreparing.value = true;
+    try {
+      const queryParams = toRequestParams(params);
+      const { limit, ...previousParams } = lastTableParams;
+      const ordering = 'ordering' in previousParams ? previousParams.ordering : undefined;
+      const data = await fetchList({
+        for_biz: curBizId.value,
+        ...queryParams,
+        limit: limit ?? 20,
+        offset: 0,
+        ...(ordering ? { ordering } : {}),
+      });
+      if (!isActive || sequence !== searchSequence || !tableRef.value) {
+        throw new Error('Resource pool search superseded');
+      }
+      preparedPage = data;
+      searchParams.value = normalizeSearch(params);
+      // 已取得的结果交给表格消费，避免成功后再次发起可能失败的请求。
+      await new Promise<void>((resolve) => {
+        requestSuccess = resolve;
+        tableRef.value!.fetchData(queryParams);
+      });
+    } finally {
+      if (sequence === searchSequence) {
+        isSearchPreparing.value = false;
+      }
+    }
   };
 
   // 批量设置
@@ -532,7 +586,7 @@
       for_biz: curBizId.value,
       limit: -1,
       offset: 0,
-      ...searchParams.value,
+      ...toRequestParams(searchParams.value),
     }).then((data) => {
       if (!data.results.length) {
         messageWarn(t('暂无可复制 IP'));
@@ -555,7 +609,7 @@
       for_biz: curBizId.value,
       limit: -1,
       offset: 0,
-      ...searchParams.value,
+      ...toRequestParams(searchParams.value),
     }).then((data) => {
       if (!data.results.length) {
         messageWarn(t('暂无可复制 IP'));
@@ -576,7 +630,7 @@
   const handleExportAll = () => {
     resourceExport({
       for_biz: curBizId.value,
-      ...(isFilter.value ? searchParams.value : {}),
+      ...(isFilter.value ? toRequestParams(searchParams.value) : {}),
       headers: exportHeaders.value,
       limit: -1,
       offset: 0,
@@ -641,8 +695,9 @@
   };
 
   const handleRefresh = () => {
-    // tableRef.value!.clearSelected();
-    fetchData();
+    if (!isSearchPreparing.value) {
+      fetchData();
+    }
   };
 
   // 复制同母机 IP
@@ -656,6 +711,32 @@
       execCopy(ipList.join('\n'), t('复制成功，共n条', { n: ipList.length }));
     });
   };
+
+  let hasActivated = false;
+  onActivated(() => {
+    isActive = true;
+    if (!hasActivated) {
+      hasActivated = true;
+      return;
+    }
+    const params = normalizeSearch(route.query);
+    if (JSON.stringify(toRequestParams(params)) !== JSON.stringify(toRequestParams(searchParams.value))) {
+      handleSearch(params).catch(() => {
+        // 重新进入时查询失败，保留上次生效的条件和结果。
+      });
+    } else {
+      fetchData();
+    }
+  });
+
+  onDeactivated(() => {
+    isActive = false;
+    searchSequence += 1;
+    isSearchPreparing.value = false;
+    preparedPage = undefined;
+    requestSuccess?.();
+    requestSuccess = undefined;
+  });
 
   onMounted(() => {
     fetchData();
