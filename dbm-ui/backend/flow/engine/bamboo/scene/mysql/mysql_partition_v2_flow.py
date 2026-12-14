@@ -46,6 +46,7 @@ class MysqlPartitionV2Flow(object):
         拼接集群信息
         @return:
         """
+        # 只通过集群id去查询元数据信息
         cluster_id = self.data["cluster_id"]
         try:
             cluster = Cluster.objects.get(id=cluster_id)

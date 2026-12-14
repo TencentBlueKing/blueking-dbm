@@ -384,41 +384,29 @@ def tendbcluster_failover_drill_v1_retry_task():
     )
 
 
+@register_periodic_task(run_every=crontab(minute=0, hour=15))
 def mysql_failover_drill_v2_task():
-    """TenDBHA、DBHA v2 的发起入口。
-
-    现在不进 celery beat。要跑时再加 @register_periodic_task。
-    小时不能和 v1 的 9:00、11:00、13:00 重合，否则同一时刻会各申请 4 台机器。
-    """
+    """TenDBHA、DBHA v2 的发起入口。"""
     _run_failover_drill_v1(ClusterType.TenDBHA.value, MysqlFailoverDrillV1Flow, FailoverDrillVersion.V2.value)
 
 
+@register_periodic_task(run_every=crontab(minute=0, hour=15))
 def tendbcluster_failover_drill_v2_task():
-    """TenDBCluster、DBHA v2 的发起入口。
-
-    现在不进 celery beat。要跑时再加 @register_periodic_task。
-    小时不能和 v1 的 9:00、11:00、13:00 重合，否则同一时刻会各申请 4 台机器。
-    """
+    """TenDBCluster、DBHA v2 的发起入口。"""
     _run_failover_drill_v1(
         ClusterType.TenDBCluster.value, TendbClusterFailoverDrillV1Flow, FailoverDrillVersion.V2.value
     )
 
 
+@register_periodic_task(run_every=crontab(minute=0, hour="17,19"))
 def mysql_failover_drill_v2_retry_task():
-    """TenDBHA、DBHA v2 的补跑入口。
-
-    现在不进 celery beat。要跑时再加 @register_periodic_task。
-    小时不能和 v1 的 9:00、11:00、13:00 重合，否则同一时刻会各申请 4 台机器。
-    """
+    """TenDBHA、DBHA v2 的补跑入口。"""
     _run_failover_drill_v1(ClusterType.TenDBHA.value, MysqlFailoverDrillV1Flow, FailoverDrillVersion.V2.value)
 
 
+@register_periodic_task(run_every=crontab(minute=0, hour="17,19"))
 def tendbcluster_failover_drill_v2_retry_task():
-    """TenDBCluster、DBHA v2 的补跑入口。
-
-    现在不进 celery beat。要跑时再加 @register_periodic_task。
-    小时不能和 v1 的 9:00、11:00、13:00 重合，否则同一时刻会各申请 4 台机器。
-    """
+    """TenDBCluster、DBHA v2 的补跑入口。"""
     _run_failover_drill_v1(
         ClusterType.TenDBCluster.value, TendbClusterFailoverDrillV1Flow, FailoverDrillVersion.V2.value
     )
