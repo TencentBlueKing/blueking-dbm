@@ -164,7 +164,8 @@
       return '';
     }
 
-    return Number(count) * getSpecCapacity(data) || '';
+    // 规格容量统一取后端 Spec.capacity（TendisPlus / TendisSSD 按 /data1，TendisCache 按内存），与分片变更等公共自定义方案口径一致
+    return Number(count) * data.capacity || '';
   });
 
   watch(
@@ -179,20 +180,6 @@
       immediate: true,
     },
   );
-
-  const getSpecCapacity = (resourceSpec: ReturnType<ComponentExposed<typeof SpecSelector>['getData']>) => {
-    if (
-      [
-        ClusterTypes.PREDIXY_TENDISPLUS_CLUSTER,
-        ClusterTypes.PREDIXY_TENDISPLUS_INSTANCE,
-        ClusterTypes.TWEMPROXY_TENDIS_SSD_INSTANCE,
-      ].includes(props.clusterType as ClusterTypes)
-    ) {
-      const specItem = resourceSpec.storage_spec.find((storageSpecItem) => storageSpecItem.mount_point === '/data1');
-      return specItem?.min || 0;
-    }
-    return resourceSpec.mem.min;
-  };
 
   defineExpose<Expose>({
     getInfo() {

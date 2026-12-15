@@ -187,7 +187,7 @@
         );
       if (rows.length) {
         tableKey.value = random();
-        Object.assign(tableData, [...rows]);
+        tableData.splice(0, tableData.length, ...rows);
       }
     },
   });
@@ -230,9 +230,10 @@
 
     if (isClear) {
       tableKey.value = random();
-      Object.assign(tableData, [...dataList]);
+      tableData.splice(0, tableData.length, ...dataList);
     } else {
-      Object.assign(tableData, [...(selected.value.length ? tableData : []), ...dataList]);
+      const keepRows = selected.value.length ? [...tableData] : [];
+      tableData.splice(0, tableData.length, ...keepRows, ...dataList);
     }
   };
 
@@ -254,7 +255,7 @@
       }));
     },
     reset() {
-      Object.assign(tableData, [createRowData()]);
+      tableData.splice(0, tableData.length, createRowData());
       tableKey.value = random();
     },
     validate() {

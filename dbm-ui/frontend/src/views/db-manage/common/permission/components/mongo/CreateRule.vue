@@ -314,7 +314,8 @@
     }
 
     isShow.value = false;
-    _.merge(formData, initFormData());
+    // 必须整体替换：_.merge 对数组按索引合并，空数组覆盖不掉已勾选的权限，下次打开会残留上一条规则的授权
+    Object.assign(formData, _.cloneDeep(initFormData()));
     accessDBType.value = 'admin';
     existDBs.value = [];
     window.changeConfirm = false;

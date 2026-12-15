@@ -13,6 +13,7 @@
 
 <template>
   <DbSideslider
+    ref="sideslider"
     v-model:is-show="isShow"
     class="edit-release-slider-main"
     render-directive="if"
@@ -121,6 +122,7 @@
 
   const { t } = useI18n();
 
+  const sidesliderRef = useTemplateRef('sideslider');
   const formRef = ref();
   const formModel = ref({
     engine: 'default',
@@ -244,8 +246,11 @@
     });
   };
 
-  const handleCancel = () => {
-    isShow.value = false;
+  // 点取消按钮：内容编辑过先弹离开确认，与关闭图标 / Esc 行为一致
+  const handleCancel = async () => {
+    if (await sidesliderRef.value!.beforeClose()) {
+      isShow.value = false;
+    }
   };
 </script>
 <style lang="less">

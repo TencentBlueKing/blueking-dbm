@@ -45,8 +45,7 @@
             <BkSwitcher
               v-model="formData.enabled"
               size="small"
-              theme="primary"
-              @change="handleChangeEnabled" />
+              theme="primary" />
           </DbFormItem>
           <TimeItem
             v-show="formData.enabled"
@@ -184,12 +183,6 @@
   );
 
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
-
-  const handleChangeEnabled = (value: boolean) => {
-    if (value) {
-      Object.assign(formData, { cron: initData().cron });
-    }
-  };
 
   const handleSave = () => {
     formRef.value!.validate().then(() => {

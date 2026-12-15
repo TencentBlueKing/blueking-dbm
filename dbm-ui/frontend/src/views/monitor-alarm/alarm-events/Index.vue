@@ -417,8 +417,9 @@
   };
 
   const handleOpenDetailPage = (data: RowData) => {
-    const url = `${urls.BKMONITOR_URL}/?bizId=${urls.DBA_APP_BK_BIZ_ID}#/event-center/detail/${data.id}`;
-    window.open(url);
+    // 告警 ID 是接口返回的字符串，编码后再拼进 hash 路径，避免含特殊字符时破坏 hash 结构
+    const url = `${urls.BKMONITOR_URL}/?bizId=${urls.DBA_APP_BK_BIZ_ID}#/event-center/detail/${encodeURIComponent(data.id)}`;
+    window.open(url, '_blank');
   };
 
   // 空状态的「清空筛选」要把独立的 DB 类型一起清掉，

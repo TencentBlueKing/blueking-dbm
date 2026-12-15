@@ -23,7 +23,7 @@
       col-key="struct_type"
       :title="t('构造类型')" />
     <TicketInfoTableColumn
-      v-if="backupinfo"
+      v-if="isBackupMode"
       col-key="backup_file"
       :title="t('备份文件')" />
     <TicketInfoTableColumn
@@ -118,7 +118,7 @@
     <div class="ticket-details-item">
       <span class="ticket-details-item-title">{{ t('构造新主机规格') }}：</span>
       <span class="ticket-details-item-value">
-        {{ specs[resource_spec.mongodb.spec_id].name ?? '--' }}
+        {{ specs?.[resource_spec.mongodb.spec_id]?.name || '--' }}
       </span>
     </div>
     <div class="ticket-details-item">
@@ -174,14 +174,20 @@
       ]
     : [];
 
+  // 指定时间回档时 backupinfo 可能是空对象 {}，按是否有记录判断构造类型
+  const isBackupMode = Object.keys(backupinfo || {}).length > 0;
+
   const tableData = computed(() =>
-    clusterIds.map((id) => ({
-      backup_file: backupinfo
-        ? `${clusters[id].cluster_type === ClusterTypes.MONGO_SHARED_CLUSTER ? backupinfo[id].set_name : ''}-${backupinfo[id].role_type}-${utcDisplayTime(backupinfo[id].end_time)}`
-        : '',
-      immute_domain: clusters[id].immute_domain,
-      struct_type: backupinfo ? t('备份记录') : t('回档至指定时间'),
-      target_time: rollbackTime ? utcDisplayTime(rollbackTime) : '',
-    })),
+    clusterIds.map((id) => {
+      const backupItem = backupinfo?.[id];
+      return {
+        backup_file: backupItem
+          ? `${clusters[id].cluster_type === ClusterTypes.MONGO_SHARED_CLUSTER ? backupItem.set_name : ''}-${backupItem.role_type}-${utcDisplayTime(backupItem.end_time)}`
+          : '--',
+        immute_domain: clusters[id].immute_domain,
+        struct_type: isBackupMode ? t('备份记录') : t('回档至指定时间'),
+        target_time: rollbackTime ? utcDisplayTime(rollbackTime) : '',
+      };
+    }),
   );
 </script>

@@ -96,6 +96,8 @@
 
   import ClusterSelector, { type TabItem } from '@components/cluster-selector/Index.vue';
 
+  import { messageError } from '@utils';
+
   import RollbackTimeColumn from './RollbackTimeColumn.vue';
 
   export interface RowData {
@@ -180,7 +182,12 @@
 
   defineExpose<Exposes>({
     validate() {
-      return tableRef.value!.validate();
+      // 表格由 v-if="tableData.length" 控制，未添加集群时 tableRef 为空，直接调用会抛 TypeError 且无任何提示
+      if (!tableRef.value) {
+        messageError(t('请添加目标集群'));
+        return Promise.reject(false);
+      }
+      return tableRef.value.validate();
     },
   });
 </script>

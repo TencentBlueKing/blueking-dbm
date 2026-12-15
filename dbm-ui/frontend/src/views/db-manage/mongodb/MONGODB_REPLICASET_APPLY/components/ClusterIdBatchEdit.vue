@@ -116,8 +116,15 @@
     },
   );
 
+  // 忽略空行（如粘贴带尾随换行的文本），否则空行会触发与实际原因无关的格式错误，弹窗无法提交
+  const getClusterIds = () =>
+    clusterId.value
+      .split('\n')
+      .map((item) => item.trim())
+      .filter(Boolean);
+
   const handleValidate = () => {
-    const newClusterIds = clusterId.value.split('\n');
+    const newClusterIds = getClusterIds();
     // 校验最大长度
     const maxlengthRes = newClusterIds.every((key) => key.length <= 63);
     if (maxlengthRes === false) {
@@ -152,7 +159,7 @@
       return;
     }
 
-    emits('change', clusterId.value.split('\n'));
+    emits('change', getClusterIds());
     handleCancel();
   };
 

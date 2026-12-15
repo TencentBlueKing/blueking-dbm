@@ -29,12 +29,20 @@
         class="content-details">
         <Component
           :is="activeComponent"
+          v-if="activeComponent"
           :cluster-type="clusterType" />
+        <!-- 树里出现 app / module 之外的层级（后端新增层级）时没有对应组件，之前会渲染成空白 div -->
+        <BkException
+          v-else
+          :description="t('暂不支持')"
+          scene="part"
+          type="empty" />
       </div>
     </template>
   </BkResizeLayout>
 </template>
 <script setup lang="ts">
+  import { useI18n } from 'vue-i18n';
   import { useRequest } from 'vue-request';
   import { useRoute } from 'vue-router';
 
@@ -48,6 +56,7 @@
   import ConfigModule from './module/Index.vue';
 
   const route = useRoute();
+  const { t } = useI18n();
 
   const configTreeRef = ref<InstanceType<typeof ConfigTree>>();
   // 提供配置文件列表给子组件

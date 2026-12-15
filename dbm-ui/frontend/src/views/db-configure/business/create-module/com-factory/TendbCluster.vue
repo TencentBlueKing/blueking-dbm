@@ -466,6 +466,8 @@
     }
 
     isSubmitting.value = true;
+    // 本次提交已落库的模块 ID：createModules 非幂等，后续步骤失败时据此提示并跳转，避免用户重复提交撞「模块已存在」
+    let createdModuleId = 0;
     try {
       await formRef.value?.validate();
 
@@ -482,6 +484,7 @@
         },
       });
       moduleId.value = createResult.db_module_id;
+      createdModuleId = createResult.db_module_id;
 
       // 绑定数据库配置
       await saveModulesDeployInfo({
@@ -520,29 +523,37 @@
         .map((ref) => ref.bindConfigParameters());
       await Promise.all(bindTasks);
 
-      window.changeConfirm = false;
-
-      // 保存选中的树节点状态，确保跳转后树能自动选中新模块
-      saveConfigureState({
-        selectedParentId: `app-${bizId}`,
-        selectedTreeId: moduleId.value ? `module-${moduleId.value}` : '',
-      });
-
-      // 跳转到数据库配置并选中新模块
-      router.push({
-        name: 'DbConfigureList',
-        params: {
-          clusterType: ClusterTypes.TENDBCLUSTER,
-          parentId: `app-${bizId}`,
-          treeId: moduleId.value ? `module-${moduleId.value}` : '',
-        },
-      });
-    } catch (e) {
+      goToModule(createdModuleId);
+    } catch {
       // 校验失败时展开模块信息卡，避免错误提示被折叠隐藏
       isModuleInfoExpanded.value = true;
-      console.log(e);
+      // 模块已建好但部署信息 / 参数绑定失败（接口错误已由请求层提示）：不能停在当前页让用户重复提交，提示后跳到新模块补全
+      if (createdModuleId) {
+        messageError(t('模块已创建_但部分配置保存失败_请在模块配置中检查并补全'));
+        goToModule(createdModuleId);
+      }
     }
     isSubmitting.value = false;
+  };
+
+  /** 跳转到数据库配置并选中指定模块 */
+  const goToModule = (targetModuleId: number) => {
+    window.changeConfirm = false;
+
+    // 保存选中的树节点状态，确保跳转后树能自动选中新模块
+    saveConfigureState({
+      selectedParentId: `app-${bizId}`,
+      selectedTreeId: targetModuleId ? `module-${targetModuleId}` : '',
+    });
+
+    router.push({
+      name: 'DbConfigureList',
+      params: {
+        clusterType: ClusterTypes.TENDBCLUSTER,
+        parentId: `app-${bizId}`,
+        treeId: targetModuleId ? `module-${targetModuleId}` : '',
+      },
+    });
   };
 
   /** 重置 */
@@ -563,12 +574,12 @@
 <style lang="less" scoped>
   .create-module-page {
     --module-form-content-width: 960px;
+
     padding-bottom: 20px;
 
     :deep(.bk-form-item) {
       max-width: calc(160px + var(--module-form-content-width));
     }
-
   }
 
   // 模块信息白卡（DbCard）：内部承载存储层 / 接入层两个浅灰分组块

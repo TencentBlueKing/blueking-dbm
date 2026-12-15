@@ -97,6 +97,10 @@
     loading,
     run: requestTicketFlows,
   } = useRequest(getTicketFlows, {
+    // ticketId 不变时 watch 不会再触发、父层轮询也不带动本组件，请求失败后自动重试几次，
+    // 避免偶发失败让页签长期停在异常态；重试用尽仍失败才需要用户点「刷新」
+    errorRetryCount: 3,
+    errorRetryInterval: 5000,
     manual: true,
     onSuccess: (data) => {
       const currentFlow = data.find((item) => item.flow_obj_id === props.rootId);

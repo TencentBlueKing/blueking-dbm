@@ -84,6 +84,13 @@
     {},
   );
 
+  // 流程状态不会再变化的判定：任一节点终止 / 撤销（后端终止后不允许重试，单据整体终止），或全部节点成功 / 跳过。
+  // FAILED 可重试，仍需继续轮询
+  const isFlowsFinished = (list: FlowMode[]) =>
+    list.some((item) => [FlowMode.STATUS_REVOKED, FlowMode.STATUS_TERMINATED].includes(item.status)) ||
+    (list.length > 0 &&
+      list.every((item) => [FlowMode.STATUS_SKIPPED, FlowMode.STATUS_SUCCEEDED].includes(item.status)));
+
   const isLoading = ref(true);
   const flowList = shallowRef<
     FlowMode<{
@@ -117,7 +124,10 @@
       onSuccess(data) {
         flowList.value = _.filter(data, (item) => !item.details.related_ticket);
         releateTicketFlow.value = _.find(data, (item) => !!item.details.related_ticket);
-        loopFetchTicketStatus();
+        // 流程已结束则停止轮询，避免已完成单据一直请求
+        if (!isFlowsFinished(data)) {
+          loopFetchTicketStatus();
+        }
         isLoading.value = false;
       },
     },

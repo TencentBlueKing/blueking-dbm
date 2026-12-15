@@ -23,14 +23,17 @@
         v-model="isShowBatchEdit"
         :title="t('指定时间')"
         title-prefix-type="select"
+        :validator="validateBatchForm"
         @change="handleBatchEdit">
         <template #content>
           <BkForm
+            ref="batchFormRef"
             form-type="vertical"
             :model="formData">
-            <BkFormItem
-              field="backup_time"
+            <!-- bkui 表单项按 property 取值校验，写 field 不生效，导致未选时间也能确定 -->
+            <DbFormItem
               :label="t('指定时间（提交后自动选择与指定时间最近的全备记录文件）')"
+              property="backup_time"
               required>
               <BkDatePicker
                 v-model="formData.backup_time"
@@ -39,7 +42,7 @@
                 :placeholder="t('请选择指定时间')"
                 style="width: 360px"
                 type="datetime" />
-            </BkFormItem>
+            </DbFormItem>
           </BkForm>
         </template>
       </BatchEditColumn>
@@ -63,7 +66,8 @@
     field="backupRecord"
     :label="t('备份记录')"
     :min-width="370"
-    required>
+    required
+    :rules="backupRecordRules">
     <EditableBlock
       v-if="backupRecord?.backup_id"
       style="width: 100%"
@@ -138,6 +142,7 @@
     only-full />
 </template>
 <script lang="ts" setup>
+  import BkForm from 'bkui-vue/lib/form';
   import dayjs from 'dayjs';
   import { useI18n } from 'vue-i18n';
   import { useRequest } from 'vue-request';
@@ -194,6 +199,8 @@
 
   const isShowSelector = ref(false);
   const isShowBatchEdit = ref(false);
+  // bkui-vue 的 barrel 没导出 BkForm 的类型，按同项目其它表单的写法直接从 form 子路径引入取实例类型
+  const batchFormRef = ref<InstanceType<typeof BkForm>>();
   const formData = ref({
     backup_time: '',
   });
@@ -230,6 +237,16 @@
   });
 
   const disabledMethod = () => (props.cluster.id ? false : t('请先选择集群'));
+  // 内置 required 只判对象非空，空 BackupLogRecordModel 也能通过；
+  // 必须以 backup_id 为准，避免异步回填未完成或未匹配到备份时把空 backupinfo 提交
+  const backupRecordRules = [
+    {
+      message: t('备份记录不能为空'),
+      required: true,
+      trigger: 'change',
+      validator: (value?: BackupLogRecordModel) => Boolean(value?.backup_id),
+    },
+  ];
   const disableDate = (date?: Date | number) => dayjs(date).isAfter(dayjs(), 'day');
 
   const handleShowSelector = () => {
@@ -249,6 +266,16 @@
       is_full_backup: true,
       latest_time: formatDateToUTC(date),
     });
+  };
+
+  /**
+   * BatchEditColumn 的 validator 只接受布尔返回。
+   * bkui 表单的 validate() 成功时 resolve model、失败时 reject，不能直接当返回布尔用；
+   * getValidateResult() 才是全表校验成功即 true，所以这里用它。
+   */
+  const validateBatchForm = async () => {
+    const result = await batchFormRef.value?.getValidateResult();
+    return result === true;
   };
 
   const handleBatchEdit = async () => {

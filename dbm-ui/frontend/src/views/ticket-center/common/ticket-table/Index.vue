@@ -590,6 +590,8 @@
   const handlePageLimitChange = (pageLimit: number) => {
     pagination.limit = pageLimit;
     paginationLimitCache.value = pageLimit;
+    // 换 limit 后 offset 仍按旧 current 计算会越界，接口返回空列表；与同模块 use-pagination 口径一致，先归 1
+    pagination.current = 1;
 
     isPaginationChangeFetch = true;
     fetchData();

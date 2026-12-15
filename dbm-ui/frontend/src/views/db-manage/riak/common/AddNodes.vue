@@ -169,18 +169,19 @@
   });
 
   const formRules = {
+    // 节点数量表单项的 property 是 count；DbInput 的 min 只是输入钳制，不是表单校验
+    count: [
+      {
+        message: t('节点数至少为n台', [1]),
+        trigger: 'change',
+        validator: (value: number | string) => Number(value) >= 1,
+      },
+    ],
     nodes: [
       {
         message: t('节点数至少为n台', [1]),
         trigger: 'change',
         validator: (value: HostInfo[]) => value.length >= 1,
-      },
-    ],
-    nodes_num: [
-      {
-        message: t('节点数至少为n台', [1]),
-        trigger: 'change',
-        validator: (value: number) => value >= 1,
       },
     ],
   };

@@ -213,6 +213,9 @@
         emits('request-success');
         // 集群信息异步回填完成后刷新本单元格校验（如批量录入提前触发的“集群不存在”报错）
         editableColumnRef.value?.validate();
+      } else {
+        // 集群不存在：不回填，主动触发校验让「目标集群不存在」标红（与 mysql 侧 cluster-column 一致）
+        editableColumnRef.value?.validate();
       }
     },
   });

@@ -58,7 +58,7 @@
       <div
         v-else
         class="content-item">
-        <div class="content-item-title">{{ messageList?.[0].message }}</div>
+        <div class="content-item-title">{{ messageList?.[0]?.message }}</div>
       </div>
     </div>
   </DbDialog>

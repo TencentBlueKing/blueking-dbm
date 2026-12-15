@@ -82,7 +82,7 @@
   const tagOperationRef = ref<InstanceType<typeof TagOperation>>();
   const confirmLoading = ref(false);
 
-  const { run: handleAddClusterTagKeys } = useRequest(addClusterTagKeys, {
+  const { runAsync: handleAddClusterTagKeys } = useRequest(addClusterTagKeys, {
     manual: true,
     onSuccess() {
       isShow.value = false;
@@ -90,7 +90,7 @@
     },
   });
 
-  const { run: handleUpdateClusterTag } = useRequest(updateClusterTag, {
+  const { runAsync: handleUpdateClusterTag } = useRequest(updateClusterTag, {
     manual: true,
     onSuccess() {
       isShow.value = false;
@@ -98,7 +98,7 @@
     },
   });
 
-  const { run: handleUpdateClusterMeta } = useRequest(
+  const { runAsync: handleUpdateClusterMeta } = useRequest(
     (updater: typeof updateQdrantHaClusterMeta, params: ServiceParameters<typeof updateQdrantHaClusterMeta>) =>
       updater(params),
     {
@@ -118,33 +118,37 @@
     try {
       confirmLoading.value = true;
       const tagsInfo = await tagOperationRef.value!.getValue();
-      if (tagsInfo) {
-        const tags = tagsInfo.map((item) => ({
-          [item.key]: item.value,
-        }));
-        const updater = getClusterMetaUpdater(props.clusterType);
-        if (updater) {
-          handleUpdateClusterMeta(updater, {
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            cluster_id: props.clusterId,
-            tags,
-          });
-        } else if (!props.data.length) {
-          // 新增
-          handleAddClusterTagKeys({
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            cluster_ids: [props.clusterId],
-            tags,
-          });
-        } else {
-          // 更新
-          handleUpdateClusterTag({
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            cluster_id: props.clusterId,
-            tags,
-          });
-        }
+      if (!tagsInfo) {
+        return;
       }
+      const tags = tagsInfo.map((item) => ({
+        [item.key]: item.value,
+      }));
+      const updater = getClusterMetaUpdater(props.clusterType);
+      // 三个请求都必须 await：runAsync 才会返回 Promise，否则 finally 在请求飞行期间就复位 loading，用户可连点重复提交
+      if (updater) {
+        await handleUpdateClusterMeta(updater, {
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          cluster_id: props.clusterId,
+          tags,
+        });
+      } else if (!props.data.length) {
+        // 新增
+        await handleAddClusterTagKeys({
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          cluster_ids: [props.clusterId],
+          tags,
+        });
+      } else {
+        // 更新
+        await handleUpdateClusterTag({
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          cluster_id: props.clusterId,
+          tags,
+        });
+      }
+    } catch {
+      // 请求异常已由 http 拦截器统一提示，这里只需保证 loading 能被 finally 复位
     } finally {
       confirmLoading.value = false;
     }

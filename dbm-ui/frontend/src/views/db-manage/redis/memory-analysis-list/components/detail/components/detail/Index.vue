@@ -180,18 +180,10 @@
   const detailDataLength = computed(() => detailData.value?.length || 0);
   const isLoading = computed(() => tableRef.value?.loading || false);
 
-  const statisticsInfo = computed(() =>
-    (detailData.value || []).reduce(
-      (prevCount, item) => ({
-        count: prevCount.count + item.count,
-        memoryUnsed: prevCount.memoryUnsed + item.mem_used_pct,
-      }),
-      {
-        count: 0,
-        memoryUnsed: 0,
-      },
-    ),
-  );
+  const statisticsInfo = ref({
+    count: 0,
+    memoryUnsed: 0,
+  });
 
   const handleQuickSearchChange = () => {
     fetchData();
@@ -206,6 +198,19 @@
     tableRef.value!.fetchData({
       ...transfromDataToQuery(quickSearchValue.value),
       record_id: props.recordId,
+    });
+    // 顶部 Key 数量 / 内存占比按当前筛选条件下的全量记录累加，不随翻页变化；后端暂无汇总接口，拉全量后前端计算
+    tableRef.value!.fetchAllData<IRowData>().then((list) => {
+      statisticsInfo.value = list.reduce(
+        (prevCount, item) => ({
+          count: prevCount.count + item.count,
+          memoryUnsed: prevCount.memoryUnsed + item.mem_used_pct,
+        }),
+        {
+          count: 0,
+          memoryUnsed: 0,
+        },
+      );
     });
   };
 

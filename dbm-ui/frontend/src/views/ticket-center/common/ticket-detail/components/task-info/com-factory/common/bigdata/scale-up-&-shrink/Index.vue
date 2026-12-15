@@ -151,13 +151,14 @@
           clusterName: clusterInfo?.immute_domain ?? '--',
           count,
           // targetDisk: extInfo[key].target_disk,
-          expectDisk: extInfo[key].expansion_disk,
-          hostList: extInfo[key].host_list,
-          shrinkDisk: extInfo[key].shrink_disk,
+          // ext_info 可能缺少 nodes / resource_spec 中的某个角色键，缺失时不抛错
+          expectDisk: extInfo?.[key]?.expansion_disk,
+          hostList: extInfo?.[key]?.host_list || [],
+          shrinkDisk: extInfo?.[key]?.shrink_disk,
           specName: id ? specListMap[id] : '',
-          title: nodeTypeText[key],
-          totalDisk: extInfo[key].total_disk,
-          totalHost: extInfo[key].total_hosts,
+          title: nodeTypeText[key] || key,
+          totalDisk: extInfo?.[key]?.total_disk,
+          totalHost: extInfo?.[key]?.total_hosts,
         }) as unknown as RowData;
 
       if (isFromResourcePool) {

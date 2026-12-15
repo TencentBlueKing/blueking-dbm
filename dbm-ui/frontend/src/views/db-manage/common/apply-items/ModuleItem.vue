@@ -272,7 +272,12 @@
         version: 'deploy_info',
       };
       runGetLevelConfig(params);
+      return;
     }
+    // 未选模块（含切换业务后 db_module_id 被置 null）时不发请求，同时清掉上一个模块的结果：
+    // 否则 isBindModule 会让「需要绑定数据库相关配置」的校验沿用旧模块的结论，levelConfigData 也会继续展示旧业务的配置项
+    isBindModule.value = false;
+    levelConfigData.value = undefined;
   };
 
   watch(
