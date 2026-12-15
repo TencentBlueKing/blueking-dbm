@@ -75,7 +75,7 @@
           <DbFormItem :label="t('备注')">
             <DbInput
               v-model="formData.remark"
-              :maxlength="100"
+              :maxlength="500"
               :placeholder="t('请提供更多有用信息申请信息_以获得更快审批')"
               style="width: 655px"
               type="textarea" />
