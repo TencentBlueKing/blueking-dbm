@@ -125,12 +125,12 @@ def test_v2_without_cloud_meta_has_no_location():
 
 
 def test_apply_v2_follows_ticket_type():
-    """协议跟随单据类型：MySQL 主从部署单已切 V2，单节点部署单仍是 V1"""
+    """协议跟随单据类型：MySQL 主从部署单已切 V2，TenDB 部署单仍是 V1"""
     builder = object.__new__(ResourceApplyParamBuilder)
     builder.ticket = SimpleNamespace(ticket_type=TicketType.MYSQL_HA_APPLY)
     assert builder.apply_v2 is True
 
-    builder.ticket = SimpleNamespace(ticket_type=TicketType.MYSQL_SINGLE_APPLY)
+    builder.ticket = SimpleNamespace(ticket_type=TicketType.TENDBCLUSTER_APPLY)
     assert builder.apply_v2 is False
 
 

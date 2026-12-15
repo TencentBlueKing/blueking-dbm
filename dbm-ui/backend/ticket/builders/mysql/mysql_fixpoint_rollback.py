@@ -170,6 +170,7 @@ class MysqlFixPointRollbackFlowBuilder(BaseMySQLTicketFlowBuilder):
     is_apply=True,
     async_build=True,
     iam=ActionEnum.MYSQL_ROLLBACK_CLUSTER,
+    resource_apply_v2=True,
 )
 class MysqlFixPointFlowNewClusterBuilder(MysqlFixPointRollbackFlowBuilder):
     inner_flow_name = _("定点构造执行")
