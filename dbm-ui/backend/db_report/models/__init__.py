@@ -48,6 +48,7 @@ from .redis_backup_result import RedisBackupResult, RedisBinlogResult
 from .redis_check_report import RedisCheckReport
 from .redis_rollback_exercise_report import RedisRollbackExerciseReport
 from .redisbackup_check_report import RedisBackupCheckReport
+from .resource_report import ResourcePoolChangeReport, ResourcePoolDetailReport
 from .sqlserver_check_report import (
     SqlserverCheckAppSettingReport,
     SqlserverCheckJobSyncReport,
