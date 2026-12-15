@@ -450,7 +450,8 @@
 
   // 批量回写
   const handleBatchDataCopy = () => {
-    const list = Object.values(checkedMap.value);
+    // 与批量销毁同口径，跨页累积的已销毁 / 销毁中记录不带入回写
+    const list = getCheckedValidList();
     router.push({
       name: TicketTypes.REDIS_CLUSTER_ROLLBACK_DATA_COPY,
       query: {

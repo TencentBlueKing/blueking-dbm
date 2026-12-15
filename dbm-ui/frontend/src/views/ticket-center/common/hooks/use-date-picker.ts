@@ -9,9 +9,10 @@ interface IPicker {
 
 const genDefaultValue = () => ['', ''] as ['', ''];
 
-const value = ref<[Date, Date] | [string, string]>(genDefaultValue());
-
 export default () => {
+  // 定义在 composable 内部，每个调用方各持一份，避免多实例共享同一时间范围
+  const value = ref<[Date, Date] | [string, string]>(genDefaultValue());
+
   const { getSearchParams } = useUrlSearch();
   const searchParams = getSearchParams();
   if (searchParams.create_at__gte && searchParams.create_at__lte) {
@@ -69,10 +70,6 @@ export default () => {
       };
     }
     return {};
-  });
-
-  onBeforeUnmount(() => {
-    value.value = ['', ''];
   });
 
   return {

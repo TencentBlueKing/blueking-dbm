@@ -16,6 +16,7 @@
         form-type="vertical"
         :model="formData">
         <EditableTable
+          :key="tableKey"
           ref="editableTable"
           :model="formData.tableData">
           <EditableRow
@@ -292,9 +293,11 @@
     );
 
     if (isClear) {
+      // 覆盖时刷新 tableKey 重挂表格：行按下标复用，不重挂时旧行单元格的校验态（错误标红）会残留到新数据上
       tableKey.value = random();
       formData.tableData = dataList;
     } else {
+      // 追加时不刷新 tableKey，避免已填行随整表重挂载被重建、丢失单元格内的编辑状态
       formData.tableData = [...(formData.tableData[0].cluster.master_domain ? formData.tableData : []), ...dataList];
     }
   };
@@ -304,7 +307,10 @@
     editableTableRef.value!.validate().then(() => {
       createTicketRun({
         details: {
-          ...formData,
+          // 显式列字段：formData 还带着 tableData 与 payload，展开会把整表集群对象和 remark 一起塞进 details
+          backup_place: formData.backup_place,
+          backup_type: formData.backup_type,
+          file_tag: formData.file_tag,
           infos: formData.tableData.map((item) => ({
             backup_dbs: item.backup_dbs,
             cluster_id: item.cluster?.id,

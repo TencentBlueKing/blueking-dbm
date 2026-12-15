@@ -132,7 +132,8 @@
     manual: true,
     onSuccess: (data) => {
       const [item] = data;
-      if (item) {
+      // 未限定集群类型时手输副本集域名也会命中，副本集 mongos 为空数组，需拦住避免读 mongos[0] 抛错
+      if (item?.mongos.length) {
         modelValue.value = {
           bk_cloud_id: item.bk_cloud_id,
           id: item.id,
@@ -159,6 +160,8 @@
     if (value) {
       queryCluster({
         bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        // 缩容接入层只针对分片集群，与选择器入口保持一致
+        cluster_type: ClusterTypes.MONGO_SHARED_CLUSTER,
         exact_domain: value,
       });
     }

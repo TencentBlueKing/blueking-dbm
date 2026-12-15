@@ -141,8 +141,9 @@
   const handleInstanceNumChange = (value: number, data: TExpansionNode['hostList'][number]) => {
     hostList.value = hostList.value.map((hostItem) => {
       if (hostItem.bk_host_id === data.bk_host_id) {
+        // 写回用户输入的实例数，原来写死 1 导致输入无效
         return Object.assign({}, hostItem, {
-          instance_num: 1,
+          instance_num: value,
         });
       }
       return hostItem;

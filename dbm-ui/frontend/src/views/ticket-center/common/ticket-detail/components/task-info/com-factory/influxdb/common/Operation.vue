@@ -22,7 +22,7 @@
     <TicketInfoTableColumn
       col-key="instance"
       :title="t('实例')">
-      <template #default="{ row }: { row: Details['ticketDetails']['details']['instance_list'] }">
+      <template #default="{ row }: { row: InstanceItem }">
         <span>
           {{ row.ip && row.port ? `${row.ip}:${row.port}` : '--' }}
         </span>
@@ -34,16 +34,19 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 
+  interface InstanceItem {
+    bk_cloud_id: number;
+    bk_host_id: number;
+    instance_id: number;
+    ip: string;
+    port: number;
+  }
+
   interface Details {
     ticketDetails: {
       details: {
-        instance_list: {
-          bk_cloud_id: number;
-          bk_host_id: number;
-          instance_id: number;
-          ip: string;
-          port: number;
-        };
+        // 后端为 ListSerializer，实际是数组；details 类型仍声明为单个对象，这里两种都兼容
+        instance_list: InstanceItem | InstanceItem[];
       };
     };
   }
@@ -51,7 +54,11 @@
   const props = defineProps<Details>();
   const { t } = useI18n();
 
-  const tableData = computed(() =>
-    props.ticketDetails?.details?.instance_list ? [props.ticketDetails?.details?.instance_list] : [],
-  );
+  const tableData = computed(() => {
+    const instanceList = props.ticketDetails?.details?.instance_list;
+    if (!instanceList) {
+      return [];
+    }
+    return Array.isArray(instanceList) ? instanceList : [instanceList];
+  });
 </script>

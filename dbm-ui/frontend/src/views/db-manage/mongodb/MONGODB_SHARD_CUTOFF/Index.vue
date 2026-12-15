@@ -328,6 +328,22 @@
     },
   );
 
+  // 就地改 IP 会让某行换属另一个集群：行数不变，旧 rowspan 的合并范围却已失效，需要按集群重排。
+  // 有行处于「IP 已填、所属集群还在查」的中间态时先不排，否则这行会被当成空集群排到末尾、输入中来回跳动
+  watch(
+    () => formData.tableData.map((item) => [item.host.ip, item.host.master_domain]),
+    () => {
+      if (formData.tableData.some((item) => item.host.ip && !item.host.master_domain)) {
+        return;
+      }
+      const sortedList = sortTableByCluster();
+      // 顺序没变就不写回，避免赋值触发本 watch 再次执行
+      if (sortedList.some((item, index) => item !== formData.tableData[index])) {
+        formData.tableData = sortedList;
+      }
+    },
+  );
+
   // 离开确认被取消时选项还原为当前页面
   const handleClusterTypeChange = () => {
     switchSiblingRoute(

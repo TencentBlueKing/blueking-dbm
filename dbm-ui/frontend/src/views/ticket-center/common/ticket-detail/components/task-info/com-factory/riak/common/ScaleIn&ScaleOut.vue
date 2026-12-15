@@ -76,6 +76,8 @@
   import TicketModel, { type Riak } from '@services/model/ticket/ticket';
   import { getResourceSpecList } from '@services/source/dbresourceSpec';
 
+  import { TicketTypes } from '@common/const';
+
   import InfoList, { Item as InfoItem } from '../../components/info-list/Index.vue';
 
   interface Props {
@@ -93,7 +95,8 @@
     specName: string;
   }>();
 
-  const isScaleUp = props.ticketDetails.ticket_type.includes('SCALE_OUT');
+  // 精确比对本单据类型：扩容单才有 resource_spec，缩容单（RIAK_CLUSTER_SCALE_IN）只有 nodes
+  const isScaleUp = props.ticketDetails.ticket_type === TicketTypes.RIAK_CLUSTER_SCALE_OUT;
   const isFromResourcePool = props.ticketDetails.details.ip_source === 'resource_pool';
   const clusterId = props.ticketDetails.details.cluster_id;
   const clusterInfo = props.ticketDetails.details.clusters?.[clusterId] || {};
@@ -116,12 +119,14 @@
           }),
         {} as Record<string, string>,
       );
+      // 缩容单没有 resource_spec，整段可选链取不到 riak 时按 0 / -- 展示
+      const riakSpec = props.ticketDetails.details?.resource_spec?.riak;
 
       rowData.value = {
         clusterId,
         clusterName: clusterInfo?.immute_domain ?? '--',
-        count: props.ticketDetails.details?.resource_spec?.riak.count || 0,
-        specName: specListMap[props.ticketDetails.details?.resource_spec?.riak.spec_id] || '--',
+        count: riakSpec?.count || 0,
+        specName: (riakSpec && specListMap[riakSpec.spec_id]) || '--',
       };
     },
   });

@@ -546,7 +546,8 @@
     () => {
       // bizAdminData.data 为空数组表示该组件从未配置过 DBA（合法状态），此时仍要列出全部业务供配置，
       // 只有接口未返回（undefined）时才不渲染
-      if (!defaultAdminData.value || !defaultAdminData.value.data.length || !bizAdminData.value || !userData.value) {
+      // defaultAdminData.data 为空同理（从未配置过默认 DBA），不能据此清空业务列表
+      if (!defaultAdminData.value || !bizAdminData.value || !userData.value) {
         bizList.value = [];
         return;
       }
@@ -658,19 +659,21 @@
     selected.value = selectedRowData as BizDbaModel[];
   };
 
+  // 非编辑行的 *_edit 为空数组，与原值比较必然不等，需先限定 is_edit
   const isRowChanged = (row: BizDbaModel) =>
-    (row.is_edit && !_.isEqual(row.primary_dba ? [row.primary_dba] : [], row.primary_dba_edit)) ||
-    !_.isEqual(row.standby_dba ? [row.standby_dba] : [], row.standby_dba_edit) ||
-    !_.isEqual(_.sortBy(row.level2_dba), _.sortBy(row.level2_dba_edit));
+    row.is_edit &&
+    (!_.isEqual(row.primary_dba ? [row.primary_dba] : [], row.primary_dba_edit) ||
+      !_.isEqual(row.standby_dba ? [row.standby_dba] : [], row.standby_dba_edit) ||
+      !_.isEqual(_.sortBy(row.level2_dba), _.sortBy(row.level2_dba_edit)));
 
   /**
    * 离开确认：表格整体放在 BkForm 里只是为了行内校验，列表数据会随查询刷新，不能按表单整体判断修改。
-   * 只看处于编辑态的行是否改过（isRowChanged 对非编辑行也可能为 true，需先限定 is_edit）；
+   * 只看处于编辑态的行是否改过；
    * 保存或取消后行退出编辑态，只撤销本表格这一份编辑状态，不影响页面其它来源
    */
   const changeSource = Symbol('dba-manage-db-type');
   watch(
-    () => formData.value.tableData.some((row) => row.is_edit && isRowChanged(row)),
+    () => formData.value.tableData.some((row) => isRowChanged(row)),
     (isChanged) => {
       if (isChanged) {
         markSourceChanged(changeSource, false);

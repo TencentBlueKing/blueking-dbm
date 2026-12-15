@@ -139,6 +139,11 @@
         return;
       }
       if (modelValue.value.length < 1) {
+        // 外部清空（如切换 SQL 来源）时同步清空内部文件列表：
+        // 组件被 KeepAlive 缓存，否则切回来 onActivated 会把旧文件路径重新写回 modelValue
+        uploadFileNameList.value = [];
+        uploadFileDataMap.value = {};
+        selectFileName.value = '';
         return;
       }
 
@@ -164,9 +169,8 @@
     }
 
     isInnerChange = true;
-    if (uploadFileNameList.value.length) {
-      modelValue.value = uploadFileNameList.value.map((fileName) => uploadFileDataMap.value[fileName].realFilePath);
-    }
+    // 必须无条件回写：文件被全部删掉时也要清空，否则 modelValue 仍保留上一次的路径，「请添加 SQL」校验会被绕过
+    modelValue.value = uploadFileNameList.value.map((fileName) => uploadFileDataMap.value[fileName].realFilePath);
 
     emits('grammar-check', true, true);
   };

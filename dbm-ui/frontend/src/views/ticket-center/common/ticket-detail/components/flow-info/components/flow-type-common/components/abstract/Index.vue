@@ -45,6 +45,7 @@
                   <a
                     v-if="titleItem.type === 'url' && isHttpUrl(row[titleItem.field])"
                     :href="row[titleItem.field]"
+                    rel="noopener noreferrer"
                     target="_blank">
                     {{ titleItem.label }}
                   </a>

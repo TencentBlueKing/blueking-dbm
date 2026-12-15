@@ -110,12 +110,15 @@
     },
     {
       message: t('目标集群不存在'),
-      trigger: 'change',
+      // 集群是否存在要等 filterClusters 异步返回，用 blur 触发（与同目录 cluster-column 一致），
+      // 失焦时校验会先等 loading 规则结束，再取查询回填后的 id
+      trigger: 'blur',
       validator: () => Boolean(modelValue.value.id),
     },
     {
       message: t('目标集群重复'),
-      trigger: 'blur',
+      // 与同目录 cluster-column 一致用 change 触发，不依赖失焦，录入后即提示
+      trigger: 'change',
       validator: (value: string) => props.selected.filter((item) => item.master_domain === value).length < 2,
     },
   ];

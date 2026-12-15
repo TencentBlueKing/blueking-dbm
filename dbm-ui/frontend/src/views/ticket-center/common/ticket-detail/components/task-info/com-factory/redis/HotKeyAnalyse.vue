@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { UnwrapRef } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   import TicketModel, { type Redis } from '@services/model/ticket/ticket';
@@ -54,7 +55,7 @@
 
   import InfoList, { Item as InfoItem } from '../components/info-list/Index.vue';
 
-  type RowData = (typeof tableData)[number];
+  type RowData = UnwrapRef<typeof tableData>[number];
 
   interface Props {
     ticketDetails: TicketModel<Redis.HotKeyAnalyse>;
@@ -71,10 +72,12 @@
 
   // const rowspanAndColspan: TableProps['rowspanAndColspan'] = () => {};
 
-  const tableData = props.ticketDetails.details.infos.flatMap((infoItem) =>
-    infoItem.ins.map((insItem) => ({
-      cluster_id: infoItem.cluster_id,
-      instance: insItem,
-    })),
+  const tableData = computed(() =>
+    props.ticketDetails.details.infos.flatMap((infoItem) =>
+      infoItem.ins.map((insItem) => ({
+        cluster_id: infoItem.cluster_id,
+        instance: insItem,
+      })),
+    ),
   );
 </script>

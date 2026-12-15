@@ -66,7 +66,6 @@
 
   interface RowData {
     clusterName: string;
-    clusterType: string;
     hostIp: string;
     labelNames: string[];
     sepcName: string;
@@ -90,13 +89,12 @@
       const specInfo = specs[pair.redis_slave?.spec_id || Object.values(item.resource_spec)[0].spec_id];
       const obj = {
         clusterName: item.cluster_id
-          ? clusters[item.cluster_id].immute_domain // 兼容旧单据
-          : item.cluster_ids.map((id) => clusters[id].immute_domain).join(','),
-        clusterType: clusters[item.cluster_ids[0]].cluster_type,
+          ? clusters?.[item.cluster_id]?.immute_domain || '--' // 兼容旧单据（只有 cluster_id，没有 cluster_ids）
+          : (item.cluster_ids || []).map((id) => clusters?.[id]?.immute_domain || '--').join(',') || '--',
         hostIp: pair.redis_master.ip,
         labelNames: Object.values(item.resource_spec)[0].label_names || [],
         sepcName: specInfo ? specInfo.name : '--',
-        slaveIp: pair.redis_slave?.old_slave_ip || pair.redis_slave.ip,
+        slaveIp: pair.redis_slave?.old_slave_ip || pair.redis_slave?.ip || '--',
         targetNum: Object.values(item.resource_spec)[0].count,
       };
       results.push(obj);

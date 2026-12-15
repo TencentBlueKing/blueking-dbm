@@ -392,7 +392,8 @@
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
-      formData.tableData = [...(formData.tableData[0].cluster.id ? formData.tableData : []), ...dataList];
+      // 用 master_domain 判断已有行：手输/粘贴的域名在 filterClusters 回填前 id 仍为 0，按 id 判断会把已填行整表丢弃
+      formData.tableData = [...(formData.tableData[0].cluster.master_domain ? formData.tableData : []), ...dataList];
     }
   };
 

@@ -208,7 +208,14 @@
   const checkIsDomainSubscribe = (domain: string) => subscribedDomainInfo.value.dataSet.has(domain);
 
   const handleConfirm = () => {
-    const ids = props.selected.map((item) => domainSubscribeIdMap.value[item.master_domain]).filter((item) => !!item);
+    // 只删弹窗里展示的 K（有权限且已订阅）：后端 delete_subscribe 不做集群级鉴权，前端必须按同一口径过滤
+    // 订阅 id 按域名挂在 domainSubscribeIdMap 上，而域名可能重复（跨页全选未去重、不同类型共用域名），
+    // 去重避免同一条订阅被提交多次
+    const ids = [
+      ...new Set(
+        subscribedList.value.map((item) => domainSubscribeIdMap.value[item.master_domain]).filter((item) => !!item),
+      ),
+    ];
     runDeleteSubscribe({ ids });
   };
 

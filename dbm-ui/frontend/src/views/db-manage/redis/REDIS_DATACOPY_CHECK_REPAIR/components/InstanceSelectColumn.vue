@@ -83,7 +83,8 @@
     if (isSelectAll.value) {
       return TotalText;
     }
-    const list = localValue.value;
+    // 拷贝一份再处理，computed 里不能原地修改已选实例列表
+    const list = [...localValue.value];
     if (localValue.value.length > 1 && localValue.value[0] === TotalText) {
       list.shift();
     }

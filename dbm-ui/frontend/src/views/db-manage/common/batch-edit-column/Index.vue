@@ -22,7 +22,6 @@
             <DbSelect
               v-if="type === 'select'"
               :clearable="false"
-              :disabled="disabled"
               filterable
               v-bind="{ ...attrs, ...props }"
               :model-value="localValue"
@@ -70,13 +69,11 @@
             <BkInput
               v-else-if="type === 'input'"
               v-bind="{ ...attrs, ...props }"
-              :disabled="disabled"
               :model-value="localValue"
               @change="handleChange" />
             <BkInput
               v-else-if="type === 'number-input'"
               v-bind="{ ...attrs, ...props }"
-              :disabled="disabled"
               :model-value="localValue"
               type="number"
               @change="handleChange" />
@@ -84,7 +81,6 @@
               v-else-if="type === 'taginput'"
               v-bind="{ ...attrs, ...props }"
               allow-create
-              :disabled="disabled"
               :model-value="localValue"
               :multiple="!single"
               :split-fn="tagInputSplitFn"
@@ -165,8 +161,8 @@
   const inputRef = ref();
   const localValue = ref<any>(props.type === 'taginput' ? [] : '');
 
-  const disabled = computed(() => props.disableFn());
-
+  // disableFn 是「哪些日期不可选」的谓词，只给 datetime 分支的 disabled-date 用；
+  // 其余类型没有对应语义，不要拿它当控件的 disabled，否则调用方一传日期谓词就会把所有输入框禁掉
   const tagInputSplitFn = (value: string) => value.split(batchSplitRegex);
 
   watch(
