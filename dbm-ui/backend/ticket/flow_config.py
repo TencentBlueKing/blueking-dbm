@@ -56,21 +56,11 @@ def get_query_expire_types(builder, nodes):
 
     flow_types = get_described_flow_types(nodes)
     for field, flow_type in (("need_itsm", FlowType.BK_ITSM), ("need_manual_confirm", FlowType.PAUSE)):
-        # 流程描述中没有该节点，无需检查是否排除。
-        # 开关可编辑，按流程配置决定是否启用节点。
-        # 需要逐单判定，查询时保留节点，实际是否启用由单据条件决定。
-        if (
-            flow_type not in flow_types
-            or getattr(builder, f"editable_{field}") is not False
-            or getattr(builder, f"conditional_{field}")
-        ):
+        if flow_type not in flow_types or getattr(builder, f"editable_{field}"):
             continue
-        # 开关可以锁定但仍从配置读取，此时按流程描述判断。
-        switch = getattr(builder, field, None)
-        if (
-            isinstance(switch, property)
-            and switch is not getattr(TicketFlowBuilder, field)
-            and switch.fget(None) is False
+        # 沿用基类开关时以流程描述为准。重写的属性可能依赖实际单据，查询时只读取类上的默认值。
+        if getattr(builder, field) is not getattr(TicketFlowBuilder, field) and not getattr(
+            builder, f"default_{field}"
         ):
             flow_types.discard(flow_type)
     return get_supported_expire_types(flow_types)
