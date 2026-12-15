@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"dbm-services/common/dbha-v2/internal/analysis/dbm"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 	"dbm-services/common/dbha-v2/pkg/storage/hamysql"
 	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
@@ -454,6 +455,64 @@ func TestCountDbhaDataStatusActiveIPWithin(t *testing.T) {
 			t.Errorf("missing group %s, got: %v", key, gotGroups)
 		} else if gotCount != wantCount {
 			t.Errorf("%s active ip count mismatch, got: %d, want: %d", key, gotCount, wantCount)
+		}
+	}
+}
+
+// ============================================================
+// ReadMetadataCacheWithBizID tests
+// ============================================================
+
+func TestReadMetadataCacheWithBizID_OnlyActiveStatuses(t *testing.T) {
+	// Use an isolated in-memory database: DbSwitchingStrategy and DbmMetadata share the
+	// idx_deleted_at / idx_updated_at names, which collide in SQLite.
+	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("failed to open sqlite in-memory database: %v", err)
+	}
+	if err := gormDB.AutoMigrate(&hamodel.DbmMetadata{}); err != nil {
+		t.Fatalf("failed to auto migrate DbmMetadata: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, _ := gormDB.DB()
+		if sqlDB != nil {
+			sqlDB.Close()
+		}
+	})
+	ha := &DbhaData{DB: hamysql.WithGormDB(gormDB, nil)}
+
+	base := time.Now().Local().Add(-10 * time.Minute)
+	rows := []*hamodel.DbmMetadata{
+		{BkBizID: 100, BkCloudID: 1, IP: "127.0.0.1", Port: 3306,
+			Status: string(dbm.Running), UpdatedAt: base},
+		{BkBizID: 100, BkCloudID: 1, IP: "127.0.0.2", Port: 3307,
+			Status: string(dbm.Available), UpdatedAt: base.Add(time.Minute)},
+		{BkBizID: 100, BkCloudID: 1, IP: "127.0.0.3", Port: 3308,
+			Status: string(dbm.Unavailable), UpdatedAt: base.Add(2 * time.Minute)},
+		{BkBizID: 100, BkCloudID: 1, IP: "127.0.0.4", Port: 3309,
+			Status: "unknown", UpdatedAt: base.Add(3 * time.Minute)},
+		{BkBizID: 200, BkCloudID: 1, IP: "127.0.0.5", Port: 3310,
+			Status: string(dbm.Running), UpdatedAt: base.Add(4 * time.Minute)},
+	}
+	for _, row := range rows {
+		if err := ha.DB.DB().Create(row).Error; err != nil {
+			t.Fatalf("failed to insert metadata: %v", err)
+		}
+	}
+
+	// A small batch size also exercises the updated_at cursor across batches.
+	got, err := ha.ReadMetadataCacheWithBizID(100, 1, -24*time.Hour)
+	if err != nil {
+		t.Fatalf("ReadMetadataCacheWithBizID failed: %v", err)
+	}
+
+	want := map[int]string{3306: string(dbm.Running), 3307: string(dbm.Available)}
+	if len(got) != len(want) {
+		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for _, meta := range got {
+		if want[meta.Port] != meta.Status || meta.BkBizID != 100 {
+			t.Errorf("unexpected row, bizId: %d, port: %d, status: %s", meta.BkBizID, meta.Port, meta.Status)
 		}
 	}
 }
