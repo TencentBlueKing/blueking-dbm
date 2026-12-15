@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"time"
 
+	"dbm-services/common/dbha-v2/internal/analysis/dbm"
 	"dbm-services/common/dbha-v2/pkg/gerrors"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 	"dbm-services/common/dbha-v2/pkg/storage/hamysql"
@@ -65,6 +66,7 @@ func (ha *DbhaData) GetBizIDs(ctx context.Context) ([]int, error) {
 }
 
 // ReadMetadataCacheWithBizID reads metadata cache in batches for the given bizID.
+// Only running and available rows are returned, so inactive instances do not enter the scan.
 func (ha *DbhaData) ReadMetadataCacheWithBizID(bizID int, batchCnt int,
 	offsetDuration time.Duration) (metaData []*hamodel.DbmMetadata, err error) {
 
@@ -77,6 +79,8 @@ func (ha *DbhaData) ReadMetadataCacheWithBizID(bizID int, batchCnt int,
 			Where(fmt.Sprintf("%s > @updatedAt", hamodel.DbmMetadataFieldUpdatedAt),
 				map[string]any{"updatedAt": lastUpdateTime}).
 			Where(hamodel.DbmMetadataFieldBkBizID, bizID).
+			Where(fmt.Sprintf("%s IN ?", hamodel.DbmMetadataFieldStatus),
+				[]string{string(dbm.Running), string(dbm.Available)}).
 			Order(fmt.Sprintf("%s asc", hamodel.DbmMetadataFieldUpdatedAt)).
 			Limit(batchCnt).Find(&batches).Error
 

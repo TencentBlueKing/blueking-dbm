@@ -34,6 +34,7 @@ import (
 	"dbm-services/common/dbha-v2/internal/analysis/parser"
 	"dbm-services/common/dbha-v2/internal/analysis/storage"
 	"dbm-services/common/dbha-v2/pkg/discovery"
+	"dbm-services/common/dbha-v2/pkg/gerrors"
 	"dbm-services/common/dbha-v2/pkg/haapm"
 	"dbm-services/common/dbha-v2/pkg/logger"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
@@ -45,11 +46,13 @@ type MetadataReader struct {
 	hadata       *storage.DbhaData
 	discoveryCli *discovery.Client
 	myServiceID  string
+	alarm        *AlarmNotifier
 }
 
 // NewMetadataReader creates a MetadataReader.
-func NewMetadataReader(hadata *storage.DbhaData, discoveryCli *discovery.Client, serviceID string) *MetadataReader {
-	return &MetadataReader{hadata: hadata, discoveryCli: discoveryCli, myServiceID: serviceID}
+func NewMetadataReader(hadata *storage.DbhaData, discoveryCli *discovery.Client,
+	serviceID string, alarm *AlarmNotifier) *MetadataReader {
+	return &MetadataReader{hadata: hadata, discoveryCli: discoveryCli, myServiceID: serviceID, alarm: alarm}
 }
 
 // BusinessMetadata contains metadata and conditions for a business.
@@ -156,7 +159,11 @@ func (r *MetadataReader) AcquireScanLock(ctx context.Context, bizId int) (discov
 // SwitchLock is independent of ScanLock — scanning and switching do not block each other.
 // Returns the mutex and a cleanup function that should be deferred.
 func (r *MetadataReader) AcquireSwitchLock(ctx context.Context, bizId int) (discovery.ConcurrencyMutex, func(), error) {
-	return r.acquireLock(ctx, "switch", bizId)
+	mu, cleanup, err := r.acquireLock(ctx, "switch", bizId)
+	if err != nil {
+		r.alarm.TriggerWorkflowAlarm(bizId, err.Error())
+	}
+	return mu, cleanup, err
 }
 
 // acquireLock acquires a distributed lock with the given prefix and business ID.
@@ -164,14 +171,16 @@ func (r *MetadataReader) acquireLock(ctx context.Context, prefix string, bizId i
 	key := fmt.Sprintf("%s:%d", prefix, bizId)
 	mu, err := r.discoveryCli.CreateMutex(key)
 	if err != nil {
-		logger.Warn("failed to create %s mutex for the business, bizId: %d, errmsg: %s", prefix, bizId, err)
-		return nil, nil, ErrAcquireLockFailure
+		msg := fmt.Sprintf("failed to create %s mutex for the business, bizId: %d, errmsg: %s", prefix, bizId, err)
+		logger.Warn("%s", msg)
+		return nil, nil, gerrors.New(gerrors.EtcdFailure, msg)
 	}
 
 	if err := mu.TryLock(ctx); err != nil {
 		mu.Close()
-		logger.Warn("failed to acquire %s lock for the business, bizId: %d, errmsg: %s", prefix, bizId, err)
-		return nil, nil, err
+		msg := fmt.Sprintf("failed to acquire %s lock for the business, bizId: %d, errmsg: %s", prefix, bizId, err)
+		logger.Warn("%s", msg)
+		return nil, nil, gerrors.New(gerrors.Failure, msg)
 	}
 
 	cleanup := func() {
@@ -184,7 +193,9 @@ func (r *MetadataReader) acquireLock(ctx context.Context, prefix string, bizId i
 		unlockCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		if err := mu.Unlock(unlockCtx); err != nil {
-			logger.Warn("failed to unlock %s lock for biz: %d, errmsg: %s", prefix, bizId, err)
+			msg := fmt.Sprintf("failed to unlock %s lock for biz: %d, errmsg: %s", prefix, bizId, err)
+			logger.Warn("%s", msg)
+			r.alarm.TriggerWorkflowAlarm(bizId, msg)
 		}
 	}
 
