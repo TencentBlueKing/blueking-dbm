@@ -32,7 +32,7 @@
       <Item
         :label="t('备注')"
         style="width: 100%">
-        <div style="margin-top: 4px; line-height: 24px; white-space: normal">
+        <div style="margin-top: 4px; line-height: 24px; white-space: pre-wrap">
           {{ data.remark || '--' }}
         </div>
       </Item>
@@ -66,7 +66,9 @@
 
   const { t } = useI18n();
   const route = useRoute();
-  const isDataExport = computed(() => [TicketTypes.MYSQL_DUMP_DATA, TicketTypes.TENDBCLUSTER_DUMP_DATA].includes(props.data.ticket_type));
+  const isDataExport = computed(() =>
+    [TicketTypes.MYSQL_DUMP_DATA, TicketTypes.TENDBCLUSTER_DUMP_DATA].includes(props.data.ticket_type),
+  );
 
   const isTaskInfoCardCollapse = ref(true);
 

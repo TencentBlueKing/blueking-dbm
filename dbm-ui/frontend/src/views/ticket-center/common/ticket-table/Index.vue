@@ -208,7 +208,7 @@
           :min-width="250"
           :title="t('备注')">
           <template #default="{ row }: { row: IRowData }">
-            <span>{{ row.remark || '--' }}</span>
+            <TextOverflowLayout :content="row.remark || '--'">{{ row.remark || '--' }}</TextOverflowLayout>
           </template>
         </TableColumn>
         <TableColumn
@@ -323,6 +323,7 @@
 
   import EmptyStatus from '@components/empty-status/EmptyStatus.vue';
   import type { BkUiSettingsChangePayload } from '@components/tdesign-ui/table';
+  import TextOverflowLayout from '@components/text-overflow-layout/Index.vue';
   import TicketDetail from '@components/ticket-detail/index.vue';
   import TicketStatusTag from '@components/ticket-status-tag/Index.vue';
   import UserNameList from '@components/user-name-list/Index.vue';

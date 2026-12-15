@@ -66,6 +66,18 @@
           {{ item.master_domain }}
         </div>
       </div>
+      <div
+        class="mt-16"
+        style="margin-bottom: 8px; font-size: 14px; line-height: 20px; color: #313238">
+        {{ t('备注') }}
+      </div>
+      <DbInput
+        v-model="remark"
+        :maxlength="500"
+        :placeholder="t('请输入备注')"
+        :rows="4"
+        show-word-limit
+        type="textarea" />
     </div>
     <template #footer>
       <BkButton
@@ -106,7 +118,7 @@
     toOperate: { cluster_name: string; id: number; master_domain: string }[];
   }
 
-  type Emits = (e: 'confirm') => void;
+  type Emits = (e: 'confirm', remark: string) => void;
 
   withDefaults(defineProps<Props>(), {
     tip: '',
@@ -116,8 +128,16 @@
 
   const { t } = useI18n();
 
+  const remark = ref('');
+
+  watch(moduleValue, (isShow) => {
+    if (isShow) {
+      remark.value = '';
+    }
+  });
+
   const handleConfirm = () => {
-    emit('confirm');
+    emit('confirm', remark.value);
   };
 
   const handleCancel = () => {

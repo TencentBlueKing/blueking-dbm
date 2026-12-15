@@ -54,6 +54,18 @@
           </div>
         </div>
       </BkCard>
+      <div
+        class="mt-16"
+        style="margin-bottom: 8px; font-size: 14px; line-height: 20px; color: #313238">
+        {{ t('备注') }}
+      </div>
+      <DbInput
+        v-model="remark"
+        :maxlength="500"
+        :placeholder="t('请输入备注')"
+        :rows="4"
+        show-word-limit
+        type="textarea" />
     </div>
     <template #footer>
       <BkButton
@@ -103,6 +115,13 @@
   const bizTypeDType = [DBTypes.MYSQL, DBTypes.REDIS];
 
   const isLoading = ref(false);
+  const remark = ref('');
+
+  watch(moduleValue, (isShow) => {
+    if (isShow) {
+      remark.value = '';
+    }
+  });
 
   const isSplitOrder = computed(
     () => bizTypeDType.includes(props.dbType) || _.uniqBy(props.selected, 'bk_biz_id').length > 1,
@@ -155,7 +174,7 @@
           ? false
           : undefined,
       },
-      remark: '',
+      remark: remark.value,
       ticket_type: ticketTypeMap[ticketItem[0].cluster_type],
     }));
 

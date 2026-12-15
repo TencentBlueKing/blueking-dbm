@@ -192,9 +192,10 @@ export const useOperateClusterBatch = <T extends ClusterCommon>(
 
   const ticketTypeInfo = ticketTypeMap[clusterType];
 
-  const handleConfirm = (ticketType: TicketTypes, dataList: { id: number }[]) => {
+  const handleConfirm = (ticketType: TicketTypes, dataList: { id: number }[], remark = '') => {
     createTicketRun({
       details: getDetailParam(ticketType, dataList),
+      remark,
       ticket_type: ticketType,
     });
   };
@@ -231,8 +232,8 @@ export const useOperateClusterBatch = <T extends ClusterCommon>(
   const currentTicketType = ref<TicketTypes>(TicketTypes.MYSQL_SINGLE_DISABLE);
 
   /** 弹窗确认回调 */
-  const handleConfirmDialog = () => {
-    handleConfirm(currentTicketType.value, operateDialog.value.toOperate);
+  const handleConfirmDialog = (remark: string) => {
+    handleConfirm(currentTicketType.value, operateDialog.value.toOperate, remark);
   };
 
   /** 打开弹窗并填充数据 */
@@ -264,7 +265,7 @@ export const useOperateClusterBatch = <T extends ClusterCommon>(
     );
     openDialog(ticketTypeInfo.disable, {
       actionWord: t('禁用'),
-      confirmButtonTheme: 'primary',
+      confirmButtonTheme: 'danger',
       confirmText: t('禁用'),
       count,
       detailTitle: t('将禁用的集群（{K}）', { K: count.k }),
