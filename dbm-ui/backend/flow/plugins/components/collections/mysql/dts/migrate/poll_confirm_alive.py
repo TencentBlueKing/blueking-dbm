@@ -145,7 +145,6 @@ class MysqlDtsPollConfirmAliveService(BaseService):
     interval = StaticIntervalGenerator(MYSQL_DTS_CATCHUP_POLL_INTERVAL)
 
     def _execute(self, data, parent_data) -> bool:
-        self._pass_without_ticket = False
         kwargs = data.get_one_of_inputs("kwargs") or {}
         global_data = data.get_one_of_inputs("global_data") or {}
         data.outputs.fail_streak = 0
@@ -154,9 +153,8 @@ class MysqlDtsPollConfirmAliveService(BaseService):
 
         ticket = resolve_pause_ticket(global_data.get("uid"))
         if not ticket:
-            self._pass_without_ticket = True
-            self.log_info(_("uid 非有效单据 ID，跳过确认节点直接放行: {}").format(global_data.get("uid")))
-            return True
+            self.log_error(_("uid 非有效单据 ID，无法创建人工确认待办: {}").format(global_data.get("uid")))
+            return False
 
         flow = ticket.current_flow()
         PipelineTodo.create(ticket, flow, self.runtime_attrs.get("root_pipeline_id"), self.runtime_attrs.get("id"))
@@ -168,11 +166,6 @@ class MysqlDtsPollConfirmAliveService(BaseService):
             )
         )
         return True
-
-    def need_schedule(self):
-        if getattr(self, "_pass_without_ticket", False):
-            return False
-        return super().need_schedule()
 
     def _schedule(self, data, parent_data, callback_data=None) -> bool:
         if callback_data is not None:
