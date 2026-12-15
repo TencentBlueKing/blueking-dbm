@@ -169,10 +169,6 @@
 </script>
 
 <style lang="less" scoped>
-  .batch-edit-trigger {
-    font-size: 14px;
-  }
-
   .batch-edit {
     .batch-edit-content {
       padding: 6px 2px;
