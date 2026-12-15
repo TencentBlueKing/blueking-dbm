@@ -23,7 +23,18 @@ from .tools import *  # pylint: disable=wildcard-import
 
 APP_CODE = get_type_env(key="APP_ID", default="bk-dbm", _type=str)
 SECRET_KEY = get_type_env(key="APP_TOKEN", default="xxxx", _type=str)
-DEFAULT_USERNAME = get_type_env(key="DEFAULT_USERNAME", default="admin", _type=str)
+# 租户配置（前置以便 BK_ADMIN_USERNAME 按是否开启租户决定默认值）
+ENABLE_MULTI_TENANT_MODE = get_type_env(key="ENABLE_MULTI_TENANT_MODE", _type=bool, default=False)
+BK_TENANT_ID = get_type_env(key="BK_TENANT_ID", _type=str, default="")
+# 蓝鲸平台默认管理员登录名（内部配置，禁止业务代码直接引用；请统一通过 get_admin_user() 获取真实管理员用户名）：
+# - 无租户环境（BK_TENANT_ID 为空）等同于实际 bk_username，默认 admin
+# - 开启租户环境（BK_TENANT_ID 不为空）为管理员 login_name，需经用户管理接口换取真实 user_id，默认 bk_admin
+# - 同时兼容开发者中心 PaaS 注入的 BKPAAS_ADMIN_USERNAME
+_BK_ADMIN_LOGIN_NAME = (
+    get_type_env(key="BK_ADMIN_USERNAME", default="", _type=str)
+    or get_type_env(key="BKPAAS_ADMIN_USERNAME", default="", _type=str)
+    or ("bk_admin" if BK_TENANT_ID else "admin")
+)
 # 环境允许跨域的域名
 CORS_ALLOWED_ORIGINS = get_type_env(key="CORS_ALLOWED_ORIGINS", default=[], _type=list)
 
@@ -66,10 +77,6 @@ SESSION_COOKIE_DOMAIN = get_type_env(key="SESSION_COOKIE_DOMAIN", default="", _t
 
 ENABLE_BKBASE_METRICS_REPORT = get_type_env(key="ENABLE_BKBASE_METRICS_REPORT", _type=bool, default=False)
 ENABLE_BKBASE_INTERNAL_METRICS = get_type_env(key="ENABLE_BKBASE_INTERNAL_METRICS", _type=bool, default=False)
-# 租户配置
-ENABLE_MULTI_TENANT_MODE = get_type_env(key="ENABLE_MULTI_TENANT_MODE", _type=bool, default=False)
-ENABLE_BKBASE_METRICS_REPORT = get_type_env(key="ENABLE_BKBASE_METRICS_REPORT", _type=bool, default=False)
-BK_TENANT_ID = get_type_env(key="BK_TENANT_ID", _type=str, default="")
 
 # CC业务模型中的英文业务简称
 BK_APP_ABBR = get_type_env(key="BK_APP_ABBR", _type=str, default="")
@@ -127,7 +134,7 @@ BK_IAM_V4_APIGATEWAY = get_type_env(key="BK_IAM_V4_APIGATEWAY", _type=str, defau
 # V4 系统的客户端列表，即允许调用本系统鉴权接口的app_code
 BK_IAM_V4_CLIENTS = get_type_env(key="BK_IAM_V4_CLIENTS", _type=list, default=["bk_dbm", "bk-dbm"])
 # V4 系统的管理员列表，用于IAM产品上管理本系统的模型与审批配置
-BK_IAM_V4_MANAGERS = get_type_env(key="BK_IAM_V4_MANAGERS", _type=list, default=["admin"])
+BK_IAM_V4_MANAGERS = get_type_env(key="BK_IAM_V4_MANAGERS", _type=list, default=[_BK_ADMIN_LOGIN_NAME])
 # V4 资源实例回调路径，与 BK_IAM_RESOURCE_API_HOST 拼接成 System.callback_url
 BK_IAM_V4_CALLBACK_PATH = get_type_env(key="BK_IAM_V4_CALLBACK_PATH", _type=str, default="/apis/iam/v4/resource/")
 
@@ -140,7 +147,9 @@ BK_APIGW_MCP_NAME = get_type_env(key="BK_APIGW_MCP_NAME", _type=str, default="bk
 BK_APIGATEWAY_DOMAIN = get_type_env(key="BK_APIGATEWAY_DOMAIN", _type=str, default=BK_COMPONENT_API_URL)
 BK_API_URL_TMPL = get_type_env(key="BK_API_URL_TMPL", _type=str, default=f"{BK_APIGATEWAY_DOMAIN}/api/{{api_name}}/")
 BK_APIGW_STATIC_VERSION = get_type_env(key="BK_APIGW_STATIC_VERSION", _type=str, default="1.0.0")
-BK_APIGW_MANAGER_MAINTAINERS = get_type_env(key="BK_APIGW_MANAGER_MAINTAINERS", _type=list, default=["admin"])
+BK_APIGW_MANAGER_MAINTAINERS = get_type_env(
+    key="BK_APIGW_MANAGER_MAINTAINERS", _type=list, default=[_BK_ADMIN_LOGIN_NAME]
+)
 BK_APIGW_STAGE_NAME = get_type_env(key="BK_APIGW_STAGE_NAME", _type=str, default="prod")
 BK_APIGW_GRANT_APPS = get_type_env(key="BK_APIGW_GRANT_APPS", _type=list, default=[])
 BK_APIGW_RESOURCE_DOCS_BASE_DIR = get_type_env(
@@ -220,7 +229,9 @@ SERVICE_ONLY = get_type_env(key="SERVICE_ONLY", _type=str, default=False)
 # 默认开启以兼容存量部署；已部署独立 backend-api 入口、且云区域nginx已指向该入口的环境，应在 saas-api 上关闭
 ENABLE_BACKEND_API = get_type_env(key="ENABLE_BACKEND_API", _type=bool, default=True)
 
-ADMIN_USERS = [u.strip() for u in get_type_env(key="ADMIN_USERS", default="admin", _type=str).split(",") if u]
+ADMIN_USERS = [
+    u.strip() for u in get_type_env(key="ADMIN_USERS", default=_BK_ADMIN_LOGIN_NAME, _type=str).split(",") if u
+]
 
 # 标准运维
 # 标准运维SA 空闲检查任务模版ID

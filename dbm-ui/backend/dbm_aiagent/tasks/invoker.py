@@ -14,12 +14,12 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Iterator, Optional, Tuple, Type
 
+from backend.components.utils.handlers import get_admin_user
 from backend.db_periodic_task.dispatch.config import DEFAULT_REQUEUE_COOLDOWN_SECONDS
 from backend.db_periodic_task.dispatch.outcomes import DispatchOutcomeType
 from backend.dbm_aiagent.agent.constants import DBMAgentCode
 from backend.dbm_aiagent.tasks.config import AGENT_RESPONSE_LOG_MAX_CHARS
 from backend.dbm_aiagent.tasks.outcomes import AgentOutcome
-from backend.env import DEFAULT_USERNAME
 
 logger = logging.getLogger("root")
 
@@ -173,9 +173,9 @@ class AgentInvoker:
         try:
             from backend.dbm_aiagent.agent.handlers import AgentHandler
 
-            # Handler defaults to DEFAULT_USERNAME. Passing None/"" overrides that
+            # Handler defaults to admin user_id. Passing None/"" overrides that
             # and skips the PaaS sandbox virtual-user rewrite (executor whitelist).
-            username = request.username or DEFAULT_USERNAME
+            username = request.username or get_admin_user()
             if request.session_code:
                 ai_response, _ = AgentHandler.ask_agent_with_content_in_session(
                     agent_code=agent_code,
