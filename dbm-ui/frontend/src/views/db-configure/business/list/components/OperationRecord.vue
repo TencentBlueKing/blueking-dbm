@@ -370,7 +370,8 @@
         bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
         conf_file: props.confFile || undefined,
         conf_type: props.confType || defaultConfType || undefined,
-        level_name: props.levelName || undefined,
+        // 未传层级的调用方只有业务配置页（biz/Index.vue），按业务层过滤，避免混入模块级、集群级的变更记录
+        level_name: props.levelName || 'app',
         level_value: props.levelValue || undefined,
         namespace: props.namespace,
       },
@@ -397,6 +398,8 @@
       filteredData = filteredData.filter((item) =>
         Object.entries(filters).every(([key, val]) => {
           if (!val) return true;
+          // datetime-range 另带 __gte / __lte 两个键，由 updated_at 一并处理，否则会走到模糊匹配把数据全部滤掉
+          if (key === 'updated_at__gte' || key === 'updated_at__lte') return true;
           if (key === 'updated_at') {
             const [start, end] = val.split(',');
             const itemTime = dayjs(item.updated_at).valueOf();

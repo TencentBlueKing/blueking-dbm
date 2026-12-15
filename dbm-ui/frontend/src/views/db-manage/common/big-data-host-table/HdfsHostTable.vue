@@ -353,7 +353,8 @@
   const handleClearAbnormal = () => {
     const list = [...props.data];
     _.remove(list, (_) => !_.alive);
-    triggerChange();
+    // 不在这里 triggerChange：此时两个 map 仍含异常主机，会把已删主机 emit 给父组件；
+    // 父组件回写 data 后 watch 会按新数据重建 map 并 triggerChange
     emits('update:data', list);
   };
 

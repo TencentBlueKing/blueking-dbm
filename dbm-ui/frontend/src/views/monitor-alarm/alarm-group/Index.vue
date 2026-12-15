@@ -295,7 +295,17 @@
   const getReceivers = (data: NoticGroupModel): ReceiverItem[] => {
     return data.receivers.map((item) => {
       if (item.type === 'group') {
-        return userGroupMap.value[item.id] || item;
+        // CMDB 角色可能不在当前业务的 list_cc_obj_user 结果里（角色被删 / 只在别的业务创建），
+        // 缺失时用原 id 兜底成空成员的组，避免 RenderRow 里 members.join 抛错打断整个表格渲染
+        return (
+          userGroupMap.value[item.id] || {
+            display_name: item.id,
+            id: item.id,
+            logo: '',
+            members: [],
+            type: item.type,
+          }
+        );
       }
       return {
         ...item,
@@ -336,12 +346,31 @@
     window.open(routerData.href, '_blank');
   };
 
+  /**
+   * 名称查重需要全量名单：列表请求只会带回当前页，翻页后同名的组不在 nameList 里，
+   * 前端校验会漏过（只能等后端 unique_together 报错）。打开侧栏时补拉一次全量名称
+   */
+  const fetchAllGroupNames = () => {
+    getAlarmGroupList({
+      bk_biz_id: currentBizId,
+      limit: -1,
+      offset: 0,
+    })
+      .then((data) => {
+        nameList.value = data.results.map((tableItem) => tableItem.name);
+      })
+      .catch(() => {
+        // 拉取失败时保留当前页名单，不阻断侧栏
+      });
+  };
+
   const handleOpenDetail = (type: 'add' | 'edit' | 'copy', row?: NoticGroupModel) => {
     detailDialogShow.value = true;
     detailType.value = type;
     if (row) {
       detailData.value = row;
     }
+    fetchAllGroupNames();
   };
 
   const handleDelete = (id: number) => {

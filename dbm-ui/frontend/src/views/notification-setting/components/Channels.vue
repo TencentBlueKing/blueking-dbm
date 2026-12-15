@@ -107,7 +107,8 @@
                   inputValue: '',
                 };
 
-            return prev.concat(Object.assign(notifyItem, channelItem));
+            // 浅拷贝后合并，避免往 useRequest 缓存的接口返回对象上写 checked / inputValue
+            return prev.concat({ ...notifyItem, ...channelItem });
           }
           return prev;
         }, []);
@@ -117,15 +118,20 @@
 
   defineExpose<Exposes>({
     getValue() {
-      return Object.fromEntries(
-        channelList.value.map((channelItem) => {
-          if (InputMessageTypes.includes(channelItem.type)) {
-            // 取消勾选要提交空值，否则重新加载时会按非空值再次勾上
-            return [channelItem.type, channelItem.checked ? channelItem.inputValue : ''];
-          } else {
-            return [channelItem.type, channelItem.checked];
-          }
-        }),
+      // 未展示的渠道（未激活 / 短信 / 语音）沿用历史配置原值，避免保存时被静默丢弃
+      return Object.assign(
+        {},
+        props.data,
+        Object.fromEntries(
+          channelList.value.map((channelItem) => {
+            if (InputMessageTypes.includes(channelItem.type)) {
+              // 取消勾选要提交空值，否则重新加载时会按非空值再次勾上
+              return [channelItem.type, channelItem.checked ? channelItem.inputValue : ''];
+            } else {
+              return [channelItem.type, channelItem.checked];
+            }
+          }),
+        ),
       );
     },
   });

@@ -62,6 +62,7 @@
       <div class="value-main">
         <RichTextEdit
           :biz-id="data.bk_biz_id"
+          :disabled="isRiskDone"
           :manage-permission="managePermission"
           :risk-id="data.id"
           :value="data.description"

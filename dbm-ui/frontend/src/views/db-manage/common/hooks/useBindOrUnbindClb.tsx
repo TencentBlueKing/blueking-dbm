@@ -44,10 +44,15 @@ export function useBindOrUnbindClb<T>(clusterType: keyof typeof ticketTypeMap) {
     successMessage: t('操作提交成功'),
   });
 
-  const handleBindOrUnbindClb = (formData: { details: T; remark?: string }, isBind: boolean) => {
-    const title = isBind ? t('确认恢复 DNS 域名指向？') : t('确认将 DNS 域名指向 CLB ?');
-    const content = isBind ? t('DNS 域名恢复指向 Proxy') : t('业务不需要更换原域名也可实现负载均衡');
-    const ticketType = isBind ? ticketTypeMap[clusterType].unbind : ticketTypeMap[clusterType].bind;
+  /**
+   * 绑定 / 解绑 CLB
+   * @param isDnsToClb 域名当前是否已指向 CLB（各调用方传的都是 data.dns_to_clb）。
+   *   为 true 说明当前已指向 CLB，本次动作是「恢复指向 Proxy」，走 unbind 单据
+   */
+  const handleBindOrUnbindClb = (formData: { details: T; remark?: string }, isDnsToClb: boolean) => {
+    const title = isDnsToClb ? t('确认恢复 DNS 域名指向？') : t('确认将 DNS 域名指向 CLB ?');
+    const content = isDnsToClb ? t('DNS 域名恢复指向 Proxy') : t('业务不需要更换原域名也可实现负载均衡');
+    const ticketType = isDnsToClb ? ticketTypeMap[clusterType].unbind : ticketTypeMap[clusterType].bind;
 
     InfoBox({
       content,

@@ -61,7 +61,9 @@
             v-model:vmselect="formData.details.vmselect"
             v-model:vmstorage="formData.details.vmstorage"
             addon-type="victoriametrics"
-            :addon-version="formData.details.major_version" />
+            :addon-version="formData.details.major_version"
+            :apply-mode="formData.details.apply_mode"
+            :bk-biz-id="formData.bk_biz_id" />
           <DbFormItem :label="t('备注')">
             <BkInput
               v-model="formData.remark"
@@ -159,7 +161,7 @@
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
-  const { baseState, bizState, handleCancel, handleCreateAppAbbr, handleCreateTicket } = useApplyBase();
+  const { applyBizInfo, baseState, bizState, handleCancel, handleCreateAppAbbr, handleCreateTicket } = useApplyBase();
   const serviceApply = inject(serviceApplyKey);
   const userProfile = useUserProfile();
   const bizStore = useGlobalBizs();
@@ -168,13 +170,25 @@
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
 
-      const [vminsertItem, vmselectItem, vmstorageItem] = details.component_list;
+      // 按 component_name 取，不依赖后端返回的数组顺序
+      type ComponentItem = VictoriaMetrics.StandardApply['component_list'][number];
+      const getComponent = <N extends ComponentItem['component_name']>(name: N) =>
+        details.component_list.find((item) => item.component_name === name) as Extract<
+          ComponentItem,
+          { component_name: N }
+        >;
+      const vminsertItem = getComponent('vminsert');
+      const vmselectItem = getComponent('vmselect');
+      const vmstorageItem = getComponent('vmstorage');
 
       Object.assign(formData, {
         bk_biz_id: ticketDetail.bk_biz_id,
         remark: ticketDetail.remark,
       });
       Object.assign(formData.details, {
+        // 部署类型落库为 is_public，独占集群为 false；不回填会让改单把独占集群改成共享
+        // StandardApply 类型未声明 is_public（后端 serializer 有该字段），此处局部补充类型读取
+        apply_mode: (details as { is_public?: boolean }).is_public === false ? 'ExclusiveMode' : 'SharedMode',
         city_code: details.city_code,
         cluster_alias: details.cluster_alias,
         cluster_name: details.cluster_name,
@@ -229,8 +243,7 @@
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
 
   const handleChangeBiz = (info: BizItem) => {
-    bizState.info = info;
-    bizState.hasEnglishName = !!info.english_name;
+    applyBizInfo(info);
     serviceApply?.changeBizId(info.bk_biz_id);
   };
 
@@ -291,6 +304,8 @@
         ],
         created_by: userProfile.username,
         creator: userProfile.username,
+        // 部署类型落库为 is_public，独占集群为 false（后端默认 true）
+        is_public: details.apply_mode !== 'ExclusiveMode',
         remark: formData.remark,
       });
 

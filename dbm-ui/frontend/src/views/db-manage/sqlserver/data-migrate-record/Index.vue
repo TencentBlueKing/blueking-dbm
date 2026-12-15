@@ -9,12 +9,10 @@
       :placeholder="t('请输入集群名称')"
       style="width: 500px; margin-top: 16px"
       @change="handelChange" />
-    <BkLoading
-      :loading="isLoading"
-      :pagination="pagination">
+    <BkLoading :loading="isLoading">
       <PrimaryTable
         class="mt-16"
-        :data="data"
+        :data="renderData"
         row-key="id">
         <TableColumn
           col-key="source_cluster_domain"
@@ -25,7 +23,16 @@
           col-key="target_cluster_domain"
           fixed="left"
           :title="t('目标集群')"
-          :width="220" />
+          :width="220">
+          <!-- 后端 target_cluster_domain 实际返回域名数组（一条记录可对应多个目标集群），默认渲染会显示成 JSON 字面量 -->
+          <template #default="{ row: rowData }: { row: MigrateRecordModel }">
+            <div
+              v-for="domain in ([] as string[]).concat(rowData.target_cluster_domain)"
+              :key="domain">
+              {{ domain || '--' }}
+            </div>
+          </template>
+        </TableColumn>
         <TableColumn
           col-key="dtsModeText"
           :title="t('迁移类型')"
@@ -139,6 +146,16 @@
           </template>
         </TableColumn>
       </PrimaryTable>
+      <div
+        v-if="pagination.count > 0"
+        class="data-migrate-record-footer">
+        <DbPagination
+          v-bind="pagination"
+          :layout="['total', 'limit', 'list']"
+          :model-value="pagination.current"
+          @change="handleChangePage"
+          @limit-change="handleChangeLimit" />
+      </div>
     </BkLoading>
   </div>
 </template>
@@ -152,22 +169,50 @@
   import MigrateRecordModel from '@services/model/sqlserver/migrate-record';
   import { forceFailedMigrate, getList, manualTerminateSync } from '@services/source/sqlserverMigrate';
 
+  import { useDefaultPagination } from '@hooks';
+
   import { messageSuccess } from '@utils';
 
   const { t } = useI18n();
   const router = useRouter();
 
-  const pagination = reactive({
-    count: 100,
-    current: 1,
-    limit: 10,
-  });
+  // 后端 query_migrate_records 不分页、返回全量记录，这里做前端分页，避免一次性渲染全部行
+  const pagination = ref(useDefaultPagination());
 
   const searchKeyword = ref('');
 
-  const { data, loading: isLoading, run: fetchList } = useRequest(getList);
+  const {
+    data,
+    loading: isLoading,
+    run: fetchList,
+  } = useRequest(getList, {
+    onSuccess(list) {
+      pagination.value.count = list.length;
+      // 搜索或操作后刷新，结果集可能变短，旧页码会切出空数组，越界时回到第一页
+      const { current, limit } = pagination.value;
+      if ((current - 1) * limit >= list.length) {
+        pagination.value.current = 1;
+      }
+    },
+  });
+
+  const renderData = computed(() => {
+    const { current, limit } = pagination.value;
+    const startIndex = (current - 1) * limit;
+    return (data.value || []).slice(startIndex, startIndex + limit);
+  });
+
+  const handleChangePage = (value: number) => {
+    pagination.value.current = value;
+  };
+
+  const handleChangeLimit = (value: number) => {
+    pagination.value.limit = value;
+    pagination.value.current = 1;
+  };
 
   const handelChange = (value: string) => {
+    pagination.value.current = 1;
     fetchList({
       cluster_name: value,
     });
@@ -218,3 +263,10 @@
       });
     });
 </script>
+<style lang="less" scoped>
+  .data-migrate-record-footer {
+    display: flex;
+    margin-top: 12px;
+    justify-content: flex-end;
+  }
+</style>

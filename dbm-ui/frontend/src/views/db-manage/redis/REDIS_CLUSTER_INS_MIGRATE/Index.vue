@@ -212,6 +212,13 @@
           Object.values(rowData.batchInstance.instances)[0]?.cluster_type as ClusterTypes,
         ),
     },
+    {
+      // 提交时每行只按第一个实例取 cluster_id / spec_id，一行内的实例必须属于同一集群
+      message: t('同一行的实例必须属于同一集群'),
+      trigger: 'change',
+      validator: (value: string, { rowData }: { rowData: IDataRow }) =>
+        _.uniqBy(Object.values(rowData.batchInstance.instances), 'cluster_id').length <= 1,
+    },
   ];
 
   const currentBizId = window.PROJECT_CONFIG.BIZ_ID;

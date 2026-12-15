@@ -26,6 +26,7 @@
     <BkInput
       ref="inputRef"
       v-model="localValue"
+      :disabled="saveLoading"
       placeholder=" "
       :rows="localIps.length"
       style="resize: none"
@@ -111,14 +112,15 @@
   const localValue = ref('');
   const localIps = ref<string[]>([]);
 
-  const { run: runUpdateClusterEntryConfig } = useRequest(updateClusterEntryConfig, {
+  const { loading: saveLoading, run: runUpdateClusterEntryConfig } = useRequest(updateClusterEntryConfig, {
     manual: true,
     onError: () => {
-      localValue.value = props.data.ips;
-      localIps.value = props.data.ips.split('\n');
+      // 提交失败时保持编辑态并保留用户输入（之前会回滚到旧值且已退出编辑态，等于把刚输入的内容丢掉）；
+      // 失败提示由请求层统一弹层给出
     },
     onSuccess: () => {
       messageSuccess(t('修改成功'));
+      activeInput.value = false;
       emits('success');
     },
   });
@@ -174,7 +176,7 @@
     });
     errorList.value = resultArr;
     if (!isError.value) {
-      activeInput.value = false;
+      // 不在这里关编辑态：交给 onSuccess，失败时用户仍能看到并修改自己输入的值
       executeUpdate();
     }
   };

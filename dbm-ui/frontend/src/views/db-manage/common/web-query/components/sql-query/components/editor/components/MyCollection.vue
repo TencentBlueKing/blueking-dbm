@@ -19,19 +19,19 @@
         :min-width="200"
         :sorter="handleSort"
         :title="t('名称')">
-        <template #default="{ row: data, rowIndex }: { row: IDataRow; rowIndex: number }">
+        <template #default="{ row: data }: { row: IDataRow }">
           <div class="my-collect-name-main">
             <div class="icon-main">
               <DbIcon
                 v-if="data.is_top"
                 class="favorite-item"
                 type="pinned"
-                @click="() => handleCancelPinned(rowIndex)" />
+                @click="() => handleCancelPinned(data.name)" />
               <DbIcon
                 v-else
                 class="favorite-item unfavorite-icon"
                 type="dingzhu"
-                @click="() => handleClickPin(rowIndex)" />
+                @click="() => handleClickPin(data.name)" />
             </div>
             <div class="name-display">{{ data.name }}</div>
           </div>
@@ -41,7 +41,7 @@
         col-key="operation"
         :title="t('操作')"
         :width="120">
-        <template #default="{ rowIndex }: { rowIndex: number }">
+        <template #default="{ row: data }: { row: IDataRow }">
           <BkPopConfirm
             :confirm-config="{
               theme: 'danger',
@@ -51,7 +51,7 @@
             :title="t('确认删除该收藏？')"
             trigger="click"
             width="280"
-            @confirm="() => handleDelete(rowIndex)">
+            @confirm="() => handleDelete(data.name)">
             <BkButton
               class="mr-8"
               text
@@ -63,7 +63,7 @@
             :title="t('重命名')"
             trigger="click"
             width="340"
-            @confirm="() => handleClickRename(rowIndex)">
+            @confirm="() => handleClickRename(data.name)">
             <template #content>
               <div class="my-collection-rename-main">
                 <div class="collect-title">
@@ -162,24 +162,35 @@
     tableData.value = _.cloneDeep(tableDataRaw);
   };
 
-  const handleCancelPinned = (index: number) => {
-    const item = _.cloneDeep(tableData.value[index]);
+  /**
+   * 置顶 / 取消置顶 / 删除 / 重命名都在全集上操作：
+   * tableData 可能是搜索后的子集（或被表格排序打乱），upsertProfile 是整条覆盖，提交子集会丢掉未命中搜索的收藏。
+   * 收藏名在同一 dbType 下唯一（新增与重命名都校验），按 name 定位
+   */
+  const cloneRawWithIndex = (name: string) => {
+    const list = _.cloneDeep(tableDataRaw);
+    return { index: list.findIndex((item) => item.name === name), list };
+  };
+
+  const handleCancelPinned = (name: string) => {
+    const { index, list } = cloneRawWithIndex(name);
+    const [item] = list.splice(index, 1);
     item.is_top = false;
-    tableData.value.splice(index, 1);
-    const notPinnedIndex = tableData.value.findIndex((item) => !item.is_top);
-    tableData.value.splice(notPinnedIndex, 0, item);
-    handleUpdateProfile(tableData.value);
+    const notPinnedIndex = list.findIndex((item) => !item.is_top);
+    // 其余都是置顶项时放到末尾
+    list.splice(notPinnedIndex === -1 ? list.length : notPinnedIndex, 0, item);
+    handleUpdateProfile(list);
   };
 
-  const handleClickPin = (index: number) => {
-    const item = _.cloneDeep(tableData.value[index]);
+  const handleClickPin = (name: string) => {
+    const { index, list } = cloneRawWithIndex(name);
+    const [item] = list.splice(index, 1);
     item.is_top = true;
-    tableData.value.splice(index, 1);
-    tableData.value.unshift(item);
-    handleUpdateProfile(tableData.value);
+    list.unshift(item);
+    handleUpdateProfile(list);
   };
 
-  const handleClickRename = (index: number) => {
+  const handleClickRename = (name: string) => {
     if (!sqlName.value) {
       messageError(t('收藏名称不能为空'));
       return;
@@ -192,13 +203,17 @@
       return;
     }
 
-    tableData.value[index].name = sqlName.value;
-    handleUpdateProfile(tableData.value);
+    const { index, list } = cloneRawWithIndex(name);
+    list[index].name = sqlName.value;
+    handleUpdateProfile(list);
   };
 
   const handleSort = (a: TableRowData, b: TableRowData) => a.name.localeCompare(b.name);
 
   const handleUpdateProfile = (data: IDataRow[]) => {
+    // 先本地更新全集并按搜索条件重新过滤，接口成功后父组件会重新拉取覆盖
+    tableDataRaw = data;
+    handleSearch();
     updateProfile({
       label: 'SQL',
       values: {
@@ -208,9 +223,10 @@
     });
   };
 
-  const handleDelete = (index: number) => {
-    tableData.value.splice(index, 1);
-    handleUpdateProfile(tableData.value);
+  const handleDelete = (name: string) => {
+    const { index, list } = cloneRawWithIndex(name);
+    list.splice(index, 1);
+    handleUpdateProfile(list);
   };
 </script>
 <style lang="less">

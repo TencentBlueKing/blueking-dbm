@@ -107,11 +107,12 @@
   };
 
   const handleDeleteItem = (index: number) => {
-    const type = dimensionItemRefs.value[index].getValue().key;
-    const typeIndex = excludes.value.indexOf(type);
-    excludes.value.splice(typeIndex, 1);
+    // 先删行、渲染后按剩余行重算 excludes（与 handleAddItem 一致）：
+    // 原来用 indexOf 定位后 splice，未选类型的行 indexOf 为 -1，会误删 excludes 末项、放出仍被占用的维度；
+    // 且 v-for 的 ref 数组不保证与 dimensionList 下标一一对应，按下标取 getValue 也不可靠
+    dimensionList.value.splice(index, 1);
     nextTick(() => {
-      dimensionList.value.splice(index, 1);
+      handleTypeChange();
     });
   };
 

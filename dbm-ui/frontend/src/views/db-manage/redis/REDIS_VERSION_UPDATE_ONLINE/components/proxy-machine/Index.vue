@@ -125,7 +125,13 @@
 
   useTicketDetail<Redis.VersionUpdateOnline>(TicketTypes.REDIS_VERSION_UPDATE_ONLINE, {
     onSuccess(ticketDetail) {
-      const { infos } = ticketDetail.details;
+      const { infos, update_type: updateType } = ticketDetail.details;
+
+      // 用户切到「指定集群升级」后本组件也会挂载，另一种模式的 infos 不是主机维度，不能用来回填
+      if (updateType !== 'machine') {
+        return;
+      }
+
       // 同一 ip 只保留一条（一台主机可关联多个集群）；新协议有 db_version_id，旧协议按 version 兜底，回填版本名由目标版本列映射成 id
       const targetIpSet = new Set<string>();
       const targerVersionList = infos

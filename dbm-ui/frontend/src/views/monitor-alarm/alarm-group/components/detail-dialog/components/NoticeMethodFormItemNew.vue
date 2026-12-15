@@ -259,7 +259,9 @@
         ),
       );
       isErrorShow.value = false;
-      noticeMethodRef.value?.validate();
+      // 面板变化只需刷新校验错误态；bkui 的 validate 校验失败是 reject（validator 返回 '' 时 reject 值是空字符串），
+      // 吞掉避免弹窗打开期间持续产生未捕获 rejection
+      noticeMethodRef.value?.validate().catch(() => {});
     },
     { deep: true, immediate: true },
   );
@@ -348,9 +350,10 @@
 
   const handleCheckChange = (value: boolean, index: number, dataIndex: number, formDataIndex: number) => {
     const formDataItem = panelList.value[index].dataList[dataIndex].formData[formDataIndex];
+    // 取消勾选企微群聊时清空已填的群 ID。formDataItem 就是数组里的响应式元素，直接改字段即可，
+    // 原来多出来的一次 splice 用错了下标（拿行下标当面板下标），必然抛 TypeError 且本身是自替换的空操作
     if (formDataItem.type === MessageTypes.WXWORK_BOT && !value) {
       formDataItem.input = '';
-      panelList.value[dataIndex].dataList[formDataIndex].formData.splice(formDataIndex, 1, formDataItem);
     }
   };
 

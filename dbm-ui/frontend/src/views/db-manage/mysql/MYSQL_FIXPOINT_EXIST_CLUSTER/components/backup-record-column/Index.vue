@@ -23,15 +23,18 @@
         v-model="isShowBatchEdit"
         :title="t('备份记录')"
         title-prefix-type="select"
+        :validator="validateBatchForm"
         :width="504"
         @change="handleBatchEdit">
         <template #content>
           <BkForm
+            ref="batchFormRef"
             form-type="vertical"
             :model="formData">
-            <BkFormItem
-              field="backup_time"
+            <!-- bkui 表单项按 property 取值校验，写 field 不生效，导致未选时间也能确定 -->
+            <DbFormItem
               :label="t('备份文件（批量编辑仅支持“指定时间自动匹配”）')"
+              property="backup_time"
               required>
               <BkDatePicker
                 v-model="formData.backup_time"
@@ -40,10 +43,10 @@
                 :placeholder="t('请选择')"
                 style="width: 360px"
                 type="datetime" />
-            </BkFormItem>
-            <BkFormItem
-              field="backup_method"
+            </DbFormItem>
+            <DbFormItem
               :label="t('备份范围')"
+              property="backup_method"
               required>
               <BkRadioGroup
                 v-model="formData.backup_method"
@@ -62,7 +65,7 @@
                   {{ t('全库备份（例行）') }}
                 </BkRadio>
               </BkRadioGroup>
-            </BkFormItem>
+            </DbFormItem>
           </BkForm>
         </template>
       </BatchEditColumn>
@@ -141,6 +144,7 @@
     v-bind="props" />
 </template>
 <script lang="ts" setup>
+  import BkForm from 'bkui-vue/lib/form';
   import dayjs from 'dayjs';
   import { useI18n } from 'vue-i18n';
 
@@ -187,6 +191,8 @@
 
   const isShowSelector = ref(false);
   const isShowBatchEdit = ref(false);
+  // bkui-vue 的 barrel 没导出 BkForm 的类型，按同项目其它表单的写法直接从 form 子路径引入取实例类型
+  const batchFormRef = ref<InstanceType<typeof BkForm>>();
   enum BackupMethod {
     full_by_regular = 'full_by_regular',
     full_by_ticket = 'full_by_ticket',
@@ -234,9 +240,21 @@
     isShowBatchEdit.value = true;
   };
 
+  /**
+   * BatchEditColumn 的 validator 只接受布尔返回。
+   * bkui 表单的 validate() 成功时 resolve model、失败时 reject，不能直接当返回布尔用；
+   * getValidateResult() 才是全表校验成功即 true，所以这里用它。
+   */
+  const validateBatchForm = async () => {
+    const result = await batchFormRef.value?.getValidateResult();
+    return result === true;
+  };
+
   const handleBatchEdit = () => {
+    // 未选集群的行（id 为 0）后端会直接报错并让整个 Promise.all 失败，只查询已选集群的行
+    const targetRowList = tableData.value.filter((rowData) => rowData.cluster.id);
     Promise.all(
-      tableData.value.map((rowData) =>
+      targetRowList.map((rowData) =>
         queryLatestTimeBackupLog({
           backup_method: formData.value.backup_method === 'all' ? undefined : formData.value.backup_method,
           backup_source: props.backupSource,
@@ -247,7 +265,7 @@
       ),
     ).then((res) => {
       res.forEach((data, index) => {
-        tableData.value[index].backupRecord = data;
+        targetRowList[index].backupRecord = data;
       });
     });
   };

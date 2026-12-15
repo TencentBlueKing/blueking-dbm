@@ -197,26 +197,20 @@ export const useTreeData = (treeState: TreeState) => {
     let node = data[0] as TreeData | undefined;
     let needSaveState = false;
 
-    // 优先从 sessionStorage 恢复选中的 treeNode
-    const savedState = getConfigureState();
-    if (savedState.selectedTreeId) {
-      const targetNode = findTreeNodeById(data, String(savedState.selectedTreeId));
-      if (targetNode) {
-        node = targetNode;
-        // eslint-disable-next-line no-param-reassign
-        treeState.selected = node;
-        // eslint-disable-next-line no-param-reassign
-        treeState.activeNode = node;
-        return;
-      }
-    }
-
+    // URL 上显式带的 treeId 优先（收藏链接、通知地址、routerBack 等入口），命中后同步到 sessionStorage
     const { parentId: queryParentId, treeId: queryTreeId } = route.params;
-    if (queryTreeId) {
-      const targetNode = findTreeNodeById(data, String(queryTreeId));
-      if (targetNode) {
-        node = targetNode;
-        needSaveState = true; // 需要从 URL 参数保存状态
+    const urlNode = queryTreeId ? findTreeNodeById(data, String(queryTreeId)) : undefined;
+    if (urlNode) {
+      node = urlNode;
+      needSaveState = true;
+    } else {
+      // URL 未带或在当前树中找不到时，再从 sessionStorage 恢复选中的 treeNode
+      const savedState = getConfigureState();
+      const savedNode = savedState.selectedTreeId
+        ? findTreeNodeById(data, String(savedState.selectedTreeId))
+        : undefined;
+      if (savedNode) {
+        node = savedNode;
       }
     }
     // eslint-disable-next-line no-param-reassign

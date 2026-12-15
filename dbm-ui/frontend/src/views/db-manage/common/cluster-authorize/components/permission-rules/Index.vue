@@ -89,22 +89,27 @@
     accoutRulesShow.value = true;
   };
 
+  /** selectedList 是展示态，modelValue 才是表单校验与提交口径，任何变更都要回写 */
+  const syncModelValue = () => {
+    modelValue.value = selectedList.value.map((item) => ({
+      rules: item.rules,
+      user: item.account.user,
+    }));
+  };
+
   const handleAccountRulesChange = (value: T[]) => {
     selectedList.value = value;
-    if (value.length > 0) {
-      modelValue.value = value.map((item) => ({
-        rules: item.rules,
-        user: item.account.user,
-      }));
-    }
+    syncModelValue();
   };
 
   const handleRowDelete = (value: T[]) => {
     selectedList.value = value;
+    syncModelValue();
   };
 
   const handleDeleteAll = () => {
     selectedList.value = [];
+    syncModelValue();
   };
 
   watch(

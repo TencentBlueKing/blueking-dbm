@@ -78,23 +78,25 @@
 
   const { t } = useI18n();
 
-  const isFilterMenuExit = ref(true);
-
   const serachKey = useDebouncedRef('');
 
   const renderMenuList = computed(() => {
     const regex = new RegExp(encodeRegexp(serachKey.value), 'i');
     return props.data.reduce(
       (result, item) => {
-        result.push({
-          ...item,
-          children: item.children.filter((child) => regex.test(child.name)),
-        });
+        const children = item.children.filter((child) => regex.test(child.name));
+        // 无命中的分组整组丢掉：否则搜索不到时渲染出来的是一串「只有标题没有子项」的空分组
+        if (children.length > 0) {
+          result.push({ ...item, children });
+        }
         return result;
       },
       [] as typeof props.data,
     );
   });
+
+  /** 搜索后没有任何菜单命中 */
+  const isFilterMenuExit = computed(() => renderMenuList.value.length > 0);
 
   const activeCollapseList = computed(() => {
     return renderMenuList.value.map((item) => item.id);

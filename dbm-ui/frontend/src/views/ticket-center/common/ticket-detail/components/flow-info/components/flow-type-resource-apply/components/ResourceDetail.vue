@@ -26,7 +26,7 @@
               use-block-theme>
               <template
                 v-for="(groupItem, index) in renderGroupData"
-                :key="groupItem.groupName">
+                :key="`${index}_${groupItem.groupName}`">
                 <BkCollapsePanel :name="index">
                   <template #header>
                     <div class="resource-header">
@@ -111,15 +111,22 @@
   const hasHost = computed(() => renderGroupData.value.some((item) => item.count > 0));
 
   watchEffect(() => {
-    const nodes = props.ticketDetail.details.nodes;
+    // 历史单据/流程被终止时 details 可能没有 nodes，判空后再遍历，避免 effect 抛错
+    const nodes = props.ticketDetail.details.nodes || {};
     renderGroupData.value = Object.keys(nodes).map((nodeName) => {
       const nodeDataList = nodes[nodeName]!;
-      const groupName = _.trim(nodeName.replace(/\d/g, '').split(/_+/).join('_'), '_');
+      // 批量申请（ResourceBatchApplyFlow）的节点键是 {index}_{group}，序号要保留，
+      // 否则多个 index 下的同名角色分组会显示成同一个名字，无法区分是第几组资源
+      const indexMatch = nodeName.match(/^(\d+)_+(.+)$/);
+      const baseName = indexMatch ? indexMatch[2] : nodeName;
+      const groupName = _.trim(baseName.replace(/\d/g, '').split(/_+/).join('_'), '_');
+      // 序号从 1 开始展示，与提单页的分组顺序一致
+      const displayName = indexMatch ? `${t('第 n 组', { n: Number(indexMatch[1]) + 1 })} · ${groupName}` : groupName;
       if (nodeDataList[0]!.ip) {
         return {
           count: nodes[nodeName]!.length,
           data: nodes[nodeName] as IResouce[],
-          groupName,
+          groupName: displayName,
           list: [],
         };
       }
@@ -132,7 +139,7 @@
       return {
         count: _.flatten(multDataList).length,
         data: [],
-        groupName,
+        groupName: displayName,
         list: multDataList,
       };
     });

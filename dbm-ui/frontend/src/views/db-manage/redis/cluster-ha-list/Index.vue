@@ -15,6 +15,7 @@
   <div class="redis-cluster-ha-list-page">
     <div class="operation-box">
       <AuthButton
+        v-db-console="'redis.haClusterManage.instanceApply'"
         action-id="redis_cluster_apply"
         theme="primary"
         @click="handleApply">
@@ -26,6 +27,7 @@
         :selected="selectedList"
         @success="fetchData" />
       <DropdownExportExcel
+        v-db-console="'redis.haClusterManage.export'"
         :ids="selectedIdList"
         type="redis" />
       <ClusterIpCopy

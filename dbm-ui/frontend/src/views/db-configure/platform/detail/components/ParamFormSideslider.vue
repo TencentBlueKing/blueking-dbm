@@ -11,6 +11,7 @@
 <template>
   <DbSideslider
     v-if="isShowAddParam"
+    ref="sideslider"
     class="param-form-sideslider"
     :is-show="isShowAddParam"
     quick-close
@@ -312,6 +313,8 @@
   /** 标记表单为已修改 */
   const markDirty = () => {
     isAddParamFormDirty.value = true;
+    // 侧栏内手写的编辑标记要同步到离开确认状态，否则「取消」时 beforeClose 判定未编辑，内容直接丢失
+    window.changeConfirm = true;
   };
 
   // 数据类型选项（接口返回的 key 列表）

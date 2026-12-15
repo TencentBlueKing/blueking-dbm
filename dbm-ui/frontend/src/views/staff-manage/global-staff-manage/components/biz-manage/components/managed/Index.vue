@@ -154,22 +154,29 @@
 
   const handleCancelManage = (row: BizItem) => {
     InfoBox({
+      // 点确认时先检查集群：存在未下架/销毁的集群则提示并保持弹窗打开，不让用户误以为已取消纳管
+      beforeClose: async (action: string) => {
+        if (action !== 'confirm') {
+          return true;
+        }
+        const countData = await queryClusterInstanceCount({
+          bk_biz_id: row.bk_biz_id,
+        });
+        if (Object.values(countData).some((countItem) => (countItem.cluster_count || 0) > 0)) {
+          messageWarn(t('存在非 已下架/已销毁 状态的集群'));
+          return false;
+        }
+        return true;
+      },
       cancelText: t('取消'),
       confirmText: t('取消纳管'),
       contentAlign: 'left',
       onConfirm: async () => {
-        const countData = await queryClusterInstanceCount({
+        await cancelManageBiz({
           bk_biz_id: row.bk_biz_id,
         });
-        if (Object.values(countData).some((countItem) => countItem.cluster_count > 0)) {
-          messageWarn('存在非 已下架/已销毁 状态的集群');
-        } else {
-          await cancelManageBiz({
-            bk_biz_id: row.bk_biz_id,
-          });
-          messageSuccess(t('操作成功'));
-          bizStore.fetchBizs();
-        }
+        messageSuccess(t('操作成功'));
+        bizStore.fetchBizs();
       },
       subTitle: (
         <div class='global-staff-manage-cancel-manage'>
