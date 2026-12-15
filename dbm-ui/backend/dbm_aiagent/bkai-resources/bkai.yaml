@@ -1,8 +1,11 @@
 # AIDEV Agent Package — DBM
 # 同步示例:
-#   bkai-init validate -f backend/dbm_aiagent/bkai-resources/bkai.yaml --space "$BKAI_SPACE_ID"
+#   bkai-init validate -f backend/dbm_aiagent/bkai-resources/bkai.yaml \
+#     --space "$BKAI_SPACE_ID" --var "BKAI_AGENT_IMAGE_REPO=$BKAI_AGENT_IMAGE_REPO"
 #   bkai-init sync -f backend/dbm_aiagent/bkai-resources/bkai.yaml \
-#     --tenant-id system --space "$BKAI_SPACE_ID" --confirm --publish --publish_config_only=1
+#     --tenant-id "$BKAI_TENANT_ID" --space "$BKAI_SPACE_ID" \
+#     --var "BKAI_AGENT_IMAGE_REPO=$BKAI_AGENT_IMAGE_REPO" \
+#     --confirm --publish --publish_config_only=1
 apiVersion: bkai.tencent.com/v1
 kind: AgentPackage
 

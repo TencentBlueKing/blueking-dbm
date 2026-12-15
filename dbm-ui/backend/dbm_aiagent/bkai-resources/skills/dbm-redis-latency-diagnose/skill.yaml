@@ -6,5 +6,5 @@ metadata:
   name: 数据库管理-Redis集群延迟问题诊断
 
 spec:
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true

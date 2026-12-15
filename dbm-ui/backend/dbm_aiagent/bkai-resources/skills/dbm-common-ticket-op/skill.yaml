@@ -6,5 +6,5 @@ metadata:
   name: 数据库管理-单据通用操作
 
 spec:
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true
