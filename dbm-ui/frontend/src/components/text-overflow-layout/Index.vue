@@ -32,6 +32,12 @@
 
   import { calcTextWidth } from '@utils';
 
+  interface Props {
+    content?: string;
+  }
+
+  const props = defineProps<Props>();
+
   const slots = defineSlots<
     Partial<{
       append(): any;
@@ -48,7 +54,7 @@
   onMounted(() => {
     const resizeObserver = new ResizeObserver(
       _.throttle(() => {
-        const tips = contentRef.value!.innerText;
+        const tips = props.content ?? contentRef.value!.innerText;
         const boxWidth = contentRef.value!.getBoundingClientRect().width;
         const textWidth = calcTextWidth(tips, contentRef.value);
         overflowTips.value = boxWidth < textWidth ? tips : '';
@@ -66,6 +72,14 @@
 <style lang="less">
   .text-overflow-layout-tooltips {
     z-index: 999999 !important;
+  }
+
+  .tippy-box.text-overflow-layout-tooltips {
+    max-width: 600px;
+  }
+
+  .tippy-box.text-overflow-layout-tooltips > .tippy-content {
+    overflow-wrap: anywhere;
   }
 </style>
 <style lang="less">

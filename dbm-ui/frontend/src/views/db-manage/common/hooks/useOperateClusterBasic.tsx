@@ -11,7 +11,8 @@
  * the specific language governing permissions and limitations under the License.
  */
 
-import { InfoBox } from 'bkui-vue';
+import { InfoBox, Input } from 'bkui-vue';
+import { h, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { useCreateTicket } from '@hooks';
@@ -33,6 +34,26 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
     onSuccess: () => options.onSuccess(),
     successMessage: t('操作提交成功'),
   });
+
+  // 单个禁用 / 删除弹窗的备注，每次打开时重置
+  const operateRemark = ref('');
+
+  const renderRemarkInput = () => (
+    <div class='mt-16'>
+      <div style='margin-bottom: 8px; font-size: 14px; line-height: 20px; color: #313238'>{t('备注')}</div>
+      {h(Input, {
+        maxlength: 500,
+        modelValue: operateRemark.value,
+        'onUpdate:modelValue': (value: string | number) => {
+          operateRemark.value = String(value ?? '');
+        },
+        placeholder: t('请输入备注'),
+        rows: 4,
+        showWordLimit: true,
+        type: 'textarea',
+      })}
+    </div>
+  );
 
   // 除 大数据 、redis集群、k8s 暂未支持，其余都已支持批量提单
   const batchOperateTicketTypeList: string[] = [
@@ -160,36 +181,47 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
 
   const ticketTypeInfo = ticketTypeMap[clusterType];
 
-  const handleConfirm = (ticketType: TicketTypes, dataList: { id: number }[]) => {
+  const handleConfirm = (ticketType: TicketTypes, dataList: { id: number }[], remark = '') =>
     createTicketRun({
       details: getDetailParam(ticketType, dataList),
+      remark,
       ticket_type: ticketType,
     });
+
+  const submitWithRemark = async (ticketType: TicketTypes, dataList: { id: number }[]) => {
+    const ticketId = await handleConfirm(ticketType, dataList, operateRemark.value);
+    return Boolean(ticketId);
   };
 
   const handleDisableCluster = <T extends ClusterCommon>(dataList: T[]) => {
-    const subTitle = (
-      <div style='background-color: #F5F7FA; padding: 8px 16px;'>
-        <div>
-          {t('集群')} :
-          <span
-            class='ml-8'
-            style='color: #313238'>
-            {dataList.map((item) => item.cluster_name).join('，')}
-          </span>
+    operateRemark.value = '';
+    const subTitle = () => (
+      <>
+        <div style='background-color: #F5F7FA; padding: 8px 16px;'>
+          <div>
+            {t('集群')} :
+            <span
+              class='ml-8'
+              style='color: #313238'>
+              {dataList.map((item) => item.cluster_name).join('，')}
+            </span>
+          </div>
+          <div class='mt-4'>{t('被禁用后将无法访问，如需恢复访问，可以再次「启用」')}</div>
         </div>
-        <div class='mt-4'>{t('被禁用后将无法访问，如需恢复访问，可以再次「启用」')}</div>
-      </div>
+        {renderRemarkInput()}
+      </>
     );
-    InfoBox({
+    const instance = InfoBox({
       cancelText: t('取消'),
       confirmText: t('禁用'),
       contentAlign: 'left',
       footerAlign: 'center',
       headerAlign: 'center',
       infoType: 'warning',
-      onConfirm: () => {
-        handleConfirm(ticketTypeInfo.disable, dataList);
+      onConfirm: async () => {
+        if (!(await submitWithRemark(ticketTypeInfo.disable, dataList))) {
+          setTimeout(() => instance.show(), 0);
+        }
       },
       subTitle,
       theme: 'danger',
@@ -226,32 +258,38 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
   };
 
   const handleDeleteCluster = <T extends ClusterCommon>(dataList: T[]) => {
+    operateRemark.value = '';
     const clusterNames = dataList.map((item) => item.cluster_name).join('，');
-    const subTitle = (
-      <div style='background-color: #F5F7FA; padding: 8px 16px;'>
-        <div>
-          {t('集群')} :
-          <span
-            class='ml-8'
-            style='color: #313238'>
-            {clusterNames}
-          </span>
+    const subTitle = () => (
+      <>
+        <div style='background-color: #F5F7FA; padding: 8px 16px;'>
+          <div>
+            {t('集群')} :
+            <span
+              class='ml-8'
+              style='color: #313238'>
+              {clusterNames}
+            </span>
+          </div>
+          <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
+          <div class='mt-4'>1. {t('删除xxx集群', [clusterNames])}</div>
+          <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterNames])}</div>
+          <div class='mt-4'>3. {t('回收主机')}</div>
         </div>
-        <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
-        <div class='mt-4'>1. {t('删除xxx集群', [clusterNames])}</div>
-        <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterNames])}</div>
-        <div class='mt-4'>3. {t('回收主机')}</div>
-      </div>
+        {renderRemarkInput()}
+      </>
     );
-    InfoBox({
+    const instance = InfoBox({
       cancelText: t('取消'),
       confirmText: t('删除'),
       contentAlign: 'left',
       footerAlign: 'center',
       headerAlign: 'center',
       infoType: 'warning',
-      onConfirm: () => {
-        handleConfirm(ticketTypeInfo.delete, dataList);
+      onConfirm: async () => {
+        if (!(await submitWithRemark(ticketTypeInfo.delete, dataList))) {
+          setTimeout(() => instance.show(), 0);
+        }
       },
       subTitle,
       theme: 'danger',
