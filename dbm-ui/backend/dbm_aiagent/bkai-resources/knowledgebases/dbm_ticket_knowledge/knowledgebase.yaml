@@ -7,6 +7,6 @@ metadata:
   description: DBM 各数据库单据操作说明与授权等知识
 
 spec:
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true
   tag_names: []
