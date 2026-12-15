@@ -12,13 +12,17 @@
 -->
 
 <template>
-  <div class="resource-pool-search-fields">
+  <div
+    ref="rootRef"
+    class="resource-pool-search-fields">
     <div class="resource-pool-search-grid">
       <div
         v-for="field in basicFields"
         :key="field"
         class="resource-pool-search-field"
-        :class="{ 'resource-pool-search-wide': field === 'spec_id' || (field === 'resource_type' && isBusiness) }">
+        :class="{ 'resource-pool-search-wide': field === 'spec_id' || (field === 'resource_type' && isBusiness) }"
+        :data-search-field="field"
+        tabindex="-1">
         <template v-if="field === 'spec_id'">
           <div class="resource-pool-search-label">
             <span>{{ fieldLabels[field] }}</span>
@@ -62,9 +66,11 @@
           <div class="resource-pool-search-label">{{ fieldLabels[field] }}</div>
           <DbAppSelect
             v-if="field === 'for_biz'"
+            class="resource-pool-search-biz-select"
             clearable
             :list="globalBizs.bizs"
             :model-value="selectedBiz"
+            tabindex="-1"
             @change="handleBizChange" />
           <DbSelect
             v-else-if="field === 'idle_days'"
@@ -114,7 +120,9 @@
       <div
         v-for="field in moreFields"
         :key="field"
-        class="resource-pool-search-field">
+        class="resource-pool-search-field"
+        :data-search-field="field"
+        tabindex="-1">
         <div class="resource-pool-search-label">{{ fieldLabels[field] }}</div>
         <div
           v-if="rangeFields.includes(field)"
@@ -201,6 +209,7 @@
   const emits = defineEmits<Emits>();
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
+  const rootRef = useTemplateRef('rootRef');
   const { data: logicCityList } = useRequest(listLogicCities);
 
   // IDC 城市 ID → 所属逻辑城市名
@@ -243,11 +252,6 @@
 
   // 库存候选只在库存变化时重算，编辑条件不重复扫描主机列表。
   const inventoryOptions = computed<Record<string, Option[]>>(() => {
-    const counts = new Map<string, number>();
-    props.inventory.forEach((host) => {
-      const type = host.resource_type || SpecialOptions.PUBLIC;
-      counts.set(type, (counts.get(type) ?? 0) + 1);
-    });
     return {
       bk_cloud_ids: props.inventory.map((host) => ({
         label: host.bk_cloud_name || String(host.bk_cloud_id),
@@ -256,7 +260,7 @@
       resource_type: [
         ...readResourceDbTypes,
         { label: specialOptionLabelMap[SpecialOptions.PUBLIC], value: SpecialOptions.PUBLIC },
-      ].map((item) => ({ label: `${item.label} (${counts.get(item.value) ?? 0})`, value: item.value })),
+      ],
       ...Object.fromEntries(
         ['device_class', 'label_names', 'disk_type', 'mount_point', 'os_names', 'os_type'].map((field) => {
           const values = props.inventory.flatMap((host) => {
@@ -421,6 +425,23 @@
     },
     { immediate: true },
   );
+
+  const locateField = async (field: string) => {
+    if (moreFields.includes(field)) {
+      isShowMore.value = true;
+    }
+    await nextTick();
+    const target = rootRef.value?.querySelector<HTMLElement>(`[data-search-field="${field}"]`);
+    if (!target) {
+      return;
+    }
+    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // 业务选择器的输入框在隐藏菜单里，优先聚焦可见触发器。
+    const input = target.querySelector<HTMLElement>('[tabindex="-1"], input:not(:disabled), textarea:not(:disabled)');
+    (input ?? target).focus({ preventScroll: true });
+  };
+
+  defineExpose({ locateField });
 </script>
 <style lang="less" scoped>
   .resource-pool-search-fields {
@@ -434,6 +455,11 @@
 
     .resource-pool-search-field {
       min-width: 0;
+    }
+
+    :deep(.resource-pool-search-biz-select:focus) {
+      border-color: #3a84ff;
+      outline: none;
     }
 
     .resource-pool-search-label {

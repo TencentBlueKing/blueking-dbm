@@ -23,8 +23,10 @@
         :key="item.key"
         placement="bottom-start"
         theme="light"
-        trigger="click">
-        <span class="resource-pool-applied-tag">
+        trigger="hover">
+        <span
+          class="resource-pool-applied-tag"
+          @click="!loading && emits('edit', item.key)">
           <span class="resource-pool-applied-text">{{ item.text }}</span>
           <DbIcon
             class="resource-pool-applied-remove"
@@ -52,12 +54,13 @@
           <span
             v-for="item in items.slice(visibleCount)"
             :key="item.key"
-            class="resource-pool-applied-tag">
+            class="resource-pool-applied-tag"
+            @click="!loading && emits('edit', item.key)">
             <span class="resource-pool-applied-full-text">{{ item.text }}</span>
             <DbIcon
               class="resource-pool-applied-remove"
               type="close"
-              @click="emits('remove', item.key)" />
+              @click.stop="emits('remove', item.key)" />
           </span>
         </div>
       </template>
@@ -96,7 +99,7 @@
     loading: boolean;
   }
 
-  type Emits = ((e: 'remove', key: string) => void) & ((e: 'clear') => void);
+  type Emits = ((e: 'edit' | 'remove', key: string) => void) & ((e: 'clear') => void);
 
   const props = defineProps<Props>();
   const emits = defineEmits<Emits>();
