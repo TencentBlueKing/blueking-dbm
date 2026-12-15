@@ -17,9 +17,8 @@ from requests import PreparedRequest
 from requests.auth import AuthBase
 
 from backend import env
+from backend.components.utils.handlers import get_admin_user
 from backend.utils.http import HttpClient
-
-DEFAULT_USERNAME = env.DEFAULT_USERNAME
 
 logger = logging.getLogger("json")
 
@@ -38,7 +37,7 @@ class BKAuth(AuthBase):
     def __init__(self, username: Optional[str] = None):
         self.bk_app_code = env.APP_CODE
         self.bk_app_secret = env.SECRET_KEY
-        self.bk_username = username if username else DEFAULT_USERNAME
+        self.bk_username = username if username else get_admin_user()
 
     @property
     def basic_payload(self) -> Dict:

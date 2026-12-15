@@ -21,6 +21,7 @@ from django.utils.translation import gettext as _
 
 from backend import env
 from backend.components.iamv4.client import IAMV4Api
+from backend.components.utils.handlers import resolve_admin_usernames
 from backend.db_meta.models import AppCache
 
 from ..constans import CommonActionLabel
@@ -201,8 +202,12 @@ def migrate_iamv4_model(dry_run: bool = False) -> Dict[str, Any]:
         if not action.is_disabled_v4() and action.should_register()
     ]
     v4_roles = [role.to_json_v4() for role in _all_roles.values()]
+    system_def = {
+        **IAM_V4_SYSTEM_DEFINITION,
+        "managers": resolve_admin_usernames(IAM_V4_SYSTEM_DEFINITION["managers"]),
+    }
     model = {
-        "system": IAM_V4_SYSTEM_DEFINITION,
+        "system": system_def,
         "resource_types": v4_resource_types,
         "actions": v4_actions,
         "roles": v4_roles,

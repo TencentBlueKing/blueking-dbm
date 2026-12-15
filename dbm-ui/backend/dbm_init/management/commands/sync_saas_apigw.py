@@ -24,6 +24,7 @@ from django.core.management.base import BaseCommand
 from drf_spectacular.settings import spectacular_settings
 
 from backend import env
+from backend.components.utils.handlers import resolve_admin_usernames
 
 if env.ENABLE_DBM_AI:
     from backend.dbm_aiagent.mcp_tools import decorators
@@ -183,6 +184,8 @@ class Command(BaseCommand):
     @staticmethod
     def sync_apigw(gateway_name, definition_file_path, resources_file_path):
         """执行 APIGW 同步逻辑"""
+        # 多租户环境下将 maintainers 中的默认管理员 login_name 解析为真实 user_id
+        settings.BK_APIGW_MANAGER_MAINTAINERS = resolve_admin_usernames(env.BK_APIGW_MANAGER_MAINTAINERS)
 
         # 同步网关基本信息
         logger.info("call sync_apigw_config with definition: %s" % definition_file_path)

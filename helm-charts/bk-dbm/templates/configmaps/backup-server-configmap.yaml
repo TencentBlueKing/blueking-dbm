@@ -68,7 +68,10 @@ data:
         app_secret: "{{ .Values.dbm.envs.bkAppToken }}"
         # app_id -> bk_scope_id(alias bk_biz_id + biz_set)
         app_id: {{ .Values.bk.bluekingBizId | default "9991001"}}
-        operator: {{ .Values.bk.bkAdminUser | default "admin" | quote }}
+        operator: {{ .Values.bk.bkAdminUsername | default "admin" | quote }}
+        {{- if .Values.bk.bkUserManageApiUrl }}
+        user_manage_api_url: "{{ .Values.bk.bkUserManageApiUrl }}"
+        {{- end }}
       etcdset:
         endpoints: "{{ $etcdInfo.schema }}://{{ $etcdInfo.host }}:{{ $etcdInfo.port }}"
         user: "{{ $etcdInfo.username }}"
