@@ -351,7 +351,8 @@
   };
 
   const handleChange = () => {
-    formItemRef.value!.validate();
+    // 这里只刷新校验错误态；bkui 的 validate 校验失败是 reject，吞掉避免每次改动都留一条未捕获 rejection
+    formItemRef.value!.validate().catch(() => {});
     emits('change');
   };
 

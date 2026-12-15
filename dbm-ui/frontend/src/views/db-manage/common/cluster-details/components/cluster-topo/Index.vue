@@ -87,7 +87,8 @@
     const ipList = _.uniq(
       _.flatten(Object.values(props.clusterRoleNodeGroup)).reduce<string[]>((result, item) => {
         if (item.status === ClusterInstStatusKeys.UNAVAILABLE) {
-          result.push(item.instance);
+          // 「复制异常 IP」与「复制所有 IP」口径一致，只复制 IP，不带端口（instance 是 ip:port）
+          result.push(item.ip);
         }
         return result;
       }, []),

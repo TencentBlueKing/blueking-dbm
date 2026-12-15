@@ -178,14 +178,18 @@
     }
   };
 
-  const handleDisplayValueChange = (event: any) => {
-    const inputValue = event.target.innerText as string;
+  const handleDisplayValueChange = (event: FocusEvent) => {
+    const inputValue = (event.target as HTMLElement).innerText;
     displayValue.value = inputValue;
     nextTick(() => {
       if (inputValue.includes('~')) {
-        const dates = inputValue.split('~') as [string, string];
+        // contenteditable 常带首尾空格 / 换行，去掉后再校验与回写，避免带空白的时间串提交给后端
+        const dates = inputValue.split('~').map((date) => date.trim()) as [string, string];
         if (dates.every((date) => isValidDateTime(date))) {
           modelValue.value = dates;
+          // 手动输入不经过日期面板，需要补发 change 与 finish，调用方靠 finish 触发「不能为空」「最长 6 个月」等校验
+          emits('change', modelValue.value);
+          emits('finish', modelValue.value);
           return;
         }
       }

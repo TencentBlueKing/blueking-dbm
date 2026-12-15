@@ -37,8 +37,8 @@
 
   const { t } = useI18n();
 
-  const isRunning = computed(
-    () => props.type === TransmissionTypes.FULL_TRANSFERING || TransmissionTypes.INCREMENTAL_TRANSFERING,
+  const isRunning = computed(() =>
+    [TransmissionTypes.FULL_TRANSFERING, TransmissionTypes.INCREMENTAL_TRANSFERING].includes(props.type),
   );
 
   const statusObj = computed(() => {

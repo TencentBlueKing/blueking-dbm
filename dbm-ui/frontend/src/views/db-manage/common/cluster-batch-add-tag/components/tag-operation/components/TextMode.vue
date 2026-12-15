@@ -222,6 +222,12 @@
     const validPairRegex = /[:：/]/;
     let tmpStr = '';
     pairStrList.forEach((item) => {
+      // 行内没有分隔符时 split 只有 key 一段，value 为 undefined，直接 trim 会抛 TypeError 并中断失焦处理
+      // （整段输入的规范化与父组件的校验刷新都会被跳过），原样保留交给 checkInputValue 报「缺少分隔符」
+      if (!validPairRegex.test(item)) {
+        tmpStr += `${item.trim()}\n`;
+        return;
+      }
       const [key, value] = item.split(validPairRegex);
       tmpStr += `${key.trim()}:${value.trim()}\n`;
     });

@@ -353,6 +353,9 @@
   }
 
   function handleClose() {
+    // 弹窗用的是 dialog-type="show"，内容不卸载，只在组件销毁时清定时器的话，
+    // 用户关掉弹窗后 setInterval 仍会继续逐个触发下载
+    stopBatchDownload();
     isShow.value = false;
     selectedRowKeys.value = [];
     state.selected = [];

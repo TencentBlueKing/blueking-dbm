@@ -64,6 +64,7 @@
             row-key="id"
             :selected-row-keys="selectedRowKeys"
             @bk-ui-settings-change="updateTableSettings"
+            @change="handleTableChange"
             @select-change="handleSelectChange">
             <template #default>
               <TableColumn
@@ -423,6 +424,7 @@
   import ApplyPermissionCatch from '@components/apply-permission/Catch.vue';
   import AuthButton from '@components/auth-component/button.vue';
   import TagBlock from '@components/tag-block/Index.vue';
+  import { type TableChangeData } from '@components/tdesign-ui/table';
   import TextOverflowLayout from '@components/text-overflow-layout/Index.vue';
 
   import TestRules from '@views/monitor-alarm/common/table/TestRules.vue';
@@ -482,6 +484,8 @@
 
   const selected = shallowRef<MonitorPolicyModel[]>([]);
   const tableFilterData = ref<MonitorPolicyModel[]>([]);
+  // tdesign 的列 sorter 只对函数型排序生效，这里只借它画排序图标，实际排序在 tableDisplayData 里按父级列表做
+  const sortInfo = ref<{ descending: boolean; sortBy: string } | null>(null);
   const expandedRowMap = shallowRef({} as Record<number, boolean>);
   const appParentInfoMap = shallowRef({} as Record<number, MonitorPolicyModel>); // 全局策略和业务策略的映射
 
@@ -496,14 +500,24 @@
       isUpdateLoading.value,
   );
 
-  const tableDisplayData = computed(() =>
-    tableFilterData.value.flatMap((item) => {
+  const tableDisplayData = computed(() => {
+    // 更新时间排序在前端做：数据是一次性全量拉回的（limit: -1），而后端 viewset 没有 OrderingFilter；
+    // 只能排父级列表，排展开后的扁平行会把子行从父行下面打散
+    const parentList =
+      sortInfo.value?.sortBy === 'update_at'
+        ? [...tableFilterData.value].sort((prev, next) => {
+            const diff = dayjs(prev.update_at).valueOf() - dayjs(next.update_at).valueOf();
+            return sortInfo.value?.descending ? -diff : diff;
+          })
+        : tableFilterData.value;
+
+    return parentList.flatMap((item) => {
       if (expandedRowMap.value[item.id]) {
         return [item].concat(item.child);
       }
       return item;
-    }),
-  );
+    });
+  });
 
   const alarmGroupNameMap: Record<string, string> = {};
   const { run: fetchAlarmGroupList } = useRequest(listGroupName, {
@@ -623,7 +637,9 @@
     manual: true,
     onSuccess: (isDeleted) => {
       if (isDeleted === null) {
-        // 停用成功
+        // 删除 / 恢复默认都会让某些行不复存在，tdesign 的 selectedRowKeys 是受控值不会随 data 变化自清，
+        // 必须手动清空，否则已删策略的 id 仍留在 selected 里，批量操作会被后端整批拒绝
+        clearSelection();
         messageSuccess(t('操作成功'));
         fetchData();
       }
@@ -885,12 +901,12 @@
       id: string;
     }[] = [];
     row.notify_groups.forEach((id) => {
-      if (id in alarmGroupNameMap) {
-        dataList.push({
-          displayName: alarmGroupNameMap[id],
-          id: `${id}`,
-        });
-      }
+      // 名单来自 list_group_name，它按 db_type 只保留一条同名内置组，
+      // 策略上挂的组可能因此不在名单里，直接跳过会让整列变空，这里用 id 占位
+      dataList.push({
+        displayName: alarmGroupNameMap[id] || `${id}`,
+        id: `${id}`,
+      });
     });
     return dataList;
   };
@@ -898,6 +914,17 @@
   const handleSelectChange = (value: (string | number)[], { selectedRowData }: { selectedRowData: unknown[] }) => {
     selectedRowKeys.value = value as number[];
     selected.value = selectedRowData as MonitorPolicyModel[];
+  };
+
+  /** tdesign 的 change 会带 sorter 或 filter，这里只接排序，且排序由 tableDisplayData 自己算 */
+  const handleTableChange = ({ sorter }: TableChangeData) => {
+    sortInfo.value = (Array.isArray(sorter) ? sorter[0] : sorter) || null;
+  };
+
+  /** 行数据变化后必须显式清空受控选中项，避免已不存在的策略 id 继续参与批量操作 */
+  const clearSelection = () => {
+    selectedRowKeys.value = [];
+    selected.value = [];
   };
 
   const batchEditNoticeGroup = () => {
@@ -1153,14 +1180,12 @@
   };
 
   const handleBatchEditNoticeGroupSuceess = () => {
-    selectedRowKeys.value = [];
-    selected.value = [];
+    clearSelection();
     fetchData();
   };
 
   const handleBatchResetToDefaultSuceess = () => {
-    selectedRowKeys.value = [];
-    selected.value = [];
+    clearSelection();
     fetchData();
   };
 

@@ -193,9 +193,9 @@
                   @cancel="() => handleCancelConfirm(row)"
                   @confirm="() => handleClickConfirm(row)">
                   <AuthSwitcher
-                    v-model="row.is_enabled"
                     action-id="duty_rule_manage"
                     :before-change="(isEnable: boolean) => enableRequestHandler(isEnable, row)"
+                    :model-value="row.is_enabled"
                     :permission="row.permission.duty_rule_manage"
                     :resource="activeDbType"
                     size="small"
@@ -386,8 +386,12 @@
     },
   });
 
-  let enableRequestHandlerResolver = null as null | ((value: boolean) => void);
-  let enableRequestHandlerRejecter = null as null | (() => void);
+  // switcher 的 before-change 会一直等到这里把它 resolve 掉。
+  // 放弃/失败时也用 resolve 而不是 reject：bkui 内部是 goodJob.then(trigger).finally(...)，链上没有 catch，
+  // reject 会让这条链的拒绝无人接管、冒泡成 unhandledrejection。
+  // 开关改成单向 :model-value（状态只由 row.is_enabled 驱动），resolve 后 trigger() 发出的 update/change
+  // 没有人接收，所以放弃时不会误切换，成功时则由下面显式写回 row.is_enabled。
+  let enableRequestHandlerResolver = null as null | (() => void);
 
   watch(
     () => props.activeDbType,
@@ -448,19 +452,22 @@
   };
 
   const enableRequestHandler = (isEnable: boolean, row: DutyRuleModel) =>
-    new Promise((resolve, reject) => {
+    new Promise<void>((resolve) => {
       enableRequestHandlerResolver = resolve;
-      enableRequestHandlerRejecter = reject;
       if (isEnable) {
         updatePartialDutyRule(row.id, {
           is_enabled: true,
         })
           .then(() => {
-            resolve(true);
+            // 用 Object.assign 写回而非直接给入参属性赋值：与本文件其它行处理一致，也避免 no-param-reassign
+            Object.assign(row, { is_enabled: true });
             messageSuccess(t('启用成功'));
           })
           .catch(() => {
-            reject();
+            // 启用失败保持开关原态，错误提示由 http 层统一弹出
+          })
+          .finally(() => {
+            resolve();
           });
       } else {
         showTipMap.value[row.id] = true;
@@ -472,18 +479,22 @@
       await updatePartialDutyRule(row.id, {
         is_enabled: false,
       });
-      // 停用成功
-      enableRequestHandlerResolver!(true);
-      showTipMap.value[row.id] = false;
+      Object.assign(row, { is_enabled: false });
       messageSuccess(t('停用成功'));
+    } catch {
+      // 停用失败保持开关原态，错误提示由 http 层统一弹出
     } finally {
-      enableRequestHandlerRejecter!();
+      // 无论成功失败都要收起二次确认气泡
+      showTipMap.value[row.id] = false;
+      enableRequestHandlerResolver?.();
+      enableRequestHandlerResolver = null;
     }
   };
 
   const handleCancelConfirm = (row: DutyRuleModel) => {
     showTipMap.value[row.id] = false;
-    enableRequestHandlerRejecter!();
+    enableRequestHandlerResolver?.();
+    enableRequestHandlerResolver = null;
   };
 
   const handleOperate = (type: string, row?: DutyRuleModel) => {

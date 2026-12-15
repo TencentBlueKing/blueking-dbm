@@ -155,7 +155,8 @@
     if (ids.length === 0) {
       return;
     }
-    if (selectedClusters.value.length === 8) {
+    // 用 >= 兜底：路由自动添加与快速连点之间无互斥，可能越过恰好 8 个的判断
+    if (selectedClusters.value.length >= 8) {
       messageWarn(t('页签数量已达上限，请先关闭部分标'));
       return;
     }

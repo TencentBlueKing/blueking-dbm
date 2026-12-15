@@ -218,7 +218,11 @@
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
-      formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+      // 按首行主键字段判断已有行：selected 依赖异步回填的 bk_host_id，手输未回填时会被误判为空表而丢弃已填行
+      formData.tableData = [
+        ...(formData.tableData[0].originProxy.instance_address ? formData.tableData : []),
+        ...dataList,
+      ];
     }
   };
 

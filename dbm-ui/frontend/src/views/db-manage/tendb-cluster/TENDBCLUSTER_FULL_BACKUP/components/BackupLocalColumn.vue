@@ -124,7 +124,9 @@
       } else {
         modelValue.value = '';
       }
-    } else {
+    } else if (selectValueMap[modelValue.value]) {
+      // 只转换批量录入的标签值（RemoteDB / RemoteDR）；已是选项值（如 master、spider_mnt::x）或空串时保持不变，
+      // 否则集群重查导致候选项重建时，已选的备份位置会被映射成 undefined 清空
       modelValue.value = selectValueMap[modelValue.value];
     }
   });

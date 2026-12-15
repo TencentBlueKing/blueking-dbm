@@ -279,7 +279,8 @@
       return;
     }
     isShow.value = false;
-    _.merge(formData, initFormdata());
+    // 必须整体替换：_.merge 对数组按索引合并，privilege: [] 覆盖不掉已勾选的权限，下次打开会残留上次授权
+    Object.assign(formData, _.cloneDeep(initFormdata()));
     checkAllPrivileges.value = false;
     existDBs.value = [];
     window.changeConfirm = false;
@@ -295,17 +296,9 @@
       account_id: formData.account_id,
       account_type: AccountTypes.SQLSERVER,
       bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      privilege: {},
+      // 全选 owner 与勾选 dml 二选一，直接按分支构造，privilege 的类型与接口声明一致
+      privilege: checkAllPrivileges.value ? { sqlserver_owner: ['db_owner'] } : { sqlserver_dml: formData.privilege },
     };
-    if (checkAllPrivileges.value) {
-      Object.assign(params.privilege, {
-        sqlserver_owner: ['db_owner'],
-      });
-    } else {
-      Object.assign(params.privilege, {
-        sqlserver_dml: formData.privilege,
-      });
-    }
     addSqlserverAccountRuleRun(params);
   };
 </script>

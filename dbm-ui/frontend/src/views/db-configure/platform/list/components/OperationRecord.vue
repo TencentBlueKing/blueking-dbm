@@ -431,19 +431,21 @@
     if (Object.keys(filters).length > 0) {
       filteredData = filteredData.filter((item) =>
         Object.entries(filters).every(([key, val]) => {
-          if (!val || (Array.isArray(val) && val.length === 0)) return true;
+          if (!val) return true;
+          // DbQuickSearch 输出的都是逗号分隔字符串；datetime-range 另带 __gte / __lte 两个键，由 updated_at 一并处理
+          if (key === 'updated_at__gte' || key === 'updated_at__lte') return true;
 
-          // multiple 类型：值是数组
-          if (Array.isArray(val)) {
-            // datetime-range：值是 [Date, Date]
-            if (key === 'updated_at') {
-              const [start, end] = val as Date[];
-              const itemDate = new Date((item as Record<string, any>)[key]);
-              return itemDate >= start && itemDate <= end;
-            }
-            // multiple 枚举：值是字符串数组，判断数据中对应字段是否包含在数组中
-            const fieldValue = String((item as Record<string, any>)[key] ?? '');
-            return val.includes(fieldValue);
+          // datetime-range：值是 'YYYY-MM-DD HH:mm:ss,YYYY-MM-DD HH:mm:ss'
+          if (key === 'updated_at') {
+            const [start, end] = String(val).split(',');
+            const itemTime = dayjs(item.updated_at).valueOf();
+            return itemTime >= dayjs(start).valueOf() && itemTime <= dayjs(end).valueOf();
+          }
+          // multiple 枚举：逗号分隔，精确匹配其一
+          if (['conf_file_lc', 'conf_type_lc', 'op_type', 'op_user'].includes(key)) {
+            return String(val)
+              .split(',')
+              .includes(String((item as Record<string, any>)[key] ?? ''));
           }
 
           // input 类型：字符串模糊匹配
@@ -518,6 +520,7 @@
     );
   });
 
+  // immediate：tab 挂载时父组件已拿到 namespace，不会再变化，DbTable 自身也不在挂载时取数，非 immediate 会导致首屏不请求
   watch(
     () => props.namespace,
     () => {
@@ -525,6 +528,7 @@
         tableRef.value?.fetchData({}, true);
       });
     },
+    { immediate: true },
   );
 
   const checkboxKeys = ['flag_visible', 'flag_readonly', 'need_restart', 'flag_encrypt'] as const;

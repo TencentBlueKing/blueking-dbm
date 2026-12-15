@@ -301,12 +301,11 @@
     if (!data.isOnline) {
       return true;
     }
-    if (data.operations?.length > 0) {
-      return ([TicketTypes.REDIS_INSTANCE_DESTROY, TicketTypes.REDIS_INSTANCE_CLOSE] as string[]).includes(
-        data.operations[0].ticket_type,
-      );
-    }
-    return false;
+    // 不能用 operations[0] 判断：后端按 update_at 倒序返回，销毁单据不一定排在首位，
+    // 同时存在较新的其它单据时会漏判。告警订阅不走 handleToToolbox 的二次复查，必须在这里全量判断
+    return (data.operations ?? []).some((item) =>
+      ([TicketTypes.REDIS_INSTANCE_DESTROY, TicketTypes.REDIS_INSTANCE_CLOSE] as string[]).includes(item.ticket_type),
+    );
   };
 
   /** 禁用/启用鉴权 action-id（与单行一致） */

@@ -12,10 +12,13 @@
 -->
 
 <template>
+  <!-- 必须带 field + required：无 field 的列整表校验直接跳过，空选也能提交出一张空操作单据 -->
   <EditableColumn
     :disabled-method="() => (!cluster.id ? t('请先输入合法的集群域名') : false)"
+    field="hosts"
     :label="t('缩容的IP')"
-    :min-width="200">
+    :min-width="200"
+    required>
     <EditableSelect
       v-model="localValue"
       filterable

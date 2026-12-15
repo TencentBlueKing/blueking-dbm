@@ -102,7 +102,7 @@
         col-key="value"
         :min-width="450"
         :title="t('标签值')">
-        <template #default="{ row: data, rowIndex }: { row: RowData, rowIndex: number }">
+        <template #default="{ row: data }: { row: RowData }">
           <TagBlock
             v-if="isCollapsed(data.key)"
             :data="generateRowsTags(data.key)" />
@@ -110,7 +110,7 @@
             v-else
             :data="data.value"
             :show-edit="!data.clusters.length"
-            @success="(value: string) => handleEditSingleValueSuccess(rowIndex, value)" />
+            @success="(value: string) => handleEditSingleValueSuccess(data, value)" />
         </template>
       </TableColumn>
       <TableColumn
@@ -155,7 +155,7 @@
         fixed="right"
         :title="t('操作')"
         :width="120">
-        <template #default="{ row: data, rowIndex }: { row: RowData, rowIndex: number }">
+        <template #default="{ row: data }: { row: RowData }">
           <AuthButton
             v-if="calcTagClusters(data)"
             v-bk-tooltips="{
@@ -211,7 +211,7 @@
               :permission="data.permission.resource_tag_manage"
               text
               theme="primary"
-              @click="() => handleDeleteTag(data.key, rowIndex)">
+              @click="() => handleDeleteTag(data.key, data.id)">
               {{ t('删除') }}
             </AuthButton>
           </BkPopConfirm>
@@ -308,7 +308,8 @@
 
   let tableData: RowData[] = [];
   let currentKey = '';
-  let currentRowIndex = 0;
+  // 单行删除的标签 id：直接记 id，不再用 slot 的 rowIndex 反查 tableData，避免合并行 / 数据刷新后下标错位删错行
+  let currentRowId = 0;
 
   const hasSelected = computed(() => Object.keys(selectedMap.value).length > 0);
 
@@ -401,12 +402,12 @@
     delete selectedMap.value[key];
   };
 
-  const handleEditSingleValueSuccess = (rowIndex: number, value: string) => {
-    const currentRowData = tableData[rowIndex];
-    tableData[rowIndex].value = value;
+  // 直接用 slot 给的行数据，不用 rowIndex 反查 tableData，避免下标与数据不一致时改错行
+  const handleEditSingleValueSuccess = (rowData: RowData, value: string) => {
+    Object.assign(rowData, { value });
     runUpdate({
       bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      id: currentRowData.id,
+      id: rowData.id,
       type: 'cluster',
       value,
     });
@@ -445,9 +446,9 @@
     appendTagVisableMap.value = {};
   };
 
-  const handleDeleteTag = (key: string, index: number) => {
+  const handleDeleteTag = (key: string, id: number) => {
     currentKey = key;
-    currentRowIndex = index;
+    currentRowId = id;
   };
 
   const handleConfirmDeleteTag = () => {
@@ -460,7 +461,7 @@
         return results;
       }, []);
     } else {
-      ids = [tableData[currentRowIndex].id];
+      ids = [currentRowId];
     }
     runDelete({
       bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
@@ -491,6 +492,11 @@
     });
     toggleInfoMap.value = nextToggleInfoMap;
     rowMergeCountMap.value = keysMergeMap;
+    // 删除 / 追加后列表刷新，已不存在或已被应用（不可删除）的标签键要从选中里剔除，
+    // 否则「批量删除」仍可点，且会按残留的键发出空删除请求、提示成功却什么都没删
+    selectedMap.value = Object.fromEntries(
+      Object.entries(selectedMap.value).filter(([key]) => keysMergeMap[key] && !isKeyApplied(key)),
+    );
   };
 
   const handleToggleRowExpand = (key: string) => {
@@ -536,6 +542,10 @@
           }
           return result;
         }, []);
+        // 选中的标签键都已不存在时不发空删除请求
+        if (!ids.length) {
+          return;
+        }
         runDelete({
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
           ids,

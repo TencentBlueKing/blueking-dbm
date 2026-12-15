@@ -73,6 +73,7 @@
               v-model="formData.details.replica_count"
               clearable
               :disabled="modifyState.isAdjustApply"
+              :max="200"
               :min="1"
               show-clear-only-hover
               style="width: 185px"
@@ -377,12 +378,36 @@
 
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
 
+  // 后端 validate 要求 replica_count % node_replica_count === 0，前端先拦下，避免提交后才报错
+  const validateReplicaCountDivisible = () => {
+    const { node_replica_count: nodeReplicaCount, replica_count: replicaCount } = formData.details;
+    if (replicaCount && nodeReplicaCount) {
+      return replicaCount % nodeReplicaCount === 0;
+    }
+    return true;
+  };
+
   const rules = {
     'details.node_count': [
       {
         message: t('节点数目前只支持xxx', ['1, 3, 5, 7, 9, 11']),
         trigger: 'change',
         validator: (val: number) => [1, 11, 3, 5, 7, 9].includes(val),
+      },
+    ],
+    // 两个字段都挂同一条规则：改任意一个都能立刻看到「不整除」提示，不依赖另一个字段的触发时机
+    'details.node_replica_count': [
+      {
+        message: t('部署副本集数量需能被每组主机部署副本集数量整除'),
+        trigger: 'change',
+        validator: validateReplicaCountDivisible,
+      },
+    ],
+    'details.replica_count': [
+      {
+        message: t('部署副本集数量需能被每组主机部署副本集数量整除'),
+        trigger: 'change',
+        validator: validateReplicaCountDivisible,
       },
     ],
   };

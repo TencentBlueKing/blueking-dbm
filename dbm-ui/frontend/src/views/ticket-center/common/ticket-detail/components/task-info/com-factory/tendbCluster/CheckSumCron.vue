@@ -92,10 +92,10 @@
         <span class="tendbcluster-checksum-ip-header">
           <span>{{ t('校验主库') }}</span>
           <PopoverCopy class="copy-btn">
-            <div @click="() => handleCopy('slave', 'ip')">
+            <div @click="() => handleCopy('master', 'ip')">
               {{ t('复制IP') }}
             </div>
-            <div @click="() => handleCopy('slave', 'instance')">
+            <div @click="() => handleCopy('master', 'instance')">
               {{ t('复制实例') }}
             </div>
           </PopoverCopy>
@@ -202,9 +202,13 @@
 
   // 再行合并
   const groupedData = _.groupBy(tableData.value, 'cluster_id');
-  const spanInfo = Object.values(groupedData).flatMap((list, index) => [
-    { rowIndex: index * list.length, rowspan: list.length },
-  ]);
+  // 起始行为前面各组行数之和，各集群备份记录数可能不等
+  let startRowIndex = 0;
+  const spanInfo = Object.values(groupedData).map((list) => {
+    const item = { rowIndex: startRowIndex, rowspan: list.length };
+    startRowIndex += list.length;
+    return item;
+  });
 
   const rowspanAndColspan = ({ colIndex, rowIndex }: { colIndex: number; rowIndex: number }) => {
     const spanItem = spanInfo.find((item) => (colIndex === 0 || colIndex === 1) && item.rowIndex === rowIndex);
@@ -217,7 +221,10 @@
   };
 
   const handleCopy = (role: 'master' | 'slave', field: 'ip' | 'instance') => {
-    const items = tableData.value.map((item) => (item[role] && field === 'ip' ? item[role].split(':')[0] : item[role]));
+    // slave 为逗号拼接的多个实例，需逐个拆开再取 IP
+    const items = tableData.value.flatMap((item) =>
+      (item[role] ? item[role].split(',') : []).map((instance) => (field === 'ip' ? instance.split(':')[0] : instance)),
+    );
     if (items.length > 0) {
       execCopy(items.join('\n'), t('复制成功，共n条', { n: items.length }));
     }

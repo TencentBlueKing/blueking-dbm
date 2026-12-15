@@ -264,7 +264,9 @@
         const clusterIds = selectedClusters.value.map((item) => item.id);
         if (count.value.k === 0) {
           isAbleToAddTags.value = false;
-          return null;
+          // 只写 return 会结束 setTimeout 回调而不 settle 外层 Promise，导致点「添加」后永久卡住
+          resolve(null);
+          return;
         }
 
         isAbleToAddTags.value = true;

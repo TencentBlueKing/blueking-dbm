@@ -129,8 +129,9 @@
 
   const previewShow = ref(false);
 
-  const riakSpec = computed(() => props.ticketDetails?.details?.resource_spec.riak);
-  const riakNodeCount = computed(() => props.ticketDetails.details?.nodes?.riak.length || 0);
+  // 手动录入单据不提交 resource_spec
+  const riakSpec = computed(() => props.ticketDetails?.details?.resource_spec?.riak);
+  const riakNodeCount = computed(() => props.ticketDetails.details?.nodes?.riak?.length || 0);
   const fetchNodesParams = computed(() => ({
     bk_biz_id: props.ticketDetails.bk_biz_id,
     id: props.ticketDetails.id,

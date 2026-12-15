@@ -153,6 +153,8 @@
         const shardNames = modelValue.value.renderText.split(batchSplitRegex);
         getMongoShard({
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          // 接口走分页，默认只回 10 条，按分片名精确查询需全量返回
+          limit: -1,
           shard_names: shardNames.join(','),
         })
           .then((shardListResult) => {

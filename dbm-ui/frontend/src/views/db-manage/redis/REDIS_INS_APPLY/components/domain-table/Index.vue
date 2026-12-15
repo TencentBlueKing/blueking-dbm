@@ -154,6 +154,15 @@
         },
       },
     ],
+    databases: [
+      {
+        message: t('范围 2～16'),
+        trigger: 'change',
+        // 调整申请模式下域名只读、值来自单据回填，不拦用户改不动的行；其余情况与后端 IntegerField 对齐，必须是 2~16 的整数
+        validator: (value: number | '') =>
+          isAdjustApply || (Number.isInteger(Number(value)) && Number(value) >= 2 && Number(value) <= 16),
+      },
+    ],
     'masterHost.ip': [
       {
         message: t('必填项'),
@@ -281,12 +290,13 @@
       // },
       {
         cell: (_, { rowIndex }) => (
-          <bk-form-item
+          <db-form-item
             key={rowIndex}
             class='cell-item'
             errorDisplayType='tooltips'
             label-width={0}
-            property={`details.infos.${rowIndex}.databases`}>
+            property={`details.infos.${rowIndex}.databases`}
+            rules={rules.databases}>
             <db-input
               disabled={isAdjustApply}
               max={16}
@@ -296,7 +306,7 @@
               type='number'
               onChange={(value: string) => handleChangeCellValue(value, rowIndex, 'databases')}
             />
-          </bk-form-item>
+          </db-form-item>
         ),
         colKey: 'databases',
         title: () => (
