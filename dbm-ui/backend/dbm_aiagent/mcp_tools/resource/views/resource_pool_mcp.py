@@ -22,6 +22,7 @@ from backend.dbm_aiagent.mcp_tools.resource.impl.resource_pool_host import (
     resource_transfer_pool,
     resource_undo_import,
 )
+from backend.dbm_aiagent.mcp_tools.resource.impl.resource_report import query_resource_report
 from backend.dbm_aiagent.mcp_tools.resource.serializers.resource_pool import (
     ResourceHostDeleteOutputSerializer,
     ResourceHostDeleteSerializer,
@@ -32,6 +33,10 @@ from backend.dbm_aiagent.mcp_tools.resource.serializers.resource_pool import (
     ResourceTransferPoolSerializer,
     ResourceUnDoImportOutPutSerializer,
     ResourceUnDoImportSerializer,
+)
+from backend.dbm_aiagent.mcp_tools.resource.serializers.resource_report import (
+    ResourceReportOutputSerializer,
+    ResourceReportQuerySerializer,
 )
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -171,3 +176,27 @@ class ResourcePoolMcpToolsViewSet(McpToolsViewSet):
     )
     def resource_list(self, request, *args, **kwargs):
         return Response()
+
+    @mcp_tools_api_decorator(
+        description=str(
+            _(
+                """
+        查询资源池报表数据(bk_dbm_report库)，按统计日期 stat_at 区间过滤，可选按组件类型 rs_type 过滤。
+        支持的参数：
+                  data_type  str  必填，detail=资源池存量(db_report_resource_detail) / change=资源池变化(db_report_resource_change_detail)
+                  start_date str  必填，统计日期起始(含)，格式 YYYY-MM-DD，对应 stat_at
+                  end_date   str  必填，统计日期结束(含)，格式 YYYY-MM-DD，对应 stat_at
+                  rs_type    str  选填，资源专用组件类型如 mysql/redis，不传则查询全部
+                  limit      int  选填，返回条数上限，默认1000，最大5000
+        """
+            )
+        ),
+        request_slz=ResourceReportQuerySerializer,
+        response_slz=ResourceReportOutputSerializer,
+        tags=[DBMMCPTags.READ],
+        mcp=[DBMMcpTools.RESOURCE_POOL],
+        name_prefix="resource_pool",
+    )
+    def report_query(self, request, *args, **kwargs):
+        validated_params = self.params_validate(self.get_serializer_class())
+        return Response(query_resource_report(validated_params))
