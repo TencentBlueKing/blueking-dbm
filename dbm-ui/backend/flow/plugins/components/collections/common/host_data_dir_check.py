@@ -27,11 +27,11 @@ from backend.utils.string import base64_encode
 
 @dataclass(frozen=True)
 class HostDataDirCheckRule:
-    """数据盘下的直接条目规则；豁免仅适用于允许为空的目录内的直接子目录。"""
+    """数据盘下的直接条目规则。豁免只看允许为空的目录里直接子项的名字，不看类型。"""
 
     pattern: str
     allow_empty: bool = False
-    exempt_dir_patterns: Tuple[str, ...] = ()
+    exempt_child_patterns: Tuple[str, ...] = ()
 
 
 HOST_DATA_DIR_CHECK_RULES = (
@@ -39,11 +39,12 @@ HOST_DATA_DIR_CHECK_RULES = (
     HostDataDirCheckRule(pattern="mysqllog"),
     HostDataDirCheckRule(pattern="mysqldata_*"),
     HostDataDirCheckRule(pattern="mysqllog_*"),
-    HostDataDirCheckRule(pattern="dbbak", allow_empty=True, exempt_dir_patterns=("force.shutdown.*",)),
+    HostDataDirCheckRule(pattern="dbbak", allow_empty=True, exempt_child_patterns=("force.shutdown.*",)),
 )
 
 # for/glob stays in this shell on bash 3.2 and later. A find|while pipeline
 # runs the loop in a subshell unless lastpipe is on, and bash 4.1 has no lastpipe.
+# check_allow_empty matches exempt_child_patterns by basename; entry type does not matter.
 HOST_DATA_DIR_CHECK_SCRIPT_TEMPLATE = r"""#!/bin/bash
 export LC_ALL=C
 SCAN_ROOT=/
@@ -72,13 +73,11 @@ check_allow_empty() {
         [ -e "$entry" ] || [ -L "$entry" ] || continue
         base=${entry##*/}
         exempt=0
-        if [ -d "$entry" ] && [ ! -L "$entry" ]; then
-            for pat in "$@"; do
-                case "$base" in
-                    $pat) exempt=1 ;;
-                esac
-            done
-        fi
+        for pat in "$@"; do
+            case "$base" in
+                $pat) exempt=1 ;;
+            esac
+        done
         if [ "$exempt" -eq 0 ]; then
             report __Q_ENTRY__ "$entry"
             return
@@ -141,7 +140,7 @@ def render_host_data_dir_check_script() -> str:
     for rule in HOST_DATA_DIR_CHECK_RULES:
         pattern = _shell_case_pattern(rule.pattern)
         if rule.allow_empty:
-            quoted_exempt = " ".join("'{}'".format(_shell_case_pattern(item)) for item in rule.exempt_dir_patterns)
+            quoted_exempt = " ".join("'{}'".format(_shell_case_pattern(item)) for item in rule.exempt_child_patterns)
             body = '            check_allow_empty "$candidate" {}'.format(quoted_exempt).rstrip()
         else:
             body = '            report {} "$candidate"'.format(residual)
@@ -153,7 +152,7 @@ def render_host_data_dir_check_script() -> str:
         "__Q_NOT_DIR__": _sh_quote(_("路径不是可访问的目录")),
         "__Q_ROOT__": _sh_quote(_("无法访问文件系统根目录")),
         "__Q_DATA__": _sh_quote(_("数据路径不是可访问的目录")),
-        "__Q_ENTRY__": _sh_quote(_("存在未豁免的目录项")),
+        "__Q_ENTRY__": _sh_quote(_("存在未豁免的项")),
         "__Q_FAIL__": _sh_quote(_("错误: 残留目录检查未通过，请先处理未豁免路径再重试")),
         "__Q_OK__": _sh_quote(_("通过: 没有未豁免的残留路径")),
     }
@@ -204,7 +203,7 @@ def build_host_data_dir_check_acts(host_list: Optional[List[dict]]) -> List[dict
 
 
 class HostDataDirResidualCheckService(BkJobService):
-    """资源入池前检查数据目录，只读并豁免 dbbak 下的 force.shutdown.* 目录。"""
+    """资源入池前检查数据目录，只读并豁免 dbbak 下名为 force.shutdown.* 的直接子项。"""
 
     def _execute(self, data, parent_data) -> bool:
         kwargs = data.get_one_of_inputs("kwargs") or {}
