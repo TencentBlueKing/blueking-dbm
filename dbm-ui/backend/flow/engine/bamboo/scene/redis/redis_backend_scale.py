@@ -28,6 +28,7 @@ from backend.flow.consts import (
     DEFAULT_REDIS_START_PORT,
     DnsOpType,
     RedisCapacityUpdateType,
+    SwitchType,
     SyncType,
 )
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
@@ -519,6 +520,11 @@ class RedisBackendScaleFlow(object):
 
         return redis_redo_dr_sub_pipelines
 
+    @staticmethod
+    def _add_switch_confirm_pause(sub_pipeline, online_switch_type):
+        if online_switch_type == SwitchType.SWITCH_WITH_CONFIRM.value:
+            sub_pipeline.add_act(act_name=_("Redis-人工确认"), act_component_code=PauseComponent.code, kwargs={})
+
     def redis_backend_scale_flow(self):
         """
         redis 扩缩容流程：
@@ -612,7 +618,9 @@ class RedisBackendScaleFlow(object):
                 sub_pipeline.add_parallel_sub_pipeline(sub_flow_list=redis_sync_sub_pipelines)
 
             # 进行切换
+            online_switch_type = info.get("online_switch_type", SwitchType.SWITCH_WITH_CONFIRM.value)
             act_kwargs.cluster["cluster_id"] = info["cluster_id"]
+            act_kwargs.cluster["switch_option"] = online_switch_type
             act_kwargs.cluster["switch_condition"] = {
                 "is_check_sync": True,  # 不强制切换
                 "slave_master_diff_time": DEFAULT_MASTER_DIFF_TIME,
@@ -668,7 +676,7 @@ class RedisBackendScaleFlow(object):
                         kwargs={**asdict(act_kwargs), **asdict(dns_kwargs)},
                     )
 
-            sub_pipeline.add_act(act_name=_("Redis-人工确认"), act_component_code=PauseComponent.code, kwargs={})
+            self._add_switch_confirm_pause(sub_pipeline, online_switch_type)
 
             # 删除老实例的nodes域名
             # 如果是本地扩容的话，至少还存在一个实例(30000端口),所以不应该清理nodes域名
