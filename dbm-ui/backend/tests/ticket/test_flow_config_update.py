@@ -49,13 +49,9 @@ def test_business_itsm_edit_requires_explicit_support(editable):
 
 @pytest.mark.parametrize("field", ["need_itsm", "need_manual_confirm"])
 @pytest.mark.parametrize("editable", [False, True])
-def test_conditional_switch_editability_is_independent(field, editable):
-    class ConditionalFlowBuilder(ConfigFlowBuilder):
-        conditional_need_itsm = True
-        conditional_need_manual_confirm = True
-
-    setattr(ConditionalFlowBuilder, f"editable_{field}", editable)
-    merged, errors = plan_flow_config_update(make_config(), {field: False}, ConditionalFlowBuilder)
+def test_switch_editability(field, editable):
+    builder = type("FlowBuilder", (ConfigFlowBuilder,), {f"editable_{field}": editable})
+    merged, errors = plan_flow_config_update(make_config(), {field: False}, builder)
     if editable:
         assert errors == []
         assert merged[field] is False
@@ -67,14 +63,14 @@ def test_conditional_switch_editability_is_independent(field, editable):
     "field, flow_type, expire_type",
     [("need_itsm", FlowType.BK_ITSM, "itsm_expire"), ("need_manual_confirm", FlowType.PAUSE, "pause")],
 )
-def test_query_conditional_nodes_does_not_evaluate_ticket_parameters(field, flow_type, expire_type):
+def test_query_does_not_evaluate_ticket_parameters(field, flow_type, expire_type):
     def requires_ticket(self):
-        raise AssertionError("Conditional properties require an actual ticket")
+        raise AssertionError("An actual ticket is required")
 
     builder = type(
-        "ConditionalFlowBuilder",
+        "TicketFlowBuilderForQuery",
         (ConfigFlowBuilder,),
-        {f"editable_{field}": False, f"conditional_{field}": True, field: property(requires_ticket)},
+        {f"editable_{field}": False, field: property(requires_ticket)},
     )
     assert expire_type in get_query_expire_types(builder, [FlowNodeDescription(flow_type, "test")])
 
@@ -87,7 +83,7 @@ def test_query_fixed_disabled_nodes_excludes_timeout(field, flow_type, expire_ty
     builder = type(
         "FixedFlowBuilder",
         (ConfigFlowBuilder,),
-        {f"editable_{field}": False, field: property(lambda self: False)},
+        {f"editable_{field}": False, f"default_{field}": False, field: property(lambda self: False)},
     )
     assert expire_type not in get_query_expire_types(builder, [FlowNodeDescription(flow_type, "test")])
 
@@ -308,8 +304,6 @@ def test_query_excludes_disabled_optional_expire_types(bk_biz_id, expected_pause
             describe_ticket_flows=lambda configs: [],
             editable_need_itsm=True,
             editable_need_manual_confirm=True,
-            conditional_need_itsm=False,
-            conditional_need_manual_confirm=False,
         )
     )
     with (

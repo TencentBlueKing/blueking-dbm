@@ -24,6 +24,7 @@ class MySQLChecksumCronDetailSerializer(MySQLChecksumDetailSerializer):
 class MySQLChecksumCronFlowBuilder(MySQLChecksumFlowBuilder):
     serializer = MySQLChecksumCronDetailSerializer
     editable_need_itsm = False
+    default_need_itsm = False
 
     @property
     def need_itsm(self):

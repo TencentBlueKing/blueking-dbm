@@ -176,7 +176,6 @@ class MysqlSqlImportFlowBuilder(BaseMySQLTicketFlowBuilder):
     itsm_flow_builder = MysqlSqlImportItsmParamBuilder
     backup_flow_builder = MysqlSqlImportBackUpFlowParamBuilder
     import_flow_builder = MysqlSqlImportFlowParamBuilder
-    conditional_need_itsm = True
 
     @property
     def need_itsm(self):

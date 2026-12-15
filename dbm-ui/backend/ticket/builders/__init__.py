@@ -566,10 +566,6 @@ class TicketFlowBuilder:
     # 是否允许在单据流程配置中编辑人工确认开关。
     # 沿用基类 need_manual_confirm 时使用默认值 True；重写后固定返回布尔值时设为 False
     editable_need_manual_confirm: bool = True
-    # 是否会根据提单参数、业务设置等条件判断是否需要审批(主要根据子类重写的need_itsm方法判断)
-    conditional_need_itsm: bool = False
-    # 是否会根据提单参数、业务设置等条件判断是否需要人工确认(主要根据子类重写的need_manual_confirm方法判断)
-    conditional_need_manual_confirm: bool = False
     # 参数校验器
     validator = None
 

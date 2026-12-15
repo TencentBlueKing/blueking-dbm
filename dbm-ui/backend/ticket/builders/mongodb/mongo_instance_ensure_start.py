@@ -80,8 +80,6 @@ class MongoDBInstanceEnsureStartFlowBuilder(BaseMongoDBTicketFlowBuilder):
 
     default_need_itsm = True
     default_need_manual_confirm = True
-    conditional_need_itsm = True
-    conditional_need_manual_confirm = True
 
     @property
     def need_itsm(self):
