@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
 
 from backend.components.kubernetes.client import KubernetesApi
 from backend.db_meta.api.cluster.k8s_vm.victoriametricsselect.detail import scan_cluster
@@ -17,7 +18,14 @@ from backend.db_meta.models.cluster import Cluster
 from backend.db_services.dbbase.resources.query import ResourceList
 from backend.db_services.dbbase.resources.register import register_resource_decorator
 from backend.db_services.kubernetes.victoriametrics.query import VictoriaMetricsBaseListRetrieveResource
-from backend.db_services.kubernetes.victoriametrics.storage import get_storage_summaries, list_vm_cluster_bindings
+from backend.db_services.kubernetes.victoriametrics.storage import (
+    get_bound_storages,
+    get_query_cluster_detail,
+    get_storage_summaries,
+    list_vm_cluster_bindings,
+    resolve_storage_nodes,
+)
+from backend.exceptions import AppBaseException
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSELECT
 
 
@@ -39,7 +47,8 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
                 Q(name__icontains=keyword) | Q(immute_domain__icontains=keyword) | Q(alias__icontains=keyword)
             )
         if query_cluster_id := query_params.get("exclude_bound_of"):
-            bindings = list_vm_cluster_bindings(bk_biz_id, query_cluster_id)
+            detail = get_query_cluster_detail(bk_biz_id, query_cluster_id)
+            bindings = list_vm_cluster_bindings(detail["id"])
             bound = get_storage_summaries(bk_biz_id, [b["storageClusterId"] for b in bindings], by_crd_id=True)
             clusters = clusters.exclude(id__in=bound.keys())
 
@@ -134,3 +143,40 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         cluster = Cluster.objects.get(bk_biz_id=bk_biz_id, id=cluster_id)
         storage_nodes = cls._get_storage_nodes(cluster.name, cluster.phase, bcs_cluster_name, namespace)
         return scan_cluster(cluster, bcs_cluster_name, namespace, storage_nodes).to_dict()
+
+    @staticmethod
+    def list_bound_storage_clusters(bk_biz_id: int, query_cluster_id: int) -> list:
+        """批量回查 DBM 标准集群，按绑定顺序返回查询集群的存储地址。"""
+        detail = get_query_cluster_detail(bk_biz_id, query_cluster_id)
+        target = (detail.get("k8sClusterConfig") or {}).get("clusterName")
+        if not target:
+            raise AppBaseException(_("VM 查询集群 BCS 信息缺失"))
+        bindings = get_bound_storages(bk_biz_id, detail["id"])
+        if not bindings:
+            return []
+
+        clusters = (
+            Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster)
+            .only("name", "alias", "immute_domain")
+            .in_bulk(bindings.keys())
+        )
+        results = []
+        for cluster_id, (storage, bound_at) in bindings.items():
+            cluster = clusters.get(cluster_id)
+            if not cluster or storage.get("clusterName") != cluster.name:
+                raise AppBaseException(_("当前业务下已绑定的 VM 标准集群不存在或元数据不一致"))
+            mode, nodes = resolve_storage_nodes(storage, cluster.immute_domain, target)
+            results.append(
+                {
+                    "id": cluster.id,
+                    "cluster_name": cluster.name,
+                    "cluster_alias": cluster.alias,
+                    "immute_domain": cluster.immute_domain,
+                    "k8s_cluster_name": storage["k8sClusterName"],
+                    "vmstorage_replicas": storage["vmstorageReplicas"],
+                    "access_mode": mode,
+                    "storage_nodes": nodes,
+                    "bound_at": bound_at,
+                }
+            )
+        return results

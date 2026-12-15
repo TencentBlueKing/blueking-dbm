@@ -14,6 +14,24 @@ from .query import VictoriaMetricsSelectListRetrieveResource
 
 REF_NAME = "victoriametricsselect"
 
+
+class BoundStorageClusterSLZ(serializers.Serializer):
+    id = serializers.IntegerField()
+    cluster_name = serializers.CharField()
+    cluster_alias = serializers.CharField()
+    immute_domain = serializers.CharField()
+    k8s_cluster_name = serializers.CharField()
+    vmstorage_replicas = serializers.IntegerField()
+    access_mode = serializers.ChoiceField(choices=["in_cluster", "clb_vip"])
+    storage_nodes = serializers.ListField(child=serializers.CharField())
+    bound_at = serializers.DateTimeField()
+
+
+class BoundStorageClusterListSLZ(serializers.Serializer):
+    count = serializers.IntegerField()
+    results = BoundStorageClusterSLZ(many=True)
+
+
 paginated_resource_example = {
     "count": 10,
     "next": "http://xxxxx?limit=5&offset=10",
