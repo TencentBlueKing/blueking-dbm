@@ -36,6 +36,17 @@
             v-model="formData.details.cluster_alias"
             :biz-id="formData.bk_biz_id"
             :cluster-type="ClusterTypes.MONGO_SHARED_CLUSTER" />
+          <BkFormItem :label="t('集群标签')">
+            <div class="tag-setting-panel">
+              <TagOperation
+                :key="tagEditorKey"
+                ref="tagOperationRef"
+                :allow-key-value-empty="false"
+                :biz-id="formData.bk_biz_id"
+                :data="tagEditorData" />
+            </div>
+            <p class="tag-helper">{{ t('部署完成后，标签将自动绑定到该集群。') }}</p>
+          </BkFormItem>
         </DbCard>
         <RegionRequirements
           ref="regionRequirements"
@@ -187,8 +198,8 @@
               :min="0"
               show-clear-only-hover
               style="width: 185px"
+              suffix="%"
               type="number">
-              <template #suffix>%</template>
             </DbInput>
             <span class="input-desc">{{ t('预计容量nG', [estimatedCapacity]) }}</span>
           </BkFormItem>
@@ -269,6 +280,8 @@
   import TicketModifyAlert from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyAlert.vue';
   import TicketModifyRemark from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyRemark.vue';
   import { APPLY_SCHEME } from '@views/db-manage/common/apply-schema/Index.vue';
+  import TagOperation from '@views/db-manage/common/cluster-batch-add-tag/components/tag-operation/Index.vue';
+  import { useDeployClusterTags } from '@views/db-manage/common/deploy-cluster-tag/hooks/useDeployClusterTags';
   import { serviceApplyKey } from '@views/service-apply/const.ts';
 
   import MongoConfigSpec from './components/MongoConfigSpec.vue';
@@ -344,6 +357,9 @@
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
       const { send_msg_config: sendMsgConfig } = ticketDetail.config;
+
+      // 集群标签按单键对象数组存储，转 key/value 行回显
+      initEditorTags(details.tags);
 
       Object.assign(formData, {
         bk_biz_id: ticketDetail.bk_biz_id,
@@ -431,6 +447,9 @@
   });
 
   const formData = reactive(initData());
+
+  const { getSubmitTags, initEditorTags, resetEditorTags, tagEditorData, tagEditorKey, tagOperationRef } =
+    useDeployClusterTags();
 
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
 
@@ -555,6 +574,8 @@
       return;
     }
     Object.assign(formData, initData());
+    // 标签编辑器随重建回到默认空白行
+    resetEditorTags();
     nextTick(() => {
       window.changeConfirm = false;
     });
@@ -626,7 +647,11 @@
   });
 
   const handleSubmit = async () => {
-    await formRef.value?.validate();
+    // 表单校验与标签校验并行，错误同时展示；标签半填返回 null 阻断提交
+    const [, tags] = await Promise.all([formRef.value?.validate(), getSubmitTags()]);
+    if (tags === null) {
+      return;
+    }
 
     baseState.isSubmitting = true;
 
@@ -635,7 +660,10 @@
       config: {
         send_msg_config: notifyRelatedPersonsRef.value!.getValue(),
       },
-      details: getDetails(),
+      details: {
+        ...getDetails(),
+        tags,
+      },
     };
 
     // 若业务没有英文名称则先创建业务英文名称再创建单据，反正直接创建单据
@@ -710,6 +738,20 @@
 
     .item-input {
       width: 435px;
+    }
+
+    .tag-setting-panel {
+      max-width: 1000px;
+      padding: 16px;
+      background-color: #f5f7fa;
+      border-radius: 2px;
+    }
+
+    .tag-helper {
+      margin-top: 8px;
+      font-size: 12px;
+      line-height: 20px;
+      color: #979ba5;
     }
 
     .resource-pool-item {
