@@ -10,12 +10,15 @@ specific language governing permissions and limitations under the License.
 """
 from typing import List
 
+from django.utils.translation import gettext_lazy as _
+
 from backend.configuration.constants import DBType
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import ProxyInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.dbm_aiagent.mcp_tools.decorators import bill_response_wrapper
+from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpBaseException
 from backend.dbm_aiagent.mcp_tools.mysql.constants import MYSQL_MCP_DB_READ
 from backend.dbm_aiagent.mcp_tools.mysql.impl.bill_machine_replace.helper import (
     check_clusters_consistency,
@@ -53,7 +56,7 @@ def bill_proxy_replace(cluster_domains: List[str], ips: List[str]):
     proxy_infos = list({pi["bk_host_id"]: pi for pi in proxy_infos}.values())
 
     if len(spec_ids) > 1:
-        raise
+        raise DBMMcpBaseException(msg=_("待替换的 proxy 规格不一致，请按规格拆分后重新提交，当前规格: {}").format(sorted(spec_ids)))
 
     resource_spec = {"spec_id": list(spec_ids)[0], "count": len(ips)}
 

@@ -10,12 +10,15 @@ specific language governing permissions and limitations under the License.
 """
 from typing import Any, Dict, List
 
+from django.utils.translation import gettext_lazy as _
+
 from backend.configuration.constants import DBType
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType, InstanceInnerRole
 from backend.db_meta.models import Machine, StorageInstance
 from backend.db_services.dbbase.constants import IpSource, SourceType
 from backend.dbm_aiagent.mcp_tools.decorators import bill_response_wrapper
+from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpBaseException
 from backend.dbm_aiagent.mcp_tools.mysql.constants import MYSQL_MCP_DB_READ
 from backend.dbm_aiagent.mcp_tools.mysql.impl.bill_machine_replace.helper import (
     check_clusters_consistency,
@@ -40,7 +43,7 @@ def bill_backend_slave_replace(cluster_domains: List[str], ips: List[str]):
     machine_objs = Machine.objects.using(MYSQL_MCP_DB_READ).filter(bk_cloud_id=bk_cloud_id, ip__in=ips)
     spec_ids = list(set(machine_objs.values_list("spec_id", flat=True)))
     if len(spec_ids) > 1:
-        raise
+        raise DBMMcpBaseException(msg=_("待替换的 backend slave 规格不一致，请按规格拆分后重新提交，当前规格: {}").format(sorted(spec_ids)))
 
     info: Dict[str, Any] = {
         "old_nodes": {
