@@ -34,7 +34,7 @@ export interface TableRow {
       inner_flow_expire: number;
       itsm_expire: number;
     };
-    need_itsm: boolean;
+    need_itsm: boolean | null;
     need_itsm_duplicated: boolean;
   };
   id: number;
@@ -116,7 +116,7 @@ export const useFetchData = () => {
 
     results.forEach((item) => {
       const tableRow: TableRow = {
-        approvalValue: !item.isChildPolicy && item.conditional_need_itsm ? 'null' : String(item.configs.need_itsm),
+        approvalValue: item.isFlowConditional('need_itsm') ? 'null' : String(item.configs.need_itsm),
         cluster_tags: item.cluster_tags,
         clusters: item.clusters,
         configs: item.configs,

@@ -50,7 +50,7 @@
               type="lock-fill" />
             <span class="config-hint ml-8">
               {{
-                data[`conditional_${field.key}`]
+                data.isFlowConditional(field.key)
                   ? t('由该单据在提交时按提单内容判定，不受本页设置影响')
                   : t('由该单据流程预先确定，不受本页设置影响')
               }}
@@ -165,7 +165,7 @@
   });
 
   const flowValueText = (key: FlowKey) => {
-    if (props.data[`conditional_${key}`]) return t('逐单判定');
+    if (props.data.isFlowConditional(key)) return t('逐单判定');
     return key === 'need_itsm' ? (formData[key] ? t('需审批') : t('免审批')) : formData[key] ? t('需确认') : t('免确认');
   };
   const supportedExpireValues = computed(() => props.data.supported_expire_types.map((state) => state.value));
@@ -181,11 +181,9 @@
     props.data.orderedExpireTypes.map((value) => {
       // 平台设置免审批仍可能由业务策略进入待审批，仅单据预设免审批禁用待审批。
       const isApprovalPreset =
-        !props.data.conditional_need_itsm &&
         props.data.editable_need_itsm === false &&
-        !props.data.configs.need_itsm;
+        props.data.configs.need_itsm === false;
       const isConfirmDisabled =
-        !props.data.conditional_need_manual_confirm &&
         props.data.editable_need_manual_confirm === true &&
         !formData.need_manual_confirm;
       const isSupported = supportedExpireValues.value.includes(value);
@@ -221,8 +219,8 @@
       dirty.value = false;
       changedFlowKeys.clear();
       changedTimeoutKeys.clear();
-      formData.need_itsm = props.data.configs.need_itsm;
-      formData.need_manual_confirm = props.data.configs.need_manual_confirm;
+      formData.need_itsm = props.data.configs.need_itsm ?? false;
+      formData.need_manual_confirm = props.data.configs.need_manual_confirm ?? false;
       formData.expire_config = Object.fromEntries(
         props.data.orderedExpireTypes.map((value) => [
           value,

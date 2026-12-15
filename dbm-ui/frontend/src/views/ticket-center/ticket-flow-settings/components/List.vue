@@ -14,6 +14,7 @@
 <template>
   <div class="ticket-flow-list-content">
     <DbQuickSearch
+      :key="dbType"
       v-model="searchValue"
       class="mb-16"
       :data="quickSearchData"
@@ -142,9 +143,9 @@
   const editPolicyVisible = ref(false);
   const isEditPolicy = ref(false);
   const currentPolicyData = ref<TicketFlowDescribeModel>(new TicketFlowDescribeModel());
-  const parentApprovalSetting = ref<boolean | undefined>(undefined);
+  const parentApprovalSetting = ref<boolean | null | undefined>(undefined);
 
-  const { quickSearchData } = useSearchSelect();
+  const { quickSearchData } = useSearchSelect(() => props.dbType);
 
   const {
     allTreeData,
