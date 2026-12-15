@@ -215,7 +215,11 @@ class MysqlSingleApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
 
 
 @builders.BuilderFactory.register(
-    TicketType.MYSQL_SINGLE_APPLY, is_apply=True, cluster_type=ClusterType.TenDBSingle, iam=ActionEnum.MYSQL_APPLY
+    TicketType.MYSQL_SINGLE_APPLY,
+    is_apply=True,
+    cluster_type=ClusterType.TenDBSingle,
+    iam=ActionEnum.MYSQL_APPLY,
+    resource_apply_v2=True,
 )
 class MysqlSingleApplyFlowBuilder(BaseMySQLSingleTicketFlowBuilder):
     serializer = MysqlSingleApplyDetailSerializer
