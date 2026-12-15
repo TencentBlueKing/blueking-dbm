@@ -19,7 +19,12 @@ from backend.db_periodic_task.dispatch.observability import DispatchStats
 from backend.db_periodic_task.dispatch.outcomes import DispatchOutcome
 from backend.db_periodic_task.dispatch.reservation import ReservationStatus
 from backend.dbm_aiagent.tasks.config import AITaskQueueConfig
-from backend.dbm_aiagent.tasks.invoker import AgentInvoker, AgentRequest
+from backend.dbm_aiagent.tasks.invoker import (
+    AgentInvoker,
+    AgentRequest,
+    extract_exception_error_info,
+    is_http_rate_limit_error,
+)
 from backend.dbm_aiagent.tasks.outcomes import AgentOutcome, DispatchOutcomeType
 from backend.dbm_aiagent.tasks.queue import AITaskQueue
 
@@ -181,6 +186,86 @@ class TestAgentInvoker:
                 work_item_ref="cluster:1",
             )
         assert outcome.outcome == DispatchOutcomeType.TIMEOUT
+
+    def test_extract_exception_error_info_walks_chain_and_groups(self):
+        class _Inner(Exception):
+            status_code = 429
+            body = {"code": 1642903, "code_name": "RATE_LIMIT_RESTRICTION"}
+
+        group = ExceptionGroup("wrapped", [_Inner("limited")])
+        outer = RuntimeError("outer")
+        outer.__cause__ = group
+
+        info = extract_exception_error_info(outer)
+        assert info.status_code == 429
+        assert info.code == 1642903
+        assert info.code_name == "RATE_LIMIT_RESTRICTION"
+        assert info.is_timeout is False
+        assert is_http_rate_limit_error(outer) is True
+
+    def test_extract_exception_error_info_detects_chained_timeout(self):
+        outer = RuntimeError("agent deadline")
+        outer.__cause__ = TimeoutError("timed out")
+
+        info = extract_exception_error_info(outer)
+        assert info.is_timeout is True
+        assert info.status_code is None
+        assert is_http_rate_limit_error(outer) is False
+
+    def test_wrapped_timeout_maps_to_timeout(self):
+        # Inline mode (BKAI_CHAT_USE_CELERY=0): SDK wraps deadline TimeoutError in AgentException.
+        wrapped = RuntimeError("Error executing agent: deadline exceeded")
+        wrapped.__cause__ = TimeoutError("session deadline exceeded")
+
+        with patch(
+            "backend.dbm_aiagent.agent.handlers.AgentHandler.ask_agent_with_content",
+            side_effect=wrapped,
+        ):
+            outcome = AgentInvoker.invoke(
+                task_key="test.task",
+                agent_code="ai-x",
+                request=AgentRequest(content="hello"),
+                execution_timeout_seconds=30,
+                work_item_ref="cluster:1",
+            )
+        assert outcome.outcome == DispatchOutcomeType.TIMEOUT
+
+    def test_coexisting_rate_limit_and_timeout_prefers_rate_limit(self):
+        class _RateLimitInner(Exception):
+            status_code = 429
+            body = {"code": 1642903, "code_name": "RATE_LIMIT_RESTRICTION"}
+
+        outer = RuntimeError("Error executing agent: 429")
+        outer.__cause__ = _RateLimitInner("rate limited")
+        outer.__context__ = TimeoutError("earlier timeout")
+
+        with patch(
+            "backend.dbm_aiagent.agent.handlers.AgentHandler.ask_agent_with_content",
+            side_effect=outer,
+        ):
+            outcome = AgentInvoker.invoke(
+                task_key="test.task",
+                agent_code="ai-x",
+                request=AgentRequest(content="hello"),
+                execution_timeout_seconds=30,
+                work_item_ref="cluster:1",
+            )
+        assert outcome.should_requeue is True
+        assert outcome.outcome == DispatchOutcomeType.REQUEUED
+
+    def test_extract_exception_error_info_normalizes_scalar_code(self):
+        class _StrCodeExc(Exception):
+            code = "  " + "X" * 200 + "  "
+
+        class _InvalidCodeExc(Exception):
+            code = True
+            body = {"code": {"nested": 1}}
+
+        info_str = extract_exception_error_info(_StrCodeExc("msg"))
+        assert info_str.code == "X" * 128
+
+        info_invalid = extract_exception_error_info(_InvalidCodeExc("msg"))
+        assert info_invalid.code is None
 
     def test_session_request_uses_session_handler(self):
         request = AgentRequest(content="hello", session_code="session-1")

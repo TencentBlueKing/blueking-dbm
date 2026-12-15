@@ -288,6 +288,352 @@ class TestDispatchChat:
             with pytest.raises(RuntimeError, match="ValueError: Table doesn't exist"):
                 module.dispatch_chat(spec, "kwargs")
 
+    def test_record_chat_task_failure_persists_structured_fields(self, chat_dispatch):
+        module, cache = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _RateLimitInner(Exception):
+            status_code = 429
+            body = {"code": 1642903, "code_name": "RATE_LIMIT_RESTRICTION"}
+
+        outer = RuntimeError("Error executing agent: Error code: 429")
+        outer.__cause__ = _RateLimitInner("rate limited")
+
+        module.record_chat_task_failure(
+            sender=sender,
+            exception=outer,
+            kwargs={"spec": {"session_code": "s-429"}},
+        )
+        saved = cache.get(module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-429"))
+        assert saved["detail"].startswith("RuntimeError: Error executing agent: Error code: 429")
+        assert saved["exc_type"] == "RuntimeError"
+        assert saved["status_code"] == 429
+        assert saved["code"] == 1642903
+        assert saved["code_name"] == "RATE_LIMIT_RESTRICTION"
+        assert saved["is_timeout"] is False
+
+    def test_record_chat_task_failure_is_fail_open_on_uncooperative_exception(self, chat_dispatch):
+        module, cache = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _HostileException(Exception):
+            @property
+            def status_code(self):
+                raise RuntimeError("boom on getattr")
+
+        module.record_chat_task_failure(
+            sender=sender,
+            exception=_HostileException("still recorded"),
+            kwargs={"spec": {"session_code": "s-hostile"}},
+        )
+        saved = cache.get(module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-hostile"))
+        assert saved["detail"] == "_HostileException: still recorded"
+        assert "at" in saved
+
+    def test_worker_429_agent_exception_reconstructed_and_detected(self, chat_dispatch):
+        from aidev_agent.exceptions import AgentException
+
+        from backend.dbm_aiagent.tasks.invoker import is_http_rate_limit_error
+
+        module, _ = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _RateLimitInner(Exception):
+            status_code = 429
+            body = {"code": 1642903, "code_name": "RATE_LIMIT_RESTRICTION"}
+
+        def fail(*_):
+            wrapped = AgentException(message="Error executing agent: Error code: 429 - rate limit")
+            wrapped.__cause__ = _RateLimitInner("rate limited")
+            module.record_chat_task_failure(
+                sender=sender,
+                exception=wrapped,
+                kwargs={"spec": {"session_code": "s-429-agent"}},
+            )
+            raise RuntimeError("AgentException")
+
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-429-agent")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail
+            with pytest.raises(AgentException) as exc_info:
+                module.dispatch_chat(spec, "kwargs")
+
+        exc = exc_info.value
+        assert exc.status_code == 429
+        assert exc.code == 1642903
+        assert exc.code_name == "RATE_LIMIT_RESTRICTION"
+        assert is_http_rate_limit_error(exc) is True
+
+    def test_worker_message_with_429_text_only_is_not_rate_limit(self, chat_dispatch):
+        from backend.dbm_aiagent.tasks.invoker import is_http_rate_limit_error
+
+        module, _ = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        def fail(*_):
+            module.record_chat_task_failure(
+                sender=sender,
+                exception=ValueError("connect 1.1.1.1:429 failed"),
+                kwargs={"spec": {"session_code": "s-text-429"}},
+            )
+            raise RuntimeError("ValueError")
+
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-text-429")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail
+            with pytest.raises(RuntimeError, match="1.1.1.1:429") as exc_info:
+                module.dispatch_chat(spec, "kwargs")
+
+        assert is_http_rate_limit_error(exc_info.value) is False
+
+    def test_worker_timeout_reconstructed_as_timeout_error(self, chat_dispatch):
+        module, _ = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        def fail(*_):
+            wrapped = RuntimeError("Error executing agent: deadline exceeded")
+            wrapped.__cause__ = TimeoutError("agent timed out")
+            module.record_chat_task_failure(
+                sender=sender,
+                exception=wrapped,
+                kwargs={"spec": {"session_code": "s-timeout"}},
+            )
+            raise RuntimeError("AgentException")
+
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-timeout")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail
+            with pytest.raises(TimeoutError, match="deadline exceeded") as exc_info:
+                module.dispatch_chat(spec, "kwargs")
+
+        assert isinstance(exc_info.value, module.ChatWorkerTimeoutError)
+
+    def test_legacy_and_corrupt_cache_payloads_degrade_safely(self, chat_dispatch):
+        import time as _time
+
+        module, cache = chat_dispatch
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-legacy")
+
+        def fail_legacy(*_):
+            cache.set(
+                module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-legacy"),
+                {"detail": "LegacyError: old worker", "at": _time.time()},
+            )
+            raise RuntimeError("LegacyError")
+
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail_legacy
+            with pytest.raises(RuntimeError, match="LegacyError: old worker"):
+                module.dispatch_chat(spec, "kwargs")
+
+        spec_corrupt = MagicMock(agent_code="ai-dbm", session_code="s-corrupt")
+
+        def fail_corrupt(*_):
+            cache.set(
+                module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-corrupt"),
+                {
+                    "detail": "AgentException: corrupt fields",
+                    "at": _time.time(),
+                    "exc_type": 12345,
+                    "status_code": "not-an-int",
+                    "code": {"nested": "bad"},
+                    "code_name": ["bad"],
+                    "is_timeout": "yes",
+                },
+            )
+            raise RuntimeError("AgentException")
+
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail_corrupt
+            with pytest.raises(module.ChatWorkerError, match="corrupt fields") as exc_info:
+                module.dispatch_chat(spec_corrupt, "kwargs")
+        assert exc_info.value.status_code is None
+        assert exc_info.value.code is None
+        assert exc_info.value.code_name is None
+
+    def test_sdk_import_or_constructor_breaking_change_falls_back_to_chat_worker_error(self, chat_dispatch):
+        import builtins
+
+        from backend.dbm_aiagent.tasks.invoker import is_http_rate_limit_error
+
+        module, _ = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _FakeAgentException(Exception):
+            status_code = 429
+            code = 1642903
+            code_name = "RATE_LIMIT_RESTRICTION"
+
+        _FakeAgentException.__name__ = "AgentException"
+
+        def fail_with_session(session_code):
+            def _fail(*_):
+                module.record_chat_task_failure(
+                    sender=sender,
+                    exception=_FakeAgentException("rate limited"),
+                    kwargs={"spec": {"session_code": session_code}},
+                )
+                raise RuntimeError("AgentException")
+
+            return _fail
+
+        # 1) Simulate ImportError when importing aidev_agent.exceptions
+        real_import = builtins.__import__
+
+        def _broken_import(name, *args, **kwargs):
+            if name == "aidev_agent.exceptions":
+                raise ImportError("simulated sdk removal")
+            return real_import(name, *args, **kwargs)
+
+        spec_import = MagicMock(agent_code="ai-dbm", session_code="s-sdk-import")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls, patch("builtins.__import__", side_effect=_broken_import):
+            celery_cls.return_value.execute.side_effect = fail_with_session("s-sdk-import")
+            with pytest.raises(module.ChatWorkerError) as exc_info:
+                module.dispatch_chat(spec_import, "kwargs")
+
+        assert exc_info.value.status_code == 429
+        assert exc_info.value.code_name == "RATE_LIMIT_RESTRICTION"
+        assert is_http_rate_limit_error(exc_info.value) is True
+
+        # 2) Simulate TypeError when AgentException.__init__ signature changes
+        class _IncompatibleAgentException(Exception):
+            def __init__(self, only_positional):
+                super().__init__(only_positional)
+
+        spec_ctor = MagicMock(agent_code="ai-dbm", session_code="s-sdk-ctor")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls, patch("aidev_agent.exceptions.AgentException", _IncompatibleAgentException):
+            celery_cls.return_value.execute.side_effect = fail_with_session("s-sdk-ctor")
+            with pytest.raises(module.ChatWorkerError) as exc_info:
+                module.dispatch_chat(spec_ctor, "kwargs")
+
+        assert exc_info.value.status_code == 429
+        assert exc_info.value.code_name == "RATE_LIMIT_RESTRICTION"
+        assert is_http_rate_limit_error(exc_info.value) is True
+
+        # 3) Simulate SDK constructor succeeding but silently dropping ``code`` attribute
+        class _DroppingCodeAgentException(Exception):
+            def __init__(self, message=None, status_code=None, code=None, code_name=None):
+                super().__init__(message)
+                self.status_code = status_code
+                self.code = None
+                self.code_name = code_name
+
+        spec_drop = MagicMock(agent_code="ai-dbm", session_code="s-sdk-drop-code")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls, patch("aidev_agent.exceptions.AgentException", _DroppingCodeAgentException):
+            celery_cls.return_value.execute.side_effect = fail_with_session("s-sdk-drop-code")
+            with pytest.raises(module.ChatWorkerError) as exc_info:
+                module.dispatch_chat(spec_drop, "kwargs")
+
+        assert exc_info.value.status_code == 429
+        assert exc_info.value.code == 1642903
+        assert exc_info.value.code_name == "RATE_LIMIT_RESTRICTION"
+        assert is_http_rate_limit_error(exc_info.value) is True
+
+    def test_worker_429_and_timeout_coexisting_chain_preserves_rate_limit(self, chat_dispatch):
+        from backend.dbm_aiagent.exceptions import is_http_rate_limit_error
+
+        module, _ = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _RateLimitInner(Exception):
+            status_code = 429
+            body = {"code": 1642903, "code_name": "RATE_LIMIT_RESTRICTION"}
+
+        def fail(*_):
+            outer = RuntimeError("Error executing agent: 429")
+            outer.__cause__ = _RateLimitInner("rate limited")
+            outer.__context__ = TimeoutError("earlier timeout")
+            module.record_chat_task_failure(
+                sender=sender,
+                exception=outer,
+                kwargs={"spec": {"session_code": "s-429-timeout"}},
+            )
+            raise RuntimeError("RuntimeError")
+
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-429-timeout")
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls:
+            celery_cls.return_value.execute.side_effect = fail
+            with pytest.raises(module.ChatWorkerError) as exc_info:
+                module.dispatch_chat(spec, "kwargs")
+
+        assert not isinstance(exc_info.value, TimeoutError)
+        assert is_http_rate_limit_error(exc_info.value) is True
+
+    def test_record_chat_task_failure_handles_broken_str(self, chat_dispatch):
+        module, cache = chat_dispatch
+        sender = MagicMock()
+        sender.name = module.CHAT_TASK_NAME
+
+        class _BrokenStrException(Exception):
+            def __str__(self):
+                raise RuntimeError("str failed")
+
+        module.record_chat_task_failure(
+            sender=sender,
+            exception=_BrokenStrException(),
+            kwargs={"spec": {"session_code": "s-broken-str"}},
+        )
+        saved = cache.get(module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-broken-str"))
+        assert saved["detail"] == "_BrokenStrException"
+        assert "at" in saved
+
+    def test_chat_dispatch_context_reraises_on_missing_or_invalid_cache_and_builder_error(self, chat_dispatch):
+        import time as _time
+
+        module, cache = chat_dispatch
+        spec = MagicMock(agent_code="ai-dbm", session_code="s-missing")
+        cache.set(
+            module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-missing"),
+            {"detail": "Ignored", "at": True},
+        )
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "CHAT_FAILURE_WAIT_SECONDS", 0
+        ), patch.object(module, "ChatDispatcher") as celery_cls:
+            celery_cls.return_value.execute.side_effect = RuntimeError("OriginalOnly")
+            with pytest.raises(RuntimeError, match="^OriginalOnly$"):
+                module.dispatch_chat(spec, "kwargs")
+
+        spec_fallback = MagicMock(agent_code="ai-dbm", session_code="s-builder-boom")
+
+        def fail_with_cache(*_):
+            cache.set(
+                module.CHAT_FAILURE_CACHE_KEY_TPL.format(session_code="s-builder-boom"),
+                {"detail": "FallbackDetail: boom", "at": _time.time()},
+            )
+            raise RuntimeError("Raw")
+
+        with patch.object(module, "use_celery_chat", return_value=True), patch.object(
+            module, "ChatDispatcher"
+        ) as celery_cls, patch.object(module, "_build_worker_exception", side_effect=TypeError("builder failed")):
+            celery_cls.return_value.execute.side_effect = fail_with_cache
+            with pytest.raises(RuntimeError, match="FallbackDetail: boom"):
+                module.dispatch_chat(spec_fallback, "kwargs")
+
 
 class TestDBMResourceManagerIdentity:
     @pytest.fixture

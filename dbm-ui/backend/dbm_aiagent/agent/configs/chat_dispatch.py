@@ -12,6 +12,7 @@ import logging
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Optional, Union
 
 from aidev_bkplugin.services.chat_tasks_inline import ChatInlineDispatcher
 from aidev_bkplugin.services.producer_dispatch import CHAT_TASK_NAME, ChatDispatcher, ChatExecutionSpec
@@ -20,6 +21,7 @@ from django.core.cache import cache
 
 from backend.components.base import DataAPI
 from backend.dbm_aiagent.agent.configs.manager import DBMAgentResourceManager, build_resource_manager
+from backend.dbm_aiagent.exceptions import RATE_LIMIT_CODE_NAMES, extract_exception_error_info
 
 logger = logging.getLogger("root")
 
@@ -33,6 +35,44 @@ CHAT_FAILURE_MAX_LENGTH = 2000
 
 # 当前进程执行（BKAI_CHAT_USE_CELERY=0）时没有任务 spec，由投递方写入目标智能体
 _dispatching_agent_code: ContextVar[str] = ContextVar("dbm_chat_agent_code", default="")
+
+
+class ChatWorkerError(RuntimeError):
+    """Celery Chat worker 失败的结构化异常（兼容 RuntimeError 并保留状态码/错误码）。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        code: Union[int, str, None] = None,
+        code_name: Optional[str] = None,
+        original_type: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.code_name = code_name
+        self.original_type = original_type
+
+
+class ChatWorkerTimeoutError(TimeoutError):
+    """Celery Chat worker 超时失败的结构化异常（兼容 TimeoutError）。"""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        code: Union[int, str, None] = None,
+        code_name: Optional[str] = None,
+        original_type: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.code_name = code_name
+        self.original_type = original_type
 
 
 def use_celery_chat() -> bool:
@@ -80,46 +120,151 @@ def prepare_chat_dispatch(resource_manager, username: str, session_code: str) ->
 
 
 def record_chat_task_failure(sender=None, exception=None, kwargs=None, **_):
-    """Celery ``task_failure`` 信号：在 worker 记下 Chat 任务的失败详情。"""
+    """Celery ``task_failure`` 信号：在 worker 记下 Chat 任务的失败详情及结构化元数据。"""
     if getattr(sender, "name", None) != CHAT_TASK_NAME:
         return
     spec = (kwargs or {}).get("spec") or {}
     session_code = spec.get("session_code") if isinstance(spec, dict) else None
     if not session_code:
         return
-    detail = f"{type(exception).__name__}: {exception}"[:CHAT_FAILURE_MAX_LENGTH]
+    exc_type = type(exception).__name__
+    try:
+        message = str(exception)[:CHAT_FAILURE_MAX_LENGTH]
+    except Exception:
+        message = ""
+    detail = f"{exc_type}: {message}"[:CHAT_FAILURE_MAX_LENGTH] if message else exc_type[:CHAT_FAILURE_MAX_LENGTH]
+    payload = {
+        "detail": detail,
+        "at": time.time(),
+    }
+    if isinstance(exception, BaseException):
+        try:
+            info = extract_exception_error_info(exception)
+            payload.update(
+                {
+                    "exc_type": exc_type,
+                    "message": message,
+                    "status_code": info.status_code,
+                    "code": info.code,
+                    "code_name": info.code_name,
+                    "is_timeout": info.is_timeout,
+                }
+            )
+        except Exception as exc:
+            logger.debug("[dbm_aiagent] failed to extract structured chat failure fields: %s", exc)
     cache.set(
         CHAT_FAILURE_CACHE_KEY_TPL.format(session_code=session_code),
-        {"detail": detail, "at": time.time()},
+        payload,
         CHAT_FAILURE_CACHE_TTL,
     )
 
 
-def _wait_chat_failure_detail(session_code: str, since: float) -> str:
+def _wait_chat_failure(session_code: str, since: float) -> Optional[dict]:
     # SDK 先回错误再抛出异常，task_failure 晚于 Web 端收到错误回执
     key = CHAT_FAILURE_CACHE_KEY_TPL.format(session_code=session_code)
     deadline = time.monotonic() + CHAT_FAILURE_WAIT_SECONDS
     while True:
         failure = cache.get(key)
-        if isinstance(failure, dict) and failure.get("at", 0) >= since:
-            return failure.get("detail", "")
+        if isinstance(failure, dict):
+            recorded_at = failure.get("at")
+            if isinstance(recorded_at, (int, float)) and not isinstance(recorded_at, bool) and recorded_at >= since:
+                return failure
         if time.monotonic() >= deadline:
-            return ""
+            return None
         time.sleep(0.1)
+
+
+def _try_build_agent_exception(
+    message: str,
+    *,
+    status_code: Optional[int],
+    code: Union[int, str, None],
+    code_name: Optional[str],
+) -> Optional[Exception]:
+    """惰性构造 SDK AgentException；SDK 变更或签名不兼容时静默返回 None 由调用方降级。"""
+    try:
+        from aidev_agent.exceptions import AgentException
+
+        exc = AgentException(
+            message=message,
+            status_code=status_code,
+            code=code,
+            code_name=code_name,
+        )
+        if (
+            isinstance(exc, Exception)
+            and getattr(exc, "status_code", None) == status_code
+            and getattr(exc, "code", None) == code
+            and getattr(exc, "code_name", None) == code_name
+        ):
+            return exc
+    except Exception as exc:
+        logger.debug("[dbm_aiagent] failed to reconstruct AgentException, falling back to ChatWorkerError: %s", exc)
+    return None
+
+
+def _build_worker_exception(failure: dict) -> Exception:
+    detail = str(failure.get("detail") or "")
+    raw_message = failure.get("message")
+    message = raw_message if isinstance(raw_message, str) and raw_message else detail
+
+    raw_status = failure.get("status_code")
+    status_code = (
+        raw_status
+        if isinstance(raw_status, int) and not isinstance(raw_status, bool) and 100 <= raw_status <= 599
+        else None
+    )
+    raw_code = failure.get("code")
+    code = raw_code if isinstance(raw_code, (int, str)) and not isinstance(raw_code, bool) else None
+    raw_code_name = failure.get("code_name")
+    code_name = raw_code_name.strip() if isinstance(raw_code_name, str) and raw_code_name.strip() else None
+    raw_exc_type = failure.get("exc_type")
+    exc_type = raw_exc_type.strip() if isinstance(raw_exc_type, str) and raw_exc_type.strip() else None
+    is_timeout = failure.get("is_timeout") is True
+    is_rate_limit = status_code == 429 or code_name in RATE_LIMIT_CODE_NAMES
+
+    if is_timeout and not is_rate_limit:
+        return ChatWorkerTimeoutError(
+            detail,
+            status_code=status_code,
+            code=code,
+            code_name=code_name,
+            original_type=exc_type,
+        )
+    if exc_type == "AgentException":
+        rebuilt_agent_exc = _try_build_agent_exception(
+            message,
+            status_code=status_code,
+            code=code,
+            code_name=code_name,
+        )
+        if rebuilt_agent_exc is not None:
+            return rebuilt_agent_exc
+    return ChatWorkerError(
+        detail,
+        status_code=status_code,
+        code=code,
+        code_name=code_name,
+        original_type=exc_type,
+    )
 
 
 @contextmanager
 def chat_dispatch_context(agent_code: str, session_code: str):
-    """包住一次 Chat 投递：向工厂提供目标智能体，并把 worker 的失败详情补进异常。"""
+    """包住一次 Chat 投递：向工厂提供目标智能体，并把 worker 的失败详情与结构化元数据还原到异常。"""
     token = _dispatching_agent_code.set(agent_code or "")
     started_at = time.time()
     try:
         yield
     except RuntimeError as err:
-        detail = _wait_chat_failure_detail(session_code, started_at) if session_code and use_celery_chat() else ""
-        if not detail:
+        failure = _wait_chat_failure(session_code, started_at) if session_code and use_celery_chat() else None
+        if not failure or not failure.get("detail"):
             raise
-        raise RuntimeError(detail) from err
+        try:
+            rebuilt = _build_worker_exception(failure)
+        except Exception:
+            rebuilt = RuntimeError(str(failure["detail"]))
+        raise rebuilt from err
     finally:
         _dispatching_agent_code.reset(token)
 
