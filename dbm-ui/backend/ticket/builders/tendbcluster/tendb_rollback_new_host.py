@@ -17,7 +17,6 @@ from rest_framework import serializers
 
 from backend.components import DBConfigApi
 from backend.components.dbconfig import constants as dbconf_const
-from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType, InstanceRole, TenDBClusterSpiderRole
 from backend.db_meta.enums.comm import SystemTagEnum, TagType
 from backend.db_meta.models import AppCache, Cluster, Machine, Tag
@@ -117,17 +116,6 @@ def get_cluster_role_resource_spec(cluster: Cluster) -> Dict[str, Dict]:
 def get_apply_city(cluster: Cluster) -> str:
     """目标集群与源集群同城部署，城市为空时取默认城市"""
     return cluster.region or "default"
-
-
-def get_apply_zone_list(cluster: Cluster) -> List[str]:
-    """与集群部署单据保持一致：只有可用区级别的容灾才限定园区列表"""
-    if cluster.disaster_tolerance_level in [
-        AffinityEnum.CROS_SUBZONE,
-        AffinityEnum.SAME_SUBZONE,
-        AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
-    ]:
-        return cluster.zone_list or []
-    return []
 
 
 class TendbRollbackNewHostDetailSerializer(TendbBaseOperateDetailSerializer):
@@ -248,15 +236,12 @@ class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
         info = self.ticket_data["infos"][0]
         cluster = Cluster.objects.get(id=info["cluster_id"])
         resource_spec = get_cluster_role_resource_spec(cluster)
-        # 位置信息与集群部署单据保持一致：同城部署，非可用区级容灾不限定园区
-        location_spec = {"city": get_apply_city(cluster), "sub_zone_ids": get_apply_zone_list(cluster)}
         # 资源标签由提单时指定，各角色共用同一份：labels 为标签ID，label_names 为标签名称
         label = info.get("label") or {}
 
         self.ticket_data = {"resource_spec": resource_spec}
         for role in resource_spec:
             role_spec = self.ticket_data["resource_spec"][role]
-            # 目标集群机器与源集群同城部署，亲和性沿用源集群的容灾级别；
             # 接入层允许一定程度的机型偏差，与集群部署单据保持一致
             self.patch_common_affinity(
                 info=self.ticket_data,
@@ -264,7 +249,6 @@ class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
                 cluster=cluster,
                 tolerance=0.5 if role.startswith("spider") else 0,
             )
-            role_spec["location_spec"] = dict(location_spec)
             # 标签与 spec_id 同层，资源池据此精确匹配机器
             role_spec.update(labels=label.get("labels") or [], label_names=label.get("label_names") or [])
 
@@ -311,6 +295,7 @@ class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
     is_apply=True,
     async_build=True,
     iam=ActionEnum.TENDBCLUSTER_ROLLBACK,
+    resource_apply_v2=True,
 )
 class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
     serializer = TendbRollbackNewHostDetailSerializer
@@ -390,7 +375,10 @@ class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
             "module": cluster.db_module_id,
             "db_module_id": cluster.db_module_id,
             "disaster_tolerance_level": cluster.disaster_tolerance_level,
-            "zone_list": get_apply_zone_list(cluster),
+            # 部署流程按云口径写集群元数据：可用区走 bk_cloud_zone_list，园区口径的 zone_list 置空
+            "bk_cloud_region": cluster.bk_cloud_region or "default",
+            "bk_cloud_zone_list": list(cluster.cloud_zone_list or []),
+            "zone_list": [],
             "immutable_domain": f"spider.{cluster_name}.{db_app_abbr}.db",
             "slave_domain": f"spider-slave.{cluster_name}.{db_app_abbr}.db",
             "ip_source": IpSource.RESOURCE_POOL,

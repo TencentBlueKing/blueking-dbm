@@ -97,7 +97,7 @@ def test_v2_ticket_requests_v2_api():
 
 def test_v1_ticket_requests_v1_api():
     """没登记 resource_apply_v2 的单据走 v1 接口，园区口径原样下发"""
-    flow = make_flow(TicketType.MYSQL_SINGLE_APPLY, legacy_details())
+    flow = make_flow(TicketType.TENDBCLUSTER_APPLY, legacy_details())
 
     with patch.object(DBResourceApi, "resource_apply", return_value=STOP_RESP) as mocked_v1, patch(
         "backend.ticket.flow_manager.resource.apply_resource_v2"
@@ -114,7 +114,7 @@ def test_v1_ticket_requests_v1_api():
 
 def test_v1_ticket_with_cloud_location_fails_fast():
     """走 v1 的单据带了云口径位置参数，直接报错，避免位置约束被静默忽略"""
-    flow = make_flow(TicketType.MYSQL_SINGLE_APPLY, cloud_details())
+    flow = make_flow(TicketType.TENDBCLUSTER_APPLY, cloud_details())
 
     with patch.object(DBResourceApi, "resource_apply") as mocked_v1:
         with pytest.raises(ResourceApplyException):

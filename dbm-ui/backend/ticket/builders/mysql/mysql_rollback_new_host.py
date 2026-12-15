@@ -14,7 +14,7 @@ from typing import Dict, List
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE, AffinityEnum
+from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, SLAVE_DOMAIN_INITIAL_VALUE
 from backend.db_meta.enums import ClusterType, InstanceRole
 from backend.db_meta.enums.comm import SystemTagEnum, TagType
 from backend.db_meta.models import AppCache, Cluster, DBModule, Machine, Tag
@@ -203,21 +203,14 @@ class MySQLRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
     def format(self):
         info = self.ticket_data["infos"][0]
         cluster = Cluster.objects.get(id=info["cluster_id"])
-        apply_details = self.ticket.details["apply_details"]
         resource_spec = get_cluster_resource_spec(cluster)
         # 资源标签由提单时指定，各角色共用同一份：labels 为标签ID，label_names 为标签名称
         label = info.get("label") or {}
 
         self.ticket_data = {"resource_spec": resource_spec}
         for role in resource_spec:
-            # 临时集群与源集群同城部署，亲和性沿用源集群的容灾级别
             self.patch_common_affinity(info=self.ticket_data, role=role, cluster=cluster, tolerance=0)
             role_spec = self.ticket_data["resource_spec"][role]
-            # 与集群部署单据保持一致：非子zone容灾不限定机房
-            role_spec["location_spec"] = {
-                "city": apply_details["city"],
-                "sub_zone_ids": apply_details["zone_list"],
-            }
             # 标签与 spec_id 同层，资源池据此精确匹配机器
             role_spec.update(labels=label.get("labels") or [], label_names=label.get("label_names") or [])
 
@@ -276,7 +269,9 @@ class MySQLRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.MYSQL_ROLLBACK_NEW_HOST, is_apply=True, iam=ActionEnum.MYSQL_ROLLBACK)
+@builders.BuilderFactory.register(
+    TicketType.MYSQL_ROLLBACK_NEW_HOST, is_apply=True, iam=ActionEnum.MYSQL_ROLLBACK, resource_apply_v2=True
+)
 class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
     serializer = MySQLRollbackNewHostDetailSerializer
     inner_flow_builder = MySQLRollbackNewHostFlowParamBuilder
@@ -307,17 +302,6 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=cluster_name
             ).replace("_", "-")
         return domains
-
-    @staticmethod
-    def get_apply_zone_list(cluster: Cluster) -> List[str]:
-        """与集群部署单据保持一致：只有可用区级别的容灾才限定园区列表"""
-        if cluster.disaster_tolerance_level in [
-            AffinityEnum.CROS_SUBZONE,
-            AffinityEnum.SAME_SUBZONE,
-            AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
-        ]:
-            return cluster.zone_list or []
-        return []
 
     def patch_apply_ticket_detail(self):
         """补充目标集群部署的参数，保证版本、端口、字符集、机器规格与源集群一致
@@ -373,7 +357,10 @@ class MySQLRollbackNewHostFlowBuilder(BaseMySQLTicketFlowBuilder):
             "charset": charset,
             "db_version": db_version,
             "disaster_tolerance_level": cluster.disaster_tolerance_level,
-            "zone_list": self.get_apply_zone_list(cluster),
+            # 部署流程按云口径写集群元数据：可用区走 bk_cloud_zone_list，园区口径的 zone_list 置空
+            "bk_cloud_region": cluster.bk_cloud_region or "default",
+            "bk_cloud_zone_list": list(cluster.cloud_zone_list or []),
+            "zone_list": [],
             "ip_source": IpSource.RESOURCE_POOL,
             "inst_num": 1,
             "cluster_count": 1,

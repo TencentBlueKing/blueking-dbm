@@ -22,10 +22,8 @@ from backend.db_services.dbbase.constants import IpSource
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.common.base import set_cloud_zone_list
 from backend.ticket.builders.mysql.dts.mysql_dts_tickets import _patch_resource_location_spec
-from backend.ticket.builders.tendbcluster.tendb_rollback_new_host import (
-    TendbRollbackNewHostResourceParamBuilder,
-    get_apply_zone_list,
-)
+from backend.ticket.builders.mysql.mysql_rollback_new_host import MySQLRollbackNewHostResourceParamBuilder
+from backend.ticket.builders.tendbcluster.tendb_rollback_new_host import TendbRollbackNewHostResourceParamBuilder
 from backend.ticket.constants import TicketType
 
 pytestmark = pytest.mark.django_db
@@ -200,27 +198,63 @@ def _make_rollback_cluster(cluster_type, disaster_tolerance_level=AffinityEnum.C
     )
 
 
+def test_rollback_new_host_tickets_registered_as_v2():
+    """回档新主机、定点构造到新集群这四张单直接走资源池 V2"""
+    for ticket_type in [
+        TicketType.MYSQL_ROLLBACK_NEW_HOST,
+        TicketType.TENDBCLUSTER_ROLLBACK_NEW_HOST,
+        TicketType.MYSQL_FIXPOINT_NEW_CLUSTER,
+        TicketType.TENDBCLUSTER_FIXPOINT_NEW,
+    ]:
+        assert BuilderFactory.need_resource_apply_v2(ticket_type) is True
+
+
 @patch("backend.ticket.builders.tendbcluster.tendb_rollback_new_host.get_cluster_role_resource_spec")
-def test_tendb_rollback_location_spec_uses_cluster_city(mock_role_spec):
-    """TenDBCluster 回档沿用源集群的 city + 园区，和改造前的 v1 口径一致"""
+def test_tendb_rollback_location_spec_uses_cloud_region(mock_role_spec):
+    """TenDBCluster 新机构造回档按源集群的云地域 + 云可用区申请"""
     mock_role_spec.return_value = {"spider_master": {"spec_id": 1, "count": 1}}
-    cluster = _make_rollback_cluster(ClusterType.TenDBCluster.value, region="广州", zone_list=[1101, 1102])
+    cluster = _make_rollback_cluster(
+        ClusterType.TenDBCluster.value,
+        region="广州",
+        bk_cloud_region="ap-guangzhou",
+        cloud_zone_list=["ap-guangzhou-3", "ap-guangzhou-4"],
+    )
     builder = object.__new__(TendbRollbackNewHostResourceParamBuilder)
     builder.ticket_data = {"infos": [{"cluster_id": cluster.id, "label": {}}]}
-    # 回档单没登记 resource_apply_v2，位置口径仍是园区
     builder.ticket = SimpleNamespace(bk_biz_id=0, ticket_type=TicketType.TENDBCLUSTER_ROLLBACK_NEW_HOST)
 
     builder.format()
 
     location_spec = builder.ticket_data["resource_spec"]["spider_master"]["location_spec"]
-    assert location_spec == {"city": "广州", "sub_zone_ids": [1101, 1102]}
+    assert location_spec == {
+        "bk_cloud_region": "ap-guangzhou",
+        "bk_cloud_zone_list": ["ap-guangzhou-3", "ap-guangzhou-4"],
+    }
 
 
-def test_tendb_rollback_zone_list_only_for_zone_affinity():
-    """非可用区级容灾不下发园区列表，交给资源池按地域打散"""
+@patch("backend.ticket.builders.mysql.mysql_rollback_new_host.get_cluster_resource_spec")
+def test_mysql_rollback_location_spec_uses_cloud_region(mock_resource_spec):
+    """MySQL 新机构造回档按源集群的云地域 + 云可用区申请"""
+    mock_resource_spec.return_value = {
+        "backend_group": {"spec_id": 1, "count": 1},
+        "proxy": {"spec_id": 2, "count": 2, "group_count": 2},
+    }
     cluster = _make_rollback_cluster(
-        ClusterType.TenDBCluster.value,
-        disaster_tolerance_level=AffinityEnum.NONE,
-        zone_list=[1101, 1102],
+        ClusterType.TenDBHA.value,
+        region="广州",
+        bk_cloud_region="ap-guangzhou",
+        cloud_zone_list=["ap-guangzhou-3"],
     )
-    assert get_apply_zone_list(cluster) == []
+    builder = object.__new__(MySQLRollbackNewHostResourceParamBuilder)
+    builder.ticket_data = {"infos": [{"cluster_id": cluster.id, "label": {}}]}
+    builder.ticket = SimpleNamespace(
+        bk_biz_id=0, ticket_type=TicketType.MYSQL_ROLLBACK_NEW_HOST, details={"apply_details": {}}
+    )
+
+    builder.format()
+
+    for role in ("backend_group", "proxy"):
+        assert builder.ticket_data["resource_spec"][role]["location_spec"] == {
+            "bk_cloud_region": "ap-guangzhou",
+            "bk_cloud_zone_list": ["ap-guangzhou-3"],
+        }
