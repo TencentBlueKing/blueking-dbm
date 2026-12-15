@@ -57,6 +57,11 @@
   `DbTable` / `PrimaryTable` 传 `max-height` / `:max-height`，且取值是 `'auto'` 这类非数字
 - [内容区里的 sticky 元素要抵消 `.db-navigation-content-wrapper` 的上内边距](doc/sticky-offset-content-padding.md)
   —— 在页面 / 组件里写 `position: sticky; top: 0`，且该元素位于 `.db-navigation-content-wrapper` 内
+- [不要插入临时 DOM + 读几何属性来测文本宽度，溢出判断走 Range 矩形](doc/text-measure-without-reflow.md) ——
+  在 ResizeObserver / `useResizeObserver` 回调里调用 `getBoundingClientRect()` **且用于测文本尺寸或判断溢出**
+  （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），
+  或写「`appendChild` → 读宽度/高度 → `removeChild`」测文本尺寸，
+  或改到 `src/utils/calcTextWidth.ts` / `src/components/text-overflow-layout/Index.vue`
 
 ## B 类：只报告，改法未定
 
@@ -75,6 +80,10 @@
 - `components/{cluster,host,instance}-selector*`、`components/{cluster,machine}-resource-selector/**`
   的预览侧栏，或同形的 `shard-selector` / mongo-host-selector / REDIS_CLUSTER_CUTOFF resource-selector——
   [选择器右侧结果预览视觉是一套](doc/selector-preview-style.md)
+- `components/render-row/**`、`components/tag-block/**`、`components/db-quick-search/**/CalcRenderNum.vue`、
+  `views/monitor-alarm/**/RenderRow.vue`、`views/monitor-alarm/**/RenderNotifyGroup.vue`、
+  `views/staff-manage/global-staff-manage/**/TagList.vue`——在 ResizeObserver 回调里逐个量已渲染子元素宽度，找第一个溢出的 / 能放几个——
+  [多子项找截断点的溢出计算改法未定](doc/text-measure-without-reflow.md)
 
 ## 已下沉到工具，不用再扫
 
