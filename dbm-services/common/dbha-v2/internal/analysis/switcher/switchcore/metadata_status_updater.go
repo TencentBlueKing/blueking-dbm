@@ -24,7 +24,11 @@
 
 package switchcore
 
-import "dbm-services/common/dbha-v2/internal/analysis/dbm"
+import (
+	"sync"
+
+	"dbm-services/common/dbha-v2/internal/analysis/dbm"
+)
 
 // CacheInst identifies one instance for a cache status update.
 type CacheInst struct {
@@ -65,11 +69,16 @@ func (noopMetadataStatusUpdater) Enabled() bool {
 	return false
 }
 
-var metadataStatusUpdater MetadataStatusUpdater = noopMetadataStatusUpdater{}
+var (
+	metadataStatusMu      sync.RWMutex
+	metadataStatusUpdater MetadataStatusUpdater = noopMetadataStatusUpdater{}
+)
 
 // SetMetadataStatusUpdater installs the process-wide metadata status updater.
 // Passing nil restores the noop updater.
 func SetMetadataStatusUpdater(u MetadataStatusUpdater) {
+	metadataStatusMu.Lock()
+	defer metadataStatusMu.Unlock()
 	if u == nil {
 		metadataStatusUpdater = noopMetadataStatusUpdater{}
 		return
@@ -77,14 +86,23 @@ func SetMetadataStatusUpdater(u MetadataStatusUpdater) {
 	metadataStatusUpdater = u
 }
 
+// getMetadataStatusUpdater snapshots the updater under a read lock so callers
+// never hold the lock across a DB write.
+func getMetadataStatusUpdater() MetadataStatusUpdater {
+	metadataStatusMu.RLock()
+	u := metadataStatusUpdater
+	metadataStatusMu.RUnlock()
+	return u
+}
+
 // MetadataStatusUpdateEnabled reports whether cache status updates are active.
 func MetadataStatusUpdateEnabled() bool {
-	return metadataStatusUpdater.Enabled()
+	return getMetadataStatusUpdater().Enabled()
 }
 
 // updateInstStatusInCache best-effort updates one instance's status in the cache.
 func updateInstStatusInCache(bkCloudID int, ip string, port int, status dbm.DbmMetadataStatus) error {
-	u := metadataStatusUpdater
+	u := getMetadataStatusUpdater()
 	if !u.Enabled() {
 		return nil
 	}
@@ -93,7 +111,7 @@ func updateInstStatusInCache(bkCloudID int, ip string, port int, status dbm.DbmM
 
 // updateBatchInstsStatusInCache best-effort updates a batch of instances' status in the cache.
 func updateBatchInstsStatusInCache(insts []CacheInst, status dbm.DbmMetadataStatus) error {
-	u := metadataStatusUpdater
+	u := getMetadataStatusUpdater()
 	if !u.Enabled() || len(insts) == 0 {
 		return nil
 	}
@@ -102,7 +120,7 @@ func updateBatchInstsStatusInCache(insts []CacheInst, status dbm.DbmMetadataStat
 
 // updateMachineStatusInCache best-effort updates every instance on one IP in the cache.
 func updateMachineStatusInCache(bkCloudID int, ip string, status dbm.DbmMetadataStatus) error {
-	u := metadataStatusUpdater
+	u := getMetadataStatusUpdater()
 	if !u.Enabled() {
 		return nil
 	}

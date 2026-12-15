@@ -69,6 +69,8 @@ func frameworkMetrics() []interface{} {
 		DetectorSshTimeConsumingMs,
 		DetectorSshErrorTotal,
 		DbmMetadataSaveTimeConsumingMs,
+		DbmCacheStatusUpdateTimeConsumingMs,
+		DbmCacheStatusUpdateErrorTotal,
 		DbmMetadataUpdatedCount,
 		DbhaDataStatusUpdatedCount,
 		DbhaDataStatusUpdatedIPCount,
