@@ -67,7 +67,7 @@ class _JobApi(BaseApi):
             description=_("创建账号"),
         )
         self.get_account_list = self.generate_data_api(
-            method="POST",
+            method="GET",
             url="get_account_list/",
             description=_("查询账号列表"),
         )

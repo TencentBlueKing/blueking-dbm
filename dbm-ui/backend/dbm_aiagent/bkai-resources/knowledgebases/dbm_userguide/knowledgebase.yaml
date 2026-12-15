@@ -7,6 +7,6 @@ metadata:
   description: DBM 平台使用说明文档知识库
 
 spec:
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true
   tag_names: []
