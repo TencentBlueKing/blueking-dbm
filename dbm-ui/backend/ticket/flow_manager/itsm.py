@@ -8,8 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from datetime import datetime
-from typing import Any, Union
+from typing import Any
 
 from django.utils.translation import gettext as _
 
@@ -21,7 +20,7 @@ from backend.ticket.constants import TicketFlowStatus, TicketStatus, TodoStatus,
 from backend.ticket.flow_manager.base import BaseTicketFlow
 from backend.ticket.models import Flow, Todo
 from backend.ticket.todos.itsm_todo import ItsmTodoContext
-from backend.utils.time import datetime2str, standardized_time_str
+from backend.utils.time import compare_time, datetime2str, standardized_time_str
 
 
 class ItsmFlow(BaseTicketFlow):
@@ -64,11 +63,15 @@ class ItsmFlow(BaseTicketFlow):
         return datetime2str(self.flow_obj.create_at)
 
     @property
-    def _end_time(self) -> Union[datetime, Any]:
-        if self.ticket_approval_result:
-            return standardized_time_str(self.ticket_approval_result["update_at"])
+    def _end_time(self) -> str:
+        update_at = (self.ticket_approval_result or {}).get("update_at")
+        if update_at:
+            end_time = standardized_time_str(update_at)
+            if compare_time(end_time, self._start_time):
+                return end_time
 
-        return self.flow_obj.update_at
+        # ITSM 时间缺失或未晚于开始时间时，使用本地流程更新时间。
+        return datetime2str(self.flow_obj.update_at)
 
     @property
     def _summary(self) -> dict:
