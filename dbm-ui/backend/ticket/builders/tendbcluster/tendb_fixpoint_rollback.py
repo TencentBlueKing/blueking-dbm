@@ -279,9 +279,23 @@ class TendbFixPointRollbackFlowBuilder(BaseTendbTicketFlowBuilder):
     is_apply=True,
     async_build=True,
     iam=ActionEnum.TENDBCLUSTER_ROLLBACK_CLUSTER,
+    resource_apply_v2=True,
 )
 class TendbFixPointFlowNewClusterBuilder(TendbFixPointRollbackFlowBuilder):
     inner_flow_name = _("定点构造执行")
+
+    def patch_apply_ticket_detail(self):
+        super().patch_apply_ticket_detail()
+        apply_details = self.ticket.details.get("apply_details")
+        if not apply_details:
+            return
+        cluster = Cluster.objects.get(id=self.ticket.details["infos"][0]["cluster_id"])
+        apply_details.update(
+            bk_cloud_region=cluster.bk_cloud_region or "default",
+            bk_cloud_zone_list=list(cluster.cloud_zone_list or []),
+            zone_list=[],
+        )
+        self.ticket.update_details(apply_details=apply_details)
 
 
 @builders.BuilderFactory.register(
