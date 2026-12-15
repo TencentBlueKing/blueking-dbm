@@ -8,12 +8,16 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+from django.db.models import Q
+
 from backend.components.kubernetes.client import KubernetesApi
 from backend.db_meta.api.cluster.k8s_vm.victoriametricsselect.detail import scan_cluster
 from backend.db_meta.enums import ClusterPhase, ClusterType, InstanceRole
 from backend.db_meta.models.cluster import Cluster
+from backend.db_services.dbbase.resources.query import ResourceList
 from backend.db_services.dbbase.resources.register import register_resource_decorator
 from backend.db_services.kubernetes.victoriametrics.query import VictoriaMetricsBaseListRetrieveResource
+from backend.db_services.kubernetes.victoriametrics.storage import get_storage_summaries, list_vm_cluster_bindings
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSELECT
 
 
@@ -24,6 +28,59 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
     fields = [
         *VictoriaMetricsBaseListRetrieveResource.fields,
     ]
+
+    @classmethod
+    def list_storage_source_clusters(cls, bk_biz_id: int, query_params: dict, limit: int, offset: int) -> ResourceList:
+        """先排除已绑定的标准集群并分页，再批量补充当页存储信息。"""
+        clusters = Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster)
+        keyword = query_params.get("keyword")
+        if keyword:
+            clusters = clusters.filter(
+                Q(name__icontains=keyword) | Q(immute_domain__icontains=keyword) | Q(alias__icontains=keyword)
+            )
+        if query_cluster_id := query_params.get("exclude_bound_of"):
+            bindings = list_vm_cluster_bindings(bk_biz_id, query_cluster_id)
+            bound = get_storage_summaries(bk_biz_id, [b["storageClusterId"] for b in bindings], by_crd_id=True)
+            clusters = clusters.exclude(id__in=bound.keys())
+
+        count = clusters.count()
+        if offset >= count:
+            return ResourceList(count=count, data=[])
+        end = count if limit == -1 else offset + limit
+        page = clusters.only("id", "name", "alias", "immute_domain", "phase").order_by("id")[offset:end]
+        summaries = get_storage_summaries(bk_biz_id, [cluster.id for cluster in page])
+        target = query_params.get("k8s_cluster_name", "")
+        return ResourceList(
+            count=count,
+            data=[cls._storage_source_cluster(cluster, summaries.get(cluster.id, {}), target) for cluster in page],
+        )
+
+    @staticmethod
+    def _storage_source_cluster(cluster: Cluster, summary: dict, target: str) -> dict:
+        if summary.get("clusterName") != cluster.name:
+            summary = {}
+        source = summary.get("k8sClusterName", "")
+        replicas = summary.get("vmstorageReplicas", 0)
+        enabled = bool(replicas > 0 and cluster.immute_domain and summary.get("storageEntryEnabled"))
+        # 未选择目标或缺失 BCS 元数据时不能推断为同集群。
+        mode, accessible = "", False
+        if source and target:
+            if source == target:
+                mode, accessible = "in_cluster", bool(summary.get("namespace"))
+            else:
+                mode, accessible = "clb_vip", enabled
+        return {
+            "id": cluster.id,
+            "cluster_name": cluster.name,
+            "cluster_alias": cluster.alias,
+            "immute_domain": cluster.immute_domain,
+            "k8s_cluster_name": source,
+            "phase": cluster.phase,
+            "vmstorage_replicas": replicas,
+            "is_storage_entry_enabled": enabled,
+            "access_mode": mode,
+            "selectable": cluster.phase == ClusterPhase.ONLINE and replicas > 0 and accessible,
+        }
 
     @classmethod
     def _to_cluster_representation(cls, cluster: Cluster, *args, **kwargs) -> dict:
