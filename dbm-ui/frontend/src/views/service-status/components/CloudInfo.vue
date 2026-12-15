@@ -82,14 +82,10 @@
     manual: true,
   });
 
-  watch(serachKey, () => {
-    modelValue.value = -1;
-  });
-
+  // 只在这里写 modelValue：原来 serachKey 的 watch 会先置 -1、cloudList 的 watch 再置首项，
+  // 两次写同一份值会让右侧面板先按 -1 清空一次（白闪）再发请求
   watch(cloudList, () => {
-    if (cloudList.value.length > 0) {
-      modelValue.value = cloudList.value[0].bk_cloud_id;
-    }
+    modelValue.value = cloudList.value.length > 0 ? cloudList.value[0].bk_cloud_id : -1;
   });
 
   const handleClearSearch = () => {

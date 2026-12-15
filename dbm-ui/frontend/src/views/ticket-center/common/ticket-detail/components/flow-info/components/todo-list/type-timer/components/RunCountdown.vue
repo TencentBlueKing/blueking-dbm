@@ -10,15 +10,16 @@
 
   const modelValue = defineModel<string>();
 
-  const timeInterval = ref(dayjs(modelValue.value).diff(dayjs(), 'second'));
+  const getTimeInterval = () => dayjs(modelValue.value).diff(dayjs(), 'second');
 
-  const { pause } = useTimeoutPoll(
+  const timeInterval = ref(getTimeInterval());
+
+  // 每秒按 modelValue 重新计算剩余时间；useTimeoutPoll 在回调里直接 pause 即可停止，卸载时自动停止
+  const { pause, resume } = useTimeoutPoll(
     () => {
-      timeInterval.value = timeInterval.value - 1;
+      timeInterval.value = getTimeInterval();
       if (timeInterval.value <= 0) {
-        setTimeout(() => {
-          pause();
-        });
+        pause();
       }
     },
     1000,
@@ -26,4 +27,12 @@
       immediate: true,
     },
   );
+
+  // 修改定时后流程轮询会带回新的 trigger_time，需要按新值重新倒计时
+  watch(modelValue, () => {
+    timeInterval.value = getTimeInterval();
+    if (timeInterval.value > 0) {
+      resume();
+    }
+  });
 </script>

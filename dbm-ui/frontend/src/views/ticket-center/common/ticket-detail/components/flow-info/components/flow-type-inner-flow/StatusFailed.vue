@@ -45,6 +45,7 @@
         <span> ，</span>
         <a
           :href="data.url"
+          rel="noopener noreferrer"
           target="_blank">
           {{ t('去处理') }}
         </a>

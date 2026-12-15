@@ -22,6 +22,7 @@
         )
       " />
     <DbForm
+      ref="formRef"
       class="mb-20"
       form-type="vertical"
       :model="formData">
@@ -108,6 +109,7 @@
   });
 
   const tableRef = ref();
+  const formRef = ref();
   const formData = reactive(defaultData());
 
   const isShardCluster = computed(
@@ -158,7 +160,8 @@
   }>(TicketTypes.MONGODB_PITR_RESTORE);
 
   const handleSubmit = () => {
-    tableRef.value!.validate().then(() => {
+    // 外层表单（构造新主机规格、每台主机构造 Shard 数量等必填项）与目标集群表格都要校验
+    Promise.all([formRef.value!.validate(), tableRef.value!.validate()]).then(() => {
       const resourceSpec = {
         mongodb: {
           count: needHostNum.value,

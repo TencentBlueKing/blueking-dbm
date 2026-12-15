@@ -83,7 +83,7 @@
   import SourceColumn from '@views/db-manage/mysql/MYSQL_CLIENT_CLONE_RULES/components/SourceColumn.vue';
   import TargetColumn from '@views/db-manage/mysql/MYSQL_CLIENT_CLONE_RULES/components/TargetColumn.vue';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   interface RowData {
     bk_cloud_id: number;
@@ -161,15 +161,21 @@
         clone_list: formData.tableData,
         clone_type: 'client',
       });
-      if (precheckResult.pre_check) {
-        createTicketRun({
-          details: {
-            ...precheckResult,
-            clone_type: 'client',
-          },
-          ...formData.payload,
-        });
+      if (!precheckResult.pre_check) {
+        // 前置检查不通过时后端把逐行错误写在 clone_data_list[].message，需要展示出来，否则点提交毫无反馈
+        const rowMessages = precheckResult.clone_data_list
+          .map((item, index) => (item.message ? `${t('第 n 行', { n: index + 1 })}：${item.message}` : ''))
+          .filter(Boolean);
+        messageError(rowMessages.length > 0 ? rowMessages.join('；') : precheckResult.message, 5000);
+        return;
       }
+      createTicketRun({
+        details: {
+          ...precheckResult,
+          clone_type: 'client',
+        },
+        ...formData.payload,
+      });
     });
   };
 

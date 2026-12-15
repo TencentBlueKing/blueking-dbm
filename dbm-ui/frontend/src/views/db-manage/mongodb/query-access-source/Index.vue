@@ -69,16 +69,27 @@
 
   const handleQuery = async () => {
     queryLoading.value = true;
-    await formRef.value!.validate();
-    const domains = formData.clusters.trim().split(batchInputSplitRegex);
-    const domainInfoList = await filterClusters({
-      bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      domain: domains.join(','),
-    });
-    clusterList.value = domainInfoList.map((item) => ({
-      domain: item.master_domain,
-      id: item.id,
-    }));
+    try {
+      await formRef.value!.validate();
+      const domains = formData.clusters.trim().split(batchInputSplitRegex);
+      const domainInfoList = await filterClusters({
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        domain: domains.join(','),
+      });
+      clusterList.value = domainInfoList.map((item) => ({
+        domain: item.master_domain,
+        id: item.id,
+      }));
+      // 没查到集群时 ResultItem 不会发起查询，也就不会触发 finish，需在此复位
+      if (!clusterList.value.length) {
+        queryLoading.value = false;
+      }
+    } catch (error) {
+      // 校验失败（validate reject）或请求失败时 ResultItem 的 finish 走不到，需在此复位，否则按钮永久停在 loading；
+      // 复位后原样抛出，不吞掉真实异常
+      queryLoading.value = false;
+      throw error;
+    }
   };
 
   const handleQueryFinish = () => {
@@ -87,6 +98,8 @@
 
   const handleReset = () => {
     formData.clusters = '';
+    // 输入已清空，查询按钮同步置为不可用
+    queryAvailable.value = false;
     resultRef.value!.reset();
   };
 

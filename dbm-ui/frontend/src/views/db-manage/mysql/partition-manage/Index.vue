@@ -359,7 +359,7 @@
   import MoreActionExtend from '@components/more-action-extend/Index.vue';
   import { PrimaryTable, TableColumn } from '@components/tdesign-ui/table';
 
-  import { messageSuccess, utcDisplayTime } from '@utils';
+  import { messageSuccess, messageWarn, utcDisplayTime } from '@utils';
 
   import ExcelImport from './components/excel-import/Index.vue';
   import FailLog from './components/fail-log/Index.vue';
@@ -675,7 +675,29 @@
   };
 
   // 导出所有
-  const handleExportAll = () => {
+  const handleExportAll = async () => {
+    // 后端导出接口不接收搜索条件；有搜索条件时先按条件全量查出策略 ID，再按「已选」导出，保证与列表口径一致
+    if (Object.keys(searchValue.value).length > 0) {
+      const { results } = await getList({
+        ...searchValue.value,
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        cluster_type: ClusterTypes.TENDBHA,
+        limit: -1,
+        offset: 0,
+      });
+      // ids 为空时后端会退化为导出全部，必须拦住
+      if (results.length === 0) {
+        messageWarn(t('暂无数据'));
+        return;
+      }
+      exportPartitions({
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        cluster_type: ClusterTypes.TENDBHA,
+        export_type: 'selected',
+        selected_ids: results.map((item) => item.id),
+      });
+      return;
+    }
     exportPartitions({
       bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
       cluster_type: ClusterTypes.TENDBHA,
@@ -698,10 +720,10 @@
     fetchData();
   };
 
-  const handleTableSelection = (payload: string[]) => {
+  // selection 事件第二个参数是选中行的完整数据（含跨页全选的行），不能再按当前页 getData() 过滤
+  const handleTableSelection = (payload: string[], rowList: PartitionModel[]) => {
     selectionList.value = payload.map((item) => Number(item));
-    const tableData = tableRef.value?.getData() || [];
-    selectionRowList.value = tableData.filter((data: PartitionModel) => selectionList.value.includes(data.id));
+    selectionRowList.value = rowList;
   };
 
   // 清空搜索

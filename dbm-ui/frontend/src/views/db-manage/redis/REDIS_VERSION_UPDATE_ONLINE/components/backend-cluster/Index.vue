@@ -120,7 +120,12 @@
   useTicketDetail<Redis.VersionUpdateOnline>(TicketTypes.REDIS_VERSION_UPDATE_ONLINE, {
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
-      const { clusters, infos } = details;
+      const { clusters, infos, update_type: updateType } = details;
+
+      // 用户切到「指定主机升级」后本组件也会挂载，另一种模式的 infos 不是集群维度，不能用来回填
+      if (updateType !== 'cluster') {
+        return;
+      }
 
       tableData.value = infos.map((infoItem) => {
         // 新协议有 db_version_id，旧协议按 version 兜底，回填版本名由目标版本列映射成 id

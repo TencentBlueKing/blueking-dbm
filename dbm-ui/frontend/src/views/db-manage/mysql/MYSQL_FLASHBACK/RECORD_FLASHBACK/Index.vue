@@ -104,6 +104,7 @@
 </template>
 <script setup lang="ts">
   import dayjs from 'dayjs';
+  import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
 
   import TendbhaModel from '@services/model/mysql/tendbha';
@@ -270,8 +271,9 @@
 
   const handleBatchEdit = (value: string | string[], field: string) => {
     formData.tableData.forEach((item) => {
+      // 必须逐行深拷贝：直接赋同一个数组引用时任一行的原地修改都会波及其它行
       Object.assign(item, {
-        [field]: value,
+        [field]: _.cloneDeep(value),
       });
     });
   };
@@ -323,6 +325,8 @@
 
   const handleReset = () => {
     Object.assign(formData, defaultData());
+    // 重置后必须重挂表格，否则 EditableTable 按 field 缓存的错误标红会留在空行上
+    tableKey.value = random();
   };
 
   defineExpose({

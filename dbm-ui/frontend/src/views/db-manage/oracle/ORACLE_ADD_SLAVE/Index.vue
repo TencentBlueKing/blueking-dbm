@@ -412,8 +412,10 @@
 
   defineExpose({
     routerBack() {
+      // 返回 Oracle 工具箱首页：真实路由名在 oracle/routes.ts 中定义为 OracleToolbox，
+      // 该路由自身 redirect 到工具箱首个子路由，此前写的 OracleToolboxIndex 并不存在，push 会抛错
       router.push({
-        name: 'OracleToolboxIndex',
+        name: 'OracleToolbox',
       });
     },
   });

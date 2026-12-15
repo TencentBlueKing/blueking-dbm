@@ -40,7 +40,7 @@
       content: t('所选集群均已禁用'),
       placement: 'right',
     }"
-    v-db-console="'rmongodb.replicaSetList.configAlarmSubscription'">
+    v-db-console="'mongodb.replicaSetList.configAlarmSubscription'">
     <BatchOperationButton
       :action-id="SUBSCRIBE_ACTION_ID"
       :disabled="subscriptionDisabled"
@@ -118,7 +118,7 @@
   <ClusterAuthorize
     v-model="clusterAuthorizeShow"
     :account-type="AccountTypes.MONGODB"
-    :cluster-types="[ClusterTypes.MONGO_SHARED_CLUSTER]"
+    :cluster-types="[ClusterTypes.MONGO_REPLICA_SET]"
     :selected="selected"
     @success="handleAuthorizeSuccess" />
   <ClusterBatchAddTag

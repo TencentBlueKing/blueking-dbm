@@ -79,7 +79,7 @@
             ref="table"
             :data-source="ticketClusterDisableTodo"
             :disable-select-method="disableSelectMethod"
-            :filter-value="quickSearchValue"
+            :filter-value="mergedFilterValue"
             row-key="id"
             :selectable="selectable"
             :selected="selectedList"
@@ -218,7 +218,7 @@
   import { clusterTypeListPageMap } from '@views/db-manage/const/clusterTypeListPageMap';
   import useClusterTableSelect from '@views/db-manage/hooks/useClusterTableSelect';
 
-  import { getBusinessHref } from '@utils';
+  import { getBusinessHref, messageError } from '@utils';
 
   import AssistTab from './components/AssistTab.vue';
   import BatchDeleteDialog from './components/BatchDeleteDialog.vue';
@@ -247,6 +247,22 @@
   });
 
   const tableRef = useTemplateRef('table');
+
+  /**
+   * 表头列筛选单独存一份。
+   * 之前 handleFilterChange 直接把列筛选结果整体赋给 quickSearchValue，
+   * 搜索栏里已选的业务 / 集群条件会被整份覆盖掉，两路筛选无法叠加。
+   */
+  const columnFilterValue = ref<Record<string, string>>({});
+
+  /** 表头列筛选涉及的字段，用于从表格回传的合并值里拆出列筛选那一部分 */
+  const columnFilterKeys = computed(() => Object.keys(columnFilter.value || {}));
+
+  /** 下发给表格的筛选值 = 搜索栏条件 + 列筛选条件，两路同时生效 */
+  const mergedFilterValue = computed<Record<string, string>>(() => ({
+    ...quickSearchValue.value,
+    ...columnFilterValue.value,
+  }));
 
   const isAssist = ref(Number(route.params.assist));
   const dbType = ref((route.params.dbType || '') as DBTypes);
@@ -322,7 +338,7 @@
     tableRef.value?.fetchData({
       db_type: dbType.value,
       is_assist: Boolean(isAssist.value),
-      ...quickSearchValue.value,
+      ...mergedFilterValue.value,
     });
   };
 
@@ -335,7 +351,22 @@
   };
 
   const handleFilterChange = (filterValue: Record<string, string>) => {
-    quickSearchValue.value = filterValue;
+    // 表格回传的是「搜索栏 + 列筛选」的合并值，只取列筛选那些字段，
+    // 否则会把搜索栏已选的业务 / 集群条件整体覆盖掉
+    const nextColumnFilter: Record<string, string> = {};
+    columnFilterKeys.value.forEach((key) => {
+      if (filterValue[key] !== undefined) {
+        nextColumnFilter[key] = filterValue[key];
+      }
+    });
+    // 值没变就不重新取数：表格把 filterValue 当受控值，重复赋值可能触发一次多余的回抛
+    const isSameFilter =
+      Object.keys(nextColumnFilter).length === Object.keys(columnFilterValue.value).length &&
+      Object.entries(nextColumnFilter).every(([key, value]) => columnFilterValue.value[key] === value);
+    if (isSameFilter) {
+      return;
+    }
+    columnFilterValue.value = nextColumnFilter;
     fetchData();
   };
 
@@ -347,8 +378,15 @@
   };
 
   const handleToClusterDetail = (row: TicketClusterDisableTodoModel) => {
+    const routeName = clusterTypeListPageMap[row.cluster_type];
+    // 映射表未登记该集群类型（无对应详情页）时直接返回并提示，
+    // 否则 name 为 undefined 会让 router.resolve 抛未捕获异常，点击毫无反馈
+    if (!routeName) {
+      messageError(t('暂不支持'));
+      return;
+    }
     const routeInfo = router.resolve({
-      name: clusterTypeListPageMap[row.cluster_type],
+      name: routeName,
       params: {
         clusterId: row.id,
       },

@@ -43,6 +43,7 @@
   </EditableTableColumn>
 </template>
 <script setup lang="ts">
+  import dayjs from 'dayjs';
   import { useI18n } from 'vue-i18n';
 
   import {
@@ -89,6 +90,13 @@
         }
         return Boolean(value);
       },
+    },
+    {
+      // 批量录入 / 统一设置可能写入 'now' 等非日期文本；未开启 nowenable 时 'now' 也不合法，
+      // 否则提交时 formatDateToUTC 会拼出 Invalid Date 发给后端
+      message: t('时间格式错误'),
+      trigger: 'blur',
+      validator: (value: string | Date) => !value || (props.nowenable && value === 'now') || dayjs(value).isValid(),
     },
   ];
 

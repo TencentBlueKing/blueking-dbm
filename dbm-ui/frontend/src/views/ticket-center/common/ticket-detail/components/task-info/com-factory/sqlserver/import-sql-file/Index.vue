@@ -42,32 +42,35 @@
         <TicketInfoTableColumn
           col-key="id"
           fixed="left"
-          :get-copy-value="(row: TargerCluster) => ticketDetails.details.clusters[row.id].immute_domain"
+          :get-copy-value="(row: TargerCluster) => ticketDetails.details.clusters[row.id]?.immute_domain || ''"
           :min-width="250"
           :title="t('集群')">
           <template #default="{ row }: { row: TargerCluster }">
-            {{ ticketDetails.details.clusters[row.id].immute_domain }}
+            {{ ticketDetails.details.clusters[row.id]?.immute_domain || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
           col-key="cluster_type_name"
           :title="t('集群类型')">
           <template #default="{ row }: { row: TargerCluster }">
-            {{ ticketDetails.details.clusters[row.id].cluster_type_name }}
+            {{ ticketDetails.details.clusters[row.id]?.cluster_type_name || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
           col-key="major_version"
           :title="t('版本')">
           <template #default="{ row }: { row: TargerCluster }">
-            {{ ticketDetails.details.clusters[row.id].major_version }}
+            {{ ticketDetails.details.clusters[row.id]?.major_version || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
           col-key="status"
           :title="t('状态')">
           <template #default="{ row }: { row: TargerCluster }">
-            <RenderClusterStatus :data="ticketDetails.details.clusters[row.id].status" />
+            <RenderClusterStatus
+              v-if="ticketDetails.details.clusters[row.id]?.status"
+              :data="ticketDetails.details.clusters[row.id].status" />
+            <template v-else>--</template>
           </template>
         </TicketInfoTableColumn>
       </TicketInfoTable>
@@ -99,7 +102,7 @@
           :title="t('执行的 SQL')">
           <template #default="{ row }: { row: TargetDbRow }">
             <BkButton
-              v-if="row.sql_files"
+              v-if="row.sql_files?.length"
               text
               theme="primary"
               @click="handleSelectFile(row.sql_files[0], row)">
@@ -113,6 +116,7 @@
                 {{ t('n 个 SQL 文件', { n: row.sql_files.length }) }}
               </template>
             </BkButton>
+            <template v-else>--</template>
           </template>
         </TicketInfoTableColumn>
       </TicketInfoTable>
@@ -151,12 +155,10 @@
     v-model:is-show="isShowSqlfile"
     :execute-object="currentExecuteObject"
     :path="ticketDetails.details.path"
-    :select-file-name="selectFileName"
-    :version-list="versionList" />
+    :select-file-name="selectFileName" />
 </template>
 
 <script setup lang="tsx">
-  import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
 
   import TicketModel, { type Sqlserver } from '@services/model/ticket/ticket';
@@ -188,9 +190,6 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-
-  const { cluster_ids: clusterIds, clusters } = props.ticketDetails.details;
-  const versionList = _.uniq(clusterIds.map((clusterId) => clusters[clusterId].major_version));
 
   const selectFileName = ref('');
   const currentExecuteObject = ref<TargetDbRow>();

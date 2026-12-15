@@ -223,6 +223,10 @@
 
   const handleClickTab = (tab: string) => {
     currentActiveTab.value = tab;
+    // 主 DBA 筛选只在「待我协助」下存在，切走时清掉，避免搜索栏不回显却仍随请求下发
+    if (tab !== 'assist' && searchValue.value.dba) {
+      searchValue.value = _.omit(searchValue.value, 'dba');
+    }
   };
 
   const handleExport = async () => {

@@ -111,10 +111,11 @@
   const { t } = useI18n();
 
   const isShow = ref(false);
-  const renameInfos = reactive<RowData>({} as RowData);
+  const renameInfos = shallowRef<RowData>({} as RowData);
 
   const handleShowDetail = (rowData: RowData) => {
-    Object.assign(renameInfos, rowData);
+    // 整体替换，避免合并到同一对象时残留上一行的字段
+    renameInfos.value = rowData;
     isShow.value = true;
   };
 </script>

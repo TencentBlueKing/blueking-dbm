@@ -462,6 +462,8 @@
 
   const isAppend = computed(() => formData.details.apply_mode === 'append');
   const machineCount = computed(() => formData.details.cluster_count / formData.details.group_count);
+  // 集群数不能被每组集群数整除时 machineCount 是小数，但提交时按向上取整申请机器数，成本预估也用同一个整数保持口径一致
+  const appliedMachineCount = computed(() => Math.ceil(machineCount.value));
   const portType = computed(() => {
     if (formData.details.cluster_count % formData.details.group_count !== 0) {
       return '';
@@ -487,7 +489,7 @@
     () =>
       ({
         backend_group: {
-          count: machineCount.value,
+          count: appliedMachineCount.value,
           spec_id: formData.details.resource_spec.backend_group.spec_id,
         },
       }) as ComponentProps<typeof EstimatedCost>['params']['resource_spec'],
@@ -500,6 +502,7 @@
         // 追加部署模式下规格选择器已卸载（单据回填的规格仍在），不计算 Maxmemory
         if (newSpecId && specRef.value) {
           const { mem } = specRef.value.getData();
+          // machineCount / cluster_count 恒等于 1 / group_count，不整除时公式依然成立，不要改成取整后的机器数
           const capicity = ((mem?.min ?? 0) * 0.9 * machineCount.value) / formData.details.cluster_count;
           maxMemory.value = `${capicity.toFixed(2)}G`;
         } else {
@@ -645,7 +648,7 @@
           backend_group: {
             ...specRef.value!.getData(),
             ...regionRequirementsRef.value!.getValue(),
-            count: Math.ceil(machineCount.value),
+            count: appliedMachineCount.value,
             label_names: details.resource_spec!.backend_group.labels.map((item: { value: string }) => item.value),
             labels: details.resource_spec!.backend_group.labels.map((item: { id: number }) => String(item.id)),
             spec_id: details.resource_spec!.backend_group.spec_id,

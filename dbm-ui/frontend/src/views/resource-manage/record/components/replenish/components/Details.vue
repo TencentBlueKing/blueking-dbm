@@ -596,25 +596,31 @@
     if (selectedRows.value.length === 0) return;
     terminateForm.remark = '';
     isShowTerminateDialog.value = true;
+    // 弹窗关闭后内容不卸载，上次点「确定」留下的「意见不能为空」会残留，打开时清掉校验态
+    nextTick(() => {
+      terminateFormRef.value?.clearValidate();
+    });
   };
 
-  const handleConfirmTerminate = async () => {
-    try {
-      await terminateFormRef.value?.validate();
+  const handleConfirmTerminate = () => {
+    // 校验失败时 DbForm.validate 会 reject 并定位到错误项，留在弹窗内，此时不进入 then、不发请求。
+    // 不加 .catch 吞掉 reject：reject 值里混着 validator 自身抛出的真实异常，静默 catch 会一并吞掉
+    terminateFormRef.value!.validate().then(() => {
       isTerminating.value = true;
-
-      await revokeTicket({
+      revokeTicket({
         remark: terminateForm.remark,
         ticket_ids: selectedRows.value.map((item) => item.id),
-      });
-
-      messageSuccess(t('批量终止成功'));
-      isShowTerminateDialog.value = false;
-      handleClearSelection();
-      fetchData();
-    } finally {
-      isTerminating.value = false;
-    }
+      })
+        .then(() => {
+          messageSuccess(t('批量终止成功'));
+          isShowTerminateDialog.value = false;
+          handleClearSelection();
+          fetchData();
+        })
+        .finally(() => {
+          isTerminating.value = false;
+        });
+    });
   };
 
   // 点取消按钮：内容编辑过先弹离开确认，确认离开后再关闭

@@ -130,7 +130,8 @@
       }
       const filters = searchValue.value;
       if (Object.keys(filters).length > 0) {
-        filteredData = res.filter((item) => {
+        // 在排序结果上筛选，用 res 会丢掉上面的排序
+        filteredData = filteredData.filter((item) => {
           const row = item as { description?: string } & ConfigListItem[number];
           return Object.entries(filters).every(([key, val]) => {
             if (!val) return true;
