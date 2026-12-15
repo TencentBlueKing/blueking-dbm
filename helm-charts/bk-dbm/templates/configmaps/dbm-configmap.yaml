@@ -34,6 +34,7 @@ data:
   RUN_VER: "{{ .Values.dbm.envs.runVer }}"
   SERVICE_ONLY: "True"
   BK_TENANT_ID: "{{ .Values.global.tenantId }}"
+  BK_ADMIN_USERNAME: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
   BK_APP_CODE: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_ID: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_TOKEN: "{{ .Values.dbm.envs.bkAppToken }}"
@@ -56,7 +57,6 @@ data:
   DBA_APP_BK_BIZ_ID: "{{ .Values.dbm.envs.dbaAppBkBizId }}"
   CORS_ALLOWED_ORIGINS: "{{ .Values.dbm.envs.corsAllowedOrigins | default "" }}"
   WINDOW_SSH_PORT: "{{ .Values.dbm.envs.windowSSHPort | default 36000 }}"
-  DEFAULT_USERNAME: "{{ .Values.bk.bkAdminUser | default "admin"}}"
   # 云区域容器化
   CLOUD_CONTAINER_ENABLE: "{{ .Values.global.cloudContainer }}"
   # REDIS
@@ -123,6 +123,7 @@ data:
   DRS_APIGW_DOMAIN: "{{ .Values.dbm.envs.dbRemoteServiceApigwDomain }}"
   SLOW_QUERY_PARSER_DOMAIN: "{{ .Values.dbm.envs.slowQueryParseApigwDomain | default (printf "http://bk-dbm-slow-query-parser-service.%s.svc.cluster.local" .Values.bk.bkBcsNamespace) }}"
   BK_APIGW_STATIC_VERSION: "{{ .Values.bk.bkApigwStaticVersion }}"
+  BK_APIGW_MANAGER_MAINTAINERS: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
   BK_APIGW_STAGE_NAME: "{{ .Values.bk.bkApigwStageName }}"
   BK_APIGW_GRANT_APPS: "{{ .Values.bk.bkApigwGrantApps}}"
   BK_APIGW_RESOURCE_DOCS_ARCHIVE_FILE: "{{ .Values.bk.bkApigwResourceDocsArchiveFile }}"

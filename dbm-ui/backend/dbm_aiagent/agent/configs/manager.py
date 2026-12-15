@@ -25,9 +25,10 @@ from django.core.cache import cache
 
 from backend.components import bk
 from backend.components.base import DataAPI
+from backend.components.utils.handlers import get_admin_user, is_admin_user
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
-from backend.env import BK_TENANT_ID, DEFAULT_USERNAME
+from backend.env import BK_TENANT_ID
 from backend.utils.local import local
 
 logger = logging.getLogger("root")
@@ -77,7 +78,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
         self.use_user_identity = False
         # 后台任务的管理员调用不传递真实 username（#19139）；前端登录的管理员保留真实身份用于用户态换票
-        if self._is_admin_user(username) and not self._is_user_origin(username):
+        if is_admin_user(username) and not self._is_user_origin(username):
             username = ""
         super().__init__(
             app_code=agent_code,
@@ -86,11 +87,6 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             model=model,
             tenant_id=tenant_id or BK_TENANT_ID,
         )
-
-    @staticmethod
-    def _is_admin_user(username: str) -> bool:
-        """判断用户名是否为平台默认管理员"""
-        return bool(username) and username in ("admin", DEFAULT_USERNAME)
 
     def _is_user_origin(self, username: str) -> bool:
         """判断当前调用是否来源于前端用户请求（包含前端管理员登录及由 Web 投递到 Celery 的会话）"""
@@ -125,12 +121,13 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
                 else:
                     if config.get("url"):
                         config["url"] = cls._to_application_mcp_url(config["url"])
+                    admin_user = get_admin_user()
                     auth = {
                         "bk_app_code": settings.APP_CODE,
                         "bk_app_secret": settings.SECRET_KEY,
-                        "bk_username": DEFAULT_USERNAME,
+                        "bk_username": admin_user,
                     }
-                    headers["X-Bk-Username"] = DEFAULT_USERNAME
+                    headers["X-Bk-Username"] = admin_user
                     allowed_headers.append("X-Bk-Username")
 
                 headers["X-Bkapi-Authorization"] = json.dumps(auth)
@@ -206,7 +203,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         if self._is_user_origin(_username):
             return self._resolve_user_access_token(_username)
 
-        if not _username or self._is_admin_user(_username):
+        if not _username or is_admin_user(_username):
             return settings.DBM_APP_ACCESS_TOKEN
 
         return self._resolve_user_access_token(_username)
@@ -260,8 +257,8 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
                     env_vars["BK_APP_CODE"] = settings.APP_CODE
                 if not env_vars.get("BK_APP_SECRET"):
                     env_vars["BK_APP_SECRET"] = settings.SECRET_KEY
-                if not env_vars.get("BKAI_USERNAME") or env_vars["BKAI_USERNAME"] == "admin":
-                    env_vars["BKAI_USERNAME"] = DEFAULT_USERNAME
+                if not env_vars.get("BKAI_USERNAME") or is_admin_user(env_vars["BKAI_USERNAME"]):
+                    env_vars["BKAI_USERNAME"] = get_admin_user()
                 if BK_TENANT_ID and not env_vars.get("TENANT_ID"):
                     env_vars["TENANT_ID"] = BK_TENANT_ID
                 payload["env_vars"] = env_vars
@@ -293,7 +290,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
         # 前端用户请求（含前端登录的管理员）或非管理员真实用户，直接沿用用户态路由与凭证
         executor = executor_info.get("executor", "")
-        if self._is_user_origin(executor) or (executor and not self._is_admin_user(executor)):
+        if self._is_user_origin(executor) or (executor and not is_admin_user(executor)):
             return client
         if settings.DBM_APP_ACCESS_TOKEN:
             # 固化 URL 里的 app_code 为项目主 app_code，保持与 DBM_APP_ACCESS_TOKEN 所属应用一致

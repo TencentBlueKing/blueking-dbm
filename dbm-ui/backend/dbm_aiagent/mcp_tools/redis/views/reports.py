@@ -13,6 +13,7 @@ from functools import partial
 from django.utils.translation import gettext_lazy as _
 from rest_framework.response import Response
 
+from backend.components.utils.handlers import is_admin_user
 from backend.configuration.constants import DBType
 from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import (
     auth_parse_bizs,
@@ -38,7 +39,6 @@ from backend.dbm_aiagent.mcp_tools.redis.serializers.redis_reports import (
     RedisReportsOutputSerializer,
 )
 from backend.dbm_aiagent.mcp_tools.views import McpToolsViewSet
-from backend.env import DEFAULT_USERNAME
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 from backend.iam_app.handlers.drf_perm.mcp import McpClusterDetailPermission, McpDBManagePermission
 
@@ -97,7 +97,7 @@ class RedisReportsMcpToolsViewSet(McpToolsViewSet):
         creator = self.get_param("creator")
         if not creator:
             creator = getattr(request.user, "username", "agent_check") or "agent_check"
-            if creator == DEFAULT_USERNAME:
+            if is_admin_user(creator):
                 creator = "agent_check"
         return Response(
             create_report_record(

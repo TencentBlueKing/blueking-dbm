@@ -30,6 +30,7 @@ from backend.components import JobApi
 from backend.components.constants import SSL_KEY
 from backend.components.dbconfig.sync_dbconfig import sync_dbconfig
 from backend.components.mysql_backup.client import MysqlBackupApi
+from backend.components.utils.handlers import get_admin_user
 from backend.configuration.constants import DBM_REPORT_INITIAL_VALUE, SystemSettingsEnum
 from backend.configuration.models.system import SystemSettings
 from backend.core.storages.constants import FileCredentialType, StorageType
@@ -85,6 +86,8 @@ class Services:
         # 对服务进行创建/更新
         dbm_service_json["project_key"] = project_key
         dbm_service_json["catalog_id"] = dbm_catalog_id
+        if dbm_service_json.get("owners") == "admin":
+            dbm_service_json["owners"] = get_admin_user()
         dbm_service_name = dbm_service_json["name"]
 
         for_update = dbm_service_json.pop("for_update", False)

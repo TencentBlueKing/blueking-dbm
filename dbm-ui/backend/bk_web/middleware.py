@@ -35,6 +35,7 @@ from backend.bk_web.constants import (
 from backend.bk_web.exceptions import ExternalProxyBaseException, ExternalRouteInvalidException
 from backend.bk_web.handlers import _error
 from backend.bk_web.tenant import TENANT_ID_HEADER, resolve_tenant_id
+from backend.components.utils.handlers import get_admin_user
 from backend.ticket.views import TicketViewSet
 from backend.utils.local import local
 from backend.utils.string import str2bool
@@ -106,7 +107,7 @@ class DBMLoginRequiredMiddleware(LoginRequiredMiddleware):
 
         def authorize_admin_user():
             """管理员用户认证，只允许内部服务调用"""
-            request.user = User(username=env.DEFAULT_USERNAME, is_superuser=True, tenant_id=env.BK_TENANT_ID)
+            request.user = User(username=get_admin_user(), is_superuser=True, tenant_id=env.BK_TENANT_ID)
             request.internal_call = True
             setattr(request, "_dont_enforce_csrf_checks", True)
 

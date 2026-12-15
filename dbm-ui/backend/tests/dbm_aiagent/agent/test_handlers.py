@@ -712,7 +712,9 @@ class TestDBMResourceManagerAppMode:
             },
         }
 
-        with patch.object(manager_module, "BK_TENANT_ID", bk_tenant_id):
+        with patch.object(manager_module, "BK_TENANT_ID", bk_tenant_id), patch.object(
+            manager_module, "get_admin_user", return_value="tenant-admin"
+        ):
             manager_module.DBMAgentResourceManager.set_backend_mcp_config(agent_config)
 
         mysql_cfg = agent_config.mcp_server_config["mysql-query"]
@@ -724,9 +726,9 @@ class TestDBMResourceManagerAppMode:
         assert json.loads(mysql_cfg["headers"]["X-Bkapi-Authorization"]) == {
             "bk_app_code": "bk-dbm",
             "bk_app_secret": "test-app-secret",
-            "bk_username": manager_module.DEFAULT_USERNAME,
+            "bk_username": "tenant-admin",
         }
-        assert mysql_cfg["headers"]["X-Bk-Username"] == manager_module.DEFAULT_USERNAME
+        assert mysql_cfg["headers"]["X-Bk-Username"] == "tenant-admin"
         assert mysql_cfg["headers"]["X-Bkapi-Allowed-Headers"] == expected_allowed
         assert mysql_cfg["headers"]["X-Bkapi-Timeout"] == "120"
         if bk_tenant_id:
@@ -817,7 +819,11 @@ class TestDBMResourceManagerAppMode:
         try:
             with patch.object(
                 manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client
-            ), patch.object(manager_module, "BK_TENANT_ID", "system"):
+            ), patch.object(manager_module, "BK_TENANT_ID", "system"), patch.object(
+                manager_module, "get_admin_user", return_value="tenant-admin"
+            ), patch.object(
+                manager_module, "is_admin_user", side_effect=lambda u: u in {"admin", "tenant-admin"}
+            ):
                 client = rm.get_paas_sbx_client({"executor": executor})
 
                 # 1) 验证 X-Bkapi-Authorization 仅含纯应用态凭证（无 access_token / bk_username）
@@ -868,7 +874,7 @@ class TestDBMResourceManagerAppMode:
                 env_vars = captured["kwargs"]["json"]["env_vars"]
                 assert env_vars["BK_APP_CODE"] == "bk-dbm"
                 assert env_vars["BK_APP_SECRET"] == "secret-for-sbx-test"
-                assert env_vars["BKAI_USERNAME"] == manager_module.DEFAULT_USERNAME
+                assert env_vars["BKAI_USERNAME"] == "tenant-admin"
                 assert env_vars["TENANT_ID"] == "system"
                 assert env_vars["FOO"] == "bar"
 
