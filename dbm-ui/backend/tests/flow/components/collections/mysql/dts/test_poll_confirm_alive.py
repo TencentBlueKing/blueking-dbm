@@ -222,13 +222,13 @@ class MysqlDtsPollConfirmAliveServiceTest(SimpleTestCase):
         "backend.flow.plugins.components.collections.mysql.dts.migrate.poll_confirm_alive.resolve_pause_ticket",
         return_value=None,
     )
-    def test_execute_passes_without_ticket(self, mock_resolve, mock_todo_create):
+    def test_execute_fails_without_ticket(self, mock_resolve, mock_todo_create):
         service = self._make_service()
-        data = self._make_data(global_data={"uid": "scene-uid"})
-        self.assertTrue(service._execute(data, None))
-        self.assertFalse(service.need_schedule())
+        data = self._make_data(global_data={"uid": 0})
+        self.assertFalse(service._execute(data, None))
+        service.log_error.assert_called_once()
         mock_todo_create.assert_not_called()
-        mock_resolve.assert_called_once()
+        mock_resolve.assert_called_once_with(0)
 
     def test_component_code_excluded_from_baseline(self):
         self.assertIn(MysqlDtsPollConfirmAliveComponent.code, EXCLUDED_COMPONENT_CODES)
