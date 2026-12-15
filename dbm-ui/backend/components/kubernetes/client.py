@@ -25,6 +25,16 @@ class _KubernetesApi(BaseApi):
             url="/v4/dbs/metadata/cluster/dbm/{cluster_id}/",
             description=_("获取集群详情"),
         )
+        self.batch_cluster_detail = self.generate_data_api(
+            method="POST",
+            url="/v4/dbs/metadata/cluster/dbm/batch",
+            description=_("批量获取集群元数据"),
+        )
+        self.list_vm_cluster_bindings = self.generate_data_api(
+            method="GET",
+            url="/v4/dbs/metadata/vm_cluster_binding",
+            description=_("查询 VM 集群绑定关系"),
+        )
         self.bcs_regions = self.generate_data_api(
             method="GET",
             url="/v4/dbs/metadata/k8s_cluster_config/regions",

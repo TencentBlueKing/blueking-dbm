@@ -66,3 +66,21 @@ class ResourceTopoGraphSLZ(serializers.Serializer):
     class Meta:
         swagger_schema_fields = {"example": {"nodes": [], "groups": [], "lines": []}}
         ref_name = f"{REF_NAME}_ResourceTopoGraphSLZ"
+
+
+class StorageSourceClusterSLZ(serializers.Serializer):
+    id = serializers.IntegerField()
+    cluster_name = serializers.CharField()
+    cluster_alias = serializers.CharField()
+    immute_domain = serializers.CharField()
+    k8s_cluster_name = serializers.CharField()
+    phase = serializers.CharField()
+    vmstorage_replicas = serializers.IntegerField()
+    is_storage_entry_enabled = serializers.BooleanField()
+    access_mode = serializers.ChoiceField(choices=["in_cluster", "clb_vip"], allow_blank=True)
+    selectable = serializers.BooleanField()
+
+
+class StorageSourceClusterListSLZ(serializers.Serializer):
+    count = serializers.IntegerField()
+    results = StorageSourceClusterSLZ(many=True)

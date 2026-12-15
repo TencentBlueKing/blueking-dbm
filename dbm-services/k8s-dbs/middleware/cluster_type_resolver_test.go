@@ -80,9 +80,11 @@ func (m *mockK8sCrdClusterProvider) FindByDbmClusterIDs(_ []uint64) ([]*metaenti
 func (m *mockK8sCrdClusterProvider) FindVMStorageSummaries(_, _ []uint64) ([]metaentity.VMStorageSummary, error) {
 	return nil, nil
 }
+
 func (m *mockK8sCrdClusterProvider) FindRefsByDbmClusterIDs(_ []uint64) ([]*metaentity.K8sCrdClusterEntity, error) {
 	return nil, nil
 }
+
 func (m *mockK8sCrdClusterProvider) FindByParams(_ *metaentity.ClusterQueryParams) (*metaentity.K8sCrdClusterEntity, error) {
 	return m.cluster, m.err
 }
