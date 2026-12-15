@@ -11,6 +11,8 @@ See the License for the specific language governing permissions and limitations 
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.db_services.dbbase.resources import serializers
@@ -18,6 +20,10 @@ from backend.db_services.kubernetes.victoriametrics import constants
 from backend.db_services.kubernetes.victoriametrics.victoriametricsselect import yasg_slz
 from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.query import (
     VictoriaMetricsSelectListRetrieveResource,
+)
+from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.serializers import (
+    ListStorageSourceClustersSerializer,
+    StorageSourceClusterFilterSerializer,
 )
 from backend.db_services.kubernetes.victoriametrics.views import BaseVictoriaMetricsResourceViewSet
 
@@ -66,3 +72,19 @@ from backend.db_services.kubernetes.victoriametrics.views import BaseVictoriaMet
 )
 class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
     query_class = VictoriaMetricsSelectListRetrieveResource
+
+    @common_swagger_auto_schema(
+        operation_summary=_("获取同业务 VM 标准集群列表"),
+        operation_description=_("默认每页 20 条。未指定目标 BCS 集群时，访问模式为空，暂不可选。"),
+        query_serializer=StorageSourceClusterFilterSerializer(),
+        responses={status.HTTP_200_OK: yasg_slz.StorageSourceClusterListSLZ()},
+        tags=[constants.RESOURCE_TAG],
+    )
+    @action(methods=["GET"], detail=False, serializer_class=ListStorageSourceClustersSerializer)
+    def list_storage_source_clusters(self, request, bk_biz_id: int):
+        params = self.params_validate(self.get_serializer_class())
+        self.paginator.default_limit = params["limit"]
+        results = self.paginator.paginate_list(
+            request, bk_biz_id, self.query_class.list_storage_source_clusters, params
+        )
+        return Response({"count": self.paginator.count, "results": results})

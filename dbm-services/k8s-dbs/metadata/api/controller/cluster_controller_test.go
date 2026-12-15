@@ -122,7 +122,7 @@ func TestBatchGetVMStorageSummariesByClusterIDs(t *testing.T) {
 		return []entity.VMStorageSummary{{
 			ID: 201, DbmClusterID: 101, BkBizID: 10, ClusterName: "vm-a",
 			K8sClusterName: "bcs-a", Namespace: "ns-a", VMStorageReplicas: 3,
-			StorageEntryEnabled: true, StorageEntryNodes: []string{"vip.example.com:8000"},
+			StorageEntryEnabled: true,
 		}}, nil
 	}}
 	w := httptest.NewRecorder()
@@ -170,4 +170,46 @@ func TestBatchGetVMStorageSummariesByClusterIDsLimit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
 	require.Equal(t, dbserrors.ParameterInvalidError, result.Code)
 	require.False(t, result.Result)
+}
+
+type vmStorageProviderStub struct {
+	provider.K8sCrdClusterProvider
+}
+
+func (p *vmStorageProviderStub) FindVMStorageSummaries(ids, crdIDs []uint64) ([]entity.VMStorageSummary, error) {
+	if len(crdIDs) > 0 {
+		return []entity.VMStorageSummary{{ID: crdIDs[0]}}, nil
+	}
+	return []entity.VMStorageSummary{{DbmClusterID: ids[0]}}, nil
+}
+
+func TestBatchGetVMStorageSummaries(t *testing.T) {
+	for _, tt := range []struct {
+		body string
+		want entity.VMStorageSummary
+	}{
+		{`{"clusterIds":[333],"vmStorageOnly":true}`, entity.VMStorageSummary{DbmClusterID: 333}},
+		{`{"crdClusterIds":[222],"vmStorageOnly":true}`, entity.VMStorageSummary{ID: 222}},
+		{`{"crdClusterIds":[222]}`, entity.VMStorageSummary{}},
+		{`{"vmStorageOnly":true}`, entity.VMStorageSummary{}},
+		{`{"vmStorageOnly":true,"crdClusterIds":[0]}`, entity.VMStorageSummary{}},
+		{`{"vmStorageOnly":true,"crdClusterIds":[222],"clusterIds":[333]}`, entity.VMStorageSummary{}},
+	} {
+		t.Run(tt.body, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(w)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/batch", strings.NewReader(tt.body))
+			NewClusterController(&vmStorageProviderStub{}).BatchGetClusterInfoByClusterIDs(ctx)
+			var result struct {
+				Code dbserrors.ErrorCode       `json:"code"`
+				Data []entity.VMStorageSummary `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+			if tt.want == (entity.VMStorageSummary{}) {
+				require.Equal(t, dbserrors.ParameterInvalidError, result.Code)
+				return
+			}
+			require.Equal(t, []entity.VMStorageSummary{tt.want}, result.Data)
+		})
+	}
 }
