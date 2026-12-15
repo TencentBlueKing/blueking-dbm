@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 
 	"dbm-services/common/db-resource/internal/config"
+	"dbm-services/common/go-pubpkg/bkuser"
 	"dbm-services/common/go-pubpkg/cc.v3"
 	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/logger"
@@ -100,30 +101,32 @@ func InitCCClient() {
 	}
 }
 
-var cli *cc.Client
-var newClientErr error
-
-// NewClient 创建BK CC客户端
+// NewClient 创建BK CC客户端；租户模式下先把管理员登录名解析为真实用户名再构造客户端
 func NewClient(apiUrl string) (*cc.Client, error) {
 	if lo.IsEmpty(apiUrl) {
 		return nil, errors.New("API URL 为空，请检查配置")
 	}
-	cli, newClientErr = cc.NewClient(apiUrl, cc.Secret{
+	secret := cc.Secret{
 		BKAppCode:   config.AppConfig.BkSecretConfig.BkAppCode,
 		BKAppSecret: config.AppConfig.BkSecretConfig.BKAppSecret,
 		BKUsername:  config.AppConfig.BkSecretConfig.BkUserName,
-	})
-	if config.AppConfig.Tenant.Enable {
-		if lo.IsEmpty(config.AppConfig.Tenant.Id) {
-			return nil, errors.New("租户ID为空，请检查配置")
-		}
-		cli, newClientErr = cc.NewClientWithTenant(apiUrl, cc.Secret{
-			BKAppCode:   config.AppConfig.BkSecretConfig.BkAppCode,
-			BKAppSecret: config.AppConfig.BkSecretConfig.BKAppSecret,
-			BKUsername:  config.AppConfig.BkSecretConfig.BkUserName,
-		}, config.AppConfig.Tenant.Id)
 	}
-	return cli, newClientErr
+	// 与 SaaS 侧保持一致：以租户 ID 是否为空判断是否处于租户环境，租户 ID 为空即无租户模式
+	if lo.IsEmpty(config.AppConfig.Tenant.Id) {
+		return cc.NewClient(apiUrl, secret)
+	}
+	bkUsername, err := bkuser.ResolveBkUsername(bkuser.ResolveConfig{
+		TenantID:         config.AppConfig.Tenant.Id,
+		UserManageApiURL: config.AppConfig.BkUserManageApiUrl,
+		BkAppCode:        config.AppConfig.BkSecretConfig.BkAppCode,
+		BkAppSecret:      config.AppConfig.BkSecretConfig.BKAppSecret,
+		LoginName:        secret.BKUsername,
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "resolve bk_username failed")
+	}
+	secret.BKUsername = bkUsername
+	return cc.NewClientWithTenant(apiUrl, secret, config.AppConfig.Tenant.Id)
 }
 
 // BatchQueryHostsInfo 批量查询主机信息

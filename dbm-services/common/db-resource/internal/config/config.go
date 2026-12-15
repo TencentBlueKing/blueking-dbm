@@ -25,28 +25,29 @@ var AppConfig Config
 
 // Config config tpl
 type Config struct {
-	Gormlog             bool   `yaml:"gormlog"`
-	RunMode             string `yaml:"runMode"`
-	ListenAddress       string `yaml:"listenAddress"`
-	NotInspectionBizids string `yaml:"notInspectionBizids"`
+	Gormlog             bool   `yaml:"gormlog" mapstructure:"gormlog"`
+	RunMode             string `yaml:"runMode" mapstructure:"runMode"`
+	ListenAddress       string `yaml:"listenAddress" mapstructure:"listenAddress"`
+	NotInspectionBizids string `yaml:"notInspectionBizids" mapstructure:"notInspectionBizids"`
 	//	dbmeta: http://bk-dbm
-	DbMeta           string            `yaml:"dbmeta"`
-	BkCmdbApiUrl     string            `yaml:"bkCmdbApiUrl"`
-	BkJobApiUrl      string            `yaml:"bkJobApiUrl"`
-	BkNodeManApiUrl  string            `yaml:"bkNodeManApiUrl"`
-	Db               Db                `yaml:"db"`
-	CmdbDb           Db                `yaml:"cmdb_db" mapstructure:"cmdb_db"`
-	LoggerConfig     LoggerConfig      `yaml:"loggerConfig"`
-	BkSecretConfig   BkSecretConfig    `yaml:"bkSecretConfig"`
-	Redis            Redis             `yaml:"redis"`
-	CloudCertificate *CloudCertificate `yaml:"cloudCertificate"`
-	Yunti            yunti.YuntiConfig `yaml:"yunti"`
-	LLM              LLMConfig         `yaml:"llm" mapstructure:"llm"`
+	DbMeta             string            `yaml:"dbmeta" mapstructure:"dbmeta"`
+	BkCmdbApiUrl       string            `yaml:"bkCmdbApiUrl" mapstructure:"bkCmdbApiUrl"`
+	BkJobApiUrl        string            `yaml:"bkJobApiUrl" mapstructure:"bkJobApiUrl"`
+	BkNodeManApiUrl    string            `yaml:"bkNodeManApiUrl" mapstructure:"bkNodeManApiUrl"`
+	BkUserManageApiUrl string            `yaml:"bkUserManageApiUrl" mapstructure:"bkUserManageApiUrl"` // 用户管理网关地址，仅租户模式下用于解析管理员真实用户名
+	Db                 Db                `yaml:"db" mapstructure:"db"`
+	CmdbDb             Db                `yaml:"cmdb_db" mapstructure:"cmdb_db"`
+	LoggerConfig       LoggerConfig      `yaml:"loggerConfig" mapstructure:"loggerConfig"`
+	BkSecretConfig     BkSecretConfig    `yaml:"bkSecretConfig" mapstructure:"bkSecretConfig"`
+	Redis              Redis             `yaml:"redis" mapstructure:"redis"`
+	CloudCertificate   *CloudCertificate `yaml:"cloudCertificate" mapstructure:"cloudCertificate"`
+	Yunti              yunti.YuntiConfig `yaml:"yunti" mapstructure:"yunti"`
+	LLM                LLMConfig         `yaml:"llm" mapstructure:"llm"`
 	// 中转业务ID
-	TransBizId int `yaml:"transBizId"`
+	TransBizId int `yaml:"transBizId" mapstructure:"transBizId"`
 	// CheckExt3DataDisk 导入机器时是否检查数据盘为 ext3，未配置时默认 true
 	CheckExt3DataDisk bool   `yaml:"checkExt3DataDisk" mapstructure:"checkExt3DataDisk"`
-	Tenant            Tenant `yaml:"tenant"`
+	Tenant            Tenant `yaml:"tenant" mapstructure:"tenant"`
 }
 
 // LLMConfig LLM 大模型配置
