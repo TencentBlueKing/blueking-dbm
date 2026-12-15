@@ -25,6 +25,12 @@
   </div>
 </template>
 <script setup lang="ts">
+  interface Props {
+    content?: string;
+  }
+
+  const props = defineProps<Props>();
+
   const slots = defineSlots<
     Partial<{
       append(): any;
@@ -72,7 +78,7 @@
 
     // .layout-content 无 padding / border，border-box 宽度即内容可用宽度
     const boxWidth = contentEl.getBoundingClientRect().width;
-    return checkContentOverflow(contentEl, boxWidth) ? contentEl.innerText : '';
+    return checkContentOverflow(contentEl, boxWidth) ? (props.content ?? contentEl.innerText) : '';
   };
 </script>
 
@@ -106,5 +112,13 @@
 
   .text-overflow-layout-tooltips {
     z-index: 999999 !important;
+  }
+
+  .tippy-box.text-overflow-layout-tooltips {
+    max-width: 600px;
+  }
+
+  .tippy-box.text-overflow-layout-tooltips > .tippy-content {
+    overflow-wrap: anywhere;
   }
 </style>
