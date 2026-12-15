@@ -34,6 +34,8 @@ from backend.db_services.dbresource.serializers import (  # CheckFaultHostsSeria
     CheckFaultHostsSerializer,
     GetDiskTypeResponseSerializer,
     GetMountPointResponseSerializer,
+    InventoryGroupSerializer,
+    InventoryOverviewSerializer,
     ListCvmDeviceClassSerializer,
     ListDBAHostsSerializer,
     ListSubzonesSerializer,
@@ -91,6 +93,8 @@ class DBResourceViewSet(viewsets.SystemViewSet):
             "get_resource_host_device_class",
             "list_dba_hosts",
             "resource_list",
+            "inventory_groups",
+            "inventory_overview",
             "query_dba_hosts",
             "resource_import_urls",
             "get_os_types",
@@ -358,6 +362,28 @@ class DBResourceViewSet(viewsets.SystemViewSet):
         for_biz_infos = AppCache.batch_get_app_attr(bk_biz_ids=for_biz_ids, attr_name="bk_biz_name")
         summary_data = [{"for_biz_name": for_biz_infos.get(data["dedicated_biz"]), **data} for data in summary_data]
         return Response({"no_spec_ip_list": no_spec_ip_list, "summary_data": summary_data})
+
+    @common_swagger_auto_schema(
+        operation_summary=_("资源池库存分组统计"),
+        request_body=InventoryGroupSerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    @action(detail=False, methods=["POST"], url_path="inventory_groups", serializer_class=InventoryGroupSerializer)
+    def inventory_groups(self, request):
+        params = self.params_validate(self.get_serializer_class())
+        return Response(ResourceHandler.inventory_groups(params["group_by"]))
+
+    @common_swagger_auto_schema(
+        operation_summary=_("资源池库存概览"),
+        request_body=InventoryOverviewSerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    @action(
+        detail=False, methods=["POST"], url_path="inventory_overview", serializer_class=InventoryOverviewSerializer
+    )
+    def inventory_overview(self, request):
+        params = self.params_validate(self.get_serializer_class())
+        return Response(ResourceHandler.inventory_overview(params))
 
     @common_swagger_auto_schema(
         operation_summary=_("获取资源导入相关链接"),

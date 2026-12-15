@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
@@ -20,7 +21,6 @@ from backend.db_services.dbresource.handlers import (
     TendisPlusSpecFilter,
     TendisSSDSpecFilter,
 )
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 SWAGGER_TAG = _("资源池")
 
@@ -61,3 +61,12 @@ class ResourceOperation(StrStructuredEnum):
 class ResourceGroupByEnum(StrStructuredEnum):
     DEVICE_CLASS = EnumField("device_class", _("按照机型聚合"))
     SPEC = EnumField("spec", _("按规格聚合"))
+
+
+class InventoryGroupByEnum(StrStructuredEnum):
+    """库存结果表的分组维度，对应主机列表上的原字段。"""
+
+    RESOURCE_TYPE = EnumField("resource_type", _("按所属DB类型"))
+    CITY = EnumField("city", _("按地域"))
+    SUB_ZONE = EnumField("sub_zone", _("按可用区"))
+    DEVICE_CLASS = EnumField("device_class", _("按机型"))

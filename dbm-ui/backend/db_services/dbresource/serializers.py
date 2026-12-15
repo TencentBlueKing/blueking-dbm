@@ -27,7 +27,7 @@ from backend.db_meta.models import Spec
 from backend.db_meta.models.machine import DeviceClass, Machine
 from backend.db_meta.models.tag import Tag
 from backend.db_services.dbresource import mock
-from backend.db_services.dbresource.constants import ResourceGroupByEnum, ResourceOperation
+from backend.db_services.dbresource.constants import InventoryGroupByEnum, ResourceGroupByEnum, ResourceOperation
 from backend.db_services.dbresource.mock import (
     RECOMMEND_SPEC_DATA,
     RESOURCE_LIST_DATA,
@@ -516,6 +516,30 @@ class QueryOperationListSerializer(serializers.Serializer):
         if attrs.get("ordering"):
             attrs["orderby"] = attrs.pop("ordering")
 
+        return attrs
+
+
+class InventoryGroupSerializer(serializers.Serializer):
+    group_by = serializers.ChoiceField(help_text=_("分组维度"), choices=InventoryGroupByEnum.get_choices())
+
+
+class InventoryOverviewSerializer(serializers.Serializer):
+    hosts = serializers.CharField(help_text=_("IP，多个用逗号分隔"), required=False, allow_blank=True)
+    for_biz = serializers.IntegerField(help_text=_("所属业务，0 为公共资源池"), required=False)
+    resource_type = serializers.CharField(help_text=_("所属DB，通用传 PUBLIC"), required=False, allow_blank=True)
+    city = serializers.CharField(help_text=_("地域，多个用逗号分隔"), required=False, allow_blank=True)
+    subzone_ids = serializers.CharField(help_text=_("可用区，多个用逗号分隔"), required=False, allow_blank=True)
+    spec_id = serializers.IntegerField(help_text=_("规格"), required=False)
+    device_class = serializers.CharField(help_text=_("机型，多个用逗号分隔"), required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        for key in ("hosts", "city", "subzone_ids", "device_class", "resource_type"):
+            if attrs.get(key) == "":
+                attrs.pop(key)
+        ResourceListSerializer.format_fields(attrs, fields=["hosts", "city", "subzone_ids", "device_class"])
+        attrs.pop("spec_id", None)
+        if not attrs.get("gse_agent_alive"):
+            attrs.pop("gse_agent_alive", None)
         return attrs
 
 
