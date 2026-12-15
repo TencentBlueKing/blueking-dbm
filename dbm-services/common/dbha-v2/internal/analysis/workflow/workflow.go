@@ -132,7 +132,7 @@ func New(cli *discovery.Client, db *hamysql.GormDB, disc *discovery.Discovery,
 
 	wflow.windowMgr = NewBizWindowManager(config.Cfg.Workflow.WindowDuration, config.Cfg.Workflow.InflightTTL, myServiceID)
 	wflow.reportedCache = NewReportedInstanceCache()
-	wflow.metadataReader = NewMetadataReader(wflow.hadata, wflow.discoveryCli, myServiceID)
+	wflow.metadataReader = NewMetadataReader(wflow.hadata, wflow.discoveryCli, myServiceID, wflow.alarm)
 	wflow.switchExecutor = NewSwitchExecutor(wflow.hadata, wflow.dbmSync, wflow.switchers, myServiceID)
 	wflow.detectorHandler = NewDetectorHandler(wflow.alarm, wflow.windowMgr, wflow.reportedCache, myServiceID)
 	wflow.businessChecker = NewBusinessChecker(&wflow.StatusParser, wflow.detectorHandler)
