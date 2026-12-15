@@ -11,7 +11,8 @@
  * the specific language governing permissions and limitations under the License.
  */
 
-import { InfoBox } from 'bkui-vue';
+import { InfoBox, Input } from 'bkui-vue';
+import { h, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import TicketClusterDisableTodoModel from '@services/model/ticket-cluster-disable-todo/TicketClusterDisableTodo';
@@ -27,6 +28,26 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
     onSuccess: () => options.onSuccess(),
     successMessage: t('操作提交成功'),
   });
+
+  // 删除弹窗的备注，每次打开时重置
+  const operateRemark = ref('');
+
+  const renderRemarkInput = () => (
+    <div class='mt-16'>
+      <div style='margin-bottom: 8px; font-size: 14px; line-height: 20px; color: #313238'>{t('备注')}</div>
+      {h(Input, {
+        maxlength: 500,
+        modelValue: operateRemark.value,
+        'onUpdate:modelValue': (value: string | number) => {
+          operateRemark.value = String(value ?? '');
+        },
+        placeholder: t('请输入备注'),
+        rows: 4,
+        showWordLimit: true,
+        type: 'textarea',
+      })}
+    </div>
+  );
 
   // 除 大数据 和 redis集群 暂未支持，其余都已支持批量提单
   const batchOperateTicketTypeList: string[] = [
@@ -80,6 +101,34 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
     [ClusterTypes.HDFS]: {
       delete: TicketTypes.HDFS_DESTROY,
       enable: TicketTypes.HDFS_ENABLE,
+    },
+    [ClusterTypes.K8S_QDRANT_HA]: {
+      delete: TicketTypes.K8S_QDRANT_DELETE,
+      enable: TicketTypes.K8S_QDRANT_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB_HA]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB_SINGLE]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS_SELECT]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
     },
     [ClusterTypes.KAFKA]: {
       delete: TicketTypes.KAFKA_DESTROY,
@@ -138,13 +187,22 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
     return clusterType;
   };
 
-  const handleConfirm = (ticketType: TicketTypes, dataList: TicketClusterDisableTodoModel[]) => {
+  const handleConfirm = (ticketType: TicketTypes, dataList: TicketClusterDisableTodoModel[], remark = '') =>
     createTicketRun({
       bk_biz_id: dataList[0].bk_biz_id, // 当前暂无批量提交的交互，实际数据量为1
       details: getDetailParam(ticketType, dataList),
+      remark,
       ticket_type: ticketType,
     });
+
+  const submitWithRemark = async (ticketType: TicketTypes, dataList: TicketClusterDisableTodoModel[]) => {
+    const ticketId = await handleConfirm(ticketType, dataList, operateRemark.value);
+    return Boolean(ticketId);
   };
+
+  // K8s 待办没有传统域名，展示集群名
+  const getClusterDisplayName = (item: TicketClusterDisableTodoModel) =>
+    item.cluster_type.includes('k8s') ? item.name || item.immute_domain : item.immute_domain;
 
   const handleEnableCluster = (clusterType: ClusterTypes, dataList: TicketClusterDisableTodoModel[]) => {
     const subTitle = (
@@ -154,7 +212,7 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
           <span
             class='ml-8'
             style='color: #313238'>
-            {dataList.map((item) => item.immute_domain).join('，')}
+            {dataList.map(getClusterDisplayName).join('，')}
           </span>
         </div>
         <div class='mt-4'>{t('启用后，将会恢复访问')}</div>
@@ -175,32 +233,38 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
   };
 
   const handleDeleteCluster = (clusterType: ClusterTypes, dataList: TicketClusterDisableTodoModel[]) => {
-    const domains = dataList.map((item) => item.immute_domain).join('，');
-    const subTitle = (
-      <div style='background-color: #F5F7FA; padding: 8px 16px;'>
-        <div>
-          {t('集群')} :
-          <span
-            class='ml-8'
-            style='color: #313238'>
-            {domains}
-          </span>
+    operateRemark.value = '';
+    const domains = dataList.map(getClusterDisplayName).join('，');
+    const subTitle = () => (
+      <>
+        <div style='background-color: #F5F7FA; padding: 8px 16px;'>
+          <div>
+            {t('集群')} :
+            <span
+              class='ml-8'
+              style='color: #313238'>
+              {domains}
+            </span>
+          </div>
+          <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
+          <div class='mt-4'>1. {t('删除xxx集群', [domains])}</div>
+          <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [domains])}</div>
+          <div class='mt-4'>3. {t('回收主机')}</div>
         </div>
-        <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
-        <div class='mt-4'>1. {t('删除xxx集群', [domains])}</div>
-        <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [domains])}</div>
-        <div class='mt-4'>3. {t('回收主机')}</div>
-      </div>
+        {renderRemarkInput()}
+      </>
     );
-    InfoBox({
+    const instance = InfoBox({
       cancelText: t('取消'),
       confirmText: t('删除'),
       contentAlign: 'left',
       footerAlign: 'center',
       headerAlign: 'center',
       infoType: 'warning',
-      onConfirm: () => {
-        handleConfirm(ticketTypeMap[getRealClusterType(clusterType)].delete, dataList);
+      onConfirm: async () => {
+        if (!(await submitWithRemark(ticketTypeMap[getRealClusterType(clusterType)].delete, dataList))) {
+          setTimeout(() => instance.show(), 0);
+        }
       },
       subTitle,
       theme: 'danger',
