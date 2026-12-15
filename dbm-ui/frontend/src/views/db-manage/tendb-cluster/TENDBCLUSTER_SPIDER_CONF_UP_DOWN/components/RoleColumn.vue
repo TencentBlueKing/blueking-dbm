@@ -35,8 +35,7 @@
     <EditableSelect
       v-model="modelValue"
       :input-search="false"
-      :list="renderList"
-      @change="handleChange" />
+      :list="renderList" />
   </EditableColumn>
 </template>
 <script lang="ts" setup>
@@ -94,19 +93,17 @@
     emits('batch-edit', value as string[], 'role');
   };
 
-  watch(renderList, () => {
-    if (!modelValue.value) {
-      const role = renderList.value?.[0]?.value;
-      if (role) {
-        modelValue.value = role;
-        hostList.value = props.cluster[role as keyof Props['cluster']];
-      }
+  // 集群变化（renderList 随之重算）或节点类型变化（手动切换、统一设置、批量录入）时都要按当前集群重算主机列表，
+  // 否则改了集群域名后 hostList 仍是旧集群的 spider 主机，提交的 old_nodes 会作用到错误机器上
+  watch([renderList, modelValue], () => {
+    const firstRole = renderList.value[0]?.value;
+    if (!modelValue.value && firstRole) {
+      // 未选节点类型时默认取第一个可选类型（赋值会再次触发本 watch 重算 hostList）
+      modelValue.value = firstRole;
+      return;
     }
+    hostList.value = (modelValue.value && props.cluster[modelValue.value as keyof Props['cluster']]) || [];
   });
-
-  const handleChange = (role: string) => {
-    hostList.value = props.cluster[role as keyof Props['cluster']];
-  };
 </script>
 
 <style lang="less" scoped>

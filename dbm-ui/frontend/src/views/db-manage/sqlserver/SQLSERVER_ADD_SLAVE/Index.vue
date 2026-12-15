@@ -243,7 +243,9 @@
       tableKey.value = random();
       formData.tableData = dataList;
     } else {
-      formData.tableData = [...(formData.tableData[0].cluster.id ? formData.tableData : []), ...dataList];
+      // 追加模式：与同页 handleBatchEdit 口径一致，按已填的集群域名判断是否保留已有行。
+      // 手输域名后异步查询未返回时 cluster.id 仍是 0，用 id 判空会把刚填的首行整行丢掉
+      formData.tableData = [...formData.tableData.filter((item) => item.cluster.master_domain), ...dataList];
     }
   };
 

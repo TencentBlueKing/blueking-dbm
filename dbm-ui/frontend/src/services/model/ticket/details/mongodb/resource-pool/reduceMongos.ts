@@ -14,5 +14,5 @@ export interface ReduceMongos extends ResourcePoolDetailBase {
     reduce_count: number;
     role: string;
   }[];
-  mackine_infos: DetailMachines;
+  machine_infos: DetailMachines;
 }

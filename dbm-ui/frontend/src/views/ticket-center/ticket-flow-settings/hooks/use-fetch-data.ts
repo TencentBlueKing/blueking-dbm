@@ -354,9 +354,16 @@ export const useFetchData = () => {
   };
 
   // 表头筛选变化（本地过滤，合并而非覆盖，避免清空快捷搜索条件）
-  const handleFilterChange = (filters: Record<string, any>) => {
+  const handleFilterChange = (filters: Record<string, string | string[] | undefined>) => {
     pagination.current = 1;
-    searchValue.value = filters;
+    // filter-change 里可能只带表头筛选列，整体替换会把 DbQuickSearch 写入的条件丢掉，这里按字段合并；
+    // 多选列重置时值是数组，按值形态约定归一为逗号分隔字符串，空值即视为该列已清除
+    const nextSearchValue = { ...searchValue.value };
+    Object.keys(filters).forEach((key) => {
+      const value = filters[key];
+      nextSearchValue[key] = Array.isArray(value) ? value.join(',') : value || '';
+    });
+    searchValue.value = nextSearchValue;
   };
 
   // 排序变化（本地排序）

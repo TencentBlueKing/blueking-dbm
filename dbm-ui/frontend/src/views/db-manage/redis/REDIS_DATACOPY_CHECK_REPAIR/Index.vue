@@ -80,10 +80,11 @@
           class="date-picker"
           type="datetime" />
       </BkFormItem>
-      <BkFormItem
+      <DbFormItem
         :label="t('指定停止时间')"
         property="check_stop_time"
-        required>
+        required
+        :rules="checkStopTimeRules">
         <BkDatePicker
           v-model="formData.check_stop_time"
           class="date-picker"
@@ -94,7 +95,7 @@
           class="ml-12">
           {{ t('一直保持校验修复') }}
         </BkCheckbox>
-      </BkFormItem>
+      </DbFormItem>
       <BkFormItem
         :label="t('修复数据')"
         property="data_repair_enabled"
@@ -148,6 +149,8 @@
   import RegexKeysColumn from '@views/db-manage/redis/common/toolbox-field/regex-keys-column/Index.vue';
   import { formatDatetime } from '@views/db-manage/redis/common/utils';
 
+  import { messageError } from '@utils';
+
   import InstanceSelectColumn from './components/InstanceSelectColumn.vue';
   import ModeRadio from './components/ModeRadio.vue';
 
@@ -160,9 +163,7 @@
     src_instances: string[]; // 源实例列表
   }
 
-  // TODO:
-  // 自动执行 时， 停止时间 不能小于 当前时间，后台会检查；
-  // 定时执行 时， 停止时间 不能小于 定时执行的时间，后台会检查；
+  // 自动执行时停止时间不能早于当前时间，定时执行时不能早于指定执行时间；后端字段非必填不保证拦截，前端在 checkStopTimeRules 校验
   const createDefaultFormData = () => ({
     check_stop_time: new Date(),
     data_repair_enabled: true,
@@ -256,6 +257,28 @@
 
   const formData = reactive(createDefaultFormData());
 
+  // 勾选「一直保持校验修复」时不提交停止时间，不校验
+  const checkStopTimeRules = [
+    {
+      message: t('停止时间不能早于当前时间'),
+      trigger: 'change',
+      validator: (value: Date) =>
+        formData.keep_check_and_repair ||
+        formData.execute_mode !== ExecuteModes.AUTO_EXECUTION ||
+        dayjs(value).isAfter(dayjs()),
+    },
+    {
+      message: t('停止时间不能早于指定执行时间'),
+      trigger: 'change',
+      validator: (value: Date) =>
+        formData.keep_check_and_repair ||
+        formData.execute_mode !== ExecuteModes.SCHEDULED_EXECUTION ||
+        dayjs(value).isAfter(dayjs(formData.specified_execution_time)),
+    },
+  ];
+
+  const formRef = useTemplateRef('form');
+
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
 
   const handleColumnBatchEdit = (value: string[], field: string) => {
@@ -265,7 +288,12 @@
   };
 
   const handleSubmit = () => {
-    editableTableRef.value!.validate().then(() => {
+    // 没有关联的数据复制记录时表格为空，不能提交
+    if (formData.tableData.length < 1) {
+      messageError(t('请先从数据复制记录发起校验修复'));
+      return;
+    }
+    Promise.all([editableTableRef.value!.validate(), formRef.value!.validate()]).then(() => {
       const info = formData.tableData[0];
       createTicketRun({
         details: {
@@ -298,26 +326,32 @@
 
   onMounted(() => {
     const { historyJobId } = route.query;
-    if (!historyJobId) {
+    const jobId = Number(historyJobId);
+    // URL 手改成非数字 / 多值时不请求
+    if (!historyJobId || Number.isNaN(jobId)) {
       return;
     }
     getRedisDTSHistoryJobs({
-      id: Number(historyJobId),
-    }).then((result) => {
-      if (result.jobs.length > 0) {
-        const item = result.jobs[0];
-        formData.tableData = [
-          {
-            bill_id: item.bill_id,
-            dst_cluster: item.dst_cluster,
-            key_black_regex: item.key_black_regex === '' ? [] : item.key_black_regex.split('\n'),
-            key_white_regex: item.key_white_regex === '' ? [] : item.key_white_regex.split('\n'),
-            src_cluster: item.src_cluster,
-            src_instances: [],
-          },
-        ];
-      }
-    });
+      id: jobId,
+    })
+      .then((result) => {
+        if (result.jobs.length > 0) {
+          const item = result.jobs[0];
+          formData.tableData = [
+            {
+              bill_id: item.bill_id,
+              dst_cluster: item.dst_cluster,
+              key_black_regex: item.key_black_regex === '' ? [] : item.key_black_regex.split('\n'),
+              key_white_regex: item.key_white_regex === '' ? [] : item.key_white_regex.split('\n'),
+              src_cluster: item.src_cluster,
+              src_instances: [],
+            },
+          ];
+        }
+      })
+      .catch(() => {
+        // 请求层已提示错误，这里只吞掉 rejection，表格保持为空，提交时有空表提示
+      });
   });
 
   defineExpose({

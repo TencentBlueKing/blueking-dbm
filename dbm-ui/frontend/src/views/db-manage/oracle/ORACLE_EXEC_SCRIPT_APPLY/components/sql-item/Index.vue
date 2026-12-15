@@ -92,6 +92,10 @@
   // 文件来源改变时需要重置文件列表和语法检测
   const handleImportModeChange = () => {
     modelValue.value = [];
+    // 两个子组件被 KeepAlive 缓存，只清父级 modelValue 它们不会复位；
+    // 复位语法检测状态，子组件内部会在 modelValue 被外部清空时同步清空自己的文件列表
+    hasGrammarCheck.value = false;
+    grammarCheckResult.value = false;
   };
 
   // 语法检测状态

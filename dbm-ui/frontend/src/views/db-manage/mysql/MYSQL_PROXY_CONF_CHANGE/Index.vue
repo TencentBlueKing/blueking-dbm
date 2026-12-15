@@ -88,6 +88,7 @@
   </ProxyWrapper>
 </template>
 <script lang="ts" setup>
+  import _ from 'lodash';
   import { reactive, useTemplateRef } from 'vue';
   import type { ComponentProps } from 'vue-component-type-helpers';
   import { useI18n } from 'vue-i18n';
@@ -309,7 +310,8 @@
   const handleBatchEditColumn = (value: any, field: string) => {
     formData.tableData.forEach((rowData) => {
       Object.assign(rowData, {
-        [field]: value,
+        // 逐行深拷贝：直接赋同一引用时多行共享同一数组，任一行原地修改会波及其它行
+        [field]: _.cloneDeep(value),
       });
     });
   };

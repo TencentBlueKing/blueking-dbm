@@ -86,11 +86,13 @@
   import TicketModel from '@services/model/ticket/ticket';
   import { batchProcessTodo } from '@services/source/ticketFlow';
 
+  import { useEventBus } from '@hooks';
+
   import { useUserProfile } from '@stores';
 
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
-  import { utcDisplayTime, utcTimeToSeconds } from '@utils';
+  import { messageSuccess, utcDisplayTime, utcTimeToSeconds } from '@utils';
 
   import ModifyTimer from './components/ModifyTimer.vue';
   import RunCountdown from './components/RunCountdown.vue';
@@ -109,6 +111,7 @@
 
   const { t } = useI18n();
   const { username } = useUserProfile();
+  const eventBus = useEventBus();
 
   const handleExec = () => {
     return batchProcessTodo({
@@ -121,6 +124,10 @@
           todo_id: props.data.id,
         },
       ],
+    }).then(() => {
+      // 与「修改定时」一致：提示成功并立即刷新单据状态，不等下一轮轮询
+      messageSuccess(t('操作成功'));
+      eventBus.emit('refreshTicketStatus');
     });
   };
 </script>

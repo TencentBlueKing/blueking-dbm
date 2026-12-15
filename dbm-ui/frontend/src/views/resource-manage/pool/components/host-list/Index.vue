@@ -356,7 +356,7 @@
   import DbResourceModel from '@services/model/db-resource/DbResource';
   import { fetchList, fetchSameSvrOwnerIps, resourceExport } from '@services/source/dbresourceResource';
 
-  import { useTableSettings } from '@hooks';
+  import { useTableSettings, useUrlSearch } from '@hooks';
 
   import { useGlobalBizs } from '@stores';
 
@@ -397,6 +397,7 @@
 
   const { t } = useI18n();
   const { currentBizId } = useGlobalBizs();
+  const { getSearchParams } = useUrlSearch();
   const tableContentHeight = ref(window.innerHeight - 320);
 
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.RESOURCE_POOL_HOST_LIST_SETTINGS, {
@@ -516,6 +517,15 @@
     tableRef.value!.fetchData(searchParams.value);
   };
 
+  /**
+   * 列表当前的排序参数。DbTable 开启了 releate-url-query，排序变化后会把 ordering 写回 URL，
+   * 复制全部、导出全部要带上它，否则结果顺序与表格看到的不一致
+   */
+  const getSortParams = () => {
+    const { ordering } = getSearchParams();
+    return ordering ? { ordering } : {};
+  };
+
   const handleSearch = (params: Record<string, any>) => {
     searchParams.value = params;
     fetchData();
@@ -533,6 +543,7 @@
       limit: -1,
       offset: 0,
       ...searchParams.value,
+      ...getSortParams(),
     }).then((data) => {
       if (!data.results.length) {
         messageWarn(t('暂无可复制 IP'));
@@ -556,6 +567,7 @@
       limit: -1,
       offset: 0,
       ...searchParams.value,
+      ...getSortParams(),
     }).then((data) => {
       if (!data.results.length) {
         messageWarn(t('暂无可复制 IP'));
@@ -577,6 +589,7 @@
     resourceExport({
       for_biz: curBizId.value,
       ...(isFilter.value ? searchParams.value : {}),
+      ...getSortParams(),
       headers: exportHeaders.value,
       limit: -1,
       offset: 0,

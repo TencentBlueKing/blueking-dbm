@@ -337,6 +337,8 @@
         }
       }
     },
+    // immediate：父组件刷新 comKey 重建本组件，ticketDetails 可能在挂载前就已就位，非 immediate 时回填会丢失
+    { immediate: true },
   );
 
   const handleBatchEdit = (list: TendbhaModel[]) => {

@@ -87,9 +87,9 @@
   watch(
     () => props.ticketDetails.details,
     () => {
-      if (props.ticketDetails.details?.mackine_infos) {
-        Object.values(props.ticketDetails.details.mackine_infos).forEach(
-          (item: Props['ticketDetails']['details']['mackine_infos'][string]) => {
+      if (props.ticketDetails.details?.machine_infos) {
+        Object.values(props.ticketDetails.details.machine_infos).forEach(
+          (item: Props['ticketDetails']['details']['machine_infos'][string]) => {
             if (item.spec_config) {
               specInfo.value = item.spec_config;
             }

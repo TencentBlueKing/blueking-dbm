@@ -108,7 +108,8 @@
   const { infos, specs } = props.ticketDetails.details;
   const dataList = infos.map((infoItem) => {
     const specInfo = specs[infoItem.resource_spec.backend_group.spec_id];
-    const machineShardNum = infoItem.shard_num / infoItem.group_num;
+    // group_num 为 0 时不做除法，避免单机分片数显示 Infinity
+    const machineShardNum = infoItem.group_num ? infoItem.shard_num / infoItem.group_num : 0;
     const currentGroupNum = infoItem.group_num - infoItem.resource_spec.backend_group.count;
 
     const currentCapacity = {
@@ -125,6 +126,11 @@
       machineShardNum,
       spec: specInfo,
     };
-    return Object.assign(infoItem, { currentCapacity, targetCapacity });
+    // 返回新对象，不往 props 的 details.infos 元素上写派生字段
+    return {
+      ...infoItem,
+      currentCapacity,
+      targetCapacity,
+    };
   });
 </script>

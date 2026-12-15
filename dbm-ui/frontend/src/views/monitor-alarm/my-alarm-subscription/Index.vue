@@ -293,8 +293,6 @@
 
   const tableMaxHeight = ref<number | 'auto'>('auto');
   const rowSelectMemo = ref<Record<number, IRowData>>({});
-  const isCurrentPageAllSelected = ref(false);
-  const isWholeChecked = ref(false);
   const isShowEditSubscription = ref(false);
   const isShowDeleteSubscription = ref(false);
   const isShowEditSingleSubscription = ref(false);
@@ -308,13 +306,9 @@
     limitList: [10, 20, 50, 100, 200, 500],
   });
 
-  const selectedList = computed(() =>
-    Object.values(rowSelectMemo.value).map((item) =>
-      Object.assign(item, {
-        cluster_name: item.master_domain,
-      }),
-    ),
-  );
+  // 选中行的派生列表。原实现在 computed 里用 Object.assign 原地往行对象写 cluster_name，
+  // 该字段没有任何消费方，却把写操作带进了 computed（行对象还是 useAlarmSubscribe 的共享数据），这里只取值
+  const selectedList = computed(() => Object.values(rowSelectMemo.value));
 
   const tableFilter = computed<Record<string, TableColumnFilter>>(() => {
     const panelStyle = {
@@ -348,8 +342,37 @@
 
   const isOnlyOnePage = computed(() => Math.ceil(pagination.count / pagination.limit) < 2);
 
-  let filteredTableData: IRowData[] = [];
   let isPaginationChangeFetch = false;
+
+  /** 当前生效的筛选条件，翻页与换每页条数都要沿用，不能因为翻页就回到未筛选的全量数据 */
+  const filterValue = ref<Record<string, unknown>>({});
+
+  /**
+   * 当前生效的数据集：有筛选时是筛选结果，否则是全量。
+   * 必须由 filterValue 与 dataList 派生：用普通变量缓存筛选结果时，在两个非空筛选值之间切换，computed 感知不到变化会返回旧结果。
+   * 用字符串比较：表格筛选回传的值可能是字符串（如业务 ID '123'），与行数据的 number 严格相等恒为 false，整表变空
+   */
+  const activeTableData = computed(() => {
+    const dataList = subscribedDomainInfo.value.dataList;
+    const filterEntries = Object.entries(filterValue.value);
+    if (!filterEntries.length) {
+      return dataList;
+    }
+    return dataList.filter((item) =>
+      filterEntries.every(([key, value]) => String((item as Record<string, unknown>)[key]) === String(value)),
+    );
+  });
+
+  /** 本页是否全选必须由选中集合派生：手工维护的 ref 在翻页或单行勾选后会和实际勾选脱节 */
+  const isCurrentPageAllSelected = computed(
+    () => tableData.value.length > 0 && tableData.value.every((item) => Boolean(rowSelectMemo.value[item.id])),
+  );
+
+  /** 跨页全选同理：只有当前数据集里的行全部被选中才算全选 */
+  const isWholeChecked = computed(() => {
+    const totalList = activeTableData.value;
+    return totalList.length > 0 && totalList.every((item) => Boolean(rowSelectMemo.value[item.id]));
+  });
 
   const dbTypeNameMap = Object.values(DBTypeInfos).reduce<Record<string, string>>(
     (dataMap, item) => Object.assign(dataMap, { [item.id]: item.name }),
@@ -375,27 +398,26 @@
   // 清除全选
   const handleClearWholeSelect = () => {
     rowSelectMemo.value = {};
-    isWholeChecked.value = false;
-    isCurrentPageAllSelected.value = false;
   };
 
-  const refreshTableData = (isFilter = false) => {
+  const refreshTableData = () => {
     if (!isPaginationChangeFetch) {
       handleClearWholeSelect();
     }
 
     isPaginationChangeFetch = false;
-    const start = (pagination.current - 1) * pagination.limit;
-    const end = start + pagination.limit;
-    const totalList = isFilter ? filteredTableData : subscribedDomainInfo.value.dataList;
-    tableData.value = totalList.slice(start, end);
+    const { current, limit } = pagination;
+    const start = (current - 1) * limit;
+    const totalList = activeTableData.value;
+    tableData.value = totalList.slice(start, start + limit);
+    // count 必须跟随当前生效的数据集：筛选后仍按全量赋值会让分页器显示错误的总数与页码
+    pagination.count = totalList.length;
   };
 
   watch(
     () => subscribedDomainInfo.value.dataList,
     () => {
       refreshTableData();
-      pagination.count = subscribedDomainInfo.value.dataList.length;
     },
     {
       immediate: true,
@@ -441,30 +463,29 @@
 
   const handleFilterChange = (payload: TableChangeData) => {
     pagination.current = 1;
-    if (!Object.keys(payload.filter!).length) {
-      refreshTableData();
-      return;
-    }
-
-    filteredTableData = subscribedDomainInfo.value.dataList.filter((item) =>
-      Object.entries(payload.filter!).every(([key, value]) => {
-        return (item as Record<string, unknown>)[key] === value;
+    // 重置多选列时表格会给回空数组，必须剔除空值，否则「已清空筛选」会被当成筛选态把所有行过滤掉
+    filterValue.value = Object.fromEntries(
+      Object.entries(payload.filter || {}).filter(([, value]) => {
+        const isEmptyArray = Array.isArray(value) && value.length === 0;
+        return value !== '' && value !== null && value !== undefined && !isEmptyArray;
       }),
     );
-    refreshTableData(true);
+    // 筛选结果由 activeTableData 派生，count 在 refreshTableData 里随之更新，避免 count 只按全量赋值
+    refreshTableData();
   };
 
   // 切换当前页全选
   const handleTogglePageSelect = (checked: boolean) => {
-    isCurrentPageAllSelected.value = checked;
-    isWholeChecked.value = false;
     if (checked) {
       tableData.value.forEach((item) => {
         rowSelectMemo.value[item.id] = item;
       });
-    } else {
-      rowSelectMemo.value = {};
+      return;
     }
+    // 只取消当前页的勾选：之前用 rowSelectMemo = {} 会把其它页已选的行也一并清空
+    tableData.value.forEach((item) => {
+      delete rowSelectMemo.value[item.id];
+    });
   };
 
   // 切换跨页全选（如果只有一页则直接本页全选）
@@ -473,23 +494,21 @@
       handleTogglePageSelect(true);
       return;
     }
-    isWholeChecked.value = checked;
-    isCurrentPageAllSelected.value = false;
     if (checked) {
-      subscribedDomainInfo.value.dataList.forEach((item) => {
+      // 必须只选当前生效集合：表头筛选生效时，若按未筛选的 dataList 全选，
+      // 「批量删除订阅」会把筛选掉的集群一并删掉，而弹窗只显示条数、看不出多选了
+      activeTableData.value.forEach((item) => {
         rowSelectMemo.value[item.id] = item;
       });
-    } else {
-      rowSelectMemo.value = {};
+      return;
     }
+    handleClearWholeSelect();
   };
 
   // 多选
   const handleSelectionChange = (data: IRowData) => {
     if (rowSelectMemo.value[data.id]) {
       delete rowSelectMemo.value[data.id];
-      isCurrentPageAllSelected.value = false;
-      isWholeChecked.value = false;
     } else {
       rowSelectMemo.value[data.id] = data;
     }
@@ -498,6 +517,8 @@
   // 切换每页条数
   const handlePageLimitChange = (pageLimit: number) => {
     pagination.limit = pageLimit;
+    // 换 limit 后旧页码可能越界，先归 1 再取数
+    pagination.current = 1;
 
     isPaginationChangeFetch = true;
     refreshTableData();

@@ -109,7 +109,7 @@
   import DbTable from '@components/db-table/IndexNew.vue';
   import TextHighlight from '@components/text-highlight/Index.vue';
 
-  import { getBusinessHref } from '@utils';
+  import { getBusinessHref, messageError } from '@utils';
 
   interface Props {
     bizIdNameMap: Record<number, string>;
@@ -166,6 +166,11 @@
   };
 
   const handleToTask = (data: TaskFlowModel) => {
+    // taskHistoryDetail 是按 dbconsole 开关条件注册的，功能未开通时 router.resolve 会抛错并打开空白页
+    if (!router.hasRoute('taskHistoryDetail')) {
+      messageError(t('没找到页面'));
+      return;
+    }
     const { href } = router.resolve({
       name: 'taskHistoryDetail',
       params: {
@@ -184,7 +189,7 @@
         ticketId: row.uid,
       },
     });
-    window.open(getBusinessHref(url.href, row.bk_biz_id), '_blank');
+    window.open(getBusinessHref(url.href, row.bk_biz_id));
   };
 
   const handleClearSearch = () => {

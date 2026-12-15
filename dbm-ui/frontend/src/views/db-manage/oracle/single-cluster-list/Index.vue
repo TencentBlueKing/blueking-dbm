@@ -130,7 +130,8 @@
 
   const getTableInstance = () => tableRef.value;
 
-  const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.ORACLE_HA_CLUSTER_SETTINGS, {
+  // 单节点列表用自己的 key，与主从列表共用会让两边的列配置 / 行高 / 字号互相覆盖
+  const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.ORACLE_SINGLE_CLUSTER_SETTINGS, {
     disabled: ['master_domain'],
   });
 

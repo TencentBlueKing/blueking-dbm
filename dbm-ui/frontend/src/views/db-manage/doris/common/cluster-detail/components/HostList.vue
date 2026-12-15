@@ -240,27 +240,21 @@
     } else {
       // Observer 若存在至少需要2台
       // 温/热 数据节点必选1种以上，每个角色至少需要2台
-      let observerNodeNum = 0;
-      let hotNodeNum = 0;
-      let warmNodeNum = 0;
-      (hostTableRef.value!.getData() as DorisMachineModel[]).forEach((nodeItem) => {
-        if (nodeItem.isObserver) {
-          observerNodeNum = observerNodeNum + 1;
-        } else if (nodeItem.isHot) {
-          hotNodeNum = hotNodeNum + 1;
-        } else if (nodeItem.isWarm) {
-          warmNodeNum = warmNodeNum + 1;
-        }
-      });
+      // 各角色数量取集群详情的全量节点，表格 getData 只有当前页（且受筛选影响）
+      const observerNodeNum = props.clusterData.doris_observer.length;
+      const hotNodeNum = props.clusterData.doris_backend_hot.length;
+      const warmNodeNum = props.clusterData.doris_backend_warm.length;
+      // 缩掉一台后剩 1 台即违规（剩 0 台合法）
       if (node.isObserver && observerNodeNum === 2) {
         options.disabled = true;
         options.tooltips.disabled = false;
         options.tooltips.content = t('Observer 类型节点若存在至少保留两台');
-      } else if (node.isHot && hotNodeNum > 0 && warmNodeNum === 0) {
+      } else if (node.isHot && (warmNodeNum === 0 || hotNodeNum === 2)) {
+        // 没有温节点时热节点不能缩；有温节点时热节点也不能只剩 1 台
         options.disabled = true;
         options.tooltips.disabled = false;
         options.tooltips.content = t('温/热 数据节点必选 1 种以上，每个角色至少需要 2 台');
-      } else if (node.isWarm && warmNodeNum > 0 && hotNodeNum === 0) {
+      } else if (node.isWarm && (hotNodeNum === 0 || warmNodeNum === 2)) {
         options.disabled = true;
         options.tooltips.disabled = false;
         options.tooltips.content = t('温/热 数据节点必选 1 种以上，每个角色至少需要 2 台');
@@ -304,6 +298,28 @@
       options.tooltips.content = t('Follower节点不支持缩容');
       return options;
     }
+    // 按缩容后剩余数量校验（只校验本次有缩容的角色）：Observer 存在则至少 2 台；温/热至少保留 1 种，且保留的角色至少 2 台
+    const observerShrinkNum = selectedMachineList.value.filter((item) => item.isObserver).length;
+    const hotShrinkNum = selectedMachineList.value.filter((item) => item.isHot).length;
+    const warmShrinkNum = selectedMachineList.value.filter((item) => item.isWarm).length;
+    const observerLeft = props.clusterData.doris_observer.length - observerShrinkNum;
+    const hotLeft = props.clusterData.doris_backend_hot.length - hotShrinkNum;
+    const warmLeft = props.clusterData.doris_backend_warm.length - warmShrinkNum;
+    if (observerShrinkNum > 0 && observerLeft === 1) {
+      options.disabled = true;
+      options.tooltips.disabled = false;
+      options.tooltips.content = t('Observer 类型节点若存在至少保留两台');
+      return options;
+    }
+    if (
+      (hotShrinkNum > 0 || warmShrinkNum > 0) &&
+      (hotLeft + warmLeft === 0 || (hotShrinkNum > 0 && hotLeft === 1) || (warmShrinkNum > 0 && warmLeft === 1))
+    ) {
+      options.disabled = true;
+      options.tooltips.disabled = false;
+      options.tooltips.content = t('温/热 数据节点必选 1 种以上，每个角色至少需要 2 台');
+      return options;
+    }
 
     return options;
   });
@@ -327,12 +343,13 @@
 
   // 复制所有 IP
   const handleCopyAll = () => {
-    copyAllIp(hostTableRef.value!.getData());
+    // 「复制所有 / 异常 IP」按当前筛选条件拉全量，getData 只有当前页
+    hostTableRef.value!.fetchAllData<DorisMachineModel>().then((list) => copyAllIp(list));
   };
 
   // 复制异常 IP
   const handleCopeFailed = () => {
-    copyNotAliveIp(hostTableRef.value!.getData());
+    hostTableRef.value!.fetchAllData<DorisMachineModel>().then((list) => copyNotAliveIp(list));
   };
 
   // 复制已选 IP

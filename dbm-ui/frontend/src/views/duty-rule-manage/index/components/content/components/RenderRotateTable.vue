@@ -79,14 +79,11 @@
 
   const isShowAllData = ref(false);
 
-  const tableData = computed(() => {
+  // 完整轮值表（未截断）
+  const allTableData = computed<RowData[]>(() => {
     if (props.data.category === 'regular') {
       // 自定义轮值
-      return (
-        isShowAllData.value
-          ? (props.data.duty_arranges as DutyCustomItem[])
-          : (props.data.duty_arranges.slice(0, 8) as DutyCustomItem[])
-      ).map((item) => ({
+      return (props.data.duty_arranges as DutyCustomItem[]).map((item) => ({
         dateTime: item.date,
         peoples: item.members,
         timeRange: item.work_times.map((data) => data.replace('--', '~')),
@@ -108,12 +105,25 @@
         return false;
       });
     }
-    return dutyArranges.map((item, index) => ({
-      dateTime: dateArr[index],
-      peoples: item.members.slice(0, item.duty_number),
-      timeRange: item.work_times.map((data) => data.replace('--', '~')),
-    }));
+    // 周期轮值的 duty_arranges 只有一条规则，需按日期逐天展开排班
+    // 算法与后端 DutyRule.person_schedule 一致：人员首尾相接成链，第 index 个值班日从 (index // duty_day * duty_number) % 人数 开始取 duty_number 人
+    const { duty_day: dutyDay, duty_number: dutyNumber, members, work_times: workTimes } = dutyArranges[0];
+    if (!members.length) {
+      return [];
+    }
+    const persons = [...members, ...members.slice(0, -1)];
+    const timeRange = workTimes.map((data) => data.replace('--', '~'));
+    return dateArr.map((dateTime, index) => {
+      const start = (Math.floor(index / Math.max(dutyDay, 1)) * dutyNumber) % members.length;
+      return {
+        dateTime,
+        peoples: persons.slice(start, start + dutyNumber),
+        timeRange,
+      };
+    });
   });
+
+  const tableData = computed(() => (isShowAllData.value ? allTableData.value : allTableData.value.slice(0, 8)));
 
   const handleScroll = ({ e }: { e: Event }) => {
     const target = e.target as HTMLElement;
@@ -123,7 +133,7 @@
   };
 
   const handleScrollToBottom = () => {
-    if (props.data.duty_arranges.length > 8) {
+    if (allTableData.value.length > 8) {
       isShowAllData.value = true;
     }
   };

@@ -136,6 +136,9 @@
   // 文件来源改变时需要重置文件列表和语法检测
   const handleImportModeChange = () => {
     modelValue.value = [];
+    // 语法检测状态属于上一个来源，必须一并复位；新来源激活后由其自身重新上报（手动输入需重新检测）
+    hasGrammarCheck.value = false;
+    grammarCheckResult.value = false;
   };
 
   // 内容变更处理

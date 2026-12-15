@@ -82,7 +82,7 @@
   const showUsageHelp = ref(false);
 
   const handleBeforeClose = (clusterId: number) =>
-    new Promise<boolean>((resolve, reject) => {
+    new Promise<boolean>((resolve) => {
       const isInputed = consolePanelRef.value!.isInputed(clusterId);
       if (isInputed) {
         InfoBox({
@@ -92,7 +92,8 @@
           footerAlign: 'center',
           headerAlign: 'center',
           onCancel() {
-            reject(false);
+            // 取消关闭走 resolve(false)：ClusterTabs 裸 await 该 Promise，reject 会变成未捕获的异常
+            resolve(false);
           },
           onConfirm() {
             resolve(true);

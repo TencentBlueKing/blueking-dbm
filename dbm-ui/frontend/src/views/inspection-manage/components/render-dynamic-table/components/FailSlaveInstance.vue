@@ -120,7 +120,12 @@
   });
 
   watch(modelValue, () => {
-    if (!modelValue.value || !props.id) {
+    // 本组件常驻挂载（render-directive="if" 只销毁侧滑内容），关闭时清空搜索词，避免下次打开残留上一次的过滤
+    if (!modelValue.value) {
+      searchKey.value = '';
+      return;
+    }
+    if (!props.id) {
       return;
     }
     fetchInstanceList({

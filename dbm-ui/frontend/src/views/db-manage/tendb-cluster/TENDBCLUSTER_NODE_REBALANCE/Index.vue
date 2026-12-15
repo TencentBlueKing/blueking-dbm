@@ -104,7 +104,7 @@
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
   import ClusterColumn from '@views/db-manage/tendb-cluster/common/toolbox-field/cluster-column/Index.vue';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   import CapacityColumn from './components/capacity-column/Index.vue';
 
@@ -229,6 +229,15 @@
 
   const handleSubmit = () => {
     tableRef.value!.validate().then(() => {
+      // 后端要求 cluster_shard_num === remote_shard_num * 机器组数 严格相等；侧滑单行选方案时没有整除拦截，
+      // 这里提交前统一校验，避免 remote_shard_num 上取整后提单被后端拒绝
+      const invalidDomains = formData.tableData
+        .filter((item) => item.cluster.cluster_shard_num % item.targetCapacity.machine_pair !== 0)
+        .map((item) => item.cluster.master_domain);
+      if (invalidDomains.length > 0) {
+        messageError(`${t('集群 Shard 数 / 机器组数，需要整除')}: ${invalidDomains.join('、')}`);
+        return;
+      }
       createTicketRun({
         details: {
           backup_source: formData.backupSource,

@@ -1,4 +1,4 @@
-﻿<!--
+<!--
  * TencentBlueKing is pleased to support the open source community by making 蓝鲸智云-DB管理系统(BlueKing-BK-DBM) available.
  *
  * Copyright (C) 2017-2023 THL A29 Limited, a Tencent company. All rights reserved.
@@ -598,7 +598,10 @@
     tippyInstances.length = 0;
 
     nextTick(() => {
-      const icons = document.querySelectorAll('.param-desc-icon');
+      // 只在本页表格内取图标，避免与同时存在的其它参数表格互相挂 tippy
+      const tableEl = paramTableRef.value?.$el as HTMLElement | undefined;
+      if (!tableEl) return;
+      const icons = tableEl.querySelectorAll('.param-desc-icon');
       icons.forEach((el) => {
         const iconEl = el as HTMLElement;
         const confName = iconEl.dataset.confName || '';

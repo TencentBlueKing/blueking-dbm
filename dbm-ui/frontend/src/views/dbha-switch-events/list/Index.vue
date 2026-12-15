@@ -97,7 +97,7 @@
   import DbStatus from '@components/db-status/index.vue';
   import EmptyStatus from '@components/empty-status/EmptyStatus.vue';
 
-  import { exportExcelFile, getCostTimeDisplay, utcDisplayTime } from '@utils';
+  import { exportExcelFile, getCostTimeDisplay, messageWarn, utcDisplayTime } from '@utils';
 
   import SwtichEventDetatils from './components/SwtichEventDetatils.vue';
 
@@ -352,6 +352,11 @@
   };
 
   const handleToCluster = (data: TableItem) => {
+    // 集群已删除或不在当前 DB 元数据中时，后端返回 cluster_info 为 {}，给出提示而非静默不跳转
+    if (!data.cluster_info?.id) {
+      messageWarn(t('集群不存在'));
+      return;
+    }
     const { cluster_type: clusterType } = data.cluster_info;
     let routeName = '';
     if (clusterType === 'tendbsingle') {

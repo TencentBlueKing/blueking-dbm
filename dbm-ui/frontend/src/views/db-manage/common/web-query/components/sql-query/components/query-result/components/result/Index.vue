@@ -158,26 +158,30 @@
   watch(
     () => props.data,
     () => {
-      if (props.data.length) {
-        const firstValidTableData = props.data.find((item) => !!item.table_data && item.table_data.length);
-        if (firstValidTableData) {
-          const dataKeys = Object.keys(firstValidTableData.table_data[0]).map((key) => ({
-            colKey: key,
-            title: key,
-          }));
-          columns.value = [
-            {
-              colKey: instanceId,
-              fixed: 'left',
-              title: 'Instance',
-              width: 200,
-            },
-            ...dataKeys,
-          ];
-        }
-      } else {
+      // 多实例返回的字段集可能不同，列取所有实例所有行字段的并集（保持首次出现顺序），避免其它实例的字段被静默丢弃
+      const keySet = new Set<string>();
+      props.data.forEach((item) => {
+        item.table_data?.forEach((row) => {
+          Object.keys(row).forEach((key) => keySet.add(key));
+        });
+      });
+      // 本次结果没有任何行时清空列，避免沿用上一次查询的列头
+      if (!keySet.size) {
         columns.value = [];
+        return;
       }
+      columns.value = [
+        {
+          colKey: instanceId,
+          fixed: 'left',
+          title: 'Instance',
+          width: 200,
+        },
+        ...Array.from(keySet).map((key) => ({
+          colKey: key,
+          title: key,
+        })),
+      ];
     },
     { immediate: true },
   );

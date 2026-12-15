@@ -53,6 +53,11 @@
       editor.setValue(props.value);
     },
   );
+
+  // 侧滑关闭即卸载组件，不释放的话每开关一次就多泄漏一个 monaco 实例
+  onBeforeUnmount(() => {
+    editor?.dispose();
+  });
 </script>
 
 <style lang="less" scoped>

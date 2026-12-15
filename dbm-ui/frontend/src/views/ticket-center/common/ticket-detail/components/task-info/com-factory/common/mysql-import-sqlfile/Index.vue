@@ -42,12 +42,12 @@
         <TicketInfoTableColumn
           col-key="id"
           fixed="left"
-          :get-copy-value="(row: TargerCluster) => ticketDetails.details.clusters[row.id].immute_domain"
+          :get-copy-value="(row: TargerCluster) => ticketDetails.details.clusters?.[row.id]?.immute_domain || '--'"
           :title="t('集群')"
           :width="250">
           <template #default="{ row }: { row: TargerCluster }">
             <TextOverflowLayout>
-              {{ ticketDetails.details.clusters[row.id].immute_domain }}
+              {{ ticketDetails.details.clusters?.[row.id]?.immute_domain || '--' }}
             </TextOverflowLayout>
           </template>
         </TicketInfoTableColumn>
@@ -55,21 +55,21 @@
           col-key="cluster_type_name"
           :title="t('集群类型')">
           <template #default="{ row }: { row: TargerCluster }">
-            {{ ticketDetails.details.clusters[row.id].cluster_type_name }}
+            {{ ticketDetails.details.clusters?.[row.id]?.cluster_type_name || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
           col-key="major_version"
           :title="t('版本')">
           <template #default="{ row }: { row: TargerCluster }">
-            {{ ticketDetails.details.clusters[row.id].major_version }}
+            {{ ticketDetails.details.clusters?.[row.id]?.major_version || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
           col-key="status"
           :title="t('状态')">
           <template #default="{ row }: { row: TargerCluster }">
-            <RenderClusterStatus :data="ticketDetails.details.clusters[row.id].status" />
+            <RenderClusterStatus :data="ticketDetails.details.clusters?.[row.id]?.status" />
           </template>
         </TicketInfoTableColumn>
       </TicketInfoTable>
@@ -187,7 +187,8 @@
   const { t } = useI18n();
 
   const { cluster_ids: clusterIds, clusters } = props.ticketDetails.details;
-  const versionList = _.uniq(clusterIds.map((clusterId) => clusters[clusterId].major_version));
+  // 老单据或跨业务跳转时 clusters 可能缺 key，直接索引会让整块「需求信息」白屏
+  const versionList = _.uniq(clusterIds.map((clusterId) => clusters?.[clusterId]?.major_version || ''));
 
   const selectFileName = ref('');
   const currentExecuteObject = ref<TargetDbRow>();

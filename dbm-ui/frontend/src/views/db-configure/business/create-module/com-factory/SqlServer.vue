@@ -231,7 +231,7 @@
   import DomainPreview from '@views/db-configure/components/DomainPreview.vue';
   import { saveConfigureState } from '@views/db-configure/utils/configureState';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   import DbVersionSelect from '../components/DbVersionSelect.vue';
   import ParamTable from '../components/ParamTable.vue';
@@ -480,8 +480,24 @@
           treeId: latestModuleId ? `module-${latestModuleId}` : '',
         },
       });
-    } catch (e) {
-      console.log(e);
+    } catch {
+      // 模块已建好但部署信息 / 参数绑定失败（接口错误已由请求层提示）：不能停在当前页让用户重复提交，提示后跳到新模块补全
+      if (latestModuleId) {
+        messageError(t('模块已创建_但部分配置保存失败_请在模块配置中检查并补全'));
+        window.changeConfirm = false;
+        saveConfigureState({
+          selectedParentId: `app-${bizId}`,
+          selectedTreeId: `module-${latestModuleId}`,
+        });
+        router.push({
+          name: 'DbConfigureList',
+          params: {
+            clusterType: clusterType.value,
+            parentId: `app-${bizId}`,
+            treeId: `module-${latestModuleId}`,
+          },
+        });
+      }
     }
     isSubmitting.value = false;
   };

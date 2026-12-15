@@ -119,7 +119,7 @@
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
   import ClusterColumn from '@views/db-manage/redis/common/toolbox-field/cluster-column/Index.vue';
 
-  import { random, switchSiblingRoute } from '@utils';
+  import { messageError, random, switchSiblingRoute } from '@utils';
 
   import CurrentCapacityColumn from './components/CurrentCapacityColumn.vue';
   import GroupNumColumn from './components/GroupNumColumn.vue';
@@ -301,6 +301,11 @@
 
   const handleSubmit = () => {
     editableTableRef.value!.validate().then(() => {
+      // machine_pair_cnt 为 0 时每组分片数无法计算（除零得 Infinity / NaN），拦下不提交
+      if (formData.tableData.some((tableItem) => !tableItem.cluster.machine_pair_cnt)) {
+        messageError(t('集群机器组数为 0，无法计算分片数'));
+        return;
+      }
       createTicketRun({
         details: {
           infos: formData.tableData.map((tableItem) => {

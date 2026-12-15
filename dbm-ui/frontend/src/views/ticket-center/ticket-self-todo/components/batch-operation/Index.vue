@@ -116,6 +116,8 @@
 
   const handleShowDialog = () => {
     Object.assign(formData, genDefaultValue());
+    // 弹窗内容不卸载，需清掉上次校验失败残留的报错
+    formRef.value?.clearValidate();
     isShow.value = true;
   };
 

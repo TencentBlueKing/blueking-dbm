@@ -35,6 +35,7 @@
           @click="handleCopyLog" />
         <a
           v-bk-tooltips="t('下载')"
+          :class="{ 'is-disabled': !currentData.version }"
           :download="`${nodeData.id}.log`"
           :href="exportLogUrl">
           <DbIcon type="import" />
@@ -64,6 +65,7 @@
 </template>
 
 <script setup lang="tsx">
+  import urlJoin from 'url-join';
   import { useI18n } from 'vue-i18n';
 
   import { getNodeLogV2, getRetryNodeHistories } from '@services/source/taskflow';
@@ -101,13 +103,19 @@
   });
   const emits = defineEmits<Emits>();
 
-  // node_log_v2 接口带 download=true，返回完整日志附件，浏览器直接保存
+  // node_log_v2 接口带 download=true，返回完整日志附件，浏览器直接保存。
+  // 版本号未就绪（执行记录请求在途或节点无执行记录）时不给 href：后端 version_id 必填，空串会直接 400；
+  // 地址要拼在 BK_AJAX_URL 之后，与 http 层一致，站点部署在子路径时才不会打到站点根上
   const exportLogUrl = computed(() => {
+    if (!currentData.value.version) {
+      return undefined;
+    }
     const params = new URLSearchParams({
       node_id: nodeData.value.id,
       version_id: currentData.value.version,
     });
-    return `/apis/taskflow/${props.rootId}/node_log_v2/?${params.toString()}&download=true`;
+    // 路径不能以 / 开头，否则 BK_AJAX_URL 为 '/' 时会拼出 //xxx（url-join 6 的行为）
+    return `${urlJoin(window.BK_AJAX_URL, `apis/taskflow/${props.rootId}/node_log_v2/`)}?${params.toString()}&download=true`;
   });
 
   // 增量游标：执行中轮询时回传给 v2 接口，只返回 cursor 之后的新日志
@@ -315,6 +323,11 @@
           margin-left: 16px;
           color: inherit;
           align-items: center;
+
+          &.is-disabled {
+            cursor: not-allowed;
+            opacity: 50%;
+          }
 
           i {
             margin-left: 0;

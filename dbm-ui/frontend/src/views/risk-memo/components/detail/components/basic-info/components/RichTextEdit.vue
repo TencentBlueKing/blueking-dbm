@@ -9,7 +9,7 @@
         class="editor-main"
         :readonly="readonly" />
       <AuthTemplate
-        v-if="readonly"
+        v-if="readonly && !disabled"
         action-id="risk_memo_manage"
         :biz-id="bizId"
         :permission="managePermission">
@@ -54,6 +54,8 @@
 
   interface Props {
     bizId?: number;
+    // 已结项/已失效时不允许再编辑，与同页其它字段的 readonly 口径一致
+    disabled?: boolean;
     managePermission?: boolean;
     riskId?: number;
     value?: string;
@@ -63,6 +65,7 @@
 
   const props = withDefaults(defineProps<Props>(), {
     bizId: 0,
+    disabled: false,
     managePermission: true,
     riskId: 0,
     value: '',

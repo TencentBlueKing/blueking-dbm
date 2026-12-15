@@ -108,11 +108,14 @@
   const hasSubscribePermission = (item: NonNullable<Props['selected']>[number]) =>
     item.permission?.[subscribeMonitorActionIdMap[item.db_type ?? '']] !== false;
 
-  /** 统一计数：无权限跳过（a）+ 状态不符（无可配置指标）跳过（b），一行只算一次、无权限优先 */
+  /**
+   * 统一计数：无权限跳过（a）+ 状态不符（无可配置指标）跳过（b），一行只算一次、无权限优先。
+   * 基于实际提交的 domainMapList 计数，与右侧预览、handleConfirm 同源（右侧删除集群后按钮状态随之变化）
+   */
   const count = computed(() =>
-    countBatchOperation(props.selected, {
-      hasPermission: hasSubscribePermission,
-      statusMismatch: (item) => !metricsMap.value[item.cluster_type]?.list?.length,
+    countBatchOperation(Object.values(domainMapList.value).flat(), {
+      hasPermission: (item) => item.hasPermission !== false,
+      statusMismatch: (item) => item.isIgnore === true,
     }),
   );
 

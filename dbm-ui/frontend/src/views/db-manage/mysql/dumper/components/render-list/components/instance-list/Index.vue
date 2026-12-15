@@ -171,8 +171,9 @@
             target="_blank"
             :to="{
               name: 'DatabaseTendbha',
-              query: {
-                id: row.id,
+              // 列表页按 params.clusterId 打开详情抽屉，row.id 是 dumper 实例主键，必须传数据源集群 id
+              params: {
+                clusterId: row.source_cluster.id,
               },
             }">
             {{ row.source_cluster.immute_domain }}:{{ row.source_cluster.master_port }}

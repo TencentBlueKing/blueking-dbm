@@ -24,7 +24,7 @@
       content: t('所选集群均已禁用'),
       placement: 'right',
     }"
-    v-db-console="'rhdfs.clusterManage.configAlarmSubscription'">
+    v-db-console="'hdfs.clusterManage.configAlarmSubscription'">
     <BatchOperationButton
       :action-id="SUBSCRIBE_ACTION_ID"
       :disabled="subscriptionDisabled"

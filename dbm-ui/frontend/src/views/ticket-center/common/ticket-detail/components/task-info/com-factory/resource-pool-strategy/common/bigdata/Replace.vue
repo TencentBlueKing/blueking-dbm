@@ -112,25 +112,30 @@
     const list: RowData[] = [];
     const { cluster_id: clusterId, clusters, resource_spec: resourceSpec, specs } = props.ticketDetails.details;
     Object.entries(props.ticketDetails.details.old_nodes).forEach(([node, hosts]) => {
-      if (hosts.length) {
-        const currentResourceSpec = resourceSpec[node as keyof typeof resourceSpec];
-        const isManulSelect = currentResourceSpec.hosts?.length > 0;
-        list.push({
-          clusterId,
-          clusterName: clusters[clusterId]?.immute_domain || '--',
-          hostList: hosts.map((host: { ip: string }) => {
-            return {
-              labelNames: currentResourceSpec?.label_names || [],
-              newNodeIp: isManulSelect
-                ? currentResourceSpec.hosts[0].ip
-                : `${t('匹配规格：')} ${specs[currentResourceSpec.spec_id].name}`,
-              oldNodeIp: host.ip,
-            };
-          }),
-          ipSourceDisplay: isManulSelect ? t('从资源池手动选择') : t('从资源池自动匹配'),
-          nodeText: nodeTypeText[node] || '--',
-        });
+      const currentResourceSpec = resourceSpec[node as keyof typeof resourceSpec];
+      // 该角色没有待替换节点，或本单据未提交该角色的资源规格，都无需展示
+      if (!hosts.length || !currentResourceSpec) {
+        return;
       }
+      const isManulSelect = currentResourceSpec.hosts?.length > 0;
+      // 规格已被删除时兜底 --，不能让 specs[spec_id].name 直接抛错
+      const specName = specs[currentResourceSpec.spec_id]?.name || '--';
+      list.push({
+        clusterId,
+        clusterName: clusters[clusterId]?.immute_domain || '--',
+        // 手动选择时后端只保证替换前后数量一致，按同下标配对，不能每行都取 hosts[0]
+        hostList: hosts.map((host: { ip: string }, hostIndex: number) => {
+          return {
+            labelNames: currentResourceSpec.label_names || [],
+            newNodeIp: isManulSelect
+              ? currentResourceSpec.hosts[hostIndex]?.ip || '--'
+              : `${t('匹配规格：')} ${specName}`,
+            oldNodeIp: host.ip,
+          };
+        }),
+        ipSourceDisplay: isManulSelect ? t('从资源池手动选择') : t('从资源池自动匹配'),
+        nodeText: nodeTypeText[node] || '--',
+      });
     });
     return list;
   });

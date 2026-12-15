@@ -231,6 +231,15 @@
   const handleCloseItem = (index: number) => {
     if (props.disabled || localValue.value.length <= 1) return;
     localValue.value.splice(index, 1);
+    // 删除标签会让后面的下标整体前移：正在编辑的那段被删就收起弹层，
+    // 未被删则把 currentIndex 一起前移，否则确认时会覆盖到下移后的另一段、重叠校验也会漏掉正确的那一段
+    if (mode.value === EMode.edit) {
+      if (index === currentIndex.value) {
+        closeTimePicker();
+      } else if (index < currentIndex.value) {
+        currentIndex.value -= 1;
+      }
+    }
     emit('change', localValue.value);
     modelValue.value = localValue.value;
   };
@@ -278,6 +287,8 @@
   const closeTimePicker = () => {
     isEditing.value = false;
     currentIndex.value = 0;
+    // 弹层关掉就复位模式：否则确认态会残留 edit，下次打开「添加时间段」前的任何确认都会写回第 0 段
+    mode.value = EMode.add;
   };
 
   const handleFormatTime = (time: string) => {

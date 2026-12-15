@@ -216,11 +216,13 @@
       <ClusterExpansion
         v-if="data"
         v-model:is-show="isShowExpandsion"
-        :cluster-data="data" />
+        :cluster-data="data"
+        @change="fetchDetailData" />
       <ClusterShrink
         v-if="data"
         v-model:is-show="isShowShrink"
-        :cluster-data="data" />
+        :cluster-data="data"
+        @change="fetchDetailData" />
       <DbDialog
         v-model:is-show="isShowPassword"
         render-directive="if"

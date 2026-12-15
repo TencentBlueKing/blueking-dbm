@@ -73,18 +73,16 @@
       : t('确认启用该版本（version）？', { version: props.data.name || '' }),
   );
 
-  // switcher 的 before-change 会一直等待，直到确认成功（resolve）或放弃（reject）
-  let enableChangeResolver: ((value: boolean) => void) | undefined;
-  let enableChangeRejecter: ((value: boolean) => void) | undefined;
+  // switcher 的 before-change 会一直等待，直到这里把它的 Promise resolve 掉。
+  // 放弃/失败时也用 resolve 而不是 reject：bkui 内部是 goodJob.then(trigger).finally(...)，链上没有 catch，
+  // reject 会让这条链的拒绝无人接管、冒泡成 unhandledrejection。
+  // 本组件的开关状态只由 localValue 驱动（单向 :model-value，没有监听 update/change），
+  // resolve 后 trigger() 发出的 update/change 无人接收，界面上依然是「不切换」。
+  let enableChangeResolver: (() => void) | undefined;
 
-  const releaseSwitcher = (isChanged: boolean) => {
-    if (isChanged) {
-      enableChangeResolver?.(true);
-    } else {
-      enableChangeRejecter?.(false);
-    }
+  const releaseSwitcher = () => {
+    enableChangeResolver?.();
     enableChangeResolver = undefined;
-    enableChangeRejecter = undefined;
   };
 
   watch(
@@ -98,13 +96,12 @@
   );
 
   const handleBeforeChange = () => {
-    return new Promise<boolean>((resolve, reject) => {
+    return new Promise<void>((resolve) => {
       if (!props.permission) {
-        reject(false);
+        resolve();
         return;
       }
       enableChangeResolver = resolve;
-      enableChangeRejecter = reject;
     });
   };
 
@@ -119,13 +116,13 @@
       });
     } catch {
       // 请求失败保持原开关状态，同时释放 switcher 的等待，避免它一直转圈
-      releaseSwitcher(false);
+      releaseSwitcher();
       return;
     } finally {
       isSubmitting.value = false;
     }
     localValue.value = nextValue;
-    releaseSwitcher(true);
+    releaseSwitcher();
     messageSuccess(t('操作成功'));
     emits('success');
   };
@@ -135,6 +132,6 @@
     if (isShow || isSubmitting.value) {
       return;
     }
-    releaseSwitcher(false);
+    releaseSwitcher();
   };
 </script>

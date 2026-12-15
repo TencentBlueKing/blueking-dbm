@@ -163,13 +163,24 @@
           @click="handleSubmit">
           {{ t('保存并执行') }}
         </BkButton>
-        <BkButton
-          class="ml-8"
-          :disabled="isDisabledResetButton"
-          :loading="resetLoading"
-          @click="handleResetSubmit">
-          {{ t('保存并重新初始化') }}
-        </BkButton>
+        <BkPopConfirm
+          :confirm-config="{ theme: 'danger' }"
+          :confirm-text="t('确认初始化')"
+          :content="t('重新初始化会立刻对当前表结构进行变更，请谨慎操作')"
+          :is-show="warnResetConfirming"
+          :title="t('确认重新初始化？')"
+          trigger="manual"
+          width="350"
+          @cancel="handleResetCancel"
+          @confirm="handleResetConfirm">
+          <BkButton
+            class="ml-8"
+            :disabled="isDisabledResetButton"
+            :loading="resetLoading"
+            @click="handleResetSubmit">
+            {{ t('保存并重新初始化') }}
+          </BkButton>
+        </BkPopConfirm>
       </template>
       <template v-else>
         <BkButton
@@ -241,6 +252,7 @@
   const isTblikePopShow = ref(false);
   const confirmLoading = ref(false);
   const resetLoading = ref(false);
+  const warnResetConfirming = ref(false);
   const partitionColumnTypeDisabled = ref(true);
 
   const formData = reactive(initFormData());
@@ -279,12 +291,14 @@
       {
         message: t('数据过期时间必须不小于分区间隔'),
         trigger: 'change',
-        validator: (value: number) => value >= formData.partition_time_interval,
+        // 分区间隔未填时先不比较：undefined 参与比较/取模恒为 NaN，会把「缺分区间隔」误报成过期时间不合法
+        validator: (value: number) => !formData.partition_time_interval || value >= formData.partition_time_interval,
       },
       {
         message: t('数据过期时间是分区间隔的整数倍'),
         trigger: 'change',
-        validator: (value: number) => value % formData.partition_time_interval === 0,
+        validator: (value: number) =>
+          !formData.partition_time_interval || value % formData.partition_time_interval === 0,
       },
     ],
     partition_column: [
@@ -323,6 +337,14 @@
               partionColumnVerifyErrorText = err.message;
               return false;
             }),
+      },
+    ],
+    partition_time_interval: [
+      {
+        message: t('分区间隔不能为空'),
+        required: true,
+        trigger: 'blur',
+        validator: (value: number) => Boolean(value),
       },
     ],
     tblikes: [
@@ -449,21 +471,31 @@
     });
   };
 
+  const handleResetConfirm = () => {
+    warnResetConfirming.value = false;
+    resetLoading.value = true;
+    saveAndExecute({
+      ...formData,
+      force: true,
+    })
+      .then((data) => {
+        ticketMessage(data[0].id);
+        handleCancel();
+        emits('editSuccess');
+      })
+      .finally(() => {
+        resetLoading.value = false;
+      });
+  };
+
+  const handleResetCancel = () => {
+    warnResetConfirming.value = false;
+  };
+
+  // 重新初始化会重构线上表结构，必须先经二次确认再执行
   const handleResetSubmit = () => {
     formRef.value.validate().then(() => {
-      resetLoading.value = true;
-      saveAndExecute({
-        ...formData,
-        force: true,
-      })
-        .then((data) => {
-          ticketMessage(data[0].id);
-          handleCancel();
-          emits('editSuccess');
-        })
-        .finally(() => {
-          resetLoading.value = false;
-        });
+      warnResetConfirming.value = true;
     });
   };
 </script>

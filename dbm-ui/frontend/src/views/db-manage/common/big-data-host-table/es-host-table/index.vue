@@ -261,12 +261,11 @@
   const localTableData = shallowRef<Array<IHostTableDataWithInstance>>([]);
   const isShowBatchEditPopover = ref(false);
 
-  let isInnerChange = false;
   watch(
     () => props.data,
     () => {
-      if (isInnerChange) {
-        isInnerChange = false;
+      // 父组件回写的正是本组件刚 emit 的数组时跳过；按引用比对而不是布尔标志，连续多次 emit 不会残留标志导致后续外部更新被吞
+      if (toRaw(props.data) === toRaw(localTableData.value)) {
         return;
       }
       localTableData.value = props.data;
@@ -284,7 +283,6 @@
   };
 
   const triggerChange = () => {
-    isInnerChange = true;
     emits('update:data', localTableData.value);
   };
 
@@ -344,7 +342,8 @@
       {} as Record<number, boolean>,
     );
 
-    localTableData.value = props.data.reduce((result, hostData) => {
+    // 从 localTableData 而不是 props.data 重算，保留尚未回写到 props 的单行实例数改动
+    localTableData.value = localTableData.value.reduce((result, hostData) => {
       if (!searchHostIdMap[hostData.host_id]) {
         result.push(hostData);
       }
@@ -367,7 +366,8 @@
       {} as Record<number, boolean>,
     );
 
-    localTableData.value = props.data.reduce((result, hostData) => {
+    // 从 localTableData 而不是 props.data 重算，保留尚未回写到 props 的单行实例数改动
+    localTableData.value = localTableData.value.reduce((result, hostData) => {
       if (!searchHostIdMap[hostData.host_id]) {
         result.push(hostData);
       }

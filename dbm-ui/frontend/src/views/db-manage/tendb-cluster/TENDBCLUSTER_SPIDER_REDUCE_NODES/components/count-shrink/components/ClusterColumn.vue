@@ -13,6 +13,7 @@
 
 <template>
   <EditableColumn
+    ref="editableColumnRef"
     :append-rules="rules"
     field="cluster.master_domain"
     fixed="left"
@@ -82,6 +83,7 @@
 
   const { t } = useI18n();
 
+  const editableColumnRef = useTemplateRef('editableColumnRef');
   const showSelector = ref(false);
   const selectedClusters = computed<Record<string, TendbClusterModel[]>>(() => ({
     [ClusterTypes.TENDBCLUSTER]: props.selected as TendbClusterModel[],
@@ -147,6 +149,9 @@
           slave_count: item.spider_slave.length,
         };
         role.value = item.spider_master.length ? 'spider_master' : 'spider_slave';
+      } else {
+        // 集群不存在：id 保持 0，主动触发校验让「目标集群不存在」标红，避免带着 id 0 提交
+        editableColumnRef.value?.validate();
       }
     },
   });

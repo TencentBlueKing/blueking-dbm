@@ -171,7 +171,7 @@
         {{ t('源 DB：') }}{{ item }}
       </DbTag>
       <DbTag
-        v-for="item in rowData.databases"
+        v-for="item in rowData.tables"
         :key="item"
         class="ml-4">
         {{ t('源表：') }}{{ item }}
@@ -270,12 +270,9 @@
   const handleClick = (data: RowData) => {
     rowData.value = data;
     tableData.value = (data.affect_database_list || []).map((dbname) => ({ dbname }));
-    if (data.backupinfo?.backup_type === 'physical') {
-      disabled.value = true;
-    }
-    if (props.ticketDetails.details.infos[0]?.rollback_time) {
-      disabled.value = true;
-    }
+    // 每次打开按当前行重新判定，避免沿用上一行的结果
+    disabled.value =
+      data.backupinfo?.backup_type === 'physical' || Boolean(props.ticketDetails.details.infos[0]?.rollback_time);
     isShowSlider.value = true;
   };
 </script>

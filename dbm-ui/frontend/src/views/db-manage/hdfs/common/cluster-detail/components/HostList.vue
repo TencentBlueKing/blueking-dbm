@@ -180,7 +180,8 @@
     <ClusterShrink
       v-model:is-show="isShowShrink"
       :cluster-data="clusterData"
-      :machine-list="operationMachineList" />
+      :machine-list="operationMachineList"
+      @change="handleOperationChange" />
   </div>
 </template>
 <script setup lang="tsx">

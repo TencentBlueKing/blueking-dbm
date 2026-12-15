@@ -21,10 +21,14 @@ export const useQuickSearch = (
 
   const getDirtyMachineAttrs = (attr: (typeof dirtyMachineAttrs)[number]) => {
     return queryDirtyMachineAttrs({
+      // 列表按「待我处理」过滤，筛选项也只取待办主机的属性，与列筛选 useColumnFilter 保持一致，
+      // 否则下拉里会出现大量不可能出现在列表中的选项，选中后列表恒为空
+      is_todo: true,
       machine_attrs: dirtyMachineAttrs.join(','),
       pool: pool.value,
     }).then((data) => {
-      const formatList = data[attr].map((item) => ({
+      // 待办主机为空时后端不返回该属性键，兜底空数组
+      const formatList = (data[attr] || []).map((item) => ({
         label: item.text,
         value: item.value,
       }));

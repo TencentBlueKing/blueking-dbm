@@ -147,7 +147,7 @@
     () => props.templateDetail,
     () => {
       // 无权限返回则现查
-      if (props.templateDetail.related_authorize.length && tableData.value.length === 0) {
+      if (props.templateDetail?.related_authorize?.length && tableData.value.length === 0) {
         const accountTypeMap = {
           [ClusterTypes.TENDBCLUSTER]: AccountTypes.TENDBCLUSTER,
           [ClusterTypes.TENDBHA]: AccountTypes.MYSQL,

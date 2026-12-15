@@ -18,6 +18,7 @@
         :config="batchInputConfig"
         @change="handleBatchInput" />
       <EditableTable
+        :key="tableKey"
         ref="table"
         class="mt-16 mb-20"
         :model="formData.tableData">
@@ -235,10 +236,13 @@
     );
 
     if (isClear) {
+      // 覆盖时刷新 tableKey 重挂表格：行按下标复用，不重挂时旧行单元格的校验态（错误标红）会残留到新数据上
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
-      formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+      // 追加时不刷新 tableKey，避免已填行随整表重挂载被重建、丢失单元格内的编辑状态
+      // 按首行主键字段判断已有行：selected 依赖异步回填的 bk_host_id，手输未回填时会被误判为空表而丢弃已填行
+      formData.tableData = [...(formData.tableData[0].host.ip ? formData.tableData : []), ...dataList];
     }
   };
 

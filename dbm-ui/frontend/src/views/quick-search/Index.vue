@@ -182,8 +182,9 @@
     onSuccess(data, params) {
       if (isRedirectSearch) {
         isRedirectSearch = false;
+        // 短码查询已返回数量，只回填关键词即可；结果组件在 loading 结束后挂载，onMounted 会按关键词拉列表，
+        // 这里不再调 handleSearch，避免用同一关键词再发一次 quickSearch
         keyword.value = data.keyword.replace(batchSplitRegex, '|');
-        handleSearch();
       }
 
       panelList[0].count = data.count.cluster;

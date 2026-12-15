@@ -251,13 +251,23 @@
       });
   };
 
+  // 请求序号：输入被清空或再次输入时，早先的响应不能再回写 modelValue 与 loading
+  let fetchSeq = 0;
+
   const handleInputChange = (value: string) => {
-    if (value) {
-      const domainStr = value.split(batchSplitRegex).join(',');
-      fetchClusterData(domainStr).then((temp) => {
-        modelValue.value = temp;
-      });
+    // 输入被删空时必须同步清空提交字段，否则 localValue 显示为空而 modelValue 仍留着旧集群
+    if (!value) {
+      fetchSeq += 1;
+      modelValue.value = [];
+      return;
     }
+    const currentSeq = ++fetchSeq;
+    const domainStr = value.split(batchSplitRegex).join(',');
+    fetchClusterData(domainStr).then((temp) => {
+      if (currentSeq === fetchSeq) {
+        modelValue.value = temp;
+      }
+    });
   };
 
   const handleBatchEditChange = (value: string | string[]) => {

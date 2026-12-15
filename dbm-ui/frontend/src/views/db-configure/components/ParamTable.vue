@@ -613,7 +613,10 @@
     tippyInstances.length = 0;
 
     nextTick(() => {
-      const icons = document.querySelectorAll('.param-desc-icon');
+      // 只在本实例的表格内取图标：同页多个 ParamTable 时全局查询会给别的实例的图标重复挂 tippy
+      const tableEl = paramTableRef.value?.$el as HTMLElement | undefined;
+      if (!tableEl) return;
+      const icons = tableEl.querySelectorAll('.param-desc-icon');
       icons.forEach((el) => {
         const iconEl = el as HTMLElement;
         const confName = iconEl.dataset.confName || '';
@@ -916,23 +919,26 @@
       return;
     }
 
-    allConfItems.value.unshift({
-      ...paramInfo,
-      conf_value: confValue,
-      level_name: props.levelName,
-      op_type: 'add',
-    });
-
     saveLoading.value = true;
     try {
       await updateBusinessConfig(buildUpdateParams([{ ...paramInfo, conf_value: confValue, op_type: 'add' }]));
+      // 保存成功后再插入表格：先插入的话请求失败会留下一条未落库的参数，后续批量编辑 / 恢复默认会把它提交出去
+      allConfItems.value.unshift({
+        ...paramInfo,
+        conf_value: confValue,
+        level_name: props.levelName,
+        op_type: 'add',
+      });
       messageSuccess(t('操作成功'));
-      refreshTable(); // 仅刷新表格
       emit('change');
+    } catch {
+      // 保存失败：保留新增行让用户修改或取消（报错提示由请求层给出）
+      return;
     } finally {
       saveLoading.value = false;
     }
     isAddingRow.value = false;
+    refreshTable(); // 仅刷新表格
   };
 
   /** 取消新增 */
@@ -1096,7 +1102,8 @@
             conf_names: restorableItems.map((r) => r.conf_name),
             conf_type: props.confType,
             level_name: props.levelName || 'app',
-            level_value: String(props.levelValue),
+            // 与 fetchParams 用同一份层级值兜底，避免未传 level-value 时把字面量 'undefined' 提交给后端
+            level_value: String(fetchParams.value.level_value),
             meta_cluster_type: props.namespace as ClusterTypes,
           });
         }
@@ -1250,7 +1257,8 @@
           conf_names: [row.conf_name],
           conf_type: props.confType,
           level_name: props.levelName || 'app',
-          level_value: String(props.levelValue),
+          // 与 fetchParams 用同一份层级值兜底，避免未传 level-value 时把字面量 'undefined' 提交给后端
+          level_value: String(fetchParams.value.level_value),
           meta_cluster_type: props.namespace as ClusterTypes,
         });
       },

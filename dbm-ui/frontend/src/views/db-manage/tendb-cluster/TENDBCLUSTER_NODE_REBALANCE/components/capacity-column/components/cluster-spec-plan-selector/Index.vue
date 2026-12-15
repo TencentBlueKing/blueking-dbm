@@ -409,6 +409,11 @@
     },
   );
 
+  // 侧滑是多行复用的，反复开关会堆积定时器；卸载后回调再触发会往已销毁的实例里写 planList
+  onBeforeUnmount(() => {
+    clearTimeout(queryTimer.value);
+  });
+
   watch(
     () => props.clusterShardNum,
     () => {

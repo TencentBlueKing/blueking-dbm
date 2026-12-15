@@ -206,7 +206,7 @@
   // 1. "断开同步" 按钮: 只要 有处于 running_cnt >0，pending_exec_cnt >0 就代表，还有运行中 or 待执行的 task，"断开同步" 需要显示；
   // 2. "重新复制" 按钮：可以限制只有处于 "传输已完成"、"传输被终止" 状态的 任务，才点亮；
   // 3. "断开同步" 点击  到  "重新复制" 点亮，是有一个时间延迟的，因为是异步操作；
-  const renderOperation = (data: RedisDSTHistoryJobModel, index: number) => {
+  const renderOperation = (data: RedisDSTHistoryJobModel) => {
     let showDisconnect = false;
     let showDataCheckAndRepair = false;
     let showRecopy = false;
@@ -242,7 +242,7 @@
               style={{ color: showDisconnect ? '#3A84FF' : '#C4C6CC' }}
               text
               theme='primary'
-              onClick={() => handleClickDisconnectSync(data, index, showDisconnect)}>
+              onClick={() => handleClickDisconnectSync(data, showDisconnect)}>
               {t('断开同步')}
             </bk-button>
             <bk-button
@@ -366,7 +366,7 @@
       width: 180,
     },
     {
-      cell: (_, { row, rowIndex }) => renderOperation(row as RedisDSTHistoryJobModel, rowIndex),
+      cell: (_, { row }) => renderOperation(row as RedisDSTHistoryJobModel),
       colKey: 'row-operation',
       ellipsis: true,
       fixed: 'right',
@@ -393,6 +393,8 @@
 
   onBeforeUnmount(() => {
     clearTimeout(timer.value);
+    // 搜索防抖的定时器不清会让离开页面后的回调继续发请求、写已卸载组件的数据
+    clearTimeout(searchTimer.value);
   });
 
   // const copyTypeList = [
@@ -467,7 +469,7 @@
     isShowDataCopyTransferDetail.value = true;
   };
 
-  const handleClickDisconnectSync = (row: RedisDSTHistoryJobModel, index: number, isAvailable: boolean) => {
+  const handleClickDisconnectSync = (row: RedisDSTHistoryJobModel, isAvailable: boolean) => {
     if (!isAvailable) {
       return;
     }
@@ -479,10 +481,13 @@
           dst_cluster: row.dst_cluster,
           src_cluster: row.src_cluster,
         });
-        if (row.status === TransmissionTypes.INCREMENTAL_TRANSFERING) {
-          tableData.value[index].status = TransmissionTypes.END_OF_TRANSMISSION;
-        } else {
-          tableData.value[index].status = TransmissionTypes.TRANSSION_TERMINATE;
+        // 列表会被定时刷新、搜索防抖和翻页整体替换，按 id 定位当前行，不能用在渲染时闭包进来的下标
+        const targetRow = tableData.value.find((item) => item.id === row.id);
+        if (targetRow) {
+          targetRow.status =
+            row.status === TransmissionTypes.INCREMENTAL_TRANSFERING
+              ? TransmissionTypes.END_OF_TRANSMISSION
+              : TransmissionTypes.TRANSSION_TERMINATE;
         }
       },
       subTitle: t('断开后，数据将不会再再自动同步，请谨慎操作！'),

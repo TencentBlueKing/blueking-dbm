@@ -221,6 +221,10 @@
 
   const handleClose = () => {
     isShow.value = false;
+    // DbDialog 默认 show 指令不卸载内容，需手动复位展开态与数据，避免下次打开残留上一次的预览
+    showAllIp.value = false;
+    showAllDb.value = false;
+    tableData.value = [];
   };
 
   const handleCopyIps = () => {

@@ -156,6 +156,11 @@
         return;
       }
       if (modelValue.value.length < 1) {
+        // 外部清空（如切换 SQL 来源）时同步清空内部文件列表：
+        // 组件被 KeepAlive 缓存，否则切回来 onActivated 会把旧 SQL 重新写回 modelValue
+        uploadFileNameList.value = [];
+        uploadFileDataMap.value = {};
+        selectFileName.value = '';
         return;
       }
       initEditableFile();
@@ -179,7 +184,8 @@
     let doCheck = true;
     let checkPass = true;
     Object.values(uploadFileDataMap.value).forEach((item) => {
-      if (!item.grammarCheck && item.content) {
+      // 内容被清空的文件也视为未检测：realFilePath 仍是本地生成名、从未上传，放行会提交指向不存在文件的单据
+      if (!item.grammarCheck) {
         doCheck = false;
         return;
       }

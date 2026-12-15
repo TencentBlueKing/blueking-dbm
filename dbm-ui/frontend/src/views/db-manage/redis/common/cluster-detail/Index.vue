@@ -89,7 +89,7 @@
             :to="{
               name: 'RedisWebconsole',
               query: {
-                clusterId: props.clusterId,
+                clusterId: data.id,
               },
             }">
             <BkButton size="small"> Webconsole </BkButton>

@@ -147,11 +147,6 @@
     spider_slave: 'Spider Slave',
   };
 
-  // 具备完全相同的集群id列的行数组map
-  let sameClusterIdsRowsMap: Record<string, RowData[]> = {};
-  // 相同集群id，相同role的行数组map
-  let sameRoleRowsMap: Record<string, RowData[]> = {};
-
   // 行合并
   const handleRowMerge = () => {
     // 接口都响应后再合并
@@ -165,8 +160,10 @@
       (item) => item.spider_reduced_host.role,
     ]);
 
-    sameClusterIdsRowsMap = _.groupBy(sortedData, (item) => item.spider_reduced_host.cluster_id);
-    sameRoleRowsMap = _.groupBy(
+    // 具备完全相同的集群id列的行数组map
+    const sameClusterIdsRowsMap = _.groupBy(sortedData, (item) => item.spider_reduced_host.cluster_id);
+    // 相同集群id，相同role的行数组map
+    const sameRoleRowsMap = _.groupBy(
       sortedData,
       (item) => `${item.spider_reduced_host.cluster_id}-${item.spider_reduced_host.role}`,
     );
@@ -262,6 +259,8 @@
   defineExpose<Exposes>({
     getValue() {
       return tableRef.value!.validate().then(() => {
+        // 提交时按当前表格数据现算分组：行合并的分组只在主机查询回调里更新，批量录入/批量选择替换表格后会过期
+        const sameClusterIdsRowsMap = _.groupBy(tableData.value, (item) => item.spider_reduced_host.cluster_id);
         const infos = Object.entries(sameClusterIdsRowsMap).reduce<ServiceReturnType<Exposes['getValue']>['infos']>(
           (acc, [clusterId, items]) => {
             acc.push({

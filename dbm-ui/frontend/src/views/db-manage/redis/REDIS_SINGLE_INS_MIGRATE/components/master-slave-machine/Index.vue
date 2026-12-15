@@ -226,6 +226,14 @@
         },
       },
     ],
+    // instance_data 由「关联的主从实例」列异步反查后回填，为空时提交会缺 src_cluster，后端必填会直接 400
+    instance_data: [
+      {
+        message: t('关联的主从实例不能为空'),
+        trigger: 'change',
+        validator: (value: IDataRow['instance_data']) => Boolean(value?.src_cluster?.length),
+      },
+    ],
   };
 
   const currentBizId = window.PROJECT_CONFIG.BIZ_ID;

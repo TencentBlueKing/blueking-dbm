@@ -269,6 +269,11 @@
       if (isShow.value) {
         searchValue.value = '';
         isFilter.value = false;
+        // 走关闭图标 / Esc / 遮罩关闭时不会经过 handleCancel，打开时复位 Topic 与速率，避免带上一个集群的输入
+        Object.assign(formData, {
+          throttle_rate: 50000000,
+          topics: ['*'],
+        });
         getInstanceList({
           cluster_id: props.data?.id,
           extra: 1,

@@ -64,7 +64,8 @@
           bk_biz_id: item.bk_biz_id,
           bk_cloud_id: item.bk_cloud_id,
           bk_host_id: item.bk_host_id,
-          instance_address: `${props.master.ip}:${props.master.port}`,
+          // 从库实例展示对端从库主机 IP（与 MySQL 同构页一致），端口沿用主库实例端口
+          instance_address: `${item.ip}:${props.master.port}`,
           ip: item.ip,
           port: props.master.port,
         };

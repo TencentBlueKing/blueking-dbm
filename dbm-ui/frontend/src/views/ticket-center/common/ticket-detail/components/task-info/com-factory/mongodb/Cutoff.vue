@@ -62,6 +62,8 @@
   const { clusters, infos, specs } = props.ticketDetails.details;
   const tableData = infos.reduce(
     (results, item) => {
+      // 合并起始行取 push 前的累计行数，而不是上一个 info 的行数
+      const rowIndex = results.length;
       const types = ['mongo_config', 'mongodb', 'mongos'] as ['mongo_config', 'mongodb', 'mongos'];
       types.forEach((type) => {
         if (item[type].length) {
@@ -74,10 +76,14 @@
           results.push(...list);
         }
       });
-      spanInfo.push({
-        rowIndex: spanInfo.length ? spanInfo[spanInfo.length - 1].rowspan : 0,
-        rowspan: item.mongo_config.length + item.mongodb.length + item.mongos.length,
-      });
+      const rowspan = results.length - rowIndex;
+      // 三类主机全为空的 info 不产生行，也不记合并锚点
+      if (rowspan > 0) {
+        spanInfo.push({
+          rowIndex,
+          rowspan,
+        });
+      }
       return results;
     },
     [] as {

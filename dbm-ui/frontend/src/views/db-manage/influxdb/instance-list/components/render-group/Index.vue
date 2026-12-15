@@ -146,7 +146,7 @@
   );
 
   watch(
-    () => groupList,
+    () => groupList.value,
     () => {
       eventBus.emit('update-group-list', groupList.value);
     },
@@ -155,13 +155,11 @@
 
   const hasGroupId = (id: number) => !!groupList.value.find((item) => item.id === id) || id === 0;
   const setGroupId = (id: number) => {
-    let groupId = id;
-    if (groupId === activeGroupId.value) {
+    // 先校验分组是否仍存在再比较：分组被删后 URL 上的失效 groupId 可能恰好等于 activeGroupId，
+    // 先比较会直接 return，失效 groupId 留在 URL 上继续传给列表接口
+    const groupId = hasGroupId(id) ? id : 0;
+    if (groupId === activeGroupId.value && groupId === Number(route.params.groupId)) {
       return;
-    }
-
-    if (hasGroupId(groupId) === false) {
-      groupId = 0;
     }
 
     activeGroupId.value = groupId;

@@ -162,7 +162,7 @@
               <div class="operate-box">
                 <BkButton
                   class="ml10"
-                  :disabled="failedList.length === 0"
+                  :disabled="checkedFailedList.length === 0"
                   theme="primary"
                   @click="handleClickFailRetry">
                   {{ t('失败重试') }}
@@ -236,13 +236,16 @@
   const refreshTimer = ref();
   const checkedMap = ref<Record<number, boolean>>({});
 
+  const failedList = computed(() => tableData.value.filter((item) => item.isFailedStatus));
+  // 失败重试只提交当前列表里勾选的失败任务
+  const checkedFailedList = computed(() => failedList.value.filter((item) => checkedMap.value[item.id]));
+
+  // 只有失败任务可勾选，全选 / 半选按当前列表里的失败任务计算
   const isSelectedAll = computed(
-    () =>
-      tableData.value.length > 0 &&
-      Object.values(checkedMap.value).filter((item) => item).length === tableData.value.length,
+    () => failedList.value.length > 0 && failedList.value.every((item) => checkedMap.value[item.id]),
   );
 
-  const isIndeterminate = computed(() => Object.values(checkedMap.value).filter((item) => item).length > 0);
+  const isIndeterminate = computed(() => failedList.value.some((item) => checkedMap.value[item.id]));
 
   const whiteRegexs = computed(() => {
     if (props.data?.key_white_regex === undefined || props.data?.key_white_regex === '') {
@@ -257,8 +260,6 @@
     }
     return props.data.key_black_regex.split('\n');
   });
-
-  const failedList = computed(() => tableData.value.filter((item) => item.isFailedStatus));
 
   const columns: PrimaryTableCol[] = [
     {
@@ -366,17 +367,23 @@
 
   let tableRawData = tableData.value;
 
-  watch(searchValue, (keyword) => {
-    if (keyword) {
-      clearTimeout(timer.value);
-      const regex = new RegExp(encodeRegexp(keyword));
-      timer.value = setTimeout(() => {
-        tableData.value = tableRawData.filter((item) => regex.test(item.src_cluster) || regex.test(item.dts_server));
-        checkedMap.value = {};
-      }, 1000);
-    } else {
+  // 按搜索词过滤；轮询刷新后也要重新过滤，避免搜索结果被全量数据覆盖
+  const filterTableData = () => {
+    const keyword = searchValue.value;
+    if (!keyword) {
       tableData.value = tableRawData;
-      checkedMap.value = {};
+      return;
+    }
+    const regex = new RegExp(encodeRegexp(keyword));
+    tableData.value = tableRawData.filter((item) => regex.test(item.src_cluster) || regex.test(item.dts_server));
+  };
+
+  watch(searchValue, (keyword) => {
+    clearTimeout(timer.value);
+    if (keyword) {
+      timer.value = setTimeout(filterTableData, 1000);
+    } else {
+      filterTableData();
     }
   });
 
@@ -397,11 +404,11 @@
       src_cluster: data.src_cluster,
     });
     tableRawData = r;
-    tableData.value = r;
+    filterTableData();
   };
 
   const handleClickFailRetry = async () => {
-    const taskIds = failedList.value.map((item) => item.id);
+    const taskIds = checkedFailedList.value.map((item) => item.id);
     const r = await setJobTaskFailedRetry({ task_ids: taskIds });
     if (r.length === taskIds.length) {
       // 待确认
@@ -409,13 +416,14 @@
         message: h('div', t('重试成功')),
         theme: 'success',
       });
+      checkedMap.value = {};
       if (props.data) {
         queryTasksTableData(props.data);
       }
     } else {
       Message({
         message: h('div', t('重试失败')),
-        theme: 'success',
+        theme: 'error',
       });
     }
   };

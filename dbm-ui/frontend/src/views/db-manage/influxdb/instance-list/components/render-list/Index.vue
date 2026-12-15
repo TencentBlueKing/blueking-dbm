@@ -457,7 +457,8 @@
   });
   const curGroupInfo = computed(() => groupList.value.find((item) => item.id === groupId.value));
   const hasSelectedInstances = computed(() => Object.keys(batchSelectInstances.value).length > 0);
-  const selectedIds = computed(() => Object.values(batchSelectInstances.value).map((item) => item.bk_host_id));
+  // 导出接口 export_instance 按实例 id（StorageInstance.id）过滤，不能传主机 id
+  const selectedIds = computed(() => Object.values(batchSelectInstances.value).map((item) => item.id));
 
   const statusFilterList = [
     {
@@ -667,6 +668,10 @@
         data.forEach((item) => {
           handleChangeTableActionLoading(item.id, false);
         });
+        // 单据提交后立即刷新，让 operations（如「重启中」）尽快出现在列表里，不必等 30s 轮询
+        if (ticketId) {
+          fetchTableData();
+        }
         if (ticketId && data.length > 1) {
           data.forEach((item) => tableRef.value?.removeSelectByKey(`${item.id}`));
           batchSelectInstances.value = {};

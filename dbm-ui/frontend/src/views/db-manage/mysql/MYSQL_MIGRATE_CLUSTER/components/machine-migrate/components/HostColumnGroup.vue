@@ -169,7 +169,9 @@
           relatedInstances.push(item.instance_address);
           relatedClusters.push(item.master_domain);
         });
-        const [{ region, zone_names: zoneNames }] = currentHost.related_clusters;
+        // 主机在 CMDB 里存在但没有任何关联集群时 related_clusters 为 []，
+        // 直接解构会抛 TypeError 被 vue-request 当成请求失败，导致 modelValue 不更新、误报「目标主机不存在」
+        const [{ region, zone_names: zoneNames } = { region: '', zone_names: [] }] = currentHost.related_clusters || [];
         modelValue.value = {
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
           bk_cloud_id: currentHost.bk_cloud_id,
@@ -218,6 +220,8 @@
     modelValue,
     () => {
       if (modelValue.value.ip && !modelValue.value.bk_host_id) {
+        // 每次重新查询前清掉上一次的非法实例标记：查询失败或无结果时不会重算，残留会误报「主机包含非 Master 实例」
+        illegalInstances = '';
         queryHost({
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
           cluster_type: [ClusterTypes.TENDBHA],

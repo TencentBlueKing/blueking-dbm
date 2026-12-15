@@ -51,7 +51,7 @@
     <template #action>
       <BkButton
         class="mr-8 w-88"
-        :loading="isSubmitting"
+        :loading="isSubmitting || isPrechecking"
         theme="primary"
         @click="handleSubmit">
         {{ t('提交') }}
@@ -59,7 +59,7 @@
       <DbResetButton
         class="ml-8"
         :confirm-handler="handleReset"
-        :disabled="isSubmitting" />
+        :disabled="isSubmitting || isPrechecking" />
     </template>
   </SmartAction>
 </template>
@@ -81,7 +81,7 @@
     createTicketPayload,
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   import SourceColumn from './components/SourceColumn.vue';
   import TargetColumn from './components/TargetColumn.vue';
@@ -98,6 +98,8 @@
 
   const tableRef = useTemplateRef('table');
   const tableKey = ref(random());
+  // 前置检查请求进行中，用于给提交按钮补上 loading/disabled
+  const isPrechecking = ref(false);
 
   const batchInputConfig = [
     {
@@ -132,7 +134,10 @@
       Object.assign(formData, {
         payload: createTicketPayload(ticketDetail),
         tableData: details.clone_data.map((item) =>
+          // 带上 bk_cloud_id / cluster_domain：后端按 cluster_domain 反查集群鉴权，源实例重查前也能保持完整
           createTableRow({
+            bk_cloud_id: item.bk_cloud_id,
+            cluster_domain: item.cluster_domain,
             source: item.source,
             target: item.target,
           }),
@@ -155,13 +160,24 @@
 
   const handleSubmit = () => {
     tableRef.value!.validate().then(async () => {
-      const precheckResult = await precheckPermissionClone({
-        bizId: window.PROJECT_CONFIG.BIZ_ID,
-        clone_cluster_type: 'tendbcluster',
-        clone_list: formData.tableData,
-        clone_type: 'instance',
-      });
-      if (precheckResult.pre_check) {
+      // 前置检查是提单之前额外的一次异步请求，useCreateTicket 的 loading 覆盖不到这段，
+      // 不单独置位的话按钮在等待期间既可点也不过 loading，连点会并发多次 pre_check_clone 并提多张单据
+      isPrechecking.value = true;
+      try {
+        const precheckResult = await precheckPermissionClone({
+          bizId: window.PROJECT_CONFIG.BIZ_ID,
+          clone_cluster_type: 'tendbcluster',
+          clone_list: formData.tableData,
+          clone_type: 'instance',
+        });
+        if (!precheckResult.pre_check) {
+          // 前置检查不通过时后端把逐行错误写在 clone_data_list[].message，需要展示出来，否则点提交毫无反馈
+          const rowMessages = precheckResult.clone_data_list
+            .map((item, index) => (item.message ? `${t('第 n 行', { n: index + 1 })}：${item.message}` : ''))
+            .filter(Boolean);
+          messageError(rowMessages.length > 0 ? rowMessages.join('；') : precheckResult.message, 5000);
+          return;
+        }
         createTicketRun({
           details: {
             ...precheckResult,
@@ -169,6 +185,8 @@
           },
           ...formData.payload,
         });
+      } finally {
+        isPrechecking.value = false;
       }
     });
   };

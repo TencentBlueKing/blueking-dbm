@@ -245,9 +245,15 @@
       }),
     );
     if (isClear) {
+      // 覆盖时刷新 tableKey 重挂表格，备份位置候选项与校验态都按本批集群重新生成
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
+      // 首行没有集群时追加会丢弃已有行、等同整表替换，同样刷新 tableKey，避免复用的行沿用上一批集群的备份位置候选项；
+      // 保留已有行时不能刷新：BackupLocalColumn 重挂后会重新拉取候选项并再次转换已填值，已选的备份位置会被清空
+      if (!formData.tableData[0].cluster.id) {
+        tableKey.value = random();
+      }
       formData.tableData = [...(formData.tableData[0].cluster.id ? formData.tableData : []), ...dataList];
     }
   };

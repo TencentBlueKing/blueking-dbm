@@ -65,6 +65,12 @@
   const { t } = useI18n();
 
   const handleChangeAssist = (assist: number) => {
+    if (assist === modelValue.value) {
+      return;
+    }
+    // 先同步更新状态并通知父组件取数，不再用 setTimeout 推迟：快速连点时高亮与请求的 is_assist 才能保持一致
+    modelValue.value = assist;
+    emits('change', assist);
     router.replace({
       params: {
         assist,
@@ -73,10 +79,6 @@
       query: {
         ...getSearchParams(),
       },
-    });
-    setTimeout(() => {
-      modelValue.value = assist;
-      emits('change', assist);
     });
   };
 </script>

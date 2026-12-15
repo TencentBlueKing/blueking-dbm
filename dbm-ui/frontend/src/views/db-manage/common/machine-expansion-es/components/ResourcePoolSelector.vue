@@ -189,6 +189,8 @@
     onSuccess(recommendSpecList) {
       if (recommendSpecList.length > 0) {
         specId.value = recommendSpecList[0].spec_id;
+        // 与规格列表并行请求，晚于规格列表返回时也要同步 resourceSpec 与预估容量
+        triggerChange();
       }
     },
   });

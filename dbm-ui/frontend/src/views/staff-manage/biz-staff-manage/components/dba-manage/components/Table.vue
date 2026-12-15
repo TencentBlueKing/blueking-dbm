@@ -537,49 +537,51 @@
     }));
   };
 
-  const handleBatchSave = async () => {
-    await formRef.value!.validate();
-    const operates = changedDataList.value
-      .flatMap((row) => {
-        return [
-          {
-            after: row.primary_dba_edit.join(','),
-            before: [row.primary_dba].join(','),
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            db_type: row.db_type as DBTypes,
-            role: DBARoleTypes.PRIMARY_DBA,
-            type: DBAOperateTypes.DBA_CHANGE,
-          },
-          {
-            after: row.standby_dba_edit.join(','),
-            before: [row.standby_dba].join(','),
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            db_type: row.db_type as DBTypes,
-            role: DBARoleTypes.BACKUP_DBA,
-            type: DBAOperateTypes.DBA_CHANGE,
-          },
-          {
-            after: row.level2_dba_edit.join(','),
-            before: row.level2_dba.join(','),
-            bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-            db_type: row.db_type as DBTypes,
-            role: DBARoleTypes.LEVEL2_DBA,
-            type: DBAOperateTypes.DBA_CHANGE,
-          },
-        ];
-      })
-      .filter((item) => item.after !== item.before);
+  const handleBatchSave = () => {
+    // validate 失败走 reject（字段处有 tooltips 提示），用 then 承接，不留未捕获 rejection
+    formRef.value!.validate().then(() => {
+      const operates = changedDataList.value
+        .flatMap((row) => {
+          return [
+            {
+              after: row.primary_dba_edit.join(','),
+              before: [row.primary_dba].join(','),
+              bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+              db_type: row.db_type as DBTypes,
+              role: DBARoleTypes.PRIMARY_DBA,
+              type: DBAOperateTypes.DBA_CHANGE,
+            },
+            {
+              after: row.standby_dba_edit.join(','),
+              before: [row.standby_dba].join(','),
+              bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+              db_type: row.db_type as DBTypes,
+              role: DBARoleTypes.BACKUP_DBA,
+              type: DBAOperateTypes.DBA_CHANGE,
+            },
+            {
+              after: row.level2_dba_edit.join(','),
+              before: row.level2_dba.join(','),
+              bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+              db_type: row.db_type as DBTypes,
+              role: DBARoleTypes.LEVEL2_DBA,
+              type: DBAOperateTypes.DBA_CHANGE,
+            },
+          ];
+        })
+        .filter((item) => item.after !== item.before);
 
-    runBatchUpdateAdmins({
-      bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      db_admins: changedDataList.value.map((item) => {
-        return {
-          db_type: item.db_type,
-          db_type_display: item.db_type_display,
-          users: [...item.primary_dba_edit, ...item.standby_dba_edit, ...item.level2_dba_edit],
-        };
-      }),
-      operates,
+      runBatchUpdateAdmins({
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        db_admins: changedDataList.value.map((item) => {
+          return {
+            db_type: item.db_type,
+            db_type_display: item.db_type_display,
+            users: [...item.primary_dba_edit, ...item.standby_dba_edit, ...item.level2_dba_edit],
+          };
+        }),
+        operates,
+      });
     });
   };
 
@@ -605,45 +607,47 @@
     formData.value.filterTableData = tableList;
   };
 
-  const handleRowSave = async (row: IRowData) => {
-    await formRef.value!.validate();
-    const operates = [
-      {
-        after: row.primary_dba_edit.join(','),
-        before: [row.primary_dba].join(','),
-        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-        db_type: row.db_type as DBTypes,
-        role: DBARoleTypes.PRIMARY_DBA,
-        type: DBAOperateTypes.DBA_CHANGE,
-      },
-      {
-        after: row.standby_dba_edit.join(','),
-        before: [row.standby_dba].join(','),
-        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-        db_type: row.db_type as DBTypes,
-        role: DBARoleTypes.BACKUP_DBA,
-        type: DBAOperateTypes.DBA_CHANGE,
-      },
-      {
-        after: row.level2_dba_edit.join(','),
-        before: row.level2_dba.join(','),
-        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-        db_type: row.db_type as DBTypes,
-        role: DBARoleTypes.LEVEL2_DBA,
-        type: DBAOperateTypes.DBA_CHANGE,
-      },
-    ].filter((item) => item.after !== item.before);
-
-    runRowUpdateAdmins({
-      bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      db_admins: [
+  const handleRowSave = (row: IRowData) => {
+    // validate 失败走 reject（字段处有 tooltips 提示），用 then 承接，不留未捕获 rejection
+    formRef.value!.validate().then(() => {
+      const operates = [
         {
+          after: row.primary_dba_edit.join(','),
+          before: [row.primary_dba].join(','),
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
           db_type: row.db_type as DBTypes,
-          db_type_display: row.db_type_display,
-          users: [...row.primary_dba_edit, ...row.standby_dba_edit, ...row.level2_dba_edit],
+          role: DBARoleTypes.PRIMARY_DBA,
+          type: DBAOperateTypes.DBA_CHANGE,
         },
-      ],
-      operates,
+        {
+          after: row.standby_dba_edit.join(','),
+          before: [row.standby_dba].join(','),
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          db_type: row.db_type as DBTypes,
+          role: DBARoleTypes.BACKUP_DBA,
+          type: DBAOperateTypes.DBA_CHANGE,
+        },
+        {
+          after: row.level2_dba_edit.join(','),
+          before: row.level2_dba.join(','),
+          bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+          db_type: row.db_type as DBTypes,
+          role: DBARoleTypes.LEVEL2_DBA,
+          type: DBAOperateTypes.DBA_CHANGE,
+        },
+      ].filter((item) => item.after !== item.before);
+
+      runRowUpdateAdmins({
+        bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
+        db_admins: [
+          {
+            db_type: row.db_type as DBTypes,
+            db_type_display: row.db_type_display,
+            users: [...row.primary_dba_edit, ...row.standby_dba_edit, ...row.level2_dba_edit],
+          },
+        ],
+        operates,
+      });
     });
   };
 

@@ -18,6 +18,7 @@
         <span> ，</span>
         <a
           :href="data.url"
+          rel="noopener noreferrer"
           target="_blank">
           {{ t('查看详情') }}
         </a>

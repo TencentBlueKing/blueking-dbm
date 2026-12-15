@@ -253,7 +253,13 @@
         // 新增时，查询集群信息，同步已选集群
         const selected = selectedClusters.value;
         clusterResultList.forEach((clusterItem) => {
-          selected[clusterItem.cluster_type] = selected[clusterItem.cluster_type].concat(clusterItem);
+          // filterClusters 按域名模糊匹配，可能返回当前账号类型未预置的 cluster_type，
+          // 这种类型在 selected 里没有初始数组，直接 concat 会抛 TypeError，跳过即可
+          const clusterList = selected[clusterItem.cluster_type];
+          if (!clusterList) {
+            return;
+          }
+          selected[clusterItem.cluster_type] = clusterList.concat(clusterItem);
         });
         selectedClusters.value = selected;
         updateClusterInfo();

@@ -130,7 +130,8 @@
       const relatedInstances = data;
       const [currentHost] = data;
       if (currentHost) {
-        const [{ region, zone_names: zoneNames }] = currentHost.related_clusters;
+        // related_clusters 为 [] 时直接解构会抛 TypeError，被当成请求失败而误报「目标主机不存在」
+        const [{ region, zone_names: zoneNames } = { region: '', zone_names: [] }] = currentHost.related_clusters || [];
         modelValue.value = {
           bk_cloud_id: currentHost.bk_cloud_id,
           bk_host_id: currentHost.bk_host_id,

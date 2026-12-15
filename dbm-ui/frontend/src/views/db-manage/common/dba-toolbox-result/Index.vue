@@ -53,6 +53,28 @@
         {{ t('再次提单') }}
       </BkButton>
     </div>
+    <!-- 全部单据查完再展示：查询途中失败数还会变化，提前给出的条数不准 -->
+    <div
+      v-if="failedIds.length > 0 && !isLoading"
+      class="fetch-failed-alert">
+      <DbIcon
+        class="fetch-failed-alert-icon"
+        type="exclamation-fill" />
+      <span>
+        <I18nT
+          keypath="n_条单据信息获取失败_未在下方表格中展示"
+          tag="span">
+          <span class="fetch-failed-alert-count">{{ failedIds.length }}</span>
+        </I18nT>
+      </span>
+      <BkButton
+        class="ml-16"
+        text
+        theme="primary"
+        @click="handleRetry">
+        {{ t('重试') }}
+      </BkButton>
+    </div>
     <PrimaryTable
       class="result-table"
       :data="tableData"
@@ -130,9 +152,15 @@
   });
 
   const tableData = ref<RowData[]>([]);
+  /** 待查询的单据 id 队列 */
+  const taskQueue = ref<number[]>([]);
+  /** 单据总数，用于页面文案「已生成 n 个单据」 */
   const taskCount = ref(0);
-  const taskPool = ref<number[]>([]);
-  const isLoading = computed(() => tableData.value.length < taskCount.value);
+  /** 已结束（成功或失败）的查询数，loading 只认它，避免某次请求失败后永久转圈 */
+  const finishedCount = ref(0);
+  /** 查询失败的单据 id，用于展示与重试 */
+  const failedIds = ref<number[]>([]);
+  const isLoading = computed(() => finishedCount.value < taskCount.value);
 
   const renderSteps = computed(() =>
     props.steps.length > 0
@@ -145,26 +173,52 @@
     return Math.max(index, 0);
   });
 
-  // 轮询
-  const { isActive, pause, resume } = useTimeoutPoll(() => {
-    if (!taskPool.value.length) {
+  const markFailed = (id: number) => {
+    if (!failedIds.value.includes(id)) {
+      failedIds.value.push(id);
+    }
+  };
+
+  // 必须用 runAsync：run 返回 void，await 它会立刻 resolve，既拿不到结果也等不到请求结束
+  const { runAsync: queryTicketDetails } = useRequest(getTickets, {
+    manual: true,
+  });
+
+  // 轮询：一次取一个单据，无论成功失败都要推进 finishedCount，否则 loading 会永久停在加载态
+  const { pause, resume } = useTimeoutPoll(async () => {
+    if (!taskQueue.value.length) {
       return;
     }
-    queryTicketDetails({
-      id: taskPool.value.pop(),
-    });
-  }, 2000);
-
-  const { run: queryTicketDetails } = useRequest(getTickets, {
-    manual: true,
-    onSuccess(data) {
-      const [info] = data.results;
-      tableData.value.push(info);
-      if (isActive.value && tableData.value.length === taskCount.value) {
+    const id = taskQueue.value.pop() as number;
+    try {
+      const data = await queryTicketDetails({ id });
+      if (data.results.length > 0) {
+        tableData.value.push(data.results[0]);
+      } else {
+        // 接口正常返回但没查到单据（例如无该业务权限）同样算失败，否则这张单会被静默吞掉
+        markFailed(id);
+      }
+    } catch {
+      markFailed(id);
+    } finally {
+      finishedCount.value += 1;
+      if (finishedCount.value >= taskCount.value) {
         pause();
       }
-    },
-  });
+    }
+  }, 2000);
+
+  /** 重新拉取失败的单据 */
+  const handleRetry = () => {
+    if (!failedIds.value.length) {
+      return;
+    }
+    // 追加而不是替换：轮询中途重试时队列里还有未查的单据，整体替换会把它们丢掉，finishedCount 也就永远到不了 taskCount
+    finishedCount.value -= failedIds.value.length;
+    taskQueue.value = [...taskQueue.value, ...failedIds.value];
+    failedIds.value = [];
+    resume();
+  };
 
   const handleStepChange = () => {
     router.push({
@@ -185,17 +239,17 @@
     window.open(`${window.location.origin}/${path}`, '_blank');
   };
 
-  watch(
-    renderSteps,
-    () => {
-      taskPool.value = (ticketIds as string).split(',').map((item) => Number(item));
-      taskCount.value = taskPool.value.length;
-      resume();
-    },
-    {
-      immediate: true,
-    },
-  );
+  /** 单据 id 固定来自路由，无需跟随 renderSteps 变化重复执行，且必须与轮询声明解耦 */
+  const initTaskQueue = () => {
+    taskQueue.value = String(ticketIds || '')
+      .split(',')
+      .filter((item) => item !== '')
+      .map((item) => Number(item));
+    taskCount.value = taskQueue.value.length;
+    resume();
+  };
+
+  initTaskQueue();
 </script>
 <style lang="less">
   .dba-toolbox-result-success-page {
@@ -297,6 +351,31 @@
         height: 10px;
         border: 2px solid #d8d8d8;
         border-radius: 50%;
+      }
+    }
+
+    .fetch-failed-alert {
+      display: flex;
+      padding: 10px 16px;
+      margin: 36px 18% 0;
+      font-size: 12px;
+      line-height: 20px;
+      color: #63656e;
+      text-align: left;
+      background: #fff1f0;
+      border: 1px solid #fdd;
+      border-radius: 2px;
+      align-items: center;
+
+      .fetch-failed-alert-icon {
+        margin-right: 8px;
+        font-size: 14px;
+        color: #ea3636;
+      }
+
+      .fetch-failed-alert-count {
+        font-weight: 700;
+        color: #ea3636;
       }
     }
 

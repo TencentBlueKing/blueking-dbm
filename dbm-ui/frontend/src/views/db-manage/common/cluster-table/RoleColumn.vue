@@ -94,10 +94,8 @@
   const getCopyList = (data: ClusterModel<T>[], field: 'ip' | 'instance') =>
     _.uniq(
       data.reduce(
-        (result, item) =>
-          result.concat(
-            (item[props.field as keyof typeof item] as ClusterListNode[]).map((nodeItem) => nodeItem[field]),
-          ),
+        // 与 getRoleInstanceList 同口径兜底空数组：跨页全量里某行缺该角色时不能抛 TypeError
+        (result, item) => result.concat(getRoleInstanceList(item).map((nodeItem) => nodeItem[field])),
         [] as string[],
       ),
     );

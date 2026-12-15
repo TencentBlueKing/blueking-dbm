@@ -151,9 +151,8 @@
       comKey.value = random();
       operaObjectType.value = operaObject;
       sourceType.value = details.source_type;
-      setTimeout(() => {
-        ticketDetails.value = details;
-      }, 100);
+      // 子组件对 ticketDetails 的 watch 已设 immediate，重建后挂载即回填，不再依赖 setTimeout 的时序假设
+      ticketDetails.value = details;
     },
   });
 

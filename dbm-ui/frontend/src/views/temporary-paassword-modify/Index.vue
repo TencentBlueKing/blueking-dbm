@@ -236,10 +236,8 @@
         return;
       }
     }
-    const roleMap: Record<string, string> = {};
     const instanceListParam = (instanceList.length ? instanceList : formData.instanceList).map((instance) => {
       const { bk_cloud_id, cluster_type, ip, port, role } = instance;
-      roleMap[`${ip}:${port}`] = role;
       return { bk_cloud_id, cluster_type, ip, port, role };
     });
 

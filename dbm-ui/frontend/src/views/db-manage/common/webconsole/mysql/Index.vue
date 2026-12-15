@@ -121,7 +121,7 @@
   const roleList = ref<ComponentProps<typeof RoleSelect>['list']>([]);
 
   const handleBeforeClose = (clusterId: number) =>
-    new Promise<boolean>((resolve, reject) => {
+    new Promise<boolean>((resolve) => {
       const isInputed = consolePanelRef.value!.isInputed(clusterId);
       if (isInputed) {
         InfoBox({
@@ -131,7 +131,8 @@
           footerAlign: 'center',
           headerAlign: 'center',
           onCancel() {
-            reject(false);
+            // 取消关闭走 resolve(false)：ClusterTabs 裸 await 该 Promise，reject 会变成未捕获的异常
+            resolve(false);
           },
           onConfirm() {
             resolve(true);
@@ -155,8 +156,12 @@
     consolePanelRef.value!.export();
   };
 
-  const handleChangeCurrentCluster = (data: ClusterItem) => {
+  const handleChangeCurrentCluster = (data?: ClusterItem) => {
     clusterInfo.value = data;
+    // 关闭最后一个页签时 ClusterTabs 会带 undefined 触发 change，此时回到空态
+    if (!data) {
+      return;
+    }
     roleList.value = roleListConfig[data.cluster_type as keyof typeof roleListConfig];
     role.value = data.cluster_type === ClusterTypes.TENDBSINGLE ? 'orphan' : 'backend_slave';
   };

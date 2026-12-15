@@ -27,8 +27,7 @@
         :selected="selectedList"
         @success="fetchData" />
       <DropdownExportExcel
-        v-db-console="'doris.clusterManage.batchOperation'"
-        :has-selected="isSelected"
+        v-db-console="'doris.clusterManage.export'"
         :ids="selectedIdList"
         type="doris" />
       <ClusterIpCopy
@@ -316,7 +315,7 @@
     showDetail: isShowDetail,
   } = useGoClusterDetail('DorisDetail');
 
-  const { handleSelection, isSelected, selectedIdList, selectedList } = useClusterTableSelect<DorisModel>();
+  const { handleSelection, selectedIdList, selectedList } = useClusterTableSelect<DorisModel>();
 
   const operationColumnRef = ref<ComponentExposed<typeof OperationColumn>>();
   const tableRef = useTemplateRef<ComponentExposed<typeof ClusterTable>>('clusterTable');

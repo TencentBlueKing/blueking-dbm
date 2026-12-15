@@ -35,6 +35,7 @@
       <div class="operation-main">
         <DbIcon
           class="confirm-icon"
+          :class="{ 'is-submitting': isSubmitting }"
           type="check-line"
           @click.stop="handleConfirmAdd" />
         <DbIcon
@@ -94,6 +95,7 @@
   const editInputRef = ref();
   const newVersionName = ref('');
   const errorMessage = ref('');
+  let focusTimer: number | undefined;
 
   watch(
     () => props.data,
@@ -111,22 +113,27 @@
     newVersionName.value = '';
   };
 
-  const { run: runCreateVersionSeries } = useRequest(createVersionSeries, {
+  const { loading: createLoading, run: runCreateVersionSeries } = useRequest(createVersionSeries, {
     manual: true,
     onSuccess: handleSuccess,
   });
 
-  const { run: runUpdateVersionSeries } = useRequest(updateVersionSeries, {
+  const { loading: updateLoading, run: runUpdateVersionSeries } = useRequest(updateVersionSeries, {
     manual: true,
     onSuccess: handleSuccess,
   });
+
+  // 请求进行中禁止再次提交，连点/回车连按会打出两笔请求（版本系列唯一约束 (distribution, name) 会拒绝第二笔）
+  const isSubmitting = computed(() => createLoading.value || updateLoading.value);
 
   watch(
     isEdit,
     () => {
+      window.clearTimeout(focusTimer);
       if (isEdit.value) {
-        setTimeout(() => {
-          editInputRef.value.focus();
+        focusTimer = window.setTimeout(() => {
+          // 宿主可能在宏任务执行前卸载本组件（切换包类型、关闭侧栏），此时 ref 已为 null
+          editInputRef.value?.focus();
         });
       }
     },
@@ -135,6 +142,10 @@
     },
   );
 
+  onBeforeUnmount(() => {
+    window.clearTimeout(focusTimer);
+  });
+
   const handleCancelEdit = () => {
     errorMessage.value = '';
     newVersionName.value = '';
@@ -142,6 +153,9 @@
   };
 
   const handleConfirmAdd = () => {
+    if (isSubmitting.value) {
+      return;
+    }
     const oldValidName = props.data.toLocaleLowerCase();
     const newValidName = newVersionName.value.toLocaleLowerCase();
     if (newVersionName.value.trim() === '' || oldValidName === newValidName) {
@@ -242,6 +256,11 @@
         .confirm-icon {
           font-size: 16px;
           color: #2caf5e;
+
+          &.is-submitting {
+            cursor: not-allowed;
+            opacity: 50%;
+          }
         }
 
         .cancel-icon {

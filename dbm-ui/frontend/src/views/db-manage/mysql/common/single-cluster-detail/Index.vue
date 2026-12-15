@@ -31,7 +31,7 @@
             {{ t('授权') }}
           </AuthButton>
           <AuthRouterLink
-            v-db-console="'mysql.haClusterList.webconsole'"
+            v-db-console="'mysql.singleClusterList.webconsole'"
             action-id="mysql_webconsole"
             class="ml-4"
             :permission="data.permission.mysql_webconsole"

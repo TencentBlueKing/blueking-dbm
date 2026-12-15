@@ -267,13 +267,9 @@
 
     filteredData.value = [];
     tableData.value.forEach((row) => {
-      const timerange = {
-        end_time: new Date(row.end_time).getTime(),
-        start_time: new Date(row.end_time).getTime(),
-      };
-      const isTimeMatch = !dateParams
-        ? true
-        : timerange.start_time >= dateParams.start_time && timerange.end_time <= dateParams.end_time;
+      // 列「备份时间」展示的是 end_time，区间筛选也只按它判断，备份开始时间不参与
+      const backupTime = new Date(row.end_time).getTime();
+      const isTimeMatch = !dateParams ? true : backupTime >= dateParams.start_time && backupTime <= dateParams.end_time;
 
       // Multi-field search match
       let isSearchMatch = true;
@@ -305,6 +301,12 @@
 
   watch(filteredData, () => {
     pagination.value.count = filteredData.value.length || tableData.value.length;
+    // 筛选是纯前端 slice：结果集变短后旧页码可能越界，slice 会切出空数组，
+    // 用户会误以为该时间区间没有备份，这里把页码归 1
+    const { current, limit } = pagination.value;
+    if ((current - 1) * limit >= pagination.value.count) {
+      pagination.value.current = 1;
+    }
   });
 
   const handleChecked = (row: SqlserverBackupLogModel) => {

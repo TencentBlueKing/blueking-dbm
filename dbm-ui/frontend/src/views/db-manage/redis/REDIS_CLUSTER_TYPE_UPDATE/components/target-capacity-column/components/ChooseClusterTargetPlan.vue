@@ -128,8 +128,9 @@
         </DbFormItem>
         <DbFormItem
           :label="futureCapacityTitle"
+          property="capacityFutureNeed"
           required
-          :rule="futrueCapacityRule">
+          :rules="futrueCapacityRule">
           <div class="input-box">
             <BkInput
               class="mb10 num-input"
@@ -295,7 +296,8 @@
     {
       message: t('未来容量必须大于等于目标容量'),
       trigger: 'change',
-      validator: (value: number) => value < Number(specInfo.capacityNeed || 0),
+      // 返回 true 为通过：未来容量不小于目标容量
+      validator: (value: number | '') => Number(value) >= Number(specInfo.capacityNeed || 0),
     },
   ];
 

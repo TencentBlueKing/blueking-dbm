@@ -101,7 +101,7 @@
   import TextHighlight from '@components/text-highlight/Index.vue';
   import TextOverflowLayout from '@components/text-overflow-layout/Index.vue';
 
-  import { execCopy } from '@utils';
+  import { execCopy, messageError } from '@utils';
 
   interface Props {
     formData: {
@@ -161,6 +161,11 @@
   };
 
   const handleGo = (data: FaultOrRecycleMachineModel) => {
+    // allHost 是按 dbconsole 开关条件注册的，功能未开通时 router.resolve 会抛错并打开空白页
+    if (!router.hasRoute('allHost')) {
+      messageError(t('没找到页面'));
+      return;
+    }
     const { href } = router.resolve({
       name: 'allHost',
       query: {

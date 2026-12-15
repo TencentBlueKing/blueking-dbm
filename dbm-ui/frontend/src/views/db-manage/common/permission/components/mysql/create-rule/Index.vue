@@ -312,23 +312,32 @@
           });
         }
       } else {
-        preCheckAddAccountRule(params).then((result) => {
-          if (result.warning) {
-            precheckWarnTip.value = (
-              <div class='pre-check-content'>
-                {result.warning.split('\n').map((line) => (
-                  <div>{line}</div>
-                ))}
-              </div>
-            );
-            showPopConfirm.value = true;
-            return;
-          }
-          createAccountRuleRun(params);
+        // 必须 await：否则 finally 会在 preCheck 飞行期间就放开按钮，连点会并发提交多条相同规则
+        const result = await preCheckAddAccountRule(params).catch((error: unknown) => {
+          messageError((error as Error)?.message || t('预检查失败'));
+          return null;
         });
+        if (!result) {
+          return;
+        }
+        if (result.warning) {
+          precheckWarnTip.value = (
+            <div class='pre-check-content'>
+              {result.warning.split('\n').map((line) => (
+                <div>{line}</div>
+              ))}
+            </div>
+          );
+          showPopConfirm.value = true;
+          // 等待用户在确认弹层里选择，loading 保持到 confirm / cancel
+          return;
+        }
+        createAccountRuleRun(params);
       }
     } finally {
-      isSubmitting.value = false;
+      if (!showPopConfirm.value) {
+        isSubmitting.value = false;
+      }
     }
   };
 </script>

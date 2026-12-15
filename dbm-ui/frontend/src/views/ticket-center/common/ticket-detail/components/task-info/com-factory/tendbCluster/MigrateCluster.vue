@@ -35,7 +35,8 @@
           :key="relateClusterItem.instance_address">
           <div>{{ relateClusterItem.instance_address }}</div>
         </template>
-        <template v-if="relateClusterMap[data.old_master.ip]?.length < 1">--</template>
+        <!-- 加载中的转圈由下面的 loading 块负责，这里只在请求结束后兜底 -- -->
+        <template v-if="!isRelateClusterLoading && !relateClusterMap[data.old_master.ip]?.length">--</template>
         <div
           v-if="isRelateClusterLoading"
           class="rotate-loading"
@@ -64,7 +65,7 @@
           :key="relateClusterItem.instance_address">
           <div>{{ relateClusterItem.instance_address }}</div>
         </template>
-        <template v-if="relateClusterMap[data.old_slave.ip]?.length < 1">--</template>
+        <template v-if="!isRelateClusterLoading && !relateClusterMap[data.old_slave.ip]?.length">--</template>
         <div
           v-if="isRelateClusterLoading"
           class="rotate-loading"

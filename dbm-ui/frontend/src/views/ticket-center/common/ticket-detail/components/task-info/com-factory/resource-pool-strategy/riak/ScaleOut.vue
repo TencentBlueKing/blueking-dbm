@@ -25,7 +25,7 @@
     <InfoItem
       v-if="ticketDetails.details.specs[ticketDetails.details.resource_spec.riak.spec_id]"
       :label="t('扩容规格')">
-      {{ ticketDetails.details.specs[ticketDetails.details.resource_spec.riak.spec_id] || '--' }}
+      {{ ticketDetails.details.specs[ticketDetails.details.resource_spec.riak.spec_id].name || '--' }}
     </InfoItem>
     <InfoItem :label="t('扩容数量')">
       {{ t('n台', [ticketDetails.details.resource_spec.riak.count]) || '--' }}

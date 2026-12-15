@@ -181,6 +181,12 @@
       return;
     }
 
+    // 上一条命令执行中：保留当前输入不做处理，避免命令行被渲染到面板后又被丢弃
+    if (loading.value) {
+      e.preventDefault();
+      return;
+    }
+
     // 命令行渲染
     const commandLine = {
       message: isInputed ? inputValue : localPlaceholder.value,
@@ -188,7 +194,7 @@
     };
     panelInputMap[clusterId.value].push(commandLine);
 
-    if (!isInputed || loading.value) {
+    if (!isInputed) {
       command.value = localPlaceholder.value;
       e.preventDefault();
       return;
@@ -197,6 +203,8 @@
     // 语句预检
     const preCheckResult = props.preCheck(cmd);
     if (preCheckResult && !isBreakLine) {
+      // 阻止回车默认换行，否则复位后的输入框会被插入一个换行
+      e.preventDefault();
       commandExcuted(cmd, {
         message: preCheckResult,
         type: 'error',

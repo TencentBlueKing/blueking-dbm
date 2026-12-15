@@ -450,10 +450,11 @@
     },
   });
 
+  // spec_id 初值就是集群当前规格，不能作为「已变更」判据；只有用户实际选中方案 / 规格（specData 被写入）后才允许确定
   watch(
-    () => formData.spec_id,
-    (newSpecId) => {
-      isChange.value = newSpecId > 0;
+    specData,
+    () => {
+      isChange.value = Boolean(specData.value);
     },
     {
       immediate: true,
@@ -509,6 +510,8 @@
 
   const handleApplySchemaChange = () => {
     Object.assign(formData, getDefaultFormData());
+    // 切换方案后上一方案的选择作废，需重新选择
+    specData.value = undefined;
   };
 
   const handleCapacityChange = () => {
@@ -537,8 +540,9 @@
   fetchFilterClusterSpec();
 
   const handleRowClick = ({ row }: { row: TableRowData }) => {
+    // count 由下方 watch([shard_node_count, shard_machine_group]) 派生，这里不再重复写，
+    // 避免自动推荐方案（写 row.machine_num）和自定义方案（写乘积）两条路径互相覆盖
     Object.assign(formData, {
-      count: row.machine_num,
       shard_machine_group: row.machine_pair,
       shard_node_count: row.shard_node_num,
       shards_num: row.shard_num,

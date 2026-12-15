@@ -61,7 +61,10 @@
         :details="detailData.details"
         :disabled="editDisabled"
         :is-submiting="isSubmiting"
-        :type="type" />
+        :type="type"
+        @change.capture="handleNoticeMethodChange"
+        @click.capture="handleNoticeMethodChange"
+        @input.capture="handleNoticeMethodChange" />
       <BkFormItem
         v-if="isReceiversSelectorShow"
         class="receivers-selector-form-item"
@@ -163,11 +166,12 @@
     {
       message: t('告警组名称重复'),
       validator: (name: string) => {
-        if (props.type !== 'edit') {
-          return !props.nameList.includes(name);
+        // 编辑时非内置组的名称可改，只放行自身原名，改成其他已存在的名字同样要拦
+        if (props.type === 'edit' && name === props.detailData.name) {
+          return true;
         }
 
-        return true;
+        return !props.nameList.includes(name);
       },
     },
   ];
@@ -216,7 +220,8 @@
   watch(
     () => formData.receivers,
     () => {
-      formRef.value?.validate('receivers');
+      // 这里只是刷新校验错误态；bkui 的 validate 校验失败是 reject，吞掉避免每次都留一条未捕获 rejection
+      formRef.value?.validate('receivers').catch(() => {});
     },
   );
 
@@ -224,6 +229,26 @@
     hideTipMap.value[property as keyof typeof hideTipMap.value] =
       !result &&
       (property === 'receivers' ? formData.receivers.length > 0 : !!formData[property as keyof typeof formData]);
+  };
+
+  /**
+   * 标记侧栏内容已被编辑，复用 DbSideslider 打开时置的 window.changeConfirm：
+   * 置为 true 后，关闭图标、遮罩、Esc 走 DbSideslider 的离开确认，取消按钮走 handleClose 里的 handleBeforeClose
+   */
+  const markFormChanged = () => {
+    window.changeConfirm = true;
+  };
+
+  /**
+   * 通知方式的值存在子组件自己的 panelList 里，不经过 DbForm 的 model，
+   * DbForm 的 deep watch 感知不到，勾选渠道、填企微群 ID 都不会标记已编辑，导致取消、关闭时静默丢弃改动。
+   * 子组件没有向外抛 change，这里用捕获阶段的原生事件补上（click 覆盖勾选，change / input 覆盖群 ID 输入）
+   */
+  const handleNoticeMethodChange = () => {
+    if (editDisabled.value) {
+      return;
+    }
+    markFormChanged();
   };
 
   const runSuccess = (message: string) => {
@@ -235,7 +260,12 @@
   const handleSubmit = async () => {
     try {
       isSubmiting.value = true;
-      await formRef.value!.validate();
+      try {
+        await formRef.value!.validate();
+      } catch {
+        // validate 校验失败是 reject，错误态由表单自行渲染，这里终止提交即可
+        return;
+      }
 
       const { name } = formData;
       const { alertNotice, channels } = noticeMethodRef.value!.getSubmitData();

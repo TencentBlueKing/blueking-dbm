@@ -310,12 +310,13 @@
 
   // 复制所有 IP
   const handleCopyAll = () => {
-    copyAllIp(hostTableRef.value!.getData());
+    // 「复制所有 / 异常 IP」按当前筛选条件拉全量，getData 只有当前页
+    hostTableRef.value!.fetchAllData<PulsarMachineModel>().then((list) => copyAllIp(list));
   };
 
   // 复制异常 IP
   const handleCopeFailed = () => {
-    copyNotAliveIp(hostTableRef.value!.getData());
+    hostTableRef.value!.fetchAllData<PulsarMachineModel>().then((list) => copyNotAliveIp(list));
   };
 
   // 复制已选 IP

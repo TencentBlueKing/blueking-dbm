@@ -51,7 +51,7 @@
 
   import type { DBTypes } from '@common/const';
 
-  import { messageSuccess } from '@utils';
+  import { messageSuccess, messageWarn } from '@utils';
 
   import { BizScopes, BizScopesInfoList } from '../consts/bizScope';
 
@@ -82,11 +82,18 @@
     },
   });
 
-  const handleBatchUpdate = () =>
-    runBatchCommonUpdate({
+  const handleBatchUpdate = () => {
+    // 选「指定业务」但没选业务时 biz_scope 为 []，后端会按「全部业务」落库，等于静默扩大应用范围，这里拦下
+    // reject 让 DbPopconfirm 保持打开，用户补选后可直接再点确定
+    if (bizScope.value === BizScopes.BIZS && selectBizList.value.length === 0) {
+      messageWarn(t('指定业务不能为空'));
+      return Promise.reject();
+    }
+    return runBatchCommonUpdate({
       biz_scope: bizScope.value === BizScopes.ALL ? [] : selectBizList.value,
       spec_ids: props.dataList.map((item) => item.spec_id),
     });
+  };
 </script>
 
 <style lang="less">

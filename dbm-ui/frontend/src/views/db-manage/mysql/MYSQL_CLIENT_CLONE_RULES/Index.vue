@@ -64,6 +64,7 @@
   </SmartAction>
 </template>
 <script lang="ts" setup>
+  import _ from 'lodash';
   import { reactive, useTemplateRef } from 'vue';
   import { useI18n } from 'vue-i18n';
 
@@ -81,7 +82,7 @@
     createTicketPayload,
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   import SourceColumn from './components/SourceColumn.vue';
   import TargetColumn from './components/TargetColumn.vue';
@@ -162,15 +163,24 @@
         clone_list: formData.tableData,
         clone_type: 'client',
       });
-      if (precheckResult.pre_check) {
-        createTicketRun({
-          details: {
-            ...precheckResult,
-            clone_type: 'client',
-          },
-          ...formData.payload,
-        });
+      if (!precheckResult.pre_check) {
+        // 前置检查未通过时必须提示失败原因：整体 message + 各行 message（如源 IP 不存在、目标 IP 非法）
+        const reasonList = [
+          precheckResult.message,
+          ...precheckResult.clone_data_list
+            .filter((item) => item.message)
+            .map((item) => `${item.source}：${item.message}`),
+        ].filter(Boolean);
+        messageError(t('预校验不通过：n', { n: _.uniq(reasonList).join('；') }));
+        return;
       }
+      createTicketRun({
+        details: {
+          ...precheckResult,
+          clone_type: 'client',
+        },
+        ...formData.payload,
+      });
     });
   };
 

@@ -261,24 +261,40 @@
     }
   };
 
+  // useTimeoutPoll 的循环是「await fn() 之后才排下一次」，fn 一旦 reject，下一次就再也排不上，
+  // 页面从此不再刷新。所以这里必须让返回值永远 resolve，并挡住上一次未返回时的重复请求
+  let isFetchingTaskflowDetails = false;
+
   const fetchTaskflowDetails = () => {
-    getTaskflowDetails(
+    if (isFetchingTaskflowDetails) {
+      return Promise.resolve();
+    }
+    isFetchingTaskflowDetails = true;
+
+    return getTaskflowDetails(
       { rootId: rootId.value },
       {
         permission: 'page',
       },
-    ).then((data) => {
-      currentTaskflowDetail.value = data;
-      // uid 缺失时 Number 会得到 NaN，透传下去子组件既不会发请求、又会被判成「无交付结果」
-      ticketId.value = Number(data.flow_info.uid);
-      if (showDeliverResult.value) {
-        showDeliverResult.value = Number.isFinite(ticketId.value) && ticketId.value > 0;
-      }
+    )
+      .then((data) => {
+        currentTaskflowDetail.value = data;
+        // uid 缺失时 Number 会得到 NaN，透传下去子组件既不会发请求、又会被判成「无交付结果」
+        ticketId.value = Number(data.flow_info.uid);
+        if (showDeliverResult.value) {
+          showDeliverResult.value = Number.isFinite(ticketId.value) && ticketId.value > 0;
+        }
 
-      if (['FINISHED', 'REVOKED'].includes(data.flow_info.status)) {
-        pause();
-      }
-    });
+        if (['FINISHED', 'REVOKED'].includes(data.flow_info.status)) {
+          pause();
+        }
+      })
+      .catch(() => {
+        // 失败不中断轮询，错误提示由 http 层统一处理
+      })
+      .finally(() => {
+        isFetchingTaskflowDetails = false;
+      });
   };
 
   const { pause } = useTimeoutPoll(fetchTaskflowDetails, () => requestInterval);

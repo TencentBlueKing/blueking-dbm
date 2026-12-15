@@ -15,6 +15,7 @@
         <span> ，</span>
         <a
           :href="flowData.url"
+          rel="noopener noreferrer"
           target="_blank">
           {{ t('查看详情') }}
         </a>

@@ -217,6 +217,13 @@
     apiMap[props.dbType].executeClusterTcpCmd,
     {
       manual: true,
+      onError() {
+        // 发起命令失败时 onSuccess 不触发，轮询与 isTableLoading 都没有复位路径，表格会一直转圈；
+        // 同时通知父组件复位查询按钮 loading（错误提示由请求层统一弹出）
+        isTableLoading.value = false;
+        pauseQueryTableData();
+        emits('finish');
+      },
       onSuccess() {
         resumeQueryTableData();
       },

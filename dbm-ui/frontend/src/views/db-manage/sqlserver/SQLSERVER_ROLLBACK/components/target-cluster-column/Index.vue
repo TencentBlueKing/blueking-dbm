@@ -129,8 +129,9 @@
     },
   });
 
-  const disabledMethod = (rowData?: any, field?: string) => {
-    if (field === 'targetCluster.master_domain' && !rowData.cluster.id) {
+  // EditableColumn 按 rowIndex 从 model 取行，行增删时可能与渲染行短暂不同步拿到 undefined，需判空
+  const disabledMethod = (rowData?: { cluster?: Props['cluster'] }, field?: string) => {
+    if (field === 'targetCluster.master_domain' && !rowData?.cluster?.id) {
       return t('请先选择源集群');
     }
     return '';

@@ -83,11 +83,11 @@
               col-key="operation"
               :title="t('操作')"
               :width="100">
-              <template #default="{ rowIndex }">
+              <template #default="{ row, rowIndex }">
                 <BkButton
                   text
                   theme="primary"
-                  @click="handleRemoveSelected(rowIndex)">
+                  @click="handleRemoveSelected(row, rowIndex)">
                   {{ t('删除') }}
                 </BkButton>
               </template>
@@ -266,7 +266,7 @@
     {
       label: t('清除所有'),
       onClick: () => {
-        state.tableData = [];
+        handleClearAll();
       },
     },
     {
@@ -325,10 +325,15 @@
     state.isShow = true;
   };
 
+  /** tableData 是唯一数据源，提交字段 target_instances 必须与它保持一致 */
+  const syncTargetInstances = () => {
+    targetInstances.value = state.tableData.map((item) => item.master_domain);
+  };
+
   const updateTableData = (data: ResourceItem[]) => {
     formRef.value.clearValidate();
     state.tableData = data;
-    targetInstances.value = data.map((item) => item.master_domain);
+    syncTargetInstances();
   };
 
   const handleToggle = () => {
@@ -356,8 +361,20 @@
     updateTableData(list);
   };
 
-  const handleRemoveSelected = (index: number) => {
-    state.tableData.splice(index, 1);
+  const handleRemoveSelected = (row: ResourceItem, rowIndex: number) => {
+    // rowIndex 是当前页切片内的下标，需换算回 tableData 的绝对位置，翻页后才不会删错行
+    const absoluteIndex = (pagination.current - 1) * pagination.limit + rowIndex;
+    // 比对原始对象，避免 reactive 代理与表格回传的行对象引用不一致导致误判
+    if (toRaw(state.tableData[absoluteIndex]) !== toRaw(row)) {
+      return;
+    }
+    state.tableData.splice(absoluteIndex, 1);
+    syncTargetInstances();
+  };
+
+  const handleClearAll = () => {
+    state.tableData = [];
+    syncTargetInstances();
   };
 
   defineExpose<Exposes>({

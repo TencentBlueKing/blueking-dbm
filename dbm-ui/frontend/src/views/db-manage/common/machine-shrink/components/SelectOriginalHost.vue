@@ -142,11 +142,12 @@
         );
       },
       colKey: 'row-select',
+      // 全选最多只能选到「总数 - minHost」，勾选态按这个上限判定，否则 minHost ≥ 1 时表头永远不勾选
       title: () => (
         <Checkbox
           checked={
-            Object.values(checkedNodeMap.value).length === props.originalNodeList.length &&
-            props.originalNodeList.length > 0
+            props.originalNodeList.length - props.minHost > 0 &&
+            Object.values(checkedNodeMap.value).length >= props.originalNodeList.length - props.minHost
           }
           onChange={handleSelectAll}
         />

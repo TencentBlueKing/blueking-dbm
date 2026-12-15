@@ -42,7 +42,7 @@
             :resource="row.root_id"
             target="_blank"
             :to="{
-              name: 'taskHistoryDetail',
+              name: detailRouteName,
               params: {
                 root_id: row.root_id,
               },
@@ -150,7 +150,7 @@
             :resource="row.root_id"
             target="_blank"
             :to="{
-              name: 'taskHistoryDetail',
+              name: detailRouteName,
               params: {
                 root_id: row.root_id,
               },
@@ -212,6 +212,9 @@
   const globalBizsStore = useGlobalBizs();
 
   const isPlatformManage = route.name === 'platformTaskHistoryList';
+  // 平台历史任务列表混有所有业务的任务，详情要走平台路由；写死业务路由会落到当前业务路径下，
+  // 当前业务无权限时进不去，且与该任务实际所属业务无关
+  const detailRouteName = isPlatformManage ? 'platformTaskHistoryDetail' : 'taskHistoryDetail';
 
   const dataSource = (params: Parameters<typeof getTaskflow>[0]) => {
     const realParams = {

@@ -331,7 +331,8 @@
     () => {
       if (props.data && props.isApplied && systemList.value.length > 0) {
         localData.value.permit_os = [];
-        existVersionList.value = props.data.permit_os!.slice();
+        // 存量介质包 permit_os 可能为 null（medium.lock 同步时 os_version 为空）
+        existVersionList.value = (props.data.permit_os || []).slice();
       } else {
         existVersionList.value = [];
       }
@@ -396,7 +397,8 @@
     });
     if (existVersionList.value.length > 0) {
       const exisetVersionSet = new Set(existVersionList.value);
-      versionList.value = supportSystems[value].reduce<{ label: string; value: string }[]>((result, item) => {
+      // 存量包的 permit_os_type 可能不在 supportSystems 的键里（如 "Linux" 与小写 "linux"），取不到时按空列表处理
+      versionList.value = (supportSystems[value] || []).reduce<{ label: string; value: string }[]>((result, item) => {
         if (!exisetVersionSet.has(item)) {
           result.push({
             label: item,

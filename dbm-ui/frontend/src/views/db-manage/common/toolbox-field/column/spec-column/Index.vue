@@ -13,6 +13,7 @@
 
 <template>
   <EditableColumn
+    ref="editableColumn"
     v-test="{ type: 'column', value: 'spec' }"
     :field="field"
     :label="renderLabel"
@@ -162,6 +163,17 @@
 
   const specList = ref<ServiceReturnType<typeof getResourceSpecList>['results']>([]);
   const showBatchEdit = ref(false);
+  const editableColumnRef = useTemplateRef('editableColumn');
+
+  /**
+   * 规格被重置为空后主动触发校验
+   * 赋值本身不会走 trigger=change，不主动校验的话用户只看到值消失，单元格不会标红
+   */
+  const validateAfterReset = () => {
+    editableColumnRef.value?.validate().catch(() => {
+      // 校验失败的提示由单元格自身渲染，这里只吞掉 reject
+    });
+  };
 
   const renderLabel = computed(() => (props.label ? props.label : !props.selectable ? t('当前规格') : t('目标规格')));
   const readonly = computed(() => !props.selectable);
@@ -185,6 +197,11 @@
     // 仅显示当前规格
     if (props.onlyShowCurrentSpec) {
       list = list.filter((item) => props.currentSpecIdList?.includes(item.spec_id));
+    }
+
+    // 没有当前规格时不需要重排（新建申请等场景都是这种），直接返回省掉一次 sort
+    if (!list.some((item) => item.isCurrent)) {
+      return list;
     }
 
     // 当前规格排在前面
@@ -240,6 +257,7 @@
           modelValue.value = matchedSpecId;
         } else {
           modelValue.value = '';
+          validateAfterReset();
         }
         return;
       }
@@ -249,6 +267,7 @@
         const isExist = sortedSpecList.value.some((item) => item.spec_id === modelValue.value);
         if (!isExist) {
           modelValue.value = '';
+          validateAfterReset();
         }
         return;
       }

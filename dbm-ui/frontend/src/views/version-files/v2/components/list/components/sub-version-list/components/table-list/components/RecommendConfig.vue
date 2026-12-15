@@ -62,7 +62,7 @@
     return t('设为推荐版本');
   });
 
-  const { run: runUpdateDbVersion } = useRequest(updateDbVersion, {
+  const { loading: updateLoading, run: runUpdateDbVersion } = useRequest(updateDbVersion, {
     manual: true,
     onSuccess: () => {
       messageSuccess(t('操作成功'));
@@ -71,7 +71,8 @@
   });
 
   const handleSetRecommended = () => {
-    if (!props.data.enable) {
+    // 请求进行中禁止再次点击，连点会发出两笔推荐状态取反的请求，最终结果取决于后端到达顺序
+    if (!props.data.enable || updateLoading.value) {
       return;
     }
 

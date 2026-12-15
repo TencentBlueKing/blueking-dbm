@@ -20,7 +20,7 @@
         :data="data">
         <a
           v-if="data.isOnline"
-          v-db-console="'victoriametrics.selectClusterList.manage'"
+          v-db-console="'victoriametrics.selectList.manage'"
           class="ml-4"
           :href="data.access_url"
           rel="noopener noreferrer"
@@ -29,7 +29,7 @@
         </a>
         <div
           v-if="data.isOnline"
-          v-db-console="'victoriametrics.selectClusterList.disable'"
+          v-db-console="'victoriametrics.selectList.disable'"
           class="ml-4">
           <OperationBtnStatusTips :data="data">
             <AuthButton
@@ -45,7 +45,7 @@
         </div>
         <div
           v-if="data.isOnline"
-          v-db-console="'victoriametrics.selectClusterList.restart'"
+          v-db-console="'victoriametrics.selectList.restart'"
           class="ml-4">
           <OperationBtnStatusTips :data="data">
             <AuthButton

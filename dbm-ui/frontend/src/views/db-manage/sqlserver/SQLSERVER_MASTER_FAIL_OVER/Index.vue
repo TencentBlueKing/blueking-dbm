@@ -225,7 +225,9 @@
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
-      formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+      // 追加模式：与同页 handleBatchEdit 口径一致，按已填的主机 IP 判断是否保留已有行。
+      // selected 只统计已回填 bk_host_id 的行，手输 IP 后异步查询未返回时为空，用它判空会丢掉刚填的首行
+      formData.tableData = [...formData.tableData.filter((item) => item.master.ip), ...dataList];
     }
   };
 </script>

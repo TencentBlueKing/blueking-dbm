@@ -103,7 +103,7 @@
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
   import InstanceColumn from '@views/db-manage/redis/common/toolbox-field/instance-column/Index.vue';
 
-  import { random } from '@utils';
+  import { messageError, random } from '@utils';
 
   interface RowData {
     instance: NonNullable<ComponentProps<typeof InstanceColumn>['modelValue']>;
@@ -229,6 +229,14 @@
   const handleSubmit = () => {
     editableTableRef.value!.validate().then(() => {
       formRef.value!.validate().then(() => {
+        // 单据只有顶层一个 bk_cloud_id，跨管控区域混填会把非首行集群挂到错误的管控区域
+        const isSameCloud = formData.tableData.every(
+          (item) => item.instance.bk_cloud_id === formData.tableData[0].instance.bk_cloud_id,
+        );
+        if (!isSameCloud) {
+          messageError(t('仅允许同一管控区域的集群一起提交'));
+          return;
+        }
         const clusterMap = formData.tableData.reduce<Record<number, Redis.HotKeyAnalyse['infos'][number]>>(
           (prev, item) => {
             if (prev[item.instance.cluster_id]) {

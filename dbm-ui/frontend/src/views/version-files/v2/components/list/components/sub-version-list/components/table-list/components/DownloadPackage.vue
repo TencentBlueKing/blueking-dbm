@@ -14,6 +14,7 @@
 <template>
   <BkButton
     class="ml-12"
+    :disabled="!data.packages?.length"
     :loading="downloadSinglePackageLoading"
     size="small"
     text
@@ -101,7 +102,11 @@
   };
 
   const handleDownloadClick = async () => {
-    if (props.data.packages?.length > 1) {
+    // 版本下文件可能已被全部删除，packages 为空数组时无文件可下载
+    if (!props.data.packages?.length) {
+      return;
+    }
+    if (props.data.packages.length > 1) {
       checkedPackages.value = props.data.packages.map((item) => item.path);
       isSelectAll.value = true;
       isShow.value = true;

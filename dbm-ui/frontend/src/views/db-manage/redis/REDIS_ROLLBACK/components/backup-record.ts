@@ -69,18 +69,16 @@ export const createBackupRecord = (values = {} as Partial<IBackupRecord>): IBack
 
 /** 批次缺失分片备份提示（与扩缩容拓扑变更区分） */
 export const getMissingSlotsWarning = (missingSlots: string) =>
-  missingSlots
-    ? t('该批次缺失部分分片备份（slot: n），仅支持指定分片构造', { n: missingSlots })
-    : '';
+  missingSlots ? t('该批次缺失部分分片备份（slot: n），仅支持指定分片构造', { n: missingSlots }) : '';
 
 // 备份方式文案：标识前缀 BILL 为单据备份，其余为例行备份
 export const getBackupTypeText = (identify: string) => (identify.startsWith('BILL') ? t('单据备份') : t('例行备份'));
 
-// TendisSSD / TendisPlus 有 binlog，可填写构造到
+// TendisSSD / TendisPlus 有 binlog，可填写构造到；与后端 rollback/constants.py 的 BINLOG_CLUSTER_TYPES 保持一致
 export const hasBinlog = (clusterType: string) =>
   [
     ClusterTypes.PREDIXY_TENDISPLUS_CLUSTER,
-    ClusterTypes.PREDIXY_TENDISPLUS_INSTANCE,
+    ClusterTypes.TENDIS_SSD_INSTANCE,
     ClusterTypes.TWEMPROXY_TENDIS_SSD_INSTANCE,
   ].includes(clusterType as ClusterTypes);
 

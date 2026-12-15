@@ -71,7 +71,7 @@
                   {{ t('授权') }}
                 </AuthButton>
               </div>
-              <div v-db-console="'mysql.haClusterList.webconsole'">
+              <div v-db-console="'mysql.singleClusterList.webconsole'">
                 <AuthRouterLink
                   action-id="mysql_webconsole"
                   :disabled="data.operationDisabled"

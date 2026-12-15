@@ -142,10 +142,9 @@
 
   import { clusterTypeInfos, ClusterTypes, DBTypes } from '@common/const';
 
-  import type { ModuleInfo, TreeData, TreeState } from '@views/db-configure/common/types';
+  import type { ModuleInfo, TreeData } from '@views/db-configure/common/types';
   import ConfTab from '@views/db-configure/components/ConfTab.vue';
   import ParamTable from '@views/db-configure/components/ParamTable.vue';
-  import { useTreeData } from '@views/db-configure/hooks/useTreeData';
 
   import { messageSuccess } from '@utils';
 
@@ -181,14 +180,6 @@
     }).href;
     window.open(href, '_blank');
   };
-
-  const treeState = reactive<TreeState>({
-    data: [],
-    isAnomalies: false,
-    loading: false,
-    search: '',
-  });
-  const { cloneModule } = useTreeData(treeState);
 
   const treeNode = inject<ComputedRef<TreeData>>('treeNode');
 
@@ -271,16 +262,18 @@
     }
   };
 
+  // 监听节点 treeId 而不是 inject 来的 ComputedRef 本身：后者 old 与 node 是同一个 ref 对象，treeId 比较恒等，切换节点后不会再触发
   watch(
-    () => treeNode,
-    (node, old) => {
-      if (node && node.value && node.value.treeId !== old?.value?.treeId) {
-        // 通过 ref 调用子组件的 getResetValues 方法并重置模块信息
+    () => treeNode?.value?.treeId,
+    (treeId) => {
+      const node = treeNode?.value;
+      if (treeId && node) {
+        // 通过 ref 调用子组件的 getResetValues 方法并重置模块信息（首次执行时子组件未挂载，moduleInfo 本就是初始值）
         const resetValues = moduleInfoRef.value?.getResetValues() || {};
         Object.assign(moduleInfo, resetValues);
 
-        moduleInfo.moduleId = node.value.id;
-        moduleInfo.moduleName = node.value.name;
+        moduleInfo.moduleId = node.id;
+        moduleInfo.moduleName = node.name;
 
         buildRelatedClusters();
 
@@ -289,7 +282,7 @@
             bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
             conf_type: 'deploy',
             level_name: 'module',
-            level_value: node.value.id,
+            level_value: node.id,
             meta_cluster_type: clusterType.value,
             version: 'deploy_info',
           });
@@ -304,16 +297,25 @@
         }
       }
     },
-    { deep: true, immediate: true },
+    { immediate: true },
   );
 
-  /** 克隆模块 */
+  /**
+   * 克隆模块
+   * 只需路由跳转，不调用 useTreeData：该 hook 会额外请求一次拓扑树、provide treeNode 并注册路由同步 watch
+   */
   const handleCloneModule = () => {
-    cloneModule({
-      charset: moduleInfo.charset,
-      confFile: moduleInfo.version,
-      moduleId: moduleInfo.moduleId,
-      moduleName: moduleInfo.moduleName,
+    router.push({
+      name: 'DbConfigureCloneModule',
+      params: {
+        clusterType: clusterType.value,
+      },
+      query: {
+        charset: moduleInfo.charset,
+        confFile: moduleInfo.version,
+        moduleId: moduleInfo.moduleId,
+        moduleName: moduleInfo.moduleName,
+      },
     });
   };
 

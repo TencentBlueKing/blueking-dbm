@@ -56,6 +56,7 @@
       <!-- 动态模式表格 -->
       <Component
         :is="modeComponent"
+        :key="tableKey"
         ref="currentTableRef" />
       <BkFormItem :label="t('强制重启')">
         <BkSwitcher
@@ -101,6 +102,8 @@
     createTicketPayload,
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
 
+  import { random } from '@utils';
+
   import ClusterModeTable from './components/cluster/Index.vue';
   import MachineModeTable from './components/host/Index.vue';
   import InstanceModeTable from './components/instance/Index.vue';
@@ -122,14 +125,21 @@
       'currentTableRef',
     );
 
+  // 进入页面时的初始模式：instance 子表挂载后会清掉 route.query.instances，重置时不能再从路由读取
+  const initTargetSelectMode: Mongodb.InstanceReload['target_select_mode'] = route.query.instances
+    ? 'instance'
+    : 'cluster';
+
   // 默认表单数据
   const defaultData = () => ({
     force: false,
     payload: createTicketPayload(),
-    targetSelectMode: route.query.instances ? 'instance' : ('cluster' as Mongodb.InstanceReload['target_select_mode']),
+    targetSelectMode: initTargetSelectMode,
   });
 
   const formData = reactive(defaultData());
+  // 子表格只暴露 getValue / validate，重置时通过换 key 重建表格清空已录入行
+  const tableKey = ref(random());
 
   // 当前模式的组件和数据计算属性
   const modeComponent = computed(() => modeComponentMap[formData.targetSelectMode] || ClusterModeTable);
@@ -185,5 +195,6 @@
   // 重置
   const handleReset = () => {
     Object.assign(formData, defaultData());
+    tableKey.value = random();
   };
 </script>

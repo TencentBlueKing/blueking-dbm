@@ -53,10 +53,6 @@
 
   import CardCheckbox from '@views/db-manage/common/db-card-checkbox/CardCheckbox.vue';
 
-  type Emits = (e: 'change') => void;
-
-  const emits = defineEmits<Emits>();
-
   const modelValue = defineModel<{
     strategy: 'rolling' | 'full_stop';
   }>({
@@ -64,13 +60,6 @@
   });
 
   const { t } = useI18n();
-
-  watch(
-    () => modelValue.value.strategy,
-    () => {
-      emits('change');
-    },
-  );
 </script>
 
 <style lang="less" scoped>

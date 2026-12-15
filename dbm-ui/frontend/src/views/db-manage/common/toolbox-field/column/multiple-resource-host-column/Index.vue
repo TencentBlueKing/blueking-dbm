@@ -143,7 +143,11 @@
 
   const { loading, run: queryHost } = useRequest(fetchList, {
     manual: true,
-    onSuccess: ({ results }) => {
+    onSuccess: ({ results }, [params]) => {
+      // 请求期间用户继续输入时，旧响应不能覆盖新的输入：只处理与当前 IP 列表一致的那次请求
+      if (params.hosts !== modelValue.value.map((item) => item.ip).join(',')) {
+        return;
+      }
       if (results.length) {
         modelValue.value = results.map((item) => ({
           bk_biz_id: item.dedicated_biz || item.bk_biz_id,
@@ -201,12 +205,16 @@
     if (!value) {
       return;
     }
-    modelValue.value = value.split(',').map((ip) => ({
-      bk_biz_id: 0,
-      bk_cloud_id: 0,
-      bk_host_id: 0,
-      ip: ip,
-    }));
+    // 与 limit 校验同一口径拆分（换行、分号、顿号等都算分隔符），否则多个 IP 会被当成一个含分隔符的字符串
+    modelValue.value = value
+      .split(batchSplitRegex)
+      .filter(Boolean)
+      .map((ip) => ({
+        bk_biz_id: 0,
+        bk_cloud_id: 0,
+        bk_host_id: 0,
+        ip: ip,
+      }));
   };
 
   const handleSelectorChange = (hostList: IHost[]) => {

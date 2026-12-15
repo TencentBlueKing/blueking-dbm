@@ -52,7 +52,6 @@
 
   const props = defineProps<Props>();
 
-  const CSRFToken = Cookie.get('dbm_csrftoken');
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
@@ -77,19 +76,21 @@
     return list;
   });
 
-  const requestOptions = computed(() => {
+  // 用 getter 而非 computed：AIBlueking 的 requestOptions 类型是 MaybeRefOrGetter，
+  // 每次请求前都会调用一次，这样 CSRF token 被后端轮换后拿到的始终是 Cookie 里的最新值
+  const requestOptions = () => {
     return {
       data: {
         agent_code: props.agentInfo.id,
       },
       headers: {
-        'X-CSRFToken': CSRFToken,
+        'X-CSRFToken': Cookie.get('dbm_csrftoken'),
       },
       params: {
         agent_code: props.agentInfo.id,
       },
     };
-  });
+  };
 
   const switchToSession = (sessionCode: string) => {
     isSwitchingSessionLoading.value = true;

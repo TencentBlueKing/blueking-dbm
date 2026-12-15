@@ -72,7 +72,7 @@
             v-for="(name, i) in row.resource_spec.oracle.label_names"
             :key="i"
             class="detail-tag"
-            :class="{ 'is-notag': name === '通用无标签' }">
+            :class="{ 'is-notag': name === t('通用无标签') }">
             {{ name }}
           </span>
         </template>
@@ -138,14 +138,14 @@
     align-items: baseline;
 
     &__addr {
-      color: #313238;
       font-family: 'JetBrains Mono', Consolas, monospace;
       font-size: 12px;
+      color: #313238;
     }
 
     &__role {
-      color: #979ba5;
       font-size: 12px;
+      color: #979ba5;
     }
   }
 
@@ -153,14 +153,14 @@
     display: inline-block;
     padding: 1px 8px;
     margin: 2px 2px 2px 0;
-    border-radius: 2px;
-    background: #eaebf0;
-    color: #63656e;
     font-size: 12px;
+    color: #63656e;
+    background: #eaebf0;
+    border-radius: 2px;
 
     &.is-notag {
-      background: #e1ecff;
       color: #3a84ff;
+      background: #e1ecff;
     }
   }
 </style>

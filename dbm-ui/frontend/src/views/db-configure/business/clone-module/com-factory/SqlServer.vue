@@ -554,6 +554,8 @@
         Object.assign(rawConfTabs[0], { conf_file: formData.version, conf_type: 'dbconf', name: formData.version });
       }
       confTabs.value = rawConfTabs;
+      // 表格 ref 以 conf_file（真实版本号）注册，首个 Tab 的 key 必须同步，否则对比结果回来时取不到实例
+      activeConfType.value = rawConfTabs[0]?.conf_file || 'dbconf';
       tabRenderKey.value = random();
     },
   });

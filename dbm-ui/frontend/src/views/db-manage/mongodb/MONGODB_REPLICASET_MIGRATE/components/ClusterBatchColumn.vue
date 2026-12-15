@@ -105,8 +105,9 @@
     [ClusterTypes.MONGO_REPLICA_SET]: props.selected as MongodbModel[],
   }));
 
+  // 行内选择器只回显本行已解析的集群；用全部行做种子会在确认后把其它行的域名写进本行
   const cellSelectedClusters = computed<Record<string, MongodbModel[]>>(() => ({
-    [ClusterTypes.MONGO_REPLICA_SET]: props.selected as MongodbModel[],
+    [ClusterTypes.MONGO_REPLICA_SET]: Object.values(modelValue.value.clusters) as MongodbModel[],
   }));
 
   const selectedCounter = computed(() => _.countBy(props.selected, 'master_domain'));
@@ -216,7 +217,10 @@
   };
 
   const handleBatchSelectChange = (selected: Record<string, MongodbModel[]>) => {
-    const clusterList = Object.values(selected).flatMap((selectedList) => selectedList);
+    // 已在表格中的集群不再追加成新行（与分片迁移 ShardNameBatchColumn 的批量去重一致）
+    const clusterList = Object.values(selected)
+      .flatMap((selectedList) => selectedList)
+      .filter((item) => !props.selectedMap[item.master_domain]);
     emits('batch-edit', clusterList);
   };
 

@@ -91,6 +91,26 @@
 
   export type RiskMemoItem = ServiceReturnType<typeof getRiskMemoList>['results'][number];
 
+  const props = withDefaults(defineProps<Props>(), {
+    effectBizLabels: () => [],
+    isSpecial: false,
+  });
+
+  const emits = defineEmits<Emits>();
+
+  // 搜索条件允许的键，route.query 里还有 tab / is_assist 这类页签状态，不能当成筛选条件
+  const searchKeys = [
+    'bk_biz_id',
+    'name__icontains',
+    'db_type',
+    'biz_inpact__icontains',
+    'description__icontains',
+    'creator',
+    'id',
+    'follow_user',
+    'status',
+  ];
+
   interface Props {
     isSpecial?: boolean;
   }
@@ -100,13 +120,6 @@
   interface Exposes {
     refresh: () => void;
   }
-
-  const props = withDefaults(defineProps<Props>(), {
-    effectBizLabels: () => [],
-    isSpecial: false,
-  });
-
-  const emits = defineEmits<Emits>();
 
   const route = useRoute();
   const router = useRouter();
@@ -206,17 +219,6 @@
         ...route.query,
         ...searchParams,
       };
-      const searchKeys = [
-        'bk_biz_id',
-        'name__icontains',
-        'db_type',
-        'biz_inpact__icontains',
-        'description__icontains',
-        'creator',
-        'id',
-        'follow_user',
-        'status',
-      ];
       searchKeys.forEach((key) => {
         if (!searchParams[key]) {
           delete query[key];
@@ -304,9 +306,11 @@
   };
 
   onMounted(() => {
+    // 分支判据仍按「链接上有没有 query」，只把回填内容收窄到搜索条件：
+    // tab / is_assist 是父层写进 query 的页签状态，混进 searchValue 会被当筛选条件发给后端
     if (Object.keys(route.query).length > 0) {
       searchValue.value = {
-        ...route.query,
+        ...Object.fromEntries(Object.entries(route.query).filter(([key]) => searchKeys.includes(key))),
       };
     } else {
       searchValue.value = {

@@ -84,7 +84,8 @@
       message: t('待闪回的记录格式不正确'),
       trigger: 'blur',
       validator: (value: string) => {
-        const lineList = value.split('\n');
+        // 与后端 mysql_flashback.validate_rows_filter 口径对齐：先去掉空格，末尾换行不算一行数据（csv 解析不会产生空行）
+        const lineList = (value || '').replace(/ /g, '').replace(/\n+$/, '').split('\n');
         if (lineList.length < 2) {
           return false;
         }

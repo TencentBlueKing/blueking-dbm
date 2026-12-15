@@ -59,13 +59,18 @@
           <div class="content-label">{{ t('备份类型 ：') }}</div>
           <div class="content-value">
             <span v-if="row.backupinfo.backup_type_list?.length < 1">--</span>
-            <DbTag
+            <template
               v-for="item in row.backupinfo.backup_type_list"
               v-else
-              :key="item"
-              :theme="backupTypeMap[item].theme">
-              {{ backupTypeMap[item].label }}
-            </DbTag>
+              :key="item">
+              <!-- backup_type_list 取自备份报表原值，未知类型兜底为 -- -->
+              <DbTag
+                v-if="backupTypeMap[item]"
+                :theme="backupTypeMap[item].theme">
+                {{ backupTypeMap[item].label }}
+              </DbTag>
+              <span v-else>--</span>
+            </template>
           </div>
           <div class="content-label">{{ t('备份范围 ：') }}</div>
           <div class="content-value">
@@ -162,7 +167,7 @@
         {{ t('源 DB：') }}{{ item }}
       </DbTag>
       <DbTag
-        v-for="item in rowData.databases"
+        v-for="item in rowData.tables"
         :key="item"
         class="ml-4">
         {{ t('源表：') }}{{ item }}
@@ -261,12 +266,9 @@
   const handleClick = (data: RowData) => {
     rowData.value = data;
     tableData.value = (data.affect_database_list || []).map((dbname) => ({ dbname }));
-    if (data.backupinfo?.backup_type === 'physical') {
-      disabled.value = true;
-    }
-    if (props.ticketDetails.details.infos[0]?.rollback_time) {
-      disabled.value = true;
-    }
+    // 每次打开按当前行重新判定，避免沿用上一行的结果
+    disabled.value =
+      data.backupinfo?.backup_type === 'physical' || Boolean(props.ticketDetails.details.infos[0]?.rollback_time);
     isShowSlider.value = true;
   };
 </script>

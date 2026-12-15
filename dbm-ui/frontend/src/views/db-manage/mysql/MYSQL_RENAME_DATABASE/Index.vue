@@ -288,7 +288,8 @@
   const handleBatchEdit = (value: any, field: string) => {
     formData.tableData.forEach((item) => {
       Object.assign(item, {
-        [field]: value,
+        // 逐行深拷贝：直接赋同一引用时多行共享同一数组，任一行原地修改会波及其它行
+        [field]: _.cloneDeep(value),
       });
     });
   };

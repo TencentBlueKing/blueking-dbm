@@ -73,6 +73,9 @@
     },
   );
 
+  // 只提交本次选中的规格：后端 set_spec_replenish_ratio 会把它合并进已有配置。
+  // 原来以 props.ratioMap 为初始值整表回写，会把接口返回时补的 'default' 键（实为 key "0" 的值）永久写进配置，
+  // 而且 reduce 直接改的是 props 对象本身
   const handleBatchUpdate = () =>
     runSetSpecReplenishRatio({
       ratio_map: props.dataList.reduce<Record<string, number>>((acc, item) => {
@@ -80,6 +83,6 @@
           [item.spec_id]: ratioValue.value / 100,
         });
         return acc;
-      }, props.ratioMap || {}),
+      }, {}),
     });
 </script>

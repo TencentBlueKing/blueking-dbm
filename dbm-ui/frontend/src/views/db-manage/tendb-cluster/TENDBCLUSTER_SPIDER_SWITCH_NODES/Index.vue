@@ -188,6 +188,9 @@
     // 接口都响应后再合并
     const isRespsoned = formData.tableData.every((item) => !!item.host.cluster_id);
     if (!isRespsoned) {
+      // 有行还没回填集群时清掉分组快照，避免提交时用上一次的快照（含已删除的行、缺新增的行）
+      sameClusterIdsRowsMap = {};
+      sameRoleRowsMap = {};
       return;
     }
 
@@ -217,26 +220,35 @@
       {
         message: t('同集群不允许同时操作 Spider Master 和 Spider Slave'),
         trigger: 'blur',
+        // 分组快照可能还没生成（主机查询未全部返回），此时放行，交给同列的「目标主机不存在」规则拦截；
+        // 直接下标取会抛 TypeError，被 Column 的 reject 分支兜成这条 message，用户看到的是误导性提示
         validator: (
           value: string,
           row: {
             rowData: RowData;
             rowIndex: number;
           },
-        ) => sameClusterIdsRowsMap[row.rowData.host.cluster_id].every((item) => item.host.role === value),
+        ) => {
+          const rows = sameClusterIdsRowsMap[row.rowData.host.cluster_id];
+          return !rows || rows.every((item) => item.host.role === value);
+        },
       },
     ],
     'host.spec.id': [
       {
         message: t('主机规格不一致'),
         trigger: 'blur',
+        // 同 host.role 规则：快照未生成时放行，避免下标取空抛错变成误导性的「主机规格不一致」
         validator: (
           value: number,
           row: {
             rowData: RowData;
             rowIndex: number;
           },
-        ) => sameClusterIdsRowsMap[row.rowData.host.cluster_id].every((item) => item.host.spec.id === value),
+        ) => {
+          const rows = sameClusterIdsRowsMap[row.rowData.host.cluster_id];
+          return !rows || rows.every((item) => item.host.spec.id === value);
+        },
       },
     ],
   };

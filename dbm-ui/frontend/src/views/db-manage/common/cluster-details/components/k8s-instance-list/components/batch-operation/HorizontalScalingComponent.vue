@@ -12,7 +12,8 @@
 -->
 
 <template>
-  <BkDialog
+  <DbDialog
+    ref="dialog"
     v-model:is-show="isShow"
     quick-close>
     <template #header>
@@ -61,7 +62,7 @@
         {{ t('取消') }}
       </BkButton>
     </template>
-  </BkDialog>
+  </DbDialog>
 </template>
 
 <script setup lang="tsx">
@@ -92,6 +93,7 @@
   const { t } = useI18n();
   const userProfile = useUserProfile();
 
+  const dialogRef = useTemplateRef('dialog');
   const formRef = useTemplateRef('form');
 
   /** vminsert / vmselect 的节点数上限 */
@@ -148,8 +150,11 @@
     });
   };
 
-  const handleCancel = () => {
-    isShow.value = false;
+  // 用 DbDialog 而不是裸 BkDialog：DbForm 才能识别自己在弹层内，编辑状态不会被记成页面编辑；取消前先走离开确认
+  const handleCancel = async () => {
+    if (await dialogRef.value!.beforeClose()) {
+      isShow.value = false;
+    }
   };
 </script>
 

@@ -315,7 +315,8 @@
   defineExpose({
     routerBack() {
       router.push({
-        name: 'OracleToolboxIndex',
+        // oracle/routes.ts 只注册了 OracleToolbox（redirect 到工具箱首个子路由），OracleToolboxIndex 不存在，push 会抛错
+        name: 'OracleToolbox',
       });
     },
   });

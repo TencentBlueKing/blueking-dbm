@@ -219,6 +219,10 @@
 
   const { run: runAssessment } = useRequest(mergeDiskSpace, {
     manual: true,
+    onError() {
+      // 失败必须复位，否则页面永久停在「正在评估中」且提交按钮一直禁用
+      isLoading.value = false;
+    },
     onSuccess(data: MysqlMergeDiskSpaceModel[]) {
       results.value = data.map((item) =>
         Object.assign(item, {
@@ -251,6 +255,10 @@
 
   const { run: fetchDataList } = useRequest(showDatabasesWithPatterns, {
     manual: true,
+    onError() {
+      // 与 runAssessment 一致：任一步失败都要退出评估中状态，用户才能重新触发或得到失败提示
+      isLoading.value = false;
+    },
     onSuccess(dataList) {
       let rowIndex = 0;
       let dataIndex = 0;

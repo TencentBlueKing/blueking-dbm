@@ -125,7 +125,8 @@
     [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
       getTendbclusterInstanceList({
         ...params,
-        role: 'spider_master,spider_slave,spider_mnt',
+        // 后端 pre_check_spider_role 只放行 spider_master / spider_slave，运维节点（spider_mnt）不支持原地重建
+        role: 'spider_master,spider_slave',
       }),
   };
 
@@ -184,11 +185,9 @@
     {
       message: t('该实例为非接入层实例，请选择 Spider 实例'),
       trigger: 'blur',
+      // 手动输入运维节点实例也要拦住，否则提单被后端以「spider_mnt is not support」整单拒绝
       validator: (value: string) =>
-        !value ||
-        modelValue.value.role === 'spider_master' ||
-        modelValue.value.role === 'spider_slave' ||
-        modelValue.value.role === 'spider_mnt',
+        !value || modelValue.value.role === 'spider_master' || modelValue.value.role === 'spider_slave',
     },
   ];
 

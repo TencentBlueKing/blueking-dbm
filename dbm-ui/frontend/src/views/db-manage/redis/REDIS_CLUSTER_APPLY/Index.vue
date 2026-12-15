@@ -577,7 +577,8 @@
       city_name: '',
       cluster_alias: '',
       cluster_name: '',
-      cluster_type: renderRedisClusterTypes.value[0].id,
+      // 功能开关把全部架构关掉时 renderRedisClusterTypes 为空，兜底取第一个架构，避免页面初始化报错
+      cluster_type: (renderRedisClusterTypes.value[0] ?? Object.values(redisClusterTypes)[0]).id,
       db_app_abbr: '',
       db_version: '',
       disaster_tolerance_level: Affinity.CROS_SUBZONE,

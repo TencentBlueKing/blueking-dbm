@@ -119,7 +119,8 @@
 
       const filters = searchValue.value;
       if (Object.keys(filters).length > 0) {
-        filteredData = res.filter((item) =>
+        // 在排序结果上筛选，用 res 会丢掉上面的排序
+        filteredData = filteredData.filter((item) =>
           Object.entries(filters).every(([key, val]) => {
             if (!val) return true;
             const search = String(val).toLowerCase();

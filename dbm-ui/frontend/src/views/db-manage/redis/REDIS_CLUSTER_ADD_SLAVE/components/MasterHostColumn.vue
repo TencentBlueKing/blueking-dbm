@@ -37,6 +37,7 @@
     () => props.relatedClusters,
     () => {
       if (props.relatedClusters.length > 0) {
+        isLoading.value = true;
         Promise.all(
           props.relatedClusters.map((item) =>
             queryMasterSlavePairs({

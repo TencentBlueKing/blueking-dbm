@@ -13,6 +13,7 @@
 
 <template>
   <DbSideslider
+    ref="sideslider"
     :before-close="handleClose"
     :is-show="isShow"
     render-directive="if"
@@ -60,7 +61,8 @@
           <PromQL
             v-if="data.isPolicyTypePromQL"
             ref="promqlRef"
-            :data="data.agg_info" />
+            :data="data.agg_info"
+            @change="handleDataChange" />
           <template v-else>
             <BkAlert
               :title="
@@ -74,13 +76,15 @@
               :data="data.agg_info"
               :expression="data.expression"
               :is-multiple="data.isPolicyTypeMulti"
-              :monitor-policy-id="data.monitor_policy_id" />
+              :monitor-policy-id="data.monitor_policy_id"
+              @change="handleDataChange" />
           </template>
         </BkCard>
         <TestRules
           ref="testRule"
           class="mt-16"
-          :rules="formModel.testRules" />
+          :rules="formModel.testRules"
+          @change="handleDataChange" />
         <JudgingCondition
           v-model="formModel"
           class="mt-16"
@@ -128,7 +132,8 @@
             required>
             <NoticeInterval
               ref="noticeInterval"
-              :data="data.notify_config" />
+              :data="data.notify_config"
+              @change="handleDataChange" />
           </BkFormItem>
         </BkCard>
       </BkForm>
@@ -168,7 +173,7 @@
       <BkButton
         class="ml-8"
         :disabled="updateLoading || resetLoading"
-        @click="handleClose">
+        @click="handleCancel">
         {{ t('取消') }}
       </BkButton>
     </template>
@@ -217,6 +222,8 @@
   const promqlRef = useTemplateRef('promqlRef');
   const testRuleRef = useTemplateRef('testRule');
   const noticeIntervalRef = useTemplateRef('noticeInterval');
+  // 侧栏实例：取消按钮先调它的 beforeClose()，内容编辑过才会弹离开确认
+  const sidesliderRef = useTemplateRef('sideslider');
 
   // const monitorTarget = ref(t('全部业务'));
   const formRef = ref();
@@ -256,6 +263,8 @@
       if (updateResult.bkm_id) {
         messageSuccess(t('保存成功'));
         emits('success');
+        // 提交成功后关闭属于已确认的关闭，先复位编辑标记，避免被离开确认拦下
+        window.changeConfirm = false;
         isShow.value = false;
       }
     },
@@ -265,10 +274,15 @@
     manual: true,
     onSuccess: () => {
       emits('success');
+      // 恢复初始值成功后同样先复位标记再关闭
+      window.changeConfirm = false;
       isShow.value = false;
       messageSuccess(t('恢复初始值成功'));
     },
   });
+
+  // 回填后的 formModel 快照，用来判断后续变更是否由用户产生
+  let formModelSnapshot = '';
 
   watch(
     () => props.data,
@@ -286,10 +300,48 @@
           (item) => [item.start, item.end] as [string, string],
         );
         formModel.detectsConfig = detectsConfig;
+        // 每次换策略回填后重新记快照，否则会拿上一条策略的快照比较，一打开就被判成已编辑
+        formModelSnapshot = JSON.stringify(formModel);
       }
     },
     {
       immediate: true,
+    },
+  );
+
+  /**
+   * 标记侧栏内容已被编辑：复用 DbSideslider 打开时置的 window.changeConfirm，
+   * 置为 true 后关闭图标、遮罩、Esc 会走离开确认（DbSideslider 转调 handleClose），取消按钮走 handleCancel
+   */
+  const markFormChanged = () => {
+    window.changeConfirm = true;
+  };
+
+  /**
+   * 监控数据、检测规则、通知间隔等子组件各自维护内部状态，不经过 formModel，深度监听听不到，
+   * 由它们抛出的 change 事件统一在这里标记
+   */
+  const handleDataChange = () => {
+    markFormChanged();
+  };
+
+  /**
+   * 基础信息、判断条件（JudgingCondition 通过 v-model 直接写回 formModel）、告警通知的变更由深度监听标记。
+   * 快照在回填时同步记下（见 props.data 的 watch），回填本身触发的这次比较结果相等，不会误标；
+   * 只置 true 不置 false：打开时 DbSideslider 会把状态置为 'popover'，这里写 false 会被当成页面状态记下来
+   */
+  watch(
+    formModel,
+    () => {
+      if (!isShow.value || formModelSnapshot === '') {
+        return;
+      }
+      if (JSON.stringify(formModel) !== formModelSnapshot) {
+        markFormChanged();
+      }
+    },
+    {
+      deep: true,
     },
   );
 
@@ -369,6 +421,12 @@
     window.changeConfirm = false;
     isShow.value = false;
     return true;
+  }
+
+  // 点取消按钮：侧栏传了 :before-close，暴露的 beforeClose() 会转调 handleClose（内容编辑过先弹离开确认，确认后关闭），
+  // 不要再调一次 handleClose，否则会重复判断离开确认
+  function handleCancel() {
+    sidesliderRef.value!.beforeClose();
   }
 </script>
 

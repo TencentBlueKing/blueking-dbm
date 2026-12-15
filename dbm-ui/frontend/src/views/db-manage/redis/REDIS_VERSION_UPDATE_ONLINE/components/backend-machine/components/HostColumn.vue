@@ -123,12 +123,16 @@
   const { loading: pairLoading, run: runQueryMachineInstancePair } = useRequest(queryMachineInstancePair, {
     manual: true,
     onSuccess: (data) => {
-      const machines = data.machines!;
+      const machines = data.machines || {};
       const slaveInfo = machines[`${modelValue.value.bk_cloud_id}:${modelValue.value.ip}`];
+      // 主库没有任何实例对时后端返回空对象，取不到该主机就保持初始空值，避免取属性抛错
+      if (!slaveInfo) {
+        return;
+      }
       modelValue.value.pair_machine = {
         bk_host_id: slaveInfo.bk_host_id,
         ip: slaveInfo.ip,
-        related_clusters: slaveInfo.related_clusters,
+        related_clusters: slaveInfo.related_clusters || [],
       };
     },
   });

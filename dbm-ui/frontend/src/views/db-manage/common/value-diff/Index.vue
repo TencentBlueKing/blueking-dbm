@@ -13,13 +13,21 @@
 
 <template>
   <span
+    v-if="!diffInfo.isZero"
     class="value-diff"
     :class="[diffInfo.isPositive ? 'positive-value' : 'negtive-value']">
     {{ `(${rate}${diffInfo.num}${numUnit})` }}
   </span>
+  <span
+    v-else
+    class="value-diff zero-value">
+    {{ t('无变化') }}
+  </span>
 </template>
 
 <script setup lang="ts">
+  import { useI18n } from 'vue-i18n';
+
   interface Props {
     currentValue: number;
     /**
@@ -38,25 +46,39 @@
     showRate: true,
   });
 
+  const { t } = useI18n();
+
   const diffInfo = computed(() => {
     const { currentValue, showRate, targetValue } = props;
 
-    const diff = Number(Math.round(targetValue - currentValue).toFixed(2));
+    // 保留两位小数而不是先取整：小数容量差（如 0.4G）取整后会变成 +0，与「有变化」矛盾
+    const diff = Number((targetValue - currentValue).toFixed(2));
     let rate = '0';
     if (diff !== 0 && currentValue > 0 && showRate) {
-      rate = Math.round((diff / currentValue) * 100).toFixed(2);
+      rate = ((diff / currentValue) * 100).toFixed(2);
+    }
+    // 无变化
+    if (diff === 0) {
+      return {
+        isPositive: false,
+        isZero: true,
+        num: 0,
+        rate,
+      };
     }
     // 负数
     if (diff < 0) {
       return {
         isPositive: false,
+        isZero: false,
         num: diff,
         rate,
       };
     }
-    // 非负数
+    // 正数
     return {
       isPositive: true,
+      isZero: false,
       num: `+${diff}`,
       rate: `+${rate}`,
     };
@@ -82,6 +104,11 @@
 
     &.negtive-value {
       color: #2dcb56;
+    }
+
+    &.zero-value {
+      font-weight: normal;
+      color: #979ba5;
     }
   }
 </style>

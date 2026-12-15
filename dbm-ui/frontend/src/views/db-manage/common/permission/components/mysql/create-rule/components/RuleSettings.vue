@@ -435,7 +435,16 @@
       const sourceData = props.rulesFormData.afterChange.account_id
         ? props.rulesFormData.afterChange
         : props.rulesFormData.beforeChange;
-      _.merge(formData, _.cloneDeep(sourceData));
+      // _.merge 对数组按索引合并，privilege 子数组会把上一条规则的勾选留下来，
+      // 从「编辑」切到「添加」时尤其明显：用户以为新开了空白规则，实际带着上一条的权限。
+      // 这里按 key 整体重建 privilege，确保三个子数组都被替换而不是被合并
+      Object.assign(formData, _.cloneDeep(sourceData));
+      formData.privilege = {
+        ddl: [],
+        dml: [],
+        glob: [],
+        ...(_.cloneDeep(sourceData.privilege) as Partial<AccountRulePrivilege>),
+      };
     },
     { immediate: true },
   );

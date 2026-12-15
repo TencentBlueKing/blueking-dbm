@@ -696,10 +696,9 @@
     fetchData();
   };
 
-  const handleTableSelection = (payload: string[]) => {
+  const handleTableSelection = (payload: string[], rowList: PartitionModel[]) => {
     selectionList.value = payload.map((item) => Number(item));
-    const tableData = tableRef.value?.getData() || [];
-    selectionRowList.value = tableData.filter((data: PartitionModel) => selectionList.value.includes(data.id));
+    selectionRowList.value = rowList;
   };
 
   // 清空搜索
@@ -711,7 +710,8 @@
   // 执行
   const handleExecute = async (data: PartitionModel) => {
     executeLoadingMap.value[data.id] = true;
-    operationData.value = data;
+    // 执行不打开任何侧滑，不写 operationData：它与编辑/克隆/查看失败日志共用同一个 ref，
+    // 执行中写一次会把用户正打开的侧滑内容换成本行，标题（由 props.data 推导）与表单内容就会对不上
     try {
       const executeResult = await execute({
         bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,

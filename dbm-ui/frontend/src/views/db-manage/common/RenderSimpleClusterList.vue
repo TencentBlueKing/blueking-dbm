@@ -101,7 +101,8 @@
         name: searchKey.value,
       })
       .then((data: { count: number; results: Array<{ cluster_type: string; id: number }> }) => {
-        current.value = data.count;
+        // count 是总数，绑定到分页的 :count；current 是当前页码，不能被总数覆盖
+        count.value = data.count;
         tableData.value = data.results;
         if (data.results.length < 1) {
           return;
@@ -125,7 +126,7 @@
         isAnomalies.value = false;
       })
       .catch(() => {
-        current.value = 0;
+        count.value = 0;
         tableData.value = [];
         isAnomalies.value = true;
       })

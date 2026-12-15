@@ -126,7 +126,8 @@
           uploadFileData.value.grammarCheckSuccessed(data);
         }
 
-        emits('grammar-check', true, true);
+        // 语法错误 / 禁用命令（isError）必须拦截提交，检测通过与否以 isError 为准
+        emits('grammar-check', true, !fileCheckResult.isError);
       })
       .catch(() => {
         uploadFileData.value.uploadFailed();

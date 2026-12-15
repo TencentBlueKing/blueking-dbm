@@ -80,7 +80,7 @@
             </div>
             <div
               v-if="data.isOffline"
-              v-db-console="'mysql.haClusterList.enable'">
+              v-db-console="'surrealdb.singleClusterList.enable'">
               <OperationBtnStatusTips
                 :data="data"
                 style="width: 100%">

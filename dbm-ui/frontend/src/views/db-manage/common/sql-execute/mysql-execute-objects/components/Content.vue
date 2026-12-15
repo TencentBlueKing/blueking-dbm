@@ -124,6 +124,17 @@
         },
       },
     ],
+    /**
+     * 同一行里同一个库既写进「变更 DB」又写进「忽略 DB」，等于它既不执行也不忽略，属于自相矛盾的输入。
+     * 只拦字面量完全相同的情况：dbnames 用通配符（如 db%）时，ignore_dbnames 写具体库名是正常用法
+     */
+    ignore_dbnames: [
+      {
+        message: t('忽略 DB 不能与变更 DB 重复'),
+        trigger: 'change',
+        validator: (value: string[]) => !value.some((item) => localDbnames.value.includes(item)),
+      },
+    ],
   };
 
   const editableTableRef = useTemplateRef('editableTable');

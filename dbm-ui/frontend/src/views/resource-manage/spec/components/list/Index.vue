@@ -384,7 +384,7 @@
 
   import { useFunController, useGlobalBizs } from '@stores';
 
-  import { DBTypes, MachineTypes, UserPersonalSettings } from '@common/const';
+  import { DBTypeInfos, DBTypes, MachineTypes, UserPersonalSettings } from '@common/const';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -529,6 +529,11 @@
   };
 
   const fetchData = () => {
+    // 有机器类型子 Tab 的 DB，子 Tab 由 BkTab 挂载后自动选中首项再回传；选中前 machineType 为空，
+    // 此时请求会按空值查出该 DB 下所有机器类型的规格，与子 Tab 不一致，且选中后还会再请求一次，这里跳过
+    if (!props.machineType && DBTypeInfos[props.dbType]?.machineList.length > 0) {
+      return;
+    }
     // tableRef.value!.clearSelected();
     const params = {
       spec_cluster_type: props.dbType,

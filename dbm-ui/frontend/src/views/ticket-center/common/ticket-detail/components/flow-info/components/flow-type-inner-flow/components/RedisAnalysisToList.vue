@@ -14,6 +14,7 @@
 <template>
   <a
     :href="businessHref"
+    rel="noopener noreferrer"
     target="_blank">
     {{ t('分析报告') }}
   </a>
