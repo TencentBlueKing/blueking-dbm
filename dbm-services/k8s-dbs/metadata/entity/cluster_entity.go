@@ -56,6 +56,18 @@ type K8sCrdClusterEntity struct {
 	UpdatedAt           commtypes.JSONDatetime      `json:"updatedAt"`
 }
 
+// VMStorageSummary 仅返回选择标准集群所需的元数据，不透传发布配置和 Service 标注。
+type VMStorageSummary struct {
+	ID                  uint64 `json:"id"`
+	DbmClusterID        uint64 `json:"dbmClusterId"`
+	BkBizID             uint64 `json:"bkBizId"`
+	ClusterName         string `json:"clusterName"`
+	K8sClusterName      string `json:"k8sClusterName"`
+	Namespace           string `json:"namespace"`
+	VMStorageReplicas   int    `json:"vmstorageReplicas"`
+	StorageEntryEnabled bool   `json:"storageEntryEnabled"`
+}
+
 // ClusterTopologyEntity cluster topology entity 定义
 type ClusterTopologyEntity struct {
 	AddonName      string                     `json:"addonName"`

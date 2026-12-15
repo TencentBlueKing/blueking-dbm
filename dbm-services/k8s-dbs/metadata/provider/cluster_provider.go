@@ -46,6 +46,7 @@ type K8sCrdClusterProvider interface {
 	DeleteClusterByID(id uint64) (uint64, error)
 	FindClusterByID(id uint64) (*metaentity.K8sCrdClusterEntity, error)
 	FindByDbmClusterIDs(clusterIDs []uint64) ([]*metaentity.K8sCrdClusterEntity, error)
+	FindVMStorageSummaries(clusterIDs, crdClusterIDs []uint64) ([]metaentity.VMStorageSummary, error)
 	FindByParams(params *metaentity.ClusterQueryParams) (*metaentity.K8sCrdClusterEntity, error)
 	UpdateCluster(entity *metaentity.K8sCrdClusterEntity) (uint64, error)
 	ListClusters(params *metaentity.ClusterQueryParams,

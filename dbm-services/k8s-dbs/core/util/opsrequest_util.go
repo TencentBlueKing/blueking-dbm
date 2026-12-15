@@ -928,3 +928,19 @@ func checkResourceFromComp(comp entity.ComponentResource) error {
 	}
 	return nil
 }
+
+// VMStorageServicePorts 返回标准集群共享 CLB 必须覆盖的源 Service 和各实例 Service。
+func VMStorageServicePorts(clusterName string, replicas int) map[string]int32 {
+	if replicas <= 0 || replicas > int(vmInsertCLBPort-vmStorageBasePort) {
+		return nil
+	}
+	ports := map[string]int32{
+		clusterName + "-vminsert-vminsert-clb": vmInsertCLBPort,
+		clusterName + "-vmselect-vmselect-clb": vmSelectCLBPort,
+	}
+	for i := 0; i < replicas; i++ {
+		name := fmt.Sprintf("%s-%s-%s-%d", clusterName, vmStorageComponent, vmStorageCLBServiceInfix, i)
+		ports[name] = vmStorageBasePort + int32(i)
+	}
+	return ports
+}
