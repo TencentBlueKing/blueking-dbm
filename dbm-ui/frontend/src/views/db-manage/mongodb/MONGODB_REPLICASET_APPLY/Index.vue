@@ -113,7 +113,8 @@
             required>
             <DomainTable
               v-model:domains="formData.details.replica_sets"
-              :app-abbr="formData.details.db_app_abbr" />
+              :app-abbr="formData.details.db_app_abbr"
+              :biz-id="formData.bk_biz_id" />
           </BkFormItem>
           <BkFormItem
             :label="t('后端存储规格')"
@@ -173,8 +174,8 @@
               :min="1"
               show-clear-only-hover
               style="width: 185px"
+              suffix="%"
               type="number">
-              <template #suffix>%</template>
             </DbInput>
             <span class="input-desc">{{ t('预计容量nG', [estimatedCapacity]) }}</span>
           </BkFormItem>
@@ -280,6 +281,7 @@
         domain: string;
         name: string;
         set_id: string;
+        tags?: Record<string, string>[];
       }>,
       resource_spec: {
         mongo_machine_set: {
