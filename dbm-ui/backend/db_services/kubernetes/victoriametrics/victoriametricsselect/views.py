@@ -13,6 +13,7 @@ from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.serializers import IntegerField
 
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.db_services.dbbase.resources import serializers
@@ -26,6 +27,8 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.serial
     StorageSourceClusterFilterSerializer,
 )
 from backend.db_services.kubernetes.victoriametrics.views import BaseVictoriaMetricsResourceViewSet
+from backend.iam_app.dataclass import ActionEnum, ResourceEnum
+from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
 
 
 @method_decorator(
@@ -88,3 +91,19 @@ class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
             request, bk_biz_id, self.query_class.list_storage_source_clusters, params
         )
         return Response({"count": self.paginator.count, "results": results})
+
+    def _get_custom_permissions(self):
+        if self.action == "list_bound_storage_clusters":
+            IntegerField(min_value=1, max_value=2**63 - 1).run_validation(self.kwargs["cluster_id"])
+            return [ResourceActionPermission([ActionEnum.K8S_VICTORIAMETRICS_VIEW], ResourceEnum.K8S_VICTORIAMETRICS)]
+        return super()._get_custom_permissions()
+
+    @common_swagger_auto_schema(
+        operation_summary=_("获取 VM 查询集群已绑定标准集群列表"),
+        responses={status.HTTP_200_OK: yasg_slz.BoundStorageClusterListSLZ()},
+        tags=[constants.RESOURCE_TAG],
+    )
+    @action(methods=["GET"], detail=True)
+    def list_bound_storage_clusters(self, request, bk_biz_id: int, cluster_id: int):
+        results = self.query_class.list_bound_storage_clusters(bk_biz_id, cluster_id)
+        return Response({"count": len(results), "results": results})
