@@ -41,9 +41,10 @@ data:
       bk_app_code: {{ .Values.dbm.envs.bkAppCode }}
       bk_app_secret: {{ .Values.dbm.envs.bkAppToken }}
       bk_biz_id: {{ .Values.dbm.envs.dbaAppBkBizId }}
-      bk_username: {{ .Values.bk.bkAdminUser | default "admin" | quote }}
+      bk_username: {{ .Values.bk.bkAdminUsername | default "admin" | quote }}
       bkmonitor_api_url: "{{ .Values.bk.bkMonitorApiUrl }}"
       bklog_api_url: "{{ .Values.dbm.envs.BKLOG_APIGW_DOMAIN }}"
+      bk_user_manage_api_url: "{{ .Values.bk.bkUserManageApiUrl }}"
     otel_port: 8000
     on_missing_datasource: {{ $dec.on_missing_datasource | default "skip" }}
 

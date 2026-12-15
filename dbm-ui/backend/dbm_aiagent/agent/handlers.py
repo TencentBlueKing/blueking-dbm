@@ -23,11 +23,11 @@ from django.conf import settings
 from django.http import StreamingHttpResponse
 from django.utils.translation import gettext_lazy as _
 
+from backend.components.utils.handlers import get_admin_user
 from backend.dbm_aiagent.agent.commands import CommandProcessor
 from backend.dbm_aiagent.agent.configs.chat_dispatch import dispatch_chat, prepare_chat_dispatch
 from backend.dbm_aiagent.agent.configs.manager import DBMAgentResourceManager, build_resource_manager
 from backend.dbm_aiagent.agent.constants import DEFAULT_AGENT_CHAT_TIMEOUT, RISK_COMPARE_PROMPT, DBMAgentCode
-from backend.env import DEFAULT_USERNAME
 
 logger = logging.getLogger("root")
 
@@ -102,7 +102,7 @@ class AgentHandler:
         session_content_id,
         stream: bool = False,
         timeout=DEFAULT_AGENT_CHAT_TIMEOUT,
-        username=DEFAULT_USERNAME,
+        username="",
         *,
         model: str = "",
     ):
@@ -121,6 +121,7 @@ class AgentHandler:
         :param model: 指定本次对话使用的 LLM，为空时使用智能体发布时配置的模型
         :return: 非流式返回 dict（含 choices/model/id/reference_doc）；流式返回事件生成器
         """
+        username = username or get_admin_user()
         execute_kwargs = ExecuteKwargs(
             stream=stream,
             invoke_timeout=timeout,
@@ -151,7 +152,7 @@ class AgentHandler:
         cls,
         agent_code: DBMAgentCode,
         content: str,
-        username=DEFAULT_USERNAME,
+        username="",
         session_code=None,
         stream: bool = False,
         timeout=DEFAULT_AGENT_CHAT_TIMEOUT,
@@ -172,6 +173,7 @@ class AgentHandler:
         :param model: 指定本次对话使用的 LLM，为空时使用智能体发布时配置的模型
         :return: 非流式返回 AI 回复正文字符串；流式返回 StreamingHttpResponse
         """
+        username = username or get_admin_user()
         # 创建临时会话
         session_code = session_code or cls.create_temporary_session(username, agent_code)
 
@@ -212,7 +214,7 @@ class AgentHandler:
         cls,
         agent_code: DBMAgentCode,
         content: str,
-        username=DEFAULT_USERNAME,
+        username="",
         session_code=None,
         timeout=DEFAULT_AGENT_CHAT_TIMEOUT,
         *,
@@ -231,6 +233,7 @@ class AgentHandler:
         :param model: 指定本次对话使用的 LLM，为空时使用智能体发布时配置的模型
         :return: (AI 回复正文, 本轮使用的 session_code)
         """
+        username = username or get_admin_user()
         session_code = session_code or cls.create_temporary_session(username, agent_code)
         ai_response = cls.ask_agent_with_content(
             agent_code, content, username, session_code, timeout=timeout, model=model
@@ -242,7 +245,7 @@ class AgentHandler:
         cls,
         command: str,
         command_params: dict,
-        username=DEFAULT_USERNAME,
+        username="",
         stream: bool = False,
         timeout=DEFAULT_AGENT_CHAT_TIMEOUT,
         *,
@@ -263,6 +266,7 @@ class AgentHandler:
         :return: 非流式返回 AI 回复正文字符串；流式返回 StreamingHttpResponse
         :raises ValueError: 指令未注册到 CommandProcessor
         """
+        username = username or get_admin_user()
         if command not in CommandProcessor._handlers:
             raise ValueError(f"Command {command} not found")
         command_handler = CommandProcessor._handlers[command]
@@ -326,7 +330,7 @@ class AgentHandler:
         cls,
         last_report: str,
         current_report: str,
-        username=DEFAULT_USERNAME,
+        username="",
         agent_code: DBMAgentCode = DBMAgentCode.TASK_GUARDIAN,
         *,
         model: str = "",

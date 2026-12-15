@@ -56,8 +56,8 @@ global:
 
 # bk public
 bk:
-  # 蓝鲸环境admin用户
-  bkAdminUser: "admin"
+  # 蓝鲸环境admin用户（无租户环境下等同于 bk_username；多租户环境下为管理员 login_name，需经用户管理换取 user_id）
+  bkAdminUsername: "admin"
   # 蓝鲸PaaS平台
   bkPaasUrl: "https://example.com"
   bkComponentApiUrl: "https://bkapi.example.com"
@@ -94,6 +94,7 @@ bk:
   bkIamResourceApiHost: "https://bkdbm.example.com"
   # 蓝鲸用户管理
   bkUserManageUrl: "https://bkuser.example.com"
+  bkUserManageApiUrl: ""
   # 蓝鲸监控平台
   grafanaUrl: "http://bk-dbm-grafana:3000"
   bkMonitorUrl: "https://bk_monitor.example.com"

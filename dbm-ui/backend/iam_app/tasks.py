@@ -17,6 +17,7 @@ from celery import shared_task
 
 from backend import env
 from backend.components.iamv4.client import AUTH_BATCH_SIZE, AUTHORIZATION_EXPIRED_DAYS, IAMV4Api
+from backend.components.utils.handlers import get_admin_user
 from backend.iam_app.dataclass.resources import BizDBTypeResourceMeta, BusinessResourceMeta, ResourceEnum
 from backend.iam_app.dataclass.roles import RoleMeta, _all_roles
 from backend.iam_app.handlers import shadow
@@ -84,7 +85,7 @@ def _is_grantable(db_type: str) -> bool:
 
 
 @shared_task
-def grant_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = env.DEFAULT_USERNAME):
+def grant_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = ""):
     """
     授予某人某业务下某组件的DBA角色权限，用于DBA人员变更与周期性续期。
     对同一组 subject + role + resources 重复调用即为续期
@@ -92,6 +93,7 @@ def grant_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = 
     if not _is_grantable(db_type):
         return
 
+    operator = operator or get_admin_user()
     expired_at = int(time.time()) + AUTHORIZATION_EXPIRED_DAYS * 24 * 3600
     authorizations = [
         dict(authorization, expired_at=expired_at)
@@ -104,7 +106,7 @@ def grant_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = 
 
 
 @shared_task
-def revoke_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = env.DEFAULT_USERNAME):
+def revoke_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str = ""):
     """
     撤销某人某业务下某组件的DBA角色权限，用于DBA人员移出。
     撤销要用与授权完全一致的 role_id + subject + resources 三元组
@@ -112,6 +114,7 @@ def revoke_dba_role(username: str, bk_biz_id: int, db_type: str, operator: str =
     if not _is_grantable(db_type):
         return
 
+    operator = operator or get_admin_user()
     authorizations = make_dba_authorizations(username, bk_biz_id, db_type)
     for chunk in chunk_lists(authorizations, AUTH_BATCH_SIZE):
         IAMV4Api.revoke_authorization(params=chunk, headers={"X-Bkiam-Operator": operator})
@@ -125,7 +128,7 @@ def sync_dba_role(
     db_type: str,
     new_users: List[str],
     old_users: List[str],
-    operator: str = env.DEFAULT_USERNAME,
+    operator: str = "",
 ):
     """
     DBA人员变更后同步IAM角色授权：新进的人授予角色，移出的人撤销。
@@ -133,6 +136,8 @@ def sync_dba_role(
     """
     if not _is_grantable(db_type):
         return
+
+    operator = operator or get_admin_user()
 
     granted, revoked = set(new_users) - set(old_users), set(old_users) - set(new_users)
     # 逐人调用，单个人失败不影响其余人的同步，失败的人由周期任务兜底重试
