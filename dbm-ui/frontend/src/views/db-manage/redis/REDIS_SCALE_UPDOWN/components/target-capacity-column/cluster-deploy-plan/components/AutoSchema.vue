@@ -122,6 +122,8 @@
     manual: true,
     onSuccess(data) {
       radioValue.value = -1;
+      // 方案列表已换新，上次确认的规格标记一并清掉，否则排序时会按旧 spec_id 自动选回某一行
+      radioChoosedId.value = -1;
       tableData.value = data;
       rawTableData = _.cloneDeep(data);
       specDisabledMap.value = {};

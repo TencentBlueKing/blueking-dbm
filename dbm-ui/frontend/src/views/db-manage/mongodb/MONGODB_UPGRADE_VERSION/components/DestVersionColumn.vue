@@ -89,13 +89,25 @@
   const isShowBatchEdit = ref(false);
   const groupedVersions = ref<VersionGroup[]>([]);
 
+  /** 当前在途请求对应的集群 id，用于丢弃换集群后迟到的旧响应 */
+  let pendingClusterId: number | undefined;
+
   const { run: fetchVersions } = useRequest(listAvailableMongoVersions, {
     manual: true,
     onSuccess(data) {
+      // 集群已再次切换，这份响应属于旧集群，既不能覆盖版本列表也不能清掉当前行的值
+      if (pendingClusterId !== props.cluster.id) {
+        return;
+      }
       groupedVersions.value = data.map((group) => ({
         children: group.full_list.map((version) => ({ label: version, value: version })),
         label: group.major,
       }));
+      // 换了集群后旧版本号未必在新集群的可用列表里，下拉框会显示为空但提交仍带旧值，这里直接清掉
+      const allValues = groupedVersions.value.flatMap((group) => group.children.map((item) => item.value));
+      if (modelValue.value && !allValues.includes(modelValue.value)) {
+        modelValue.value = '';
+      }
       emits('request-success', props.cluster.id, data);
     },
   });
@@ -104,6 +116,7 @@
     () => props.cluster.id,
     (id) => {
       if (id) {
+        pendingClusterId = id;
         fetchVersions({ cluster_ids: [id] });
       }
     },

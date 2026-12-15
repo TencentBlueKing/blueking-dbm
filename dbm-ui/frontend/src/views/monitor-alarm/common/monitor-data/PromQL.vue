@@ -61,14 +61,18 @@
   const editorRef = ref();
   const step = ref(0);
 
-  let editor: monaco.editor.IStandaloneCodeEditor;
+  let editor: monaco.editor.IStandaloneCodeEditor | undefined;
+  // 回填编辑器内容的定时器句柄，卸载时要清掉，否则侧栏快速关闭后仍会访问已 dispose 的 editor
+  let setValueTimer: ReturnType<typeof setTimeout> | undefined;
 
   watch(
     () => props.data,
     () => {
       step.value = props.data[0].agg_interval;
-      setTimeout(() => {
-        editor.setValue(props.data[0].promql || '');
+      // immediate 首次执行时 editor 尚未在 onMounted 中创建，这里判空跳过，由创建时直接带上初始值
+      clearTimeout(setValueTimer);
+      setValueTimer = setTimeout(() => {
+        editor?.setValue(props.data[0].promql || '');
       });
     },
     {
@@ -102,13 +106,15 @@
           alwaysConsumeMouseWheel: false,
         },
         theme: 'vs-dark',
+        value: props.data[0].promql || '',
         wordWrap: 'on',
       });
     });
   });
 
   onBeforeUnmount(() => {
-    editor.dispose();
+    clearTimeout(setValueTimer);
+    editor?.dispose();
   });
 
   defineExpose<Exposes>({

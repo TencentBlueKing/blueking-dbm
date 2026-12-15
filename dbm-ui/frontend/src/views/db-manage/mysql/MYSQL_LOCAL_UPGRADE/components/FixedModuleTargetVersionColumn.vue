@@ -140,7 +140,8 @@
     {
       message: t('请确保选填完整'),
       trigger: 'blur',
-      validator: () => _.every(modelValue.value, _.identity),
+      // pkgId / newDbModuleId 才是提交值：模块被重命名后回填 watch 按名称反查会落空置 0，显示正常但提交失败，必须一并校验
+      validator: () => _.every(modelValue.value, _.identity) && Boolean(pkgId.value) && Boolean(newDbModuleId.value),
     },
   ];
 

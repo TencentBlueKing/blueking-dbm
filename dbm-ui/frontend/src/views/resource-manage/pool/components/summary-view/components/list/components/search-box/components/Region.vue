@@ -32,7 +32,7 @@
 <script setup lang="ts">
   import { useRequest } from 'vue-request';
 
-  import { getCommonCities, getInfrasSubzonesByCity } from '@services/source/infras';
+  import { getCommonCities, getInfrasSubzonesByCity, listLogicCities } from '@services/source/infras';
 
   import { specialOptionLabelMap, SpecialOptions } from '@common/const';
 
@@ -68,8 +68,10 @@
       return [emptyItem];
     }
 
+    // 城市下拉的 city_code 是逻辑城市名，园区的 bk_city_code 是 IDC 城市名，两者多对一，不能直接比；
+    // 先用园区的 bk_city（IDC 城市 ID）换算成所属逻辑城市再比较，换算不到时退回原来的名称比较
     return (subzoneList.value || [])
-      .filter((item) => item.bk_city_code === cityCode.value)
+      .filter((item) => (logicalCityNameMap.value[item.bk_city] ?? item.bk_city_code) === cityCode.value)
       .map((item) => ({
         label: item.bk_sub_zone,
         value: `${item.bk_sub_zone_id}`,
@@ -91,6 +93,16 @@
     },
   });
   const { data: subzoneList } = useRequest(getInfrasSubzonesByCity);
+
+  const { data: logicCityList } = useRequest(listLogicCities);
+
+  // IDC 城市 ID → 所属逻辑城市名
+  const logicalCityNameMap = computed(() =>
+    (logicCityList.value || []).reduce<Record<number, string>>(
+      (result, item) => Object.assign(result, { [item.bk_idc_city_id]: item.logical_city_name }),
+      {},
+    ),
+  );
 
   watch(
     () => props.model,

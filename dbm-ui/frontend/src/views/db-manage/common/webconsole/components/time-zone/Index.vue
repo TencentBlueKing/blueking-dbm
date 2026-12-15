@@ -161,6 +161,12 @@
   const localValue = ref(timezoneDetails[0].options[0].label);
   const selected = ref<TimezoneItem>(timezoneDetails[0].options[0]);
 
+  /** 时区项的 utc（如 UTC+08:00）转换为后端 options.timezone 需要的偏移量格式 */
+  const getOffset = (info: TimezoneItem) => info.utc.substring(3) || '+00:00';
+
+  // 初值以界面显示的默认时区为准回写父组件，避免非 +08:00 浏览器下显示时区与实际会话时区不一致
+  modelValue.value = getOffset(selected.value);
+
   const timezoneData = shallowRef(timezoneDetails);
 
   const isActive = ref(false);
@@ -170,12 +176,7 @@
   );
 
   const getTimezoneInfoByValue = (value: string) =>
-    timezoneDetails.reduce((pre: any, group: TimeZoneGroup) => {
-      if (pre?.label === value) {
-        return pre;
-      }
-      return group.options.find((option) => option.label === value);
-    }, {}) as TimezoneItem;
+    timezoneDetails.flatMap((group) => group.options).find((option) => option.label === value);
 
   const handleSearch = (keyword: string, timezone: TimezoneItem) => {
     const searchKey = new RegExp(encodeRegexp(keyword.toLowerCase()), 'i');
@@ -188,10 +189,14 @@
   };
 
   const handleChange = (val: string) => {
-    localValue.value = val;
     const info = getTimezoneInfoByValue(val);
+    // 匹配不到时保持原选择，避免读 undefined 抛错
+    if (!info) {
+      return;
+    }
+    localValue.value = val;
     selected.value = info;
-    modelValue.value = info.utc.substring(3) || '+00:00';
+    modelValue.value = getOffset(info);
   };
 </script>
 <style lang="less" scoped>

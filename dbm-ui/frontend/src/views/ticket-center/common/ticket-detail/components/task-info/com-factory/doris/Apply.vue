@@ -267,7 +267,8 @@
   // 历史数据中，手动选择IP可以不兼容温节点
   const getServiceNums = (key: 'follower' | 'observer' | 'hot' | 'cold') => {
     const nodes = props.ticketDetails.details?.nodes;
-    return nodes?.[key].length ?? 0;
+    // 手动录入单据不提交 cold 等键，nodes[key] 可能缺失
+    return nodes?.[key]?.length ?? 0;
   };
 
   // 历史数据中，手动选择IP可以不兼容温节点

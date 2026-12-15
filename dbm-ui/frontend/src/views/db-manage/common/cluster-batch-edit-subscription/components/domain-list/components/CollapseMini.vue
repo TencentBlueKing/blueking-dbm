@@ -83,7 +83,8 @@
     showUpdate: true,
   });
 
-  const isCollapse = ref(true);
+  // 初值取 props.collapse：之前固定为 true，传 false 想默认收起时仍会展开，与 prop 名语义相反
+  const isCollapse = ref(props.collapse);
 
   watch(
     () => props.collapse,

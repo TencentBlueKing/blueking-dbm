@@ -42,17 +42,14 @@ export default () => {
   watch(
     selectFileName,
     () => {
+      // selectFileName 可能先于 fileDataMap 更新（如删除文件后重选首项），取不到对应项时直接跳过，避免读 undefined 抛错
+      const fileData = selectFileName.value ? fileDataMap.value[selectFileName.value] : undefined;
       // 重新编辑状态不需要 SQL 文件检测，需要异步获取文件内容
-      if (
-        !selectFileName.value ||
-        fileDataMap.value[selectFileName.value].content ||
-        fileDataMap.value[selectFileName.value].state === SqlFileModel.CHECKING ||
-        !fileDataMap.value[selectFileName.value].grammarCheck
-      ) {
+      if (!fileData || fileData.content || fileData.state === SqlFileModel.CHECKING || !fileData.grammarCheck) {
         return;
       }
 
-      fetchFileContentByFileName(fileDataMap.value[selectFileName.value].realFilePath);
+      fetchFileContentByFileName(fileData.realFilePath);
     },
     {
       immediate: true,

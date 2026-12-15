@@ -165,10 +165,22 @@
       </ActionPanel>
       <ClusterExpansion
         v-model:is-show="isShowExpandsion"
-        :cluster-data="data" />
+        :cluster-data="data"
+        @change="fetchDetailData" />
       <ClusterShrink
         v-model:is-show="isShowShrink"
-        :cluster-data="data" />
+        :cluster-data="data"
+        @change="fetchDetailData" />
+      <DbSideslider
+        v-model:is-show="isShowSettings"
+        class="settings-sideslider"
+        quick-close
+        render-directive="if"
+        :show-footer="false"
+        :title="t('查看访问配置')"
+        :width="960">
+        <ClusterSettings :cluster-id="data.id" />
+      </DbSideslider>
       <DbDialog
         v-model:is-show="isShowPassword"
         render-directive="if"
@@ -206,6 +218,7 @@
   import RenderPassword from '@views/db-manage/common/RenderPassword.vue';
   import ClusterExpansion from '@views/db-manage/hdfs/common/expansion/Index.vue';
   import ClusterShrink from '@views/db-manage/hdfs/common/shrink/Index.vue';
+  import ClusterSettings from '@views/db-manage/hdfs/list/components/cluster-settings/Index.vue';
   import useOpenAccessEntry from '@views/db-manage/hooks/useOpenAccessEntry';
 
   import HostList from './components/HostList.vue';

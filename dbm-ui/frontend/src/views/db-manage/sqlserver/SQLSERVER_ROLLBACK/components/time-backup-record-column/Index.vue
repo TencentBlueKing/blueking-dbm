@@ -220,19 +220,30 @@
     });
   };
 
-  const handleBatchEdit = async () => {
-    Promise.all(
-      tableData.value.map((rowData) =>
-        queryLatestBackupLog({
-          cluster_id: rowData.cluster.id,
-          rollback_time: formData.value.backup_time,
-        }),
-      ),
-    ).then((res) => {
-      res.forEach((data, index) => {
-        tableData.value[index].backupRecord = data;
-        tableData.value[index].backupTime = formData.value.backup_time;
-      });
+  const handleBatchEdit = () => {
+    // 逐行独立处理：未选集群的行不请求；单个集群查询失败（无备份记录等）只清空该行备份记录，
+    // 不能像 Promise.all 那样一行 reject 就让整列都不回填（失败原因由 http 拦截器提示）
+    const backupTime = formData.value.backup_time;
+    tableData.value.forEach((rowData) => {
+      if (!rowData.cluster.id) {
+        return;
+      }
+      queryLatestBackupLog({
+        cluster_id: rowData.cluster.id,
+        rollback_time: backupTime,
+      })
+        .then((data) => {
+          Object.assign(rowData, {
+            backupRecord: data,
+            backupTime,
+          });
+        })
+        .catch(() => {
+          Object.assign(rowData, {
+            backupRecord: undefined,
+            backupTime,
+          });
+        });
     });
   };
 

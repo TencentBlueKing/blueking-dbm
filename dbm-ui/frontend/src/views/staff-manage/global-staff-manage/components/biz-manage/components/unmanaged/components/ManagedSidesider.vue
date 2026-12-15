@@ -167,7 +167,6 @@
                     <MemberSelector
                       v-model="row.standbyDBA"
                       :multiple="false"
-                      :property="`tableData.${rowIndex}.standbyDBA`"
                       @change="() => handleMemberChange(`tableData.${rowIndex}.standbyDBA`)" />
                     <div
                       v-if="isPrimaryAndStanbySame(row)"
@@ -345,7 +344,8 @@
 
   watch(modelValue, () => {
     if (modelValue.value) {
-      formRef.value!.clearValidate();
+      // 侧栏内容可能尚未渲染（首次打开前 formRef 为空），用可选链保护
+      formRef.value?.clearValidate();
     }
   });
 
@@ -401,19 +401,21 @@
     });
   };
 
-  const handleConfirm = async () => {
-    await formRef.value!.validate();
-    runManageBiz({
-      app_code: bizCodeDisabled.value ? undefined : formData.value.bizCode,
-      bk_biz_id: props.data.bk_biz_id,
-      db_admins: formData.value.tableData
-        .filter((item) => item.isEdit && [...item.primaryDBA, ...item.standbyDBA, ...item.level2DBA].length > 0)
-        .map((item) => {
-          return {
-            db_type: item.dbType,
-            users: [...item.primaryDBA, ...item.standbyDBA, ...item.level2DBA],
-          };
-        }),
+  const handleConfirm = () => {
+    // validate 失败走 reject（字段处有 tooltips 提示），用 then 承接，不留未捕获 rejection
+    formRef.value!.validate().then(() => {
+      runManageBiz({
+        app_code: bizCodeDisabled.value ? undefined : formData.value.bizCode,
+        bk_biz_id: props.data.bk_biz_id,
+        db_admins: formData.value.tableData
+          .filter((item) => item.isEdit && [...item.primaryDBA, ...item.standbyDBA, ...item.level2DBA].length > 0)
+          .map((item) => {
+            return {
+              db_type: item.dbType,
+              users: [...item.primaryDBA, ...item.standbyDBA, ...item.level2DBA],
+            };
+          }),
+      });
     });
   };
 

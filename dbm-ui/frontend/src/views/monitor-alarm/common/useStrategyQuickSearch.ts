@@ -186,13 +186,22 @@ export const useStrategyQuickSearch = (isPlatform: boolean, dbType: DBTypes) => 
           }
         }
         if (Object.prototype.hasOwnProperty.call(localSearchValue, 'target_level')) {
-          const targetLevels = localSearchValue.target_level.split(',') as TargetLevelFilter[];
-          const fileterMethodMap = {
-            [TargetLevelFilter.CUSTOM]: (item: MonitorPolicyModel) => item.isCustom,
-            [TargetLevelFilter.INNER]: (item: MonitorPolicyModel) => item.isInnerReal || item.isInnerFake,
+          const fileterMethodMap: Record<TargetLevelFilter, (item: MonitorPolicyModel) => boolean> = {
+            [TargetLevelFilter.CUSTOM]: (item) => item.isCustom,
+            [TargetLevelFilter.INNER]: (item) => item.isInnerReal || item.isInnerFake,
           };
+          // parse-url 会把 URL 上的任意值原样回填（旧书签、手改 URL 都可能带非法值），
+          // 只保留映射表里认识的取值；全部非法时该条件不参与过滤，避免列表被整表过滤成空
+          const targetLevels = localSearchValue.target_level
+            .split(',')
+            .filter((targetLevel): targetLevel is TargetLevelFilter =>
+              Object.prototype.hasOwnProperty.call(fileterMethodMap, targetLevel),
+            );
 
-          if (targetLevels.every((targetLevel) => !fileterMethodMap[targetLevel](tableOriginalDataItem))) {
+          if (
+            targetLevels.length > 0 &&
+            targetLevels.every((targetLevel) => !fileterMethodMap[targetLevel](tableOriginalDataItem))
+          ) {
             return false;
           }
         }

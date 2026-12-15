@@ -288,10 +288,12 @@
       }),
     );
 
-    tableKey.value = random();
     if (isClear) {
+      // 只在覆盖时刷新 tableKey 重挂表格：行按下标复用，不重挂时旧行单元格的校验态（错误标红）会残留到新数据上
+      tableKey.value = random();
       formData.tableData = dataList;
     } else {
+      // 追加时不刷新 tableKey，避免已填行随整表重挂载被重建、丢失单元格内的编辑状态
       formData.tableData = [...(formData.tableData[0].cluster.master_domain ? formData.tableData : []), ...dataList];
     }
   };

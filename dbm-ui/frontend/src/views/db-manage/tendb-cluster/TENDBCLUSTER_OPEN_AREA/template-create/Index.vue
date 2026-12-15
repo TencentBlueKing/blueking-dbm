@@ -25,16 +25,19 @@
         </DbCard>
         <DbCard
           class="mt-18"
-          property="source_cluster_id"
           :title="t('模板配置')">
-          <BkFormItem
+          <!-- property 必须挂在表单项上才参与 formRef.validate()；source_cluster_id 默认 0，内置 required 对数字恒通过，需自定义规则 -->
+          <DbFormItem
             :label="t('源集群')"
-            required>
+            property="source_cluster_id"
+            required
+            :rules="sourceClusterRules">
             <SourceCluster
               ref="sourceClusterRef"
               v-model="formData.source_cluster_id"
               @change="handleChangeCluster" />
-          </BkFormItem>
+          </DbFormItem>
+          <!-- 克隆的规则由 configRuleRef.getValue() 内部的表格校验兜住，这里不绑 property -->
           <BkFormItem
             :label="t('克隆的规则')"
             required>
@@ -124,6 +127,14 @@
 
   const formData = reactive(genDefaultValue());
 
+  const sourceClusterRules = [
+    {
+      message: t('请选择源集群'),
+      trigger: 'change',
+      validator: (value: number) => value > 0,
+    },
+  ];
+
   // 编辑态获取模版详情
   const { loading: isDetailLoading, run: fetchTemplateDetail } = useRequest(getDetail, {
     manual: true,
@@ -191,6 +202,10 @@
   };
 
   const handleChangeCluster = () => {
+    // SourceCluster 不会主动触发表单项校验，选中集群后手动清掉提交时留下的错误态
+    if (formData.source_cluster_id) {
+      formRef.value?.clearValidate('source_cluster_id');
+    }
     configRuleRef.value?.reset();
     permissionRuleRef.value?.reset();
   };

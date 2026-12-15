@@ -12,9 +12,8 @@
 -->
 
 <template>
-  <UpgradeWrapper
-    v-model="formData"
-    @change="handleReset">
+  <!-- 升级策略只影响提交的 strategy 字段，不影响可选版本，切换时不清空已录入的表格与备注 -->
+  <UpgradeWrapper v-model="formData">
     <SmartAction>
       <BatchInput
         :config="batchInputConfig"

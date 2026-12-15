@@ -43,10 +43,17 @@
     onSuccess(pairResult) {
       const { bk_cloud_id: bkCloudId, ip } = modelValue.value!;
       const machine = `${bkCloudId}:${ip}`;
-      const masterIpMap = pairResult.machines!;
+      // 主机没有任何主从关系时后端返回空对象（或不含该 key），清空展示而不是抛错
+      const machineInfo = pairResult.machines?.[machine];
+      if (!machineInfo?.related_pair_instances) {
+        modelValue.value!.master_instances = [];
+        modelValue.value!.slave_ip = '';
+        return;
+      }
 
-      modelValue.value!.master_instances = masterIpMap[machine].related_pair_instances.map((item) => item.instance);
-      modelValue.value!.slave_ip = masterIpMap[machine].ip;
+      // 后端以本机为 key 时 update 的是对端机器信息，ip 即从库主机；related_pair_instances 为本机实例
+      modelValue.value!.master_instances = machineInfo.related_pair_instances.map((item) => item.instance);
+      modelValue.value!.slave_ip = machineInfo.ip;
     },
   });
 

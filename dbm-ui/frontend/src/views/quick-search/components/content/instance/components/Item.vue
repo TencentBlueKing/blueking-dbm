@@ -17,6 +17,8 @@
       <BkButton
         v-if="tableData.count > 0"
         class="ml-8"
+        :disabled="isExporting"
+        :loading="isExporting"
         text
         theme="primary"
         @click.stop="handleExport">
@@ -185,6 +187,8 @@
   const handleRedirect = useRedirect();
 
   const isLoading = ref(false);
+  // 全量导出耗时且无进度，导出期间锁定按钮，避免重复点击打出多笔全量请求
+  const isExporting = ref(false);
   const tableData = ref({
     count: 0,
     next: '',
@@ -278,6 +282,18 @@
   };
 
   const handleExport = async () => {
+    if (isExporting.value) {
+      return;
+    }
+    isExporting.value = true;
+    try {
+      await doExport();
+    } finally {
+      isExporting.value = false;
+    }
+  };
+
+  const doExport = async () => {
     const dataList = await fetchAllData();
     const formatData = dataList.map((dataItem) =>
       Object.fromEntries(

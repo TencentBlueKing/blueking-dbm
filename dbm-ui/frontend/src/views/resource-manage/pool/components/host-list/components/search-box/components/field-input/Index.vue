@@ -160,12 +160,13 @@
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import { useRequest } from 'vue-request';
 
   import DbResourceModel from '@services/model/db-resource/DbResource';
   import type ResourceSpecModel from '@services/model/resource-spec/resourceSpec';
   import { getBizs } from '@services/source/cmdb';
   import { getResourceSpec, getResourceSpecList } from '@services/source/dbresourceSpec';
-  import type { getCommonCities, getInfrasSubzonesByCity } from '@services/source/infras';
+  import { type getCommonCities, type getInfrasSubzonesByCity, listLogicCities } from '@services/source/infras';
 
   import { useGlobalBizs } from '@stores';
 
@@ -200,6 +201,15 @@
   const emits = defineEmits<Emits>();
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
+  const { data: logicCityList } = useRequest(listLogicCities);
+
+  // IDC 城市 ID → 所属逻辑城市名
+  const logicalCityNameMap = computed(() =>
+    (logicCityList.value || []).reduce<Record<number, string>>(
+      (result, item) => Object.assign(result, { [item.bk_idc_city_id]: item.logical_city_name }),
+      {},
+    ),
+  );
 
   const rangeFields = ['cpu', 'mem', 'disk'];
   const multipleFields = ['status', 'subzone_ids', 'label_names'];
@@ -289,8 +299,14 @@
         .filter((item) => item.city_code !== 'default')
         .map((item) => ({ label: item.city_name, value: item.city_code })),
       status: Object.entries(DbResourceModel.ResourceStatusDisplayMap).map(([value, label]) => ({ label, value })),
+      // 城市下拉的 city_code 是逻辑城市名，园区的 bk_city_code 是 IDC 城市名，两者多对一，不能直接比；
+      // 先用园区的 bk_city（IDC 城市 ID）换算成所属逻辑城市再比较，换算不到时退回原来的名称比较
       subzone_ids: props.subzones
-        .filter((item) => !props.modelValue.city || item.bk_city_code === props.modelValue.city)
+        .filter(
+          (item) =>
+            !props.modelValue.city ||
+            (logicalCityNameMap.value[item.bk_city] ?? item.bk_city_code) === props.modelValue.city,
+        )
         .map((item) => ({ label: item.bk_sub_zone, value: String(item.bk_sub_zone_id) })),
     };
     return Object.fromEntries(

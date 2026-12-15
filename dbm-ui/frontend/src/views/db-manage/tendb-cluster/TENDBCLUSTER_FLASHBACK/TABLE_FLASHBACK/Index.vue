@@ -302,13 +302,14 @@
           infos: formData.tableData.map((item) => ({
             cluster_id: item.cluster?.id as number,
             databases: item.databases,
-            databases_ignore: [],
+            // 透传用户填写的忽略库表，硬编码 [] 会让页面上的「忽略库 / 忽略表」两列被静默丢弃
+            databases_ignore: item.databases_ignore,
             end_time:
               formData.end_time_mode.mode === 'ticket_execute_time' ? '' : formatDateToUTC(formData.end_time_mode.time),
             filter_delete_rows_only: formData.filter_delete_rows_only,
             start_time: formatDateToUTC(item.start_time),
             tables: item.tables,
-            tables_ignore: [],
+            tables_ignore: item.tables_ignore,
           })),
         },
         ...formData.payload,

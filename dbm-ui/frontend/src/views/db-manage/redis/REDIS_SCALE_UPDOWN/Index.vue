@@ -338,7 +338,8 @@
       tableKey.value = random();
       formData.tableData = [...dataList];
     } else {
-      formData.tableData = [...(selected.value.length ? formData.tableData : []), ...dataList];
+      // 与选择器追加口径一致：按主键（域名）保留已有行，手动输入但尚未匹配到集群的行也保留
+      formData.tableData = [...formData.tableData.filter((item) => item.cluster.master_domain), ...dataList];
     }
   };
 

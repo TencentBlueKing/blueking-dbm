@@ -491,7 +491,8 @@
           formData.details.disaster_tolerance_level = Affinity.NONE;
         }
         Object.assign(formData.details, {
-          resource_spec: Object.assign(formData.details.resource_spec, resourceSpec),
+          // 改单「重置」也走这段回填；数量为 0 的角色不提交，单据里没有的角色要回到默认值，否则会留着改过的规格与数量
+          resource_spec: Object.assign(genDefaultFormData().details.resource_spec, resourceSpec),
           sub_zone_ids: subzoneIds,
         });
         nextTick(() => {
@@ -586,11 +587,12 @@
   const nodeAndZookerperMergeList = shallowRef<Array<HostInfo>>([]);
 
   const rules = {
-    'details.http_post': [
+    'details.http_port': [
       {
         message: t('访问端口必填'),
         trigger: 'change',
-        validator: () => formData.details.http_port,
+        // 返回非布尔的空字符串会被 bkui 当作错误文案，统一转布尔
+        validator: () => Boolean(formData.details.http_port),
       },
       {
         message: t('禁用2181_8480_8485'),

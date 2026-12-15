@@ -45,12 +45,17 @@
             }">
             <BkButton size="small"> Webconsole </BkButton>
           </AuthRouterLink>
-          <BkButton
+          <!-- 与列表页、单节点详情同一入口保持一致：走权限组件与功能开关 -->
+          <AuthButton
+            v-db-console="'mysql.haClusterList.exportData'"
+            action-id="mysql_dump_data"
             class="ml-4"
+            :permission="data.permission.mysql_dump_data"
+            :resource="data.id"
             size="small"
             @click="handleShowDataExportSlider">
             {{ t('导出数据') }}
-          </BkButton>
+          </AuthButton>
         </template>
         <MoreActionExtend>
           <template #trigger>
