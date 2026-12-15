@@ -17,6 +17,7 @@
     class="resource-pool-list-page">
     <div ref="searchBoxRef">
       <SearchBox
+        ref="searchRef"
         :applied="searchParams"
         :for-biz="curBizId"
         :is-business="type === ResourcePool.business"
@@ -155,15 +156,41 @@
         col-key="ip"
         fixed="left"
         :min-width="130"
-        title="IP" />
+        title="IP">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['hosts']"
+            :loading="isSearchPreparing"
+            title="IP"
+            @edit="handleEditFilter" />
+        </template>
+      </TableColumn>
       <TableColumn
         col-key="bk_cloud_name"
         :title="t('管控区域')"
-        :width="100" />
+        :width="100">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['bk_cloud_ids']"
+            :loading="isSearchPreparing"
+            :title="t('管控区域')"
+            @edit="handleEditFilter" />
+        </template>
+      </TableColumn>
       <TableColumn
         col-key="agent_status"
         :title="t('Agent 状态')"
         :width="100">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['agent_status']"
+            :loading="isSearchPreparing"
+            :title="t('Agent 状态')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <HostAgentStatus :data="row.agent_status" />
         </template>
@@ -172,6 +199,14 @@
         col-key="status"
         :title="t('资源状态')"
         :width="100">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['status']"
+            :loading="isSearchPreparing"
+            :title="t('资源状态')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           {{ row.resourceStatusDisplay }}
         </template>
@@ -180,6 +215,16 @@
         col-key="resourceOwner"
         :title="t('资源归属')"
         :width="450">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="
+              type === ResourcePool.global ? ['for_biz', 'resource_type', 'label_names'] : ['resource_type', 'label_names']
+            "
+            :loading="isSearchPreparing"
+            :title="t('资源归属')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <BkPopover
             disable-outside-click
@@ -234,12 +279,28 @@
         col-key="city"
         :title="t('地域')"
         :width="80">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['city']"
+            :loading="isSearchPreparing"
+            :title="t('地域')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.city || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="sub_zone"
         :title="t('园区')"
         :width="90">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['subzone_ids']"
+            :loading="isSearchPreparing"
+            :title="t('园区')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.sub_zone || '--' }}</template>
       </TableColumn>
       <TableColumn
@@ -276,25 +337,67 @@
         col-key="os_name"
         :title="t('操作系统名称')"
         :width="150">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['os_names']"
+            :loading="isSearchPreparing"
+            :title="t('操作系统名称')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.os_name || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="device_class"
         :min-width="130"
         :title="t('机型')">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['device_class']"
+            :loading="isSearchPreparing"
+            :title="t('机型')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.device_class || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="bk_cpu"
-        :title="t('CPU（核）')" />
+        :title="t('CPU（核）')">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['cpu']"
+            :loading="isSearchPreparing"
+            :title="t('CPU（核）')"
+            @edit="handleEditFilter" />
+        </template>
+      </TableColumn>
       <TableColumn
         col-key="bkMemText"
         :min-width="90"
-        :title="t('内存（G）')" />
+        :title="t('内存（G）')">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['mem']"
+            :loading="isSearchPreparing"
+            :title="t('内存（G）')"
+            @edit="handleEditFilter" />
+        </template>
+      </TableColumn>
       <TableColumn
         col-key="total_data_storage_cap"
         :title="t('数据盘容量（G）')"
         :width="120">
+        <template #title>
+          <HeaderFilter
+            :applied="searchParams"
+            :fields="['disk']"
+            :loading="isSearchPreparing"
+            :title="t('数据盘容量（G）')"
+            @edit="handleEditFilter" />
+        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <DiskPopInfo
             :data="row.storage_device"
@@ -390,6 +493,7 @@
   import BatchMoveToRecyclePool from './components/batch-move-to-recycle-pool/Index.vue';
   import BatchSetting from './components/batch-setting/Index.vue';
   import BatchUndoImport from './components/batch-undo-import/Index.vue';
+  import HeaderFilter from './components/HeaderFilter.vue';
   import SearchBox from './components/search-box/Index.vue';
   import { normalizeSearch, type SearchParams, toRequestParams } from './components/search-box/search';
   import UpdateAssign from './components/update-assign/Index.vue';
@@ -469,6 +573,9 @@
   const pageRef = useTemplateRef('pageRef');
   const searchBoxRef = useTemplateRef('searchBoxRef');
   const tableRef = useTemplateRef('tableRef');
+  const searchRef = useTemplateRef('searchRef');
+
+  const handleEditFilter = (field: string) => searchRef.value?.openSearch(field);
 
   const isShowBatchSetting = ref(false);
   const isShowBatchCovertToPublic = ref(false);

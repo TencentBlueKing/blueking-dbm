@@ -16,17 +16,46 @@
     <div class="action-box mb-16">
       <slot name="actions" />
       <div class="resource-pool-quick-search">
-        <DbInput
-          v-model="ipValue"
-          clearable
-          :disabled="isQuerying"
-          :placeholder="t('请输入 IP，支持批量粘贴')"
-          :resize="false"
-          :rows="1"
-          type="textarea"
-          @blur="handleQuickSearch"
-          @clear="handleQuickSearch"
-          @keydown="handleKeydown" />
+        <div class="resource-pool-quick-input">
+          <div
+            class="resource-pool-quick-input-panel"
+            :class="{ 'is-focused': isIpFocused, 'has-summary': !isIpFocused && !!ipValue }">
+            <DbInput
+              ref="quickInputRef"
+              v-model="ipValue"
+              :autosize="isIpFocused"
+              clearable
+              :disabled="isQuerying"
+              :placeholder="t('请输入 IP 地址，逗号 / 空格 / 换行分隔，Shift+Enter 换行，Enter 搜索')"
+              :resize="false"
+              :rows="1"
+              type="textarea"
+              @blur="handleIpBlur"
+              @clear="handleQuickSearch"
+              @focus="handleIpFocus"
+              @keydown="handleKeydown" />
+            <div
+              v-if="!isIpFocused && ipValue"
+              class="resource-pool-quick-input-summary">
+              <span class="resource-pool-quick-input-text">{{ quickIps.join(' | ') }}</span>
+              <span v-if="quickIps.length > 1">{{ t('共m个', { m: quickIps.length }) }}</span>
+            </div>
+            <button
+              :aria-label="t('查询')"
+              class="resource-pool-quick-input-search"
+              :disabled="isQuerying"
+              type="button"
+              @click="handleIpSearch"
+              @mousedown.prevent>
+              <Search />
+            </button>
+            <div
+              v-if="isIpFocused && isIpMultiline"
+              class="resource-pool-quick-input-tip">
+              {{ t('”Shift + Enter“ 换行，按”Enter“完成搜索') }}
+            </div>
+          </div>
+        </div>
         <BkButton
           :disabled="isQuerying"
           @click="handleOpen">
@@ -43,6 +72,7 @@
       :items="tags"
       :loading="isQuerying"
       @clear="handleClearApplied"
+      @edit="handleEditTag"
       @remove="handleRemove" />
     <DbSideslider
       v-model:is-show="isShow"
@@ -50,10 +80,12 @@
       class="resource-pool-advanced-search"
       :show-leave-confirm="false"
       :title="t('高级搜索')"
-      :width="640">
+      :width="640"
+      @shown="handleLocateField">
       <div class="resource-pool-advanced-search-content">
         <div class="resource-pool-search-ip-label">IP</div>
         <DbInput
+          ref="draftIpRef"
           v-model="draftIps"
           :placeholder="t('请输入 IP，支持批量粘贴')"
           :resize="false"
@@ -67,6 +99,7 @@
           @change="handleFavorite" />
         <FieldInput
           :key="formKey"
+          ref="fieldInputRef"
           v-model="draft"
           v-model:enable-spec="enableSpec"
           :cities="cities"
@@ -99,6 +132,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import { Search } from 'bkui-vue/lib/icon';
   import { useI18n } from 'vue-i18n';
   import { useRequest } from 'vue-request';
 
@@ -111,6 +145,8 @@
 
   import { DBTypeInfos, DBTypes, readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
   import { ipv4 } from '@common/regex';
+
+  import { useResizeObserver } from '@vueuse/core';
 
   import AppliedFilters from './components/AppliedFilters.vue';
   import CollectSearchParams from './components/field-input/components/CollectSearchParams.vue';
@@ -129,9 +165,31 @@
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
   const favoritesRef = useTemplateRef('favoritesRef');
+  const quickInputRef = useTemplateRef('quickInputRef');
+  const draftIpRef = useTemplateRef('draftIpRef');
+  const fieldInputRef = useTemplateRef('fieldInputRef');
+  const locateField = ref('');
   const isShow = ref(false);
   const isQuerying = ref(false);
   const ipValue = ref(props.applied.hosts ?? '');
+  const isIpFocused = ref(false);
+  const isIpMultiline = ref(false);
+  const quickIps = computed(() => parseIps(ipValue.value));
+
+  const measureIpLines = () => {
+    nextTick(() => {
+      const textarea = quickInputRef.value?.$el.querySelector('textarea') as HTMLTextAreaElement | null;
+      if (!textarea) {
+        return;
+      }
+      const { lineHeight, paddingBottom, paddingTop } = window.getComputedStyle(textarea);
+      const singleLineHeight = parseFloat(lineHeight) + parseFloat(paddingTop) + parseFloat(paddingBottom);
+      isIpMultiline.value = /[\r\n]/.test(ipValue.value) || textarea.scrollHeight > singleLineHeight + 2;
+    });
+  };
+  watch([ipValue, isIpFocused], measureIpLines, { flush: 'post', immediate: true });
+  useResizeObserver(() => quickInputRef.value?.$el, measureIpLines);
+
   const draftIps = ref('');
   const draft = ref<SearchParams>({});
   const enableSpec = ref(true);
@@ -160,7 +218,10 @@
   watch(
     () => props.applied,
     (value) => {
-      ipValue.value = value.hosts ?? '';
+      // 同一批 IP 查询成功时保留输入原文，再次聚焦仍能还原换行和分隔符。
+      if (parseIps(ipValue.value).join(',') !== (value.hosts ?? '')) {
+        ipValue.value = value.hosts ?? '';
+      }
       if (value.spec_id) {
         loadSpec({ spec_id: Number(value.spec_id) });
       }
@@ -284,20 +345,36 @@
   const handleQuickSearch = () => {
     const hosts = parseIps(ipValue.value).join(',');
     if (hosts === (props.applied.hosts ?? '')) {
-      ipValue.value = hosts;
       return queryPromise ?? Promise.resolve(true);
     }
     return query({ ...props.applied, hosts });
   };
 
-  const handleKeydown = (_value: string, event: KeyboardEvent) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      handleQuickSearch();
+  const handleIpFocus = () => {
+    ipValue.value = parseIps(ipValue.value).join('\n');
+    isIpFocused.value = true;
+  };
+
+  const handleIpBlur = () => {
+    isIpFocused.value = false;
+    handleQuickSearch();
+  };
+
+  const handleIpSearch = async () => {
+    if (await handleQuickSearch()) {
+      quickInputRef.value?.blur();
+      isIpFocused.value = false;
     }
   };
 
-  const handleOpen = async () => {
+  const handleKeydown = (_value: string, event: KeyboardEvent) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      handleIpSearch();
+    }
+  };
+
+  const openSearch = async (field = '') => {
     if (!(await handleQuickSearch())) {
       return;
     }
@@ -305,8 +382,26 @@
     draftIps.value = parseIps(props.applied.hosts ?? '').join('\n');
     enableSpec.value = appliedEnableSpec.value;
     errorMessage.value = '';
+    locateField.value = field;
     formKey.value += 1;
     isShow.value = true;
+  };
+
+  const handleOpen = () => openSearch();
+  const handleEditTag = (field: string) => openSearch(field);
+
+  const handleLocateField = async () => {
+    await nextTick();
+    if (!isShow.value || !locateField.value) {
+      return;
+    }
+    if (locateField.value === 'hosts') {
+      draftIpRef.value?.$el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      draftIpRef.value?.focus();
+    } else {
+      await fieldInputRef.value?.locateField(locateField.value);
+    }
+    locateField.value = '';
   };
 
   const handleBeforeClose = () => {
@@ -361,8 +456,11 @@
   onBeforeUnmount(() => window.removeEventListener('keydown', handleEscape, true));
   onDeactivated(() => {
     isShow.value = false;
+    isIpFocused.value = false;
     ipValue.value = props.applied.hosts ?? '';
   });
+
+  defineExpose({ openSearch });
 </script>
 <style lang="less">
   .resource-pool-search-box {
@@ -374,10 +472,111 @@
       margin-left: auto;
       gap: 8px;
       align-items: center;
+    }
+
+    .resource-pool-quick-input {
+      position: relative;
+      width: 300px;
+      height: 32px;
+    }
+
+    .resource-pool-quick-input-panel {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      z-index: 9;
+      max-height: 400px;
+      background: #fff;
+      border: 1px solid #c4c6cc;
+      border-radius: 2px;
+
+      &.is-focused {
+        border-color: #3a84ff;
+
+        .dbm-textarea > textarea {
+          overflow-y: auto !important;
+        }
+      }
+
+      &.has-summary textarea {
+        color: transparent;
+      }
 
       .dbm-textarea {
-        width: 300px;
+        display: flex;
+        border: none;
+        box-shadow: none;
+
+        > textarea {
+          max-height: 366px;
+          min-height: 30px;
+          padding: 5px 56px 5px 10px;
+          overflow-y: hidden !important;
+          line-height: 20px;
+          box-sizing: border-box;
+        }
+
+        .dbm-textarea-clear-icon {
+          right: 32px;
+          padding-right: 0;
+        }
       }
+    }
+
+    .resource-pool-quick-input-summary {
+      position: absolute;
+      top: 0;
+      right: 56px;
+      left: 10px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      height: 30px;
+      font-size: 12px;
+      color: #63656e;
+      pointer-events: none;
+
+      > span:last-child {
+        flex-shrink: 0;
+      }
+    }
+
+    .resource-pool-quick-input-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .resource-pool-quick-input-search {
+      position: absolute;
+      top: 0;
+      right: 4px;
+      width: 24px;
+      height: 30px;
+      padding: 0;
+      color: #979ba5;
+      cursor: pointer;
+      background: transparent;
+      border: none;
+
+      &:hover:not(:disabled) {
+        color: #3a84ff;
+      }
+
+      &:disabled {
+        cursor: not-allowed;
+      }
+    }
+
+    .resource-pool-quick-input-tip {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+      line-height: 32px;
+      color: #c4c6cc;
     }
   }
 
