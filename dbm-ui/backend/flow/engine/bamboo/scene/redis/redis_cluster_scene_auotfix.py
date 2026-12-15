@@ -728,7 +728,7 @@ class RedisClusterAutoFixSceneFlow(object):
                     "immute_domain": sub_kwargs.cluster["immute_domain"],
                     "bk_cloud_id": sub_kwargs.cluster["bk_cloud_id"],
                     "redis_slave": old_slaves,
-                    "need_manaul_confirm": flow_data["fix_info"].get("need_manual_confirm", True),
+                    "need_manual_confirm": flow_data["fix_info"].get("need_manual_confirm", True),
                 }
             )
         # # #### 下架旧实例 ###################################################################### 完毕 ###

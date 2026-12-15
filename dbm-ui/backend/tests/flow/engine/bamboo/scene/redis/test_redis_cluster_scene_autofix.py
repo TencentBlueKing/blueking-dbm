@@ -240,6 +240,39 @@ def test_slave_fix_propagates_immediate_recycle(monkeypatch, fix_info_extra, exp
 
 
 @pytest.mark.parametrize(
+    "fix_info_extra, expected_confirm",
+    [
+        ({"need_manual_confirm": False}, False),
+        ({"need_manual_confirm": True}, True),
+        ({}, True),
+    ],
+    ids=["no-confirm", "explicit-confirm", "default-confirm"],
+)
+def test_slave_fix_redis_instance_summary_shutdown_propagates_need_manual_confirm(
+    monkeypatch, fix_info_extra, expected_confirm
+):
+    _patch_common_flow_deps(monkeypatch)
+    flow = _make_flow()
+    flow_data = {**flow.data, "fix_info": {**fix_info_extra}}
+    act_kwargs = _make_act_kwargs(cluster_type=ClusterType.RedisInstance.value)
+
+    flow.slave_fix(
+        flow_data,
+        act_kwargs,
+        {
+            "redis_slave": [{"ip": "1.1.1.1", "target": {"ip": "3.3.3.3"}}],
+            "slave_spec": {"id": 2},
+        },
+    )
+
+    assert len(flow.shutdown_clusters) == 1
+    shutdown_item = flow.shutdown_clusters[0]
+    assert "need_manaul_confirm" not in shutdown_item
+    assert shutdown_item["need_manual_confirm"] is expected_confirm
+    assert shutdown_item["redis_slave"] == ["1.1.1.1"]
+
+
+@pytest.mark.parametrize(
     "fix_info_extra, expected_immediate",
     [
         ({"immediate_recycle": True}, True),
