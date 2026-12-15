@@ -9,6 +9,7 @@ metadata:
 
 spec:
   user_scope: public
+  generate_type: global
   prompt:
     type: inline
     content: |

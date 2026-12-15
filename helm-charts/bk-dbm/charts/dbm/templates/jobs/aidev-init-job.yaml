@@ -1,5 +1,18 @@
 {{- if .Values.bkai.enabled -}}
 {{- $skillsEnvImage := printf "%s/%s:%s" (.Values.global.imageRegistry | default .Values.bkai.skillsEnvImage.registry) .Values.bkai.skillsEnvImage.repository .Values.bkai.skillsEnvImage.tag -}}
+{{- $multiTenant := .Values.global.enableMultiTenantMode | default false -}}
+{{- $tenantId := .Values.bkai.tenantId | default .Values.global.tenantId | default "" -}}
+{{- $space := .Values.bkai.space | default (ternary "system-bkaidev" "default-bkaidev" $multiTenant) -}}
+{{- $agentImageRepo := .Values.bkai.agentImageRepo | default "" | trimSuffix "/" -}}
+{{- if not $agentImageRepo -}}
+  {{- $skillsRegistry := (.Values.global.imageRegistry | default .Values.bkai.skillsEnvImage.registry) | trimSuffix "/" -}}
+  {{- $skillsRepoDir := dir .Values.bkai.skillsEnvImage.repository -}}
+  {{- if and $skillsRepoDir (ne $skillsRepoDir ".") (ne $skillsRepoDir "/") -}}
+    {{- $agentImageRepo = printf "%s/%s" $skillsRegistry ($skillsRepoDir | trimPrefix "/" | trimSuffix "/") -}}
+  {{- else -}}
+    {{- $agentImageRepo = $skillsRegistry -}}
+  {{- end -}}
+{{- end -}}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -23,6 +36,7 @@ spec:
           image: "{{ .Values.global.imageRegistry | default .Values.bkai.image.registry }}/{{ .Values.bkai.image.repository }}:{{ .Values.bkai.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.bkai.image.pullPolicy | default .Values.image.pullPolicy }}
           # 镜像 ENTRYPOINT: render mcps → bkai-init validate/sync
+          # 注意：不注入 BKAI_USERNAME，由 ConfigMap 中的 BKPAAS_ADMIN_USERNAME 经 BK User 解析真实 bk_username
           env:
             {{- include "dbm.envs" . | trim | nindent 12 }}
             # bkai-init 只认 BKAI_APP_* 或 PaaS 内置的 BKPAAS_APP_*，不读 BK_APP_CODE / APP_TOKEN
@@ -31,11 +45,19 @@ spec:
             - name: BKAI_APP_SECRET
               value: {{ .Values.envs.bkAppToken | quote }}
             - name: BKPAAS_MULTI_TENANT_MODE
-              value: {{ .Values.global.enableMultiTenantMode | default false | toString | quote }}
+              value: {{ $multiTenant | toString | quote }}
+            {{- if $tenantId }}
             - name: BKAI_TENANT_ID
-              value: {{ .Values.bkai.tenantId | default "system" | quote }}
+              value: {{ $tenantId | quote }}
+            {{- end }}
             - name: BKAI_SPACE
-              value: {{ .Values.bkai.space | quote }}
+              value: {{ $space | quote }}
+            - name: BKAI_AGENT_IMAGE_REPO
+              value: {{ $agentImageRepo | quote }}
+            {{- if .Values.bkai.excludeResources }}
+            - name: BKAI_EXCLUDE_RESOURCES
+              value: {{ join " " .Values.bkai.excludeResources | quote }}
+            {{- end }}
             {{- /* sprig default 会把 false 当成空，布尔开关需用 hasKey */}}
             - name: BKAI_PUBLISH
               value: {{ if hasKey .Values.bkai "publish" }}{{ ternary "1" "0" .Values.bkai.publish | quote }}{{ else }}"1"{{ end }}

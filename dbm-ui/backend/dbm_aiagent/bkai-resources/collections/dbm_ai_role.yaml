@@ -7,8 +7,8 @@ metadata:
 
 spec:
   collection_type: role
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true
   tag_names: []
   content:
     - role: system

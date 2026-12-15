@@ -35,6 +35,7 @@ data:
   SERVICE_ONLY: "True"
   BK_TENANT_ID: "{{ .Values.global.tenantId }}"
   BK_ADMIN_USERNAME: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
+  BKPAAS_ADMIN_USERNAME: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
   BK_APP_CODE: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_ID: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_TOKEN: "{{ .Values.dbm.envs.bkAppToken }}"
@@ -68,7 +69,7 @@ data:
   BK_PAAS_HOST: "{{ .Values.bk.bkPaasUrl }}"
   BK_COMPONENT_API_URL: "{{ .Values.bk.bkComponentApiUrl }}"
   # 不能渲染成空值：Django 拿到空字符串不会回退默认值，aidev SDK 只读环境变量
-  BK_API_URL_TMPL: "{{ .Values.bk.bkApiUrlTmpl | default (printf "%s/api/{api_name}" (.Values.bk.bkApigatewayDomain | default .Values.bk.bkComponentApiUrl | trimSuffix "/")) }}"
+  BK_API_URL_TMPL: "{{ .Values.bk.bkApiUrlTmpl | default (printf "%s/api/{api_name}/" (.Values.bk.bkApigatewayDomain | default .Values.bk.bkComponentApiUrl | trimSuffix "/")) }}"
   BKPAAS_LOGIN_URL: "{{ .Values.bk.bkLoginUrl }}"
   LOGIN_URL: "{{ .Values.bk.bkLoginUrl }}"
   {{- with .Values.bk.bkSsmApiUrl }}
