@@ -56,8 +56,8 @@ func (f *fakeStatusUpdater) UpdateMachineStatus(bkCloudID int, ip string, status
 }
 
 func TestMetadataStatusUpdaterDisabledSkipsCalls(t *testing.T) {
-	original := metadataStatusUpdater
-	t.Cleanup(func() { metadataStatusUpdater = original })
+	original := getMetadataStatusUpdater()
+	t.Cleanup(func() { SetMetadataStatusUpdater(original) })
 
 	fake := &fakeStatusUpdater{enabled: false}
 	SetMetadataStatusUpdater(fake)
@@ -71,8 +71,8 @@ func TestMetadataStatusUpdaterDisabledSkipsCalls(t *testing.T) {
 }
 
 func TestMetadataStatusUpdaterEnabledRecordsCalls(t *testing.T) {
-	original := metadataStatusUpdater
-	t.Cleanup(func() { metadataStatusUpdater = original })
+	original := getMetadataStatusUpdater()
+	t.Cleanup(func() { SetMetadataStatusUpdater(original) })
 
 	fake := &fakeStatusUpdater{enabled: true}
 	SetMetadataStatusUpdater(fake)
@@ -93,8 +93,8 @@ func TestMetadataStatusUpdaterEnabledRecordsCalls(t *testing.T) {
 }
 
 func TestUpdateBatchInstsStatusInCacheCrossCloud(t *testing.T) {
-	original := metadataStatusUpdater
-	t.Cleanup(func() { metadataStatusUpdater = original })
+	original := getMetadataStatusUpdater()
+	t.Cleanup(func() { SetMetadataStatusUpdater(original) })
 
 	fake := &fakeStatusUpdater{enabled: true}
 	SetMetadataStatusUpdater(fake)
@@ -112,8 +112,8 @@ func TestUpdateBatchInstsStatusInCacheCrossCloud(t *testing.T) {
 }
 
 func TestSetMetadataStatusUpdaterNilRestoresNoop(t *testing.T) {
-	original := metadataStatusUpdater
-	t.Cleanup(func() { metadataStatusUpdater = original })
+	original := getMetadataStatusUpdater()
+	t.Cleanup(func() { SetMetadataStatusUpdater(original) })
 
 	SetMetadataStatusUpdater(&fakeStatusUpdater{enabled: true})
 	SetMetadataStatusUpdater(nil)
