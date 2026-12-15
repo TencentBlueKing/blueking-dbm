@@ -827,6 +827,7 @@
     }
 
     .tag-setting-panel {
+      max-width: 1000px;
       padding: 16px;
       background-color: #f5f7fa;
       border-radius: 2px;
