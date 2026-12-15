@@ -197,7 +197,7 @@ class TestAgentInvoker:
         invoke.assert_called_once()
 
     def test_missing_username_falls_back_to_default(self):
-        from backend.env import DEFAULT_USERNAME
+        from backend.components.utils.handlers import get_admin_user
 
         for username in (None, ""):
             with patch(
@@ -210,7 +210,7 @@ class TestAgentInvoker:
                     request=AgentRequest(content="hello", username=username),
                     execution_timeout_seconds=30,
                 )
-            assert invoke.call_args.kwargs["username"] == DEFAULT_USERNAME
+            assert invoke.call_args.kwargs["username"] == get_admin_user()
 
     def test_explicit_username_is_preserved(self):
         with patch(
@@ -226,7 +226,7 @@ class TestAgentInvoker:
         assert invoke.call_args.kwargs["username"] == "alice"
 
     def test_session_missing_username_falls_back_to_default(self):
-        from backend.env import DEFAULT_USERNAME
+        from backend.components.utils.handlers import get_admin_user
 
         with patch(
             "backend.dbm_aiagent.agent.handlers.AgentHandler.ask_agent_with_content_in_session",
@@ -238,7 +238,7 @@ class TestAgentInvoker:
                 request=AgentRequest(content="hello", session_code="session-1"),
                 execution_timeout_seconds=30,
             )
-        assert invoke.call_args.kwargs["username"] == DEFAULT_USERNAME
+        assert invoke.call_args.kwargs["username"] == get_admin_user()
 
 
 class TestAITaskQueue:

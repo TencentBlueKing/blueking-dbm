@@ -18,6 +18,7 @@ from backend.bk_web import viewsets
 from backend.bk_web.constants import LogLabel
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.components.dbresource.client import DBResourceApi
+from backend.components.utils.handlers import get_admin_user
 from backend.db_services.taskflow.handlers import TaskFlowHandler
 from backend.dbm_aiagent.agent.handlers import AgentHandler
 from backend.dbm_aiagent.agent.services.log_analysis.serializers import (
@@ -25,7 +26,6 @@ from backend.dbm_aiagent.agent.services.log_analysis.serializers import (
     GetNodeLogAnalysisSerializer,
 )
 from backend.dbm_aiagent.models.ai_log import TicketFlowAILog
-from backend.env import DEFAULT_USERNAME
 from backend.flow.models import FlowNode
 from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -106,7 +106,7 @@ class AILogAnalysisViewSet(viewsets.SystemViewSet):
         command_params = {"log_content": ai_log_content, "ticket_type": ticket_type}
 
         # 获取AI分析结果
-        username = getattr(request.user, "username", None) or DEFAULT_USERNAME
+        username = getattr(request.user, "username", None) or get_admin_user()
         res = AgentHandler.ask_agent_with_command(
             command=command, command_params=command_params, username=username, stream=True
         )

@@ -20,9 +20,10 @@ from django.core.cache import cache
 
 from backend.components import bk
 from backend.components.base import DataAPI
+from backend.components.utils.handlers import is_admin_user
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
-from backend.env import BK_TENANT_ID, DEFAULT_USERNAME
+from backend.env import BK_TENANT_ID
 from backend.utils.local import local
 
 logger = logging.getLogger("root")
@@ -62,7 +63,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         agent_code = agent_code or settings.AGENT_APP_CODE
         agent_secret = agent_secret or settings.AGENT_APP_SECRET
         # TODO：这里不能传递真实的username，暂时为空
-        username = "" if username == DEFAULT_USERNAME else username
+        username = "" if is_admin_user(username) else username
         super().__init__(app_code=agent_code, app_secret=agent_secret, username=username, model=model)
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
         self.use_user_identity = False
@@ -139,7 +140,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """
         _username = username or self.username
         # 后台/虚拟用户直接使用 DBM 平台虚拟账户 access_token
-        if _username in ("admin", settings.DBM_APP_USER, DEFAULT_USERNAME):
+        if is_admin_user(_username) or _username == settings.DBM_APP_USER:
             return settings.DBM_APP_ACCESS_TOKEN
         # 显式传入 access_token 优先
         if self.access_token:
@@ -152,7 +153,8 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # 全局租户模式的应用调用网关时必须携带租户 ID
         if BK_TENANT_ID:
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
-        if executor_info.get("executor", "") not in ["", "admin", DEFAULT_USERNAME]:
+        executor = executor_info.get("executor", "")
+        if executor and not is_admin_user(executor):
             return client
         # 手动修改url里面的app_code为项目app_code，保持应用鉴权一致性
         sandbox_app_urls = [

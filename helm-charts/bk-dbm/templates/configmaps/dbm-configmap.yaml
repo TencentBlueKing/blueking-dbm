@@ -28,6 +28,7 @@ data:
   RUN_VER: "{{ .Values.dbm.envs.runVer }}"
   SERVICE_ONLY: "True"
   BK_TENANT_ID: "{{ .Values.global.tenantId }}"
+  BK_ADMIN_USERNAME: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
   BK_APP_CODE: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_ID: "{{ .Values.dbm.envs.bkAppCode }}"
   APP_TOKEN: "{{ .Values.dbm.envs.bkAppToken }}"
@@ -89,6 +90,7 @@ data:
   BK_IAM_RESOURCE_API_HOST: "{{ .Values.bk.bkIamResourceApiHost }}"
   # 蓝鲸用户管理
   BK_USER_MANAGE_URL: "{{ .Values.bk.bkUserManageUrl }}"
+  USER_MANAGE_APIGW_DOMAIN: "{{ .Values.bk.bkUserManageApiUrl }}"
   # 蓝鲸监控平台
   GRAFANA_URL: "{{ .Values.bk.grafanaUrl }}"
   BKMONITOR_URL: "{{ .Values.bk.bkMonitorUrl }}"
@@ -109,7 +111,7 @@ data:
   DRS_APIGW_DOMAIN: "{{ .Values.dbm.envs.dbRemoteServiceApigwDomain }}"
   SLOW_QUERY_PARSER_DOMAIN: "{{ .Values.dbm.envs.slowQueryParseApigwDomain | default (printf "http://bk-dbm-slow-query-parser-service.%s.svc.cluster.local" .Values.bk.bkBcsNamespace) }}"
   BK_APIGW_STATIC_VERSION: "{{ .Values.bk.bkApigwStaticVersion }}"
-  BK_APIGW_MANAGER_MAINTAINERS: "{{ .Values.bk.bkAdminUser }}"
+  BK_APIGW_MANAGER_MAINTAINERS: "{{ .Values.bk.bkAdminUsername | default "admin" }}"
   BK_APIGW_STAGE_NAME: "{{ .Values.bk.bkApigwStageName }}"
   BK_APIGW_GRANT_APPS: "{{ .Values.bk.bkApigwGrantApps}}"
   BK_APIGW_RESOURCE_DOCS_ARCHIVE_FILE: "{{ .Values.bk.bkApigwResourceDocsArchiveFile }}"

@@ -20,6 +20,7 @@ from jinja2.sandbox import SandboxedEnvironment as Environment
 from backend import env
 from backend.components import CmsiApi
 from backend.components.bkchat.client import BkChatApi
+from backend.components.utils.handlers import get_admin_user
 from backend.configuration.constants import BIZ_DEFAULT_CONFIGS, BizSettingsEnum
 from backend.configuration.models import BizSettings, DBAdministrator
 from backend.core.notify.constants import MsgType, ReceiverRole
@@ -33,7 +34,6 @@ from backend.core.notify.template import (
     TODO_TEMPLATE,
 )
 from backend.db_meta.models import AppCache
-from backend.env import DEFAULT_USERNAME
 from backend.exceptions import ApiResultError
 from backend.ticket.constants import TicketStatus, TicketType, TodoStatus
 from backend.ticket.models import Flow, Ticket, TicketSnapshot
@@ -426,7 +426,7 @@ class CmsiHandler(BaseNotifyHandler):
             "group_receiver": self.receivers,
         }
         # 机器人发送，则receiver__username要置为用户名/admin。TODO: 应该支持填会话ID or 填空的
-        self.receivers = [DEFAULT_USERNAME]
+        self.receivers = [get_admin_user()]
         self._cmsi_send_msg(MsgType.WECOM_ROBOT.value, sender=env.WECOM_ROBOT, wecom_robot=wecom_robot)
 
     def send_wecom_robot_markdown(
@@ -453,7 +453,7 @@ class CmsiHandler(BaseNotifyHandler):
             "group_receiver": self.receivers,
         }
         # 机器人发送，则receiver__username要置为用户名/admin。TODO: 应该支持填会话ID or 填空的
-        self.receivers = [DEFAULT_USERNAME]
+        self.receivers = [get_admin_user()]
         self._cmsi_send_msg(MsgType.WECOM_ROBOT.value, sender=env.WECOM_ROBOT, wecom_robot=wecom_robot)
 
     def send_msg(self, msg_type, context):
