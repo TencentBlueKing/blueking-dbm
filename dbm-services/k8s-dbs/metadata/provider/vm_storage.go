@@ -21,7 +21,6 @@ package provider
 
 import (
 	"encoding/json"
-	"fmt"
 	coreconst "k8s-dbs/core/constant"
 	coreutil "k8s-dbs/core/util"
 	"k8s-dbs/metadata/entity"
@@ -41,7 +40,6 @@ func (k *K8sCrdClusterProviderImpl) FindVMStorageSummaries(
 	summaries := make([]entity.VMStorageSummary, 0, len(clusters))
 	for _, cluster := range clusters {
 		replicas := vmStorageReplicas(cluster.ChartValues)
-		storageEntryNodes, storageEntryEnabled := vmStorageEntryNodes(cluster, replicas)
 		summaries = append(summaries, entity.VMStorageSummary{
 			ID:                  cluster.ID,
 			DbmClusterID:        cluster.DbmClusterID,
@@ -50,8 +48,7 @@ func (k *K8sCrdClusterProviderImpl) FindVMStorageSummaries(
 			K8sClusterName:      cluster.K8sClusterName,
 			Namespace:           cluster.Namespace,
 			VMStorageReplicas:   replicas,
-			StorageEntryEnabled: storageEntryEnabled,
-			StorageEntryNodes:   storageEntryNodes,
+			StorageEntryEnabled: vmStorageEntryEnabled(cluster, replicas),
 		})
 	}
 	return summaries, nil
@@ -80,14 +77,12 @@ func vmStorageReplicas(values string) int {
 }
 
 // 暴露生成的 Service 可能没有组件标签，按完整服务名、实际外部地址和共享 CLB ID 校验。
-// 返回 vmstorage 实例的实际外部地址，供跨 BCS 的 vmselect 直接访问 CLB。
-func vmStorageEntryNodes(cluster model.VMStorageCluster, replicas int) ([]string, bool) {
+func vmStorageEntryEnabled(cluster model.VMStorageCluster, replicas int) bool {
 	ports := coreutil.VMStorageServicePorts(cluster.ClusterName, replicas)
 	if len(ports) == 0 {
-		return nil, false
+		return false
 	}
 	var sharedID, vip string
-	nodes := make(map[string]string, replicas)
 	for _, service := range cluster.Services {
 		port, ok := ports[service.ServiceName]
 		if !ok {
@@ -95,33 +90,18 @@ func vmStorageEntryNodes(cluster model.VMStorageCluster, replicas int) ([]string
 		}
 		var annotations map[string]string
 		if err := json.Unmarshal([]byte(service.Annotations), &annotations); err != nil {
-			return nil, false
+			return false
 		}
 		id, err := coreutil.ExtractVMCLBID(annotations)
 		host, valid := strings.CutSuffix(service.ExternalAddrs, ":"+strconv.Itoa(int(port)))
 		if err != nil || id == "" || !valid || host == "" || strings.Contains(host, ",") {
-			return nil, false
+			return false
 		}
 		if sharedID != "" && (id != sharedID || host != vip) {
-			return nil, false
+			return false
 		}
 		sharedID, vip = id, host
-		if strings.Contains(service.ServiceName, "-vmstorage-clb-storage-") {
-			nodes[service.ServiceName] = service.ExternalAddrs
-		}
 		delete(ports, service.ServiceName)
 	}
-	if len(ports) != 0 || len(nodes) != replicas {
-		return nil, false
-	}
-	ordered := make([]string, 0, replicas)
-	for i := 0; i < replicas; i++ {
-		name := fmt.Sprintf("%s-vmstorage-clb-storage-%d", cluster.ClusterName, i)
-		node, ok := nodes[name]
-		if !ok {
-			return nil, false
-		}
-		ordered = append(ordered, node)
-	}
-	return ordered, true
+	return len(ports) == 0
 }

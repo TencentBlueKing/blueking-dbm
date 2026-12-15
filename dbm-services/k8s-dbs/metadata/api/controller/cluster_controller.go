@@ -127,9 +127,23 @@ func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 		api.HandleValidationError(ctx, err, &req)
 		return
 	}
-	if len(req.ClusterIDs) > request.MaxBatchClusterIDs {
+	if len(req.CrdClusterIDs) > 0 && !req.VMStorageOnly {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
+			fmt.Errorf("crdClusterIds requires vmStorageOnly")))
+		return
+	}
+	if len(req.ClusterIDs)+len(req.CrdClusterIDs) > request.MaxBatchClusterIDs {
 		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
 			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
+		return
+	}
+	if req.VMStorageOnly {
+		summaries, err := c.clusterProvider.FindVMStorageSummaries(req.ClusterIDs, req.CrdClusterIDs)
+		if err != nil {
+			api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
+			return
+		}
+		api.SuccessResponse(ctx, summaries, commconst.Success)
 		return
 	}
 	clusters, err := c.clusterProvider.FindByDbmClusterIDs(req.ClusterIDs)
