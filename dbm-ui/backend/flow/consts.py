@@ -1385,6 +1385,7 @@ class UserName(StrStructuredEnum):
     PARTITION_YW = EnumField("partition_yw", _("分区实例账号"))
     OS_ORACLE = EnumField("oracle", _("ORACLE系统账号"))
     ORACLE_SYS = EnumField("sys", _("ORACLE默认账号"))
+    MYSQL_CHECKSUM_ACCOUNT = EnumField("checksum_user", _("mysql 数据校验账号"))
 
 
 class MySQLPrivComponent(StrStructuredEnum):

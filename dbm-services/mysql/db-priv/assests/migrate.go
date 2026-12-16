@@ -119,8 +119,10 @@ func DoMigratePlatformPassword() error {
 
 	// 初始化新版本安全规则
 	// 密码服务V2版本，各个组件有独立的安全规则
-	bigData := []string{"es_password", "kafka_password", "hdfs_password", "pulsar_password",
-		"influxdb_password", "doris_password"}
+	bigData := []string{
+		"es_password", "kafka_password", "hdfs_password", "pulsar_password",
+		"influxdb_password", "doris_password",
+	}
 	mysqlSqlserver := []string{"mysql_password", "tendbcluster_password", "sqlserver_password"}
 	for _, name := range bigData {
 		err := AddRule(name, service.BigDataRule)
@@ -156,8 +158,13 @@ func DoMigratePlatformPassword() error {
 
 	// 平台密码初始化，不存在则新增
 	var users []ComponentPlatformUser
-	users = append(users, ComponentPlatformUser{Component: "mysql", Usernames: []string{
-		"dba_bak_all_sel", "MONITOR", "MONITOR_ALL", "mysql", "repl", "yw", "partition_yw"}})
+	users = append(
+		users, ComponentPlatformUser{
+			Component: "mysql", Usernames: []string{
+				"dba_bak_all_sel", "MONITOR", "MONITOR_ALL", "mysql", "repl", "yw", "partition_yw", "checksum_user",
+			},
+		},
+	)
 	users = append(users, ComponentPlatformUser{Component: "proxy", Usernames: []string{"proxy"}})
 	users = append(users, ComponentPlatformUser{Component: "tbinlogdumper", Usernames: []string{"ADMIN"}})
 	users = append(users, ComponentPlatformUser{Component: "redis", Usernames: []string{"mysql"}})
@@ -165,23 +172,33 @@ func DoMigratePlatformPassword() error {
 	for _, component := range users {
 		for _, user := range component.Usernames {
 			defaultInt := int64(0)
-			getPara := &service.GetPasswordPara{Users: []service.UserInComponent{{user,
-				component.Component}},
-				Instances: []service.Address{{"0.0.0.0", &defaultInt, &defaultInt}}}
+			getPara := &service.GetPasswordPara{
+				Users: []service.UserInComponent{
+					{
+						user,
+						component.Component,
+					},
+				},
+				Instances: []service.Address{{"0.0.0.0", &defaultInt, &defaultInt}},
+			}
 			_, count, err := getPara.GetPassword()
 			if err != nil {
 				return fmt.Errorf("%s error: %s", "init platform password, get password", err.Error())
 			}
 			if count == 0 {
-				insertPara := &service.ModifyPasswordPara{UserName: user, Component: component.Component, Operator: "admin",
+				insertPara := &service.ModifyPasswordPara{
+					UserName: user, Component: component.Component, Operator: "admin",
 					Instances:    []service.Address{{"0.0.0.0", &defaultInt, &defaultInt}},
-					InitPlatform: true, SecurityRuleName: "common_password"}
+					InitPlatform: true, SecurityRuleName: "common_password",
+				}
 				// redis组件下的mysql账号，与mysql组件下的mysql账号共用同一个密码
 				if component.Component == "redis" && user == "mysql" {
 					psw, errInner := GetPlatformPassword("mysql", "mysql")
 					if errInner != nil {
-						return fmt.Errorf("get mysql os password for redis error: %s",
-							errInner.Error())
+						return fmt.Errorf(
+							"get mysql os password for redis error: %s",
+							errInner.Error(),
+						)
 					}
 					// 直接使用已有密码，不再校验复杂度以及生成随机密码
 					insertPara.Psw = psw
@@ -206,7 +223,8 @@ func GetPlatformPassword(user string, component string) (string, error) {
 	defaultInt := int64(0)
 	getPara := &service.GetPasswordPara{
 		Users:     []service.UserInComponent{{user, component}},
-		Instances: []service.Address{{"0.0.0.0", &defaultInt, &defaultInt}}}
+		Instances: []service.Address{{"0.0.0.0", &defaultInt, &defaultInt}},
+	}
 	passwords, count, err := getPara.GetPassword()
 	if err != nil {
 		return "", err
@@ -218,8 +236,10 @@ func GetPlatformPassword(user string, component string) (string, error) {
 }
 
 func AddRule(name string, content string) error {
-	rule := &service.SecurityRulePara{Name: name,
-		Rule: content, Operator: "admin"}
+	rule := &service.SecurityRulePara{
+		Name: name,
+		Rule: content, Operator: "admin",
+	}
 	b, _ := json.Marshal(rule)
 	err := rule.AddSecurityRule(string(b), "add_security_rule")
 	if err != nil {
@@ -255,8 +275,10 @@ func ModifyPrivsGlobalToGlobalNon() error {
 			rule.GlobalPriv = pattern.ReplaceAllString(rule.GlobalPriv, ",")
 			rule.GlobalPriv = strings.Trim(rule.GlobalPriv, ",")
 			priv := map[string]string{"dml": rule.DmlDdlPriv, "global": rule.GlobalPriv}
-			para := service.AccountRulePara{BkBizId: rule.BkBizId, ClusterType: &rule.ClusterType, Id: rule.Id,
-				AccountId: rule.AccountId, Dbname: rule.Dbname, Priv: priv, Operator: rule.Operator}
+			para := service.AccountRulePara{
+				BkBizId: rule.BkBizId, ClusterType: &rule.ClusterType, Id: rule.Id,
+				AccountId: rule.AccountId, Dbname: rule.Dbname, Priv: priv, Operator: rule.Operator,
+			}
 			log, _ := json.Marshal(para)
 			errInner := (&para).ModifyAccountRule(string(log), "modify_account_rule")
 			if errInner != nil {

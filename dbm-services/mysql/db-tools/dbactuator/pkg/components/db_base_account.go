@@ -18,6 +18,7 @@ type MySQLAccountParam struct {
 	MySQLReplAccount
 	MySQLDbBackupAccount
 	MySQLYwAccount
+	MySQLChecksumAccount
 }
 
 // ProxyAccountParam TODO
@@ -86,7 +87,8 @@ type MySQLAccountPrivs struct {
 	WithGrant  bool
 	PrivPairs  []PrivPari
 	// 系统账户默认对象 *.*
-	AccessObjects []string // %,localhost
+	AccessObjects  []string // %,localhost
+	ResourceLimits []string
 }
 
 // PrivPari TODO
@@ -139,6 +141,15 @@ func (p *MySQLAccountPrivs) GenerateInitSql(version string) (initPrivSqls []stri
 					),
 				)
 			}
+		}
+
+		// 这样兼容性好, 5.5 不支持 alter user
+		if len(p.ResourceLimits) > 0 {
+			initPrivSqls = append(
+				initPrivSqls, fmt.Sprintf(
+					"GRANT USAGE ON *.* TO '%s'@'%s' WITH %s;", p.User, accHost, strings.Join(p.ResourceLimits, " "),
+				),
+			)
 		}
 	}
 	return
@@ -346,6 +357,31 @@ func (m MySQLYwAccount) GetAccountPrivs() MySQLAccountPrivs {
 		},
 		WithGrant:     false,
 		AccessObjects: []string{"localhost"},
+	}
+}
+
+type MySQLChecksumAccount struct {
+	ChecksumUser string `json:"mysql_checksum_account_user,omitempty" env:"GENERAL_ACCOUNT_mysql_checksum_account_user"`     // checksum user
+	ChecksumPwd  string `json:"mysql_checksum_account_pwd,omitempty" env:"GENERAL_ACCOUNT_mysql_checksum_account_pwd,unset"` // checksum pwd
+}
+
+func (m MySQLChecksumAccount) GetAccountPrivs() MySQLAccountPrivs {
+	return MySQLAccountPrivs{
+		User:   m.ChecksumUser,
+		PassWd: m.ChecksumPwd,
+		PrivPairs: []PrivPari{
+			{
+				Object: "*.*",
+				Privs:  []string{"SELECT", "PROCESS", "RELOAD", "REPLICATION CLIENT", "SUPER"},
+			},
+			{
+				Object: fmt.Sprintf("%s.*", native.INFODBA_SCHEMA),
+				Privs:  allPriv,
+			},
+		},
+		WithGrant:      false,
+		AccessObjects:  []string{"%"},
+		ResourceLimits: []string{"MAX_USER_CONNECTIONS 10"},
 	}
 }
 
