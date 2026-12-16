@@ -28,6 +28,8 @@ class K8sVmApplyContext:
     定义k8s vm集群申请的上下文数据类
     """
 
+    # 保存同一次解析得到的节点地址和 DBS 主键，确保 vmselect 配置与后续写入的绑定指向同一批来源。
+    storage_sources: Optional[list] = None
     clb_id: Optional[str] = None
     region_code: Optional[str] = None
     region_name: Optional[str] = None

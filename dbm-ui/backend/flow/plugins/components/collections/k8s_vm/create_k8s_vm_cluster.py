@@ -19,6 +19,7 @@ from pipeline.core.flow.activity import Service
 import backend.flow.utils.k8s_db.vm.k8s_vm_context_dataclass as flow_context
 from backend.components import KubernetesApi
 from backend.db_meta.enums import ClusterType
+from backend.db_services.kubernetes.victoriametrics.storage import resolve_storage_sources
 from backend.exceptions import ApiRequestError, ApiResultError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.k8s_db.vm.consts import (
@@ -85,6 +86,11 @@ class CreateK8sVmClusterService(BaseService):
                 self.log_error(_("vminsert和vmselect组件不能配置持久化存储"))
                 return False
 
+        # 审批期间存储入口状态和副本数可能变化，部署时按来源集群 ID 重新校验并解析当前地址。
+        if global_data.get("storage_cluster_ids"):
+            trans_data.storage_sources = resolve_storage_sources(
+                global_data["bk_biz_id"], global_data["storage_cluster_ids"], global_data["k8s_cluster_name"]
+            )
         component_list = []
         is_query_cluster = global_data["cluster_type"] == ClusterType.K8sVictoriametricsSelect.value
         for item in component_items:
@@ -113,6 +119,11 @@ class CreateK8sVmClusterService(BaseService):
                     "volumeMode": "Filesystem",
                 }
 
+            # vmselect 的 storageNode 接收逗号分隔的地址，按提单顺序合并各来源节点，覆盖旧表单的手填值。
+            if item["component_name"] == COMPONENT_VMSELECT and global_data.get("storage_cluster_ids"):
+                component["env"]["EXTRA_ARGS"]["storageNode"] = ",".join(
+                    node for source in trans_data.storage_sources for node in source["storage_nodes"]
+                )
             component_list.append(component)
 
         params = {
