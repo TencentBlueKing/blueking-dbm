@@ -22,6 +22,7 @@ from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.plugins.components.collections.common.mysql_clb_manage import MySQLClbManageComponent
 from backend.flow.plugins.components.collections.mysql.dns_manage import MySQLDnsManageComponent
 from backend.flow.plugins.components.collections.mysql.mysql_db_meta import MySQLDBMetaComponent
+from backend.flow.utils.dns_manage import get_clb_dns_target
 from backend.flow.utils.mysql.mysql_act_dataclass import ClbKwargs, CreateDnsKwargs, DBMetaOPKwargs
 from backend.flow.utils.mysql.mysql_db_meta import MySQLDBMeta
 
@@ -31,9 +32,28 @@ class SpiderClusterEnableFlow(object):
         self.root_id = root_id
         self.data = data
 
+    @staticmethod
+    def __build_dns_entry_info(entry: ClusterEntry) -> Optional[dict]:
+        """
+        根据 ClusterEntry 构造需要恢复的 DNS 解析目标：
+        - 若 forward_to 指向 CLB（含 CLBDNS 和绑定了 CLB 的主/从域名），解析到 clb_ip#clb_port
+        - 否则解析到该入口绑定的 spider 实例列表
+        """
+        if entry.forward_to and entry.forward_to.cluster_entry_type == ClusterEntryType.CLB.value:
+            return get_clb_dns_target(entry)
+
+        instance_list = list(entry.proxyinstance_set.all())
+        if not instance_list:
+            return None
+        return {
+            "domain": entry.entry,
+            "port": instance_list[0].port,
+            "ips": [instance.machine.ip for instance in instance_list],
+        }
+
     def __get_tendb_cluster_info(self, cluster_id: int, is_only_add_slave_domain: bool):
         """
-        获取集群信息，主要获取代理层ip信息spider_ip_list spider_port
+        获取集群信息，主要获取需要恢复的域名解析目标（DNS / CLBDNS）
         """
         try:
             cluster = Cluster.objects.get(id=cluster_id, bk_biz_id=int(self.data["bk_biz_id"]))
@@ -42,42 +62,37 @@ class SpiderClusterEnableFlow(object):
                 cluster_id=cluster_id, bk_biz_id=int(self.data["bk_biz_id"]), message=_("集群不存在")
             )
 
-        master_domain_list = []
-        spider_master_port = 25000
-        spider_master_ip_list = []
+        dns_entry_types = [ClusterEntryType.DNS.value, ClusterEntryType.CLBDNS.value]
+        master_dns_entries = []
         if not is_only_add_slave_domain:
-            entry_list = ClusterEntry.objects.filter(cluster=cluster, role=ClusterEntryRole.MASTER_ENTRY.value).all()
-            master_domain_list = master_domain_list + [entry.entry for entry in entry_list]
-            instance_list = entry_list[0].proxyinstance_set.all()
-            spider_master_port = instance_list[0].port
-            spider_master_ip_list = spider_master_ip_list + [instance.machine.ip for instance in instance_list]
+            entry_list = ClusterEntry.objects.filter(
+                cluster=cluster,
+                cluster_entry_type__in=dns_entry_types,
+                role=ClusterEntryRole.MASTER_ENTRY.value,
+            ).select_related("forward_to")
+            for entry in entry_list:
+                entry_info = self.__build_dns_entry_info(entry)
+                if entry_info:
+                    master_dns_entries.append(entry_info)
 
-        cluster_info = {
+        slave_dns_entries = []
+        slave_entry_list = ClusterEntry.objects.filter(
+            cluster=cluster,
+            cluster_entry_type__in=dns_entry_types,
+            role=ClusterEntryRole.SLAVE_ENTRY.value,
+        ).select_related("forward_to")
+        for entry in slave_entry_list:
+            entry_info = self.__build_dns_entry_info(entry)
+            if entry_info:
+                slave_dns_entries.append(entry_info)
+
+        return {
             "id": cluster_id,
             "bk_cloud_id": cluster.bk_cloud_id,
             "name": cluster.name,
-            "master_domain_list": master_domain_list,
-            "spider_master_port": spider_master_port,
-            "spider_master_ip_list": spider_master_ip_list,
+            "master_dns_entries": master_dns_entries,
+            "slave_dns_entries": slave_dns_entries,
         }
-
-        entry_list = ClusterEntry.objects.filter(cluster=cluster, role=ClusterEntryRole.SLAVE_ENTRY.value)
-        if not entry_list.exists():
-            return cluster_info
-
-        # 如果从域名存在  则补充从域名的相关信息
-        slave_domain_list = [entry.entry for entry in entry_list]
-        instance_list = entry_list[0].proxyinstance_set.all()
-        spider_slave_port = instance_list[0].port
-        spider_slave_ip_list = [instance.machine.ip for instance in instance_list]
-        cluster_info.update(
-            {
-                "slave_domain_list": slave_domain_list,
-                "spider_slave_port": spider_slave_port,
-                "spider_slave_ip_list": spider_slave_ip_list,
-            }
-        )
-        return cluster_info
 
     def enable_spider_cluster_flow(self):
         """
@@ -97,7 +112,7 @@ class SpiderClusterEnableFlow(object):
 
             if not self.data["is_only_add_slave_domain"]:
                 acts_list = []
-                for master_domain in cluster_info["master_domain_list"]:
+                for master_dns in cluster_info["master_dns_entries"]:
                     acts_list.append(
                         {
                             "act_name": _("添加集群域名"),
@@ -105,17 +120,18 @@ class SpiderClusterEnableFlow(object):
                             "kwargs": asdict(
                                 CreateDnsKwargs(
                                     bk_cloud_id=cluster_info["bk_cloud_id"],
-                                    add_domain_name=master_domain,
-                                    dns_op_exec_port=cluster_info["spider_master_port"],
-                                    exec_ip=cluster_info["spider_master_ip_list"],
+                                    add_domain_name=master_dns["domain"],
+                                    dns_op_exec_port=master_dns["port"],
+                                    exec_ip=master_dns["ips"],
                                 )
                             ),
                         }
                     )
-                sub_pipeline.add_parallel_acts(acts_list=acts_list)
+                if acts_list:
+                    sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
             acts_list = []
-            for slave_domain in cluster_info.get("slave_domain_list", []):
+            for slave_dns in cluster_info.get("slave_dns_entries", []):
                 acts_list.append(
                     {
                         "act_name": _("添加从集群域名"),
@@ -123,15 +139,15 @@ class SpiderClusterEnableFlow(object):
                         "kwargs": asdict(
                             CreateDnsKwargs(
                                 bk_cloud_id=cluster_info["bk_cloud_id"],
-                                add_domain_name=slave_domain,
-                                dns_op_exec_port=cluster_info["spider_slave_port"],
-                                exec_ip=cluster_info["spider_slave_ip_list"],
+                                add_domain_name=slave_dns["domain"],
+                                dns_op_exec_port=slave_dns["port"],
+                                exec_ip=slave_dns["ips"],
                             )
                         ),
                     }
                 )
             # enable clb
-            if self.data["is_only_delete_slave_domain"]:
+            if self.data["is_only_add_slave_domain"]:
                 cluster_enterys = ClusterEntry.objects.filter(
                     cluster__id=cluster_id,
                     cluster_entry_type=ClusterEntryType.CLB,
@@ -143,7 +159,9 @@ class SpiderClusterEnableFlow(object):
                     cluster_entry_type=ClusterEntryType.CLB,
                 ).all()
             for ce in cluster_enterys:
-                instance_list = ce.proxyinstance_set.all()
+                instance_list = list(ce.proxyinstance_set.all())
+                if not instance_list:
+                    continue
                 acts_list.append(
                     {
                         "act_name": _("enable clb rs weight -> 10"),

@@ -21,6 +21,7 @@ from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.plugins.components.collections.common.mysql_clb_manage import MySQLClbManageComponent
 from backend.flow.plugins.components.collections.mysql.dns_manage import MySQLDnsManageComponent
 from backend.flow.plugins.components.collections.mysql.mysql_db_meta import MySQLDBMetaComponent
+from backend.flow.utils.dns_manage import get_clb_dns_target
 from backend.flow.utils.mysql.mysql_act_dataclass import ClbKwargs, CreateDnsKwargs, DBMetaOPKwargs
 from backend.flow.utils.mysql.mysql_db_meta import MySQLDBMeta
 
@@ -52,8 +53,23 @@ class MySQLHAEnableFlow(object):
             cluster=cluster, instance_inner_role=InstanceInnerRole.SLAVE.value
         ).all()
 
-        # 查询proxy所有域名入口,一套HA集群所有proxy节点都是同样的dns映射，所有拿其中一个proxy的dns映射关系信息即可
-        proxy_dns_list = proxy_info[0].bind_entry.filter(cluster_entry_type=ClusterEntryType.DNS.value).all()
+        proxy_port = proxy_info[0].port
+        proxy_ip_list = [p.machine.ip for p in proxy_info]
+
+        # 查询主入口所有 DNS / CLBDNS 域名：若 forward_to 指向 CLB 则恢复指向 clb_ip#clb_port，否则指向 proxy
+        master_entries = ClusterEntry.objects.filter(
+            cluster=cluster,
+            cluster_entry_type__in=[ClusterEntryType.DNS.value, ClusterEntryType.CLBDNS.value],
+            role=ClusterEntryRole.MASTER_ENTRY.value,
+        ).select_related("forward_to")
+        proxy_dns_entries = []
+        for entry in master_entries:
+            if entry.forward_to and entry.forward_to.cluster_entry_type == ClusterEntryType.CLB.value:
+                clb_target = get_clb_dns_target(entry, fallback_port=proxy_port)
+                if clb_target:
+                    proxy_dns_entries.append(clb_target)
+            else:
+                proxy_dns_entries.append({"domain": entry.entry, "port": proxy_port, "ips": proxy_ip_list})
 
         # 查询slave的所有域名入口，由于每个slave节点的dns映射关系有可能是不一样，所以要一一查询对应起来
         slave_dns_list = []
@@ -71,9 +87,9 @@ class MySQLHAEnableFlow(object):
             "id": cluster_id,
             "name": cluster.name,
             "bk_cloud_id": cluster.bk_cloud_id,
-            "proxy_port": proxy_info[0].port,
-            "proxy_ip_list": [p.machine.ip for p in proxy_info],
-            "proxy_dns_list": [i.entry for i in proxy_dns_list],
+            "proxy_port": proxy_port,
+            "proxy_ip_list": proxy_ip_list,
+            "proxy_dns_entries": proxy_dns_entries,
             "slave_dns_list": slave_dns_list,
         }
 
@@ -94,7 +110,7 @@ class MySQLHAEnableFlow(object):
 
             # 阶段1 重新恢复集群注册的域名
             acts_list = []
-            for proxy_dns_name in cluster["proxy_dns_list"]:
+            for proxy_dns in cluster["proxy_dns_entries"]:
                 acts_list.append(
                     {
                         "act_name": _("添加主集群域名"),
@@ -102,9 +118,9 @@ class MySQLHAEnableFlow(object):
                         "kwargs": asdict(
                             CreateDnsKwargs(
                                 bk_cloud_id=cluster["bk_cloud_id"],
-                                add_domain_name=proxy_dns_name,
-                                dns_op_exec_port=cluster["proxy_port"],
-                                exec_ip=cluster["proxy_ip_list"],
+                                add_domain_name=proxy_dns["domain"],
+                                dns_op_exec_port=proxy_dns["port"],
+                                exec_ip=proxy_dns["ips"],
                             )
                         ),
                     }
@@ -130,7 +146,8 @@ class MySQLHAEnableFlow(object):
                         ),
                     }
                 )
-            sub_pipeline.add_parallel_acts(acts_list=acts_list)
+            if acts_list:
+                sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
             acts_list = []
             for slave_dns_info in cluster["slave_dns_list"]:
@@ -149,7 +166,8 @@ class MySQLHAEnableFlow(object):
                             ),
                         }
                     )
-            sub_pipeline.add_parallel_acts(acts_list=acts_list)
+            if acts_list:
+                sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
             # 阶段2 修改集群状态
             sub_pipeline.add_act(
