@@ -1199,7 +1199,7 @@
     }
 
     .resource-pool-item {
-      width: 655px;
+      width: 700px;
       padding: 24px 0;
       background-color: #f5f7fa;
       border-radius: 2px;
