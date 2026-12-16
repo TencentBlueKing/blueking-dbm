@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Type
 
+from blue_krill.data_types.enum import StrStructuredEnum
 from django.utils import timezone as django_timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -50,7 +51,6 @@ from backend.db_report.models.cluster_portrait_report import ClusterPortraitRepo
 from backend.db_report.portrait.exceptions import PortraitSDKBaseException
 from backend.dbm_aiagent.agent.constants import DEFAULT_AGENT_CHAT_TIMEOUT, DBMAgentCode
 from backend.utils.time import datetime2str
-from blue_krill.data_types.enum import StrStructuredEnum
 
 logger = logging.getLogger("root")
 

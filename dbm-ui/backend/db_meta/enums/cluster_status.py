@@ -12,9 +12,8 @@ specific language governing permissions and limitations under the License.
 from enum import IntFlag, auto
 from typing import List
 
-from django.utils.translation import gettext_lazy as _
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext_lazy as _
 
 
 class ClusterStatus(StrStructuredEnum):

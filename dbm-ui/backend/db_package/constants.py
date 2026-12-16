@@ -10,11 +10,11 @@ specific language governing permissions and limitations under the License.
 """
 import re
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.constants import DBType
 from backend.flow.consts import MediumEnum
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 DB_PACKAGE_TAG = "db_package"
 PARSE_FILE_EXT = re.compile(r"^.*?[.](?P<ext>tar\.gz|tar\.bz2|\w+)$")

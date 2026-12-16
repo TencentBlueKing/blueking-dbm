@@ -29,10 +29,10 @@ specific language governing permissions and limitations under the License.
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.flow.engine.revoke.exception import RevokeFlowBaseException
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class FactState(StrStructuredEnum):

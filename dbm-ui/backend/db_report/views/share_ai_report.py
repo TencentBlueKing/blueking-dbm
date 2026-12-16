@@ -12,6 +12,7 @@ specific language governing permissions and limitations under the License.
 import logging
 from datetime import datetime, time, timedelta
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.utils.translation import gettext as _
@@ -27,7 +28,6 @@ from backend.db_report.models.ai_analysis_report import AiAnalysisReport
 from backend.db_report.models.cluster_portrait_report import ClusterPortraitReport
 from backend.db_report.models.portrait_dimension_registry import PortraitDimensionRegistry
 from backend.exceptions import AppBaseException
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("root")
 SWAGGER_TAG = _("AI文件报告")

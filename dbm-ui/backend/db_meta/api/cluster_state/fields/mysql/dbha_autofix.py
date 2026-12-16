@@ -13,6 +13,7 @@ from collections import defaultdict
 from datetime import timedelta
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -27,7 +28,6 @@ from backend.db_monitor.models import (
     TicketQueueUncommitStatus,
     TicketQueueWaitTimeout,
 )
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("root")
 
