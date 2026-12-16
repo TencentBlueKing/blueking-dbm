@@ -35,6 +35,18 @@ class _KubernetesApi(BaseApi):
             url="/v4/dbs/metadata/vm_cluster_binding",
             description=_("查询 VM 集群绑定关系"),
         )
+        self.create_vm_cluster_binding = self.generate_data_api(
+            method="POST",
+            url="/v4/dbs/metadata/vm_cluster_binding",
+            description=_("创建 VM 集群绑定关系"),
+            max_retry_times=1,
+        )
+        self.unbind_vm_cluster = self.generate_data_api(
+            method="POST",
+            url="/v4/dbs/metadata/vm_cluster_binding/unbind",
+            description=_("解除 VM 集群绑定关系"),
+            max_retry_times=1,
+        )
         self.bcs_regions = self.generate_data_api(
             method="GET",
             url="/v4/dbs/metadata/k8s_cluster_config/regions",
