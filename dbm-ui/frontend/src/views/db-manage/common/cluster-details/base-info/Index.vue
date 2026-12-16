@@ -74,9 +74,9 @@
         <slot name="spec" />
       </template>
       <template
-        v-if="slots.storageNode"
-        #storageNode>
-        <slot name="storageNode" />
+        v-if="slots.storageSourceClusters"
+        #storageSourceClusters>
+        <slot name="storageSourceClusters" />
       </template>
     </CommonInfo>
   </InfoList>
@@ -124,7 +124,7 @@
     slaveDomain: () => VNode;
     spec: () => VNode;
     storageEntry: () => VNode;
-    storageNode: () => VNode;
+    storageSourceClusters: () => VNode;
     syncMode: () => VNode;
     writeEntry: () => VNode;
   }
@@ -148,7 +148,7 @@
       Boolean(slots.writeEntry) ||
       Boolean(slots.queryEntry) ||
       Boolean(slots.storageEntry) ||
-      Boolean(slots.storageNode),
+      Boolean(slots.storageSourceClusters),
   );
 
   const handleSuccess = () => {
