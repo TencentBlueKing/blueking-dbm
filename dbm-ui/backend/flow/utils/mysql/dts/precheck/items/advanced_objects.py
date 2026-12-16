@@ -11,13 +11,13 @@ specific language governing permissions and limitations under the License.
 
 from dataclasses import asdict, dataclass, field
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.flow.utils.mysql.dts.precheck.base import CheckContext, CheckLevel, CheckResult, register
 from backend.flow.utils.mysql.dts.precheck.collector import InstanceCollector, PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.scope import resolve_schemas
 from backend.flow.utils.mysql.dts.precheck.sqlutil import quote_str_list
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class ObjectKind(StrStructuredEnum):

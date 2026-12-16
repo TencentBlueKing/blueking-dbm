@@ -8,11 +8,11 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db.models import Case, Value, When
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums import ClusterType
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class InstanceRole(StrStructuredEnum):

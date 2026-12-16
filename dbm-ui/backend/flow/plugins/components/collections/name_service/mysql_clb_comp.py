@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 import logging
 from typing import List
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service
@@ -19,7 +20,6 @@ import backend.flow.utils.name_service.name_service_dataclass as flow_context
 from backend.db_meta.models import Cluster
 from backend.db_services.plugin.nameservice import mysql_clb
 from backend.flow.plugins.components.collections.common.base_service import BaseService
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("json")
 

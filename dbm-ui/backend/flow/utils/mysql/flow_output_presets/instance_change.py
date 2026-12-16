@@ -31,11 +31,11 @@ mysql/spider 实例变更类摘要预设。
     （当前接入方仅写 success；失败暂不上报）。
 """
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
 from backend.flow.utils.base.flow_output import BaseFlowOutputSerializer
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class InstanceChangeAction(StrStructuredEnum):

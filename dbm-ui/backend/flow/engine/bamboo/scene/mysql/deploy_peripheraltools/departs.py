@@ -10,9 +10,8 @@ specific language governing permissions and limitations under the License.
 """
 from typing import List
 
-from django.utils.translation import gettext as _
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext as _
 
 
 class DeployPeripheralToolsDepart(StrStructuredEnum):

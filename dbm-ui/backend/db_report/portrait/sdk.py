@@ -52,6 +52,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 
+from blue_krill.data_types.enum import StrStructuredEnum
 from django.utils import timezone as django_timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -64,7 +65,6 @@ from backend.db_report.portrait.exceptions import (
     PortraitReportTimeStaleException,
 )
 from backend.db_report.portrait.registry_helper import RegistryHelper
-from blue_krill.data_types.enum import StrStructuredEnum
 
 logger = logging.getLogger("root")
 

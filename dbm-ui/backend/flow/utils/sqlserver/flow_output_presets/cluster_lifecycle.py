@@ -27,11 +27,11 @@ SQLServer 集群生命周期类摘要预设。
   - action 由枚举 :class:`SqlserverClusterLifecycleAction` 强约束，非法值直接被 ChoiceField 拒绝。
 """
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
 from backend.flow.utils.base.flow_output import BaseFlowOutputSerializer
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class SqlserverClusterLifecycleAction(StrStructuredEnum):
