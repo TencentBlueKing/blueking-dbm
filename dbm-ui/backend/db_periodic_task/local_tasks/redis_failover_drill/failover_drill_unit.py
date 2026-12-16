@@ -28,6 +28,7 @@ from .utils import (
     autofix_tickets_polling,
     create_drill_alarm_shield,
     disable_drill_alarm_shield,
+    get_drill_ticket_failure,
     log_with_context,
 )
 
@@ -46,14 +47,75 @@ def handle_drill_error(
     rfod.send_alert(failure_reason=error_info, task_status=task_status)
 
 
-def handle_autofix_failure(rfod: RedisFailoverDrill, error_info: str, task_status: str, switch_success: bool) -> None:
-    """
-    切换成功但自愈未生成或失败：含 v2 时自愈尚未接入，记为预警；仅 v1 维持异常
-    """
-    if failover_drill_has_v2(rfod.version) and switch_success:
-        handle_drill_error(rfod, _("{}（dbha-v2 自愈未发生）").format(error_info), task_status, state=ReportStateType.WARNING)
+def _extract_valid_ticket_id(ticket: Any) -> Optional[int]:
+    raw_ticket_id = getattr(ticket, "id", None)
+    if not isinstance(raw_ticket_id, bool) and isinstance(raw_ticket_id, int) and raw_ticket_id > 0:
+        return raw_ticket_id
+    return None
+
+
+def _poll_autofix_result(
+    rfod: RedisFailoverDrill,
+    drill_start_time: datetime,
+    drill_ticket_id: Optional[int],
+    retry_settings: Dict[str, Any],
+):
+    target_ips = rfod.get_drill_ip_list()
+    polling_restriction: Dict[str, Any] = {
+        "bk_biz_id": rfod.bk_biz_id,
+        "earliest_create_allowed": drill_start_time,
+    }
+    if drill_ticket_id is not None:
+        polling_restriction["drill_ticket_id"] = drill_ticket_id
+
+    if len(rfod.get_roles()) == 1:
+        polling_restriction["ip"] = target_ips[0] if target_ips else rfod.get_drill_ip()
+        autofix_generated, ticket_id = autofix_ticket_polling(polling_restriction, **retry_settings)
+        autofix_done = autofix_done_polling(ticket_id, **retry_settings) if autofix_generated else False
+        autofix_ticket_ids = [ticket_id] if autofix_generated and ticket_id and ticket_id > 0 else []
+        return autofix_generated, autofix_done, autofix_ticket_ids
+
+    polling_restriction["ips"] = target_ips
+    autofix_generated, ticket_ids = autofix_tickets_polling(polling_restriction, **retry_settings)
+    autofix_done = autofix_tickets_done_polling(ticket_ids, **retry_settings) if autofix_generated else False
+    autofix_ticket_ids = [tid for tid in (ticket_ids or []) if tid and tid > 0]
+    return autofix_generated, autofix_done, autofix_ticket_ids
+
+
+def _finalize_drill_report(
+    rfod: RedisFailoverDrill,
+    dbha_info: Dict[str, Any],
+    switch_success: bool,
+    autofix_generated: bool,
+    autofix_done: bool,
+    autofix_ticket_ids: list,
+    drill_failure: Optional[str],
+    timeout_minutes: int,
+) -> None:
+    if dbha_info.get("query_failed"):
+        # 查不到切换队列时无法判断是否切换，不能记为"未切换"或"演练成功"
+        error_info = _("DBHA({}) 切换队列查询失败，无法判断是否切换: {}").format(rfod.version, dbha_info["error"].strip())
+        handle_drill_error(rfod, error_info, TaskStatus.DBHA_QUERY_FAILED)
+    elif not switch_success:
+        if not autofix_generated and drill_failure:
+            handle_drill_error(rfod, drill_failure, TaskStatus.DRILL_TICKET_FAILED)
+        else:
+            fail_info = (
+                _("存在演练实例未完成DBHA切换")
+                if autofix_generated
+                else _("没有监测到Redis自愈发生, timeout: {}min".format(timeout_minutes))
+            )
+            handle_drill_error(rfod, fail_info, TaskStatus.SWITCH_FAILED)
+    elif autofix_generated and autofix_done:
+        succ_info = _("自愈成功，演练正常结束")
+        log_with_context("info", rfod.city, succ_info)
+        rfod.update_drill_task_report(succ_info, ReportStateType.NORMAL, TaskStatus.SUCCESS)
+    elif autofix_generated:
+        autofix_err_info = _("自愈结果异常，自愈单据: {}").format(autofix_ticket_ids) if autofix_ticket_ids else _("自愈结果异常")
+        handle_drill_error(rfod, autofix_err_info, TaskStatus.SWITCHED_AUTOFIX_ERROR)
     else:
-        handle_drill_error(rfod, error_info, task_status)
+        no_autofix_info = _("没有监测到Redis自愈发生, timeout: {}min".format(timeout_minutes))
+        handle_drill_error(rfod, no_autofix_info, TaskStatus.SWITCHED_NO_AUTOFIX)
 
 
 @app.task
@@ -143,27 +205,22 @@ def failover_drill_unit(target: Union[Dict[str, str], str], conf: Dict[str, Any]
         # 创建容灾单据触发 DBHA
         log_with_context("info", rfod.city, _("开始触发DBHA"))
         drill_start_time = datetime.now().astimezone(timezone.utc)
-        rfod.create_run_failover_drill_ticket()
+        drill_ticket_id = _extract_valid_ticket_id(rfod.create_run_failover_drill_ticket())
+        if drill_ticket_id is not None:
+            rfod.update_drill_task_report(
+                _("已创建容灾演练单据 #{}").format(drill_ticket_id),
+                task_status="running",
+            )
+            drill_failure = get_drill_ticket_failure(drill_ticket_id)
+            if drill_failure:
+                handle_drill_error(rfod, drill_failure, TaskStatus.DRILL_TICKET_FAILED)
+                return
 
-        target_ips = rfod.get_drill_ip_list()
-        if len(rfod.get_roles()) == 1:
-            target_ip = target_ips[0] if target_ips else rfod.get_drill_ip()
-            polling_restriction = {
-                "bk_biz_id": rfod.bk_biz_id,
-                "ip": target_ip,
-                "earliest_create_allowed": drill_start_time,
-            }
-            autofix_generated, ticket_id = autofix_ticket_polling(polling_restriction, **retry_settings)
-            autofix_done = autofix_done_polling(ticket_id, **retry_settings) if autofix_generated else False
-        else:
-            polling_restriction = {
-                "bk_biz_id": rfod.bk_biz_id,
-                "ips": target_ips,
-                "earliest_create_allowed": drill_start_time,
-            }
-            autofix_generated, ticket_ids = autofix_tickets_polling(polling_restriction, **retry_settings)
-            autofix_done = autofix_tickets_done_polling(ticket_ids, **retry_settings) if autofix_generated else False
+        autofix_generated, autofix_done, autofix_ticket_ids = _poll_autofix_result(
+            rfod, drill_start_time, drill_ticket_id, retry_settings
+        )
 
+        drill_failure = get_drill_ticket_failure(drill_ticket_id)
         dbha_info, switch_success = rfod.get_dbha_info()
         rfod.update_drill_report(dbha_info)
 
@@ -171,25 +228,19 @@ def failover_drill_unit(target: Union[Dict[str, str], str], conf: Dict[str, Any]
         log_with_context("info", rfod.city, switch_status_info)
         rfod.update_drill_task_report(switch_status_info)
 
-        if dbha_info.get("query_failed"):
-            # 查不到切换队列时无法判断是否切换，不能记为"未切换"或"演练成功"
-            error_info = _("DBHA({}) 切换队列查询失败，无法判断是否切换: {}").format(rfod.version, dbha_info["error"].strip())
-            handle_drill_error(rfod, error_info, TaskStatus.DBHA_QUERY_FAILED)
-        elif not switch_success:
-            fail_info = (
-                _("存在演练实例未完成DBHA切换")
-                if autofix_generated
-                else _("没有监测到Redis自愈发生, timeout: {}min".format(timeout_minutes))
-            )
-            handle_drill_error(rfod, fail_info, TaskStatus.SWITCH_FAILED)
-        elif autofix_generated and autofix_done:
-            succ_info = _("自愈成功，演练正常结束")
-            log_with_context("info", rfod.city, succ_info)
-            rfod.update_drill_task_report(succ_info, ReportStateType.NORMAL, TaskStatus.SUCCESS)
-        elif autofix_generated:
-            handle_autofix_failure(rfod, _("自愈结果异常"), TaskStatus.SWITCHED_AUTOFIX_ERROR, switch_success)
-        else:
-            no_autofix_info = _("没有监测到Redis自愈发生, timeout: {}min".format(timeout_minutes))
-            handle_autofix_failure(rfod, no_autofix_info, TaskStatus.SWITCHED_NO_AUTOFIX, switch_success)
+        _finalize_drill_report(
+            rfod,
+            dbha_info,
+            switch_success,
+            autofix_generated,
+            autofix_done,
+            autofix_ticket_ids,
+            drill_failure,
+            timeout_minutes,
+        )
+    except Exception as e:
+        error_info = _("容灾演练执行异常: {}").format(e)
+        handle_drill_error(rfod, error_info, TaskStatus.DRILL_TICKET_FAILED, log_level="exception")
+        raise
     finally:
         disable_drill_alarm_shield(alarm_shield_id)
