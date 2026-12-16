@@ -13,6 +13,7 @@ from rest_framework import serializers
 
 
 class StorageSourceClusterFilterSerializer(serializers.Serializer):
+    enabled_only = serializers.BooleanField(help_text=_("仅返回在线且已启用存储入口的标准集群"), default=False)
     keyword = serializers.CharField(help_text=_("集群名、域名或别名"), required=False, allow_blank=True)
     k8s_cluster_name = serializers.CharField(help_text=_("目标 BCS 集群"), required=False, allow_blank=True)
     exclude_bound_of = serializers.IntegerField(help_text=_("排除指定查询集群已绑定的标准集群"), required=False, min_value=1)
