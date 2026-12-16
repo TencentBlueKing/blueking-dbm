@@ -143,13 +143,21 @@ func (p *MySQLAccountPrivs) GenerateInitSql(version string) (initPrivSqls []stri
 			}
 		}
 
-		// 这样兼容性好, 5.5 不支持 alter user
 		if len(p.ResourceLimits) > 0 {
-			initPrivSqls = append(
-				initPrivSqls, fmt.Sprintf(
-					"GRANT USAGE ON *.* TO '%s'@'%s' WITH %s;", p.User, accHost, strings.Join(p.ResourceLimits, " "),
-				),
-			)
+			limits := strings.Join(p.ResourceLimits, " ")
+			if needCreate {
+				initPrivSqls = append(
+					initPrivSqls, fmt.Sprintf(
+						"ALTER USER '%s'@'%s' WITH %s;", p.User, accHost, limits,
+					),
+				)
+			} else {
+				initPrivSqls = append(
+					initPrivSqls, fmt.Sprintf(
+						"GRANT USAGE ON *.* TO '%s'@'%s' WITH %s;", p.User, accHost, limits,
+					),
+				)
+			}
 		}
 	}
 	return
