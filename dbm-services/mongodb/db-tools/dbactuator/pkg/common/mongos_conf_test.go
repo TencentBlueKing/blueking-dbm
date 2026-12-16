@@ -121,7 +121,7 @@ func TestPatchMongosExecutorPoolContentPreservesCommentsAndQuotes(t *testing.T) 
 	in := "" +
 		"# mongos\n" +
 		"net:\n" +
-		"  bindIp: \"127.0.0.1,10.0.0.1\" # listen\n" +
+		"  bindIp: \"127.0.0.1,1.1.1.1\" # listen\n" +
 		"  port: 27021\n" +
 		"setParameter:\n" +
 		"  # pool size\n" +
@@ -134,7 +134,7 @@ func TestPatchMongosExecutorPoolContentPreservesCommentsAndQuotes(t *testing.T) 
 	text := string(out)
 	for _, keep := range []string{
 		"# mongos\n",
-		"  bindIp: \"127.0.0.1,10.0.0.1\" # listen\n",
+		"  bindIp: \"127.0.0.1,1.1.1.1\" # listen\n",
 		"  # pool size\n",
 		"  taskExecutorPoolSize: 16 # threads\n",
 		"  otherFlag: \"1\"\n",
