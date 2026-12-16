@@ -8,7 +8,7 @@
         module-id="k8s">
         <DbMenuItem
           icon="zhucong"
-          route-name="SurrealdbHaList">
+          route-name="SurrealdbHa">
           {{ t('集群管理') }}
           <template #append>
             <CountTag
@@ -22,7 +22,7 @@
         module-id="k8s">
         <DbMenuItem
           icon="danjiedi-2"
-          route-name="SurrealdbSingleList">
+          route-name="SurrealdbSingle">
           {{ t('单节点') }}
           <template #append>
             <CountTag

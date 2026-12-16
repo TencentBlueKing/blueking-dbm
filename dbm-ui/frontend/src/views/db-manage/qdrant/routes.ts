@@ -32,22 +32,35 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@views/db-manage/qdrant/Index.vue'),
     children: [
       {
-        path: 'ha-list/:clusterId?',
-        name: 'QdrantHaList',
+        path: 'qdrant_ha',
+        name: 'QdrantHa',
         meta: {
           navName: t('Qdrant 集群'),
-          skeleton: 'clusterList',
         },
-        component: () => import('@views/db-manage/qdrant/ha-cluster-list/Index.vue'),
-      },
-      {
-        path: 'ha-detail/:clusterId',
-        name: 'QdrantHaDetail',
-        meta: {
-          fullscreen: true,
-          navName: t('Qdrant 集群详情'),
+        redirect: {
+          name: 'QdrantHaList',
         },
-        component: () => import('@views/db-manage/qdrant/ha-cluster-detail/Index.vue'),
+        component: () => import('@views/db-manage/qdrant/Index.vue'),
+        children: [
+          {
+            path: 'list/:clusterId?',
+            name: 'QdrantHaList',
+            meta: {
+              navName: t('Qdrant 集群'),
+              skeleton: 'clusterList',
+            },
+            component: () => import('@views/db-manage/qdrant/ha-cluster-list/Index.vue'),
+          },
+          {
+            path: 'detail/:clusterId',
+            name: 'QdrantHaDetail',
+            meta: {
+              fullscreen: true,
+              navName: t('Qdrant 集群详情'),
+            },
+            component: () => import('@views/db-manage/qdrant/ha-cluster-detail/Index.vue'),
+          },
+        ],
       },
     ],
   },

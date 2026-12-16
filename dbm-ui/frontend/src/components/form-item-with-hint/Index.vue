@@ -115,9 +115,11 @@
   .form-item-with-hint {
     position: relative;
 
-    /* db-tag-input 外层无 border，可见 border 在 .db-tag-input-panel 上，故此处补红框 */
+    /* 这些控件的可见 border 不在 bk-form-item 上，错误态需在此补红框 */
     &.is-error {
-      :deep(.db-tag-input-panel) {
+      :deep(.db-tag-input-panel),
+      :deep(.dbm-input),
+      :deep(.dbm-textarea) {
         border-color: #ea3636;
         transition: all 0.15s;
       }

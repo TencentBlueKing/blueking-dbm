@@ -139,8 +139,16 @@ export const useRenderGraph = (props: ClusterTopoProps) => {
     if (!hasDetailApi.value || node.type !== GroupTypes.NODE) {
       return false;
     }
+    const nodeData = node.data as TopoNodeData;
+    // VM 查询集群的 vmstorage 节点是来源集群地址，不是 Pod，不拉实例详情
+    if (
+      props.clusterType === ClusterTypes.K8S_VICTORIAMETRICS_SELECT &&
+      (node.id === 'vmstorage' || nodeData.node_type === 'vmstorage')
+    ) {
+      return false;
+    }
     if (isK8sCluster.value) {
-      return !(node.data as TopoNodeData).node_type.startsWith('entry_');
+      return !nodeData.node_type.startsWith('entry_');
     }
     return ipPort.test(node.id);
   };

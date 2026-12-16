@@ -24,8 +24,6 @@ export const TEXT_LEFT_OFFSET = 46;
 export const TEXT_RIGHT_PADDING = 12;
 /** 文案行高，与 @antv/g Text 默认值（fontSize + lineWidth）一致 */
 export const TEXT_LINE_HEIGHT = 13;
-/** 单行文案最多折成几行，超出走省略号 */
-export const TEXT_MAX_LINES = 2;
 
 /** 复用 canvas 测量文案宽度 */
 let measureCtx: CanvasRenderingContext2D | null = null;
@@ -64,7 +62,7 @@ const getWrapLineCount = (text: string, availableWidth: number) => {
     }
   }
 
-  return Math.min(lines, TEXT_MAX_LINES);
+  return lines;
 };
 
 /** 拓扑图节点文案：ip:port + 可展示的 Mongo instance_state（隐藏 NOT_INITIALIZED/SECONDARY） */
@@ -108,6 +106,7 @@ export interface GraphNode {
   name: string;
   style: {
     height: number;
+    maxLines?: number;
     width: number;
     x: number;
     y: number;
@@ -835,6 +834,7 @@ export class GraphData {
               style: {
                 // 文案折行时行高相应加高
                 height: this.getNodeRowHeight(name, groupWidth),
+                maxLines: this.getNodeTextLines(name, groupWidth),
                 width: groupWidth,
                 x: 0,
                 y: 0,
@@ -882,9 +882,12 @@ export class GraphData {
    * @returns 节点高度
    */
   getNodeRowHeight(name: string, width: number) {
-    const lines = getWrapLineCount(name, width - TEXT_LEFT_OFFSET - TEXT_RIGHT_PADDING);
+    return this.nodeConfig.itemHeight + (this.getNodeTextLines(name, width) - 1) * TEXT_LINE_HEIGHT;
+  }
 
-    return this.nodeConfig.itemHeight + (lines - 1) * TEXT_LINE_HEIGHT;
+  /** 获取实例行实际折行行数 */
+  getNodeTextLines(name: string, width: number) {
+    return getWrapLineCount(name, width - TEXT_LEFT_OFFSET - TEXT_RIGHT_PADDING);
   }
 
   /**
@@ -929,6 +932,7 @@ export class GraphData {
               style: {
                 // 文案折行时行高相应加高
                 height: this.getNodeRowHeight(name, this.nodeWidth),
+                maxLines: this.getNodeTextLines(name, this.nodeWidth),
                 width: this.nodeWidth,
                 x: 0,
                 y: 0,

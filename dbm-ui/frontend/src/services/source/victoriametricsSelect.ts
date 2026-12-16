@@ -20,7 +20,8 @@ import VictoriametricsSelectInstanceModel from '@services/model/victoriametrics/
 import http from '../http';
 import type { ListBase, ResourceTopo } from '../types';
 
-const getRootPath = () => `/apis/kubernetes/bizs/${window.PROJECT_CONFIG.BIZ_ID}/vmselect/vmselect_resources`;
+const getRootPath = (bkBizId = window.PROJECT_CONFIG.BIZ_ID) =>
+  `/apis/kubernetes/bizs/${bkBizId}/vmselect/vmselect_resources`;
 
 export function getVictoriametricsSelectList(params: {
   bk_biz_id: number;
@@ -168,3 +169,49 @@ export const getVictoriametricsSelectComponentSpec = function (params: {
     .get<KubernetesComponentSpecModel>(`${getRootPath()}/get_component_spec/`, params)
     .then((res) => new KubernetesComponentSpecModel(res));
 };
+
+/** 获取查询集群可选的标准集群（后端已按业务、存储入口、BCS 关系过滤 selectable） */
+export function getVictoriametricsSelectStorageSourceClusters(params: {
+  bk_biz_id: number;
+  enabled_only?: boolean;
+  k8s_cluster_name?: string;
+  keyword?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  return http.get<
+    ListBase<
+      {
+        access_mode: string;
+        cluster_alias: string;
+        cluster_name: string;
+        id: number;
+        immute_domain: string;
+        is_storage_entry_enabled: boolean;
+        k8s_cluster_name: string;
+        phase: string;
+        selectable: boolean;
+        vmstorage_replicas: number;
+      }[]
+    >
+  >(`${getRootPath(params.bk_biz_id)}/list_storage_source_clusters/`, params);
+}
+
+/** 获取查询集群已绑定的标准集群 */
+export function getVictoriametricsSelectBoundStorageClusters(params: { bk_biz_id: number; query_cluster_id: number }) {
+  return http.get<
+    ListBase<
+      {
+        access_mode: string;
+        bound_at: string;
+        cluster_alias: string;
+        cluster_name: string;
+        id: number;
+        immute_domain: string;
+        k8s_cluster_name: string;
+        storage_nodes: string[];
+        vmstorage_replicas: number;
+      }[]
+    >
+  >(`${getRootPath(params.bk_biz_id)}/${params.query_cluster_id}/list_bound_storage_clusters/`);
+}

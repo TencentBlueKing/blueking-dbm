@@ -2,6 +2,9 @@
   <InfoItem :label="t('BCS 集群')">
     {{ data.k8s_cluster_name || '--' }}
   </InfoItem>
+  <InfoItem :label="t('命名空间')">
+    {{ data.namespace || '--' }}
+  </InfoItem>
 </template>
 <script
   setup

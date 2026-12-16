@@ -32,40 +32,66 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@views/db-manage/surrealdb/Index.vue'),
     children: [
       {
-        path: 'ha-list/:clusterId?',
-        name: 'SurrealdbHaList',
+        path: 'surrealdb_ha',
+        name: 'SurrealdbHa',
         meta: {
           navName: t('SurrealDB 集群'),
-          skeleton: 'clusterList',
         },
-        component: () => import('@views/db-manage/surrealdb/ha-cluster-list/Index.vue'),
+        redirect: {
+          name: 'SurrealdbHaList',
+        },
+        component: () => import('@views/db-manage/surrealdb/Index.vue'),
+        children: [
+          {
+            path: 'list/:clusterId?',
+            name: 'SurrealdbHaList',
+            meta: {
+              navName: t('SurrealDB 集群'),
+              skeleton: 'clusterList',
+            },
+            component: () => import('@views/db-manage/surrealdb/ha-cluster-list/Index.vue'),
+          },
+          {
+            path: 'detail/:clusterId',
+            name: 'SurrealdbHaDetail',
+            meta: {
+              fullscreen: true,
+              navName: t('SurrealDB 主从 集群详情'),
+            },
+            component: () => import('@views/db-manage/surrealdb/ha-cluster-detail/Index.vue'),
+          },
+        ],
       },
       {
-        path: 'ha-detail/:clusterId',
-        name: 'SurrealdbHaDetail',
-        meta: {
-          fullscreen: true,
-          navName: t('SurrealDB 主从 集群详情'),
-        },
-        component: () => import('@views/db-manage/surrealdb/ha-cluster-detail/Index.vue'),
-      },
-      {
-        path: 'single-list/:clusterId?',
-        name: 'SurrealdbSingleList',
+        path: 'surrealdb_single',
+        name: 'SurrealdbSingle',
         meta: {
           navName: t('SurrealDB 单节点'),
-          skeleton: 'clusterList',
         },
-        component: () => import('@views/db-manage/surrealdb/single-cluster-list/Index.vue'),
-      },
-      {
-        path: 'single-detail/:clusterId',
-        name: 'SurrealdbSingleDetail',
-        meta: {
-          fullscreen: true,
-          navName: t('SurrealDB 单节点 集群详情'),
+        redirect: {
+          name: 'SurrealdbSingleList',
         },
-        component: () => import('@views/db-manage/surrealdb/single-cluster-detail/Index.vue'),
+        component: () => import('@views/db-manage/surrealdb/Index.vue'),
+        children: [
+          {
+            path: 'list/:clusterId?',
+            name: 'SurrealdbSingleList',
+            meta: {
+              navName: t('SurrealDB 单节点'),
+              skeleton: 'clusterList',
+            },
+            component: () => import('@views/db-manage/surrealdb/single-cluster-list/Index.vue'),
+          },
+          {
+            path: 'detail/:clusterId',
+            name: 'SurrealdbSingleDetail',
+            meta: {
+              fullscreen: true,
+              navName: t('SurrealDB 单节点 集群详情'),
+            },
+            component: () => import('@views/db-manage/surrealdb/single-cluster-detail/Index.vue'),
+          },
+        ],
       },
     ],
   },

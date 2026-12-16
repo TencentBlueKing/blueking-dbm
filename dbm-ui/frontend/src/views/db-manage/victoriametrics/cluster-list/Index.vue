@@ -206,8 +206,14 @@
 
   // 设置用户个人表头信息
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.VM_CLUSTER_TABLE_SETTINGS, {
+    appendColumns: ['k8s_cluster_name', 'namespace'],
     disabled: ['domain'],
     hidden: ['storage_entry_display'],
+    // 已保存过列顺序的用户，BCS 集群 / 命名空间放在标签与状态中间
+    insertColumnsBefore: {
+      k8s_cluster_name: 'status',
+      namespace: 'status',
+    },
   });
 
   const fetchData = () => {

@@ -31,11 +31,16 @@
           :cluster-type="clusterType"
           @refresh="handleRefresh" />
       </slot>
+      <slot
+        v-if="isK8sCluster"
+        name="k8sDeploy">
+        <K8sDeployColumn />
+      </slot>
       <slot name="status">
         <StatusColumn :cluster-type="clusterType" />
       </slot>
       <slot
-        v-if="!clusterType.includes('k8s')"
+        v-if="!isK8sCluster"
         name="clusterState">
         <ClusterStatsColumn :cluster-type="clusterType" />
       </slot>
@@ -85,6 +90,7 @@
   import ClusterTagColumn from './ClusterTagColumn.vue';
   import CommonColumn from './CommonColumn.vue';
   import IdColumn from './IdColumn.vue';
+  import K8sDeployColumn from './K8sDeployColumn.vue';
   import MasterDomainColumn from './MasterDomainColumn.vue';
   import ModuleNameColumn from './ModuleNameColumn.vue';
   import OperationColumn from './OperationColumn.vue';
@@ -146,6 +152,7 @@
     clusterState: () => VNode;
     clusterTag: () => VNode;
     clusterTypeName: () => VNode;
+    k8sDeploy: () => VNode;
     masterDomain: () => VNode;
     moduleNames: () => VNode;
     operation: () => VNode;
@@ -212,8 +219,10 @@
     },
   ];
 
+  const isK8sCluster = computed(() => props.clusterType.includes('k8s'));
+
   // k8s 集群状态变化频繁需要轮询，打开集群详情时暂停
-  const isPolling = computed(() => props.clusterType.includes('k8s') && !props.clusterId);
+  const isPolling = computed(() => isK8sCluster.value && !props.clusterId);
 
   const fetchData = () => {
     tableRef.value?.fetchData(fetchDataParams);

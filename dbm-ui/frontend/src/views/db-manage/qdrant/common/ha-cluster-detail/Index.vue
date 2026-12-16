@@ -76,7 +76,7 @@
                 :data="data" />
             </template> -->
             <template #k8sClusterName>
-              <K8SClusterName
+              <K8SDeployInfo
                 :cluster-type="ClusterTypes.K8S_QDRANT_HA"
                 :data="data" />
             </template>
@@ -114,7 +114,7 @@
     BaseInfo,
     // BaseInfoField,
     DisplayBox,
-    K8SClusterName,
+    K8SDeployInfo,
     K8SInstanceList,
     K8SSpec,
   } from '@views/db-manage/common/cluster-details';

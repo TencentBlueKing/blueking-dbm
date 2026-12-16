@@ -21,9 +21,9 @@
     </InfoItem>
   </slot>
   <InfoItem
-    v-if="slots.storageNode"
-    :label="t('Storage 节点')">
-    <slot name="storageNode" />
+    v-if="slots.storageSourceClusters"
+    :label="t('存储来源集群')">
+    <slot name="storageSourceClusters" />
   </InfoItem>
   <InfoItem :label="t('管控区域')">
     {{ data.bk_cloud_name ? `${data.bk_cloud_name}[${data.bk_cloud_id}]` : '--' }}
@@ -54,7 +54,7 @@
 
   export interface Slots {
     spec: () => VNode;
-    storageNode: () => VNode;
+    storageSourceClusters: () => VNode;
   }
 
   defineProps<Props<T>>();

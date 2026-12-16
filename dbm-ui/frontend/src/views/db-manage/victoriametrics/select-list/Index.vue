@@ -55,6 +55,24 @@
                 WebUI
               </a>
             </div>
+            <div>
+              <OperationBtnStatusTips :data="data">
+                <AuthButton
+                  v-bk-tooltips="{
+                    disabled: data.isClusterNormal,
+                    content: t('集群状态非正常，无法修改'),
+                    placement: 'right',
+                  }"
+                  action-id="k8s_victoriametrics_manage"
+                  :disabled="data.operationDisabled"
+                  :permission="data.permission.k8s_victoriametrics_manage"
+                  :resource="data.id"
+                  text
+                  @click="handleModifyStorageSource(data)">
+                  {{ t('修改存储来源集群') }}
+                </AuthButton>
+              </OperationBtnStatusTips>
+            </div>
             <div
               v-if="data.isOnline"
               v-db-console="'victoriametrics.selectList.disable'">
@@ -143,6 +161,11 @@
         v-if="clusterId"
         :cluster-id="clusterId" />
     </TableDetailDialog>
+    <ModifyStorageSource
+      v-if="modifyClusterData"
+      v-model:is-show="isShowModifyStorageSource"
+      :cluster-data="modifyClusterData"
+      @change="fetchData" />
   </div>
 </template>
 
@@ -160,6 +183,7 @@
   import OperationBtnStatusTips from '@views/db-manage/common/OperationBtnStatusTips.vue';
   import useClusterTableSelect from '@views/db-manage/hooks/useClusterTableSelect';
   import useGoClusterDetail from '@views/db-manage/hooks/useGoClusterDetail';
+  import ModifyStorageSource from '@views/db-manage/victoriametrics/common/modify-storage-source/Index.vue';
   import ClusterDetail from '@views/db-manage/victoriametrics/common/select-detail/Index.vue';
 
   import VictoriametricsselectModel from '@/services/model/victoriametrics/victoriametrics-select';
@@ -195,11 +219,29 @@
 
   // 设置用户个人表头信息
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.VM_SELECT_TABLE_SETTINGS, {
+    appendColumns: ['k8s_cluster_name', 'namespace'],
     disabled: ['domain'],
+    // 已保存过列顺序的用户，BCS 集群 / 命名空间放在标签与状态中间
+    insertColumnsBefore: {
+      k8s_cluster_name: 'status',
+      namespace: 'status',
+    },
   });
+
+  const modifyClusterData = ref<{
+    id: number;
+  }>();
+  const isShowModifyStorageSource = ref(false);
 
   const fetchData = () => {
     tableRef.value!.fetchData(searchValue.value);
+  };
+
+  const handleModifyStorageSource = (data: VictoriametricsselectModel) => {
+    modifyClusterData.value = {
+      id: data.id,
+    };
+    isShowModifyStorageSource.value = true;
   };
 
   /** 申请实例 */

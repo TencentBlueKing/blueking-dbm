@@ -8,7 +8,7 @@
         module-id="k8s">
         <DbMenuItem
           icon="cluster"
-          route-name="QdrantHaList">
+          route-name="QdrantHa">
           {{ t('集群管理') }}
           <template #append>
             <CountTag

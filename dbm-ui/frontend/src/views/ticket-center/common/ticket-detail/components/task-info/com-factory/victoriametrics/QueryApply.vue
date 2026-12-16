@@ -55,8 +55,15 @@
           :title="t('节点数')" />
       </TicketInfoTable>
     </InfoItem>
-    <InfoItem :label="t('Storage 节点')">
-      {{ ticketDetails.details.component_list[0].env.EXTRA_ARGS.storageNode || '--' }}
+    <InfoItem :label="getStorageSourceLabel()">
+      <template v-if="getStorageSourceDisplay().length">
+        <div
+          v-for="item in getStorageSourceDisplay()"
+          :key="item.id">
+          {{ item.name }}
+        </div>
+      </template>
+      <span v-else>--</span>
     </InfoItem>
   </InfoList>
 </template>
@@ -86,6 +93,21 @@
   const { t } = useI18n();
 
   const cityName = ref('--');
+
+  const getStorageClusters = () => props.ticketDetails.details.storage_clusters || [];
+  const getStorageSourceLabel = () => (getStorageClusters().length ? t('存储来源集群') : t('Storage 节点'));
+  const getStorageSourceDisplay = () => {
+    const { details } = props.ticketDetails;
+    const storageClusters = getStorageClusters();
+    if (storageClusters.length) {
+      return storageClusters.map((item) => ({
+        id: item.id,
+        name: item.cluster_name || String(item.id),
+      }));
+    }
+    const storageNode = details.component_list[0]?.env?.EXTRA_ARGS?.storageNode;
+    return storageNode ? [{ id: 'storageNode', name: storageNode }] : [];
+  };
 
   useRequest(getRegions, {
     onSuccess: (cityList) => {

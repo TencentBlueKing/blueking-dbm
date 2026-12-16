@@ -179,6 +179,7 @@
       'DorisManage',
       'QdrantManage',
       'SurrealDBManage',
+      'VictoriaMetricsManage',
       'OracleManage',
       'taskHistory',
       'DatabaseWhitelist',

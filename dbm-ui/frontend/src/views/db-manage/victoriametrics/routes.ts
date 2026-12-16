@@ -32,40 +32,66 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@views/db-manage/victoriametrics/Index.vue'),
     children: [
       {
-        path: 'cluster-list/:clusterId?',
-        name: 'VictoriametricsClusterList',
+        path: 'victoriametrics_cluster',
+        name: 'VictoriametricsCluster',
         meta: {
           navName: t('VictoriaMetrics 标准集群'),
-          skeleton: 'clusterList',
         },
-        component: () => import('@views/db-manage/victoriametrics/cluster-list/Index.vue'),
+        redirect: {
+          name: 'VictoriametricsClusterList',
+        },
+        component: () => import('@views/db-manage/victoriametrics/Index.vue'),
+        children: [
+          {
+            path: 'list/:clusterId?',
+            name: 'VictoriametricsClusterList',
+            meta: {
+              navName: t('VictoriaMetrics 标准集群'),
+              skeleton: 'clusterList',
+            },
+            component: () => import('@views/db-manage/victoriametrics/cluster-list/Index.vue'),
+          },
+          {
+            path: 'detail/:clusterId',
+            name: 'VictoriametricsClusterDetail',
+            meta: {
+              fullscreen: true,
+              navName: t('VictoriaMetrics 标准集群详情'),
+            },
+            component: () => import('@views/db-manage/victoriametrics/cluster-detail/Index.vue'),
+          },
+        ],
       },
       {
-        path: 'cluster-detail/:clusterId',
-        name: 'VictoriametricsClusterDetail',
-        meta: {
-          fullscreen: true,
-          navName: t('VictoriaMetrics 标准集群详情'),
-        },
-        component: () => import('@views/db-manage/victoriametrics/cluster-detail/Index.vue'),
-      },
-      {
-        path: 'select-list/:clusterId?',
-        name: 'VictoriametricsSelectList',
+        path: 'victoriametrics_select',
+        name: 'VictoriametricsSelect',
         meta: {
           navName: t('VictoriaMetrics 查询集群'),
-          skeleton: 'clusterList',
         },
-        component: () => import('@views/db-manage/victoriametrics/select-list/Index.vue'),
-      },
-      {
-        path: 'select-detail/:clusterId',
-        name: 'VictoriametricsSelectDetail',
-        meta: {
-          fullscreen: true,
-          navName: t('VictoriaMetrics 查询集群详情'),
+        redirect: {
+          name: 'VictoriametricsSelectList',
         },
-        component: () => import('@views/db-manage/victoriametrics/select-detail/Index.vue'),
+        component: () => import('@views/db-manage/victoriametrics/Index.vue'),
+        children: [
+          {
+            path: 'list/:clusterId?',
+            name: 'VictoriametricsSelectList',
+            meta: {
+              navName: t('VictoriaMetrics 查询集群'),
+              skeleton: 'clusterList',
+            },
+            component: () => import('@views/db-manage/victoriametrics/select-list/Index.vue'),
+          },
+          {
+            path: 'detail/:clusterId',
+            name: 'VictoriametricsSelectDetail',
+            meta: {
+              fullscreen: true,
+              navName: t('VictoriaMetrics 查询集群详情'),
+            },
+            component: () => import('@views/db-manage/victoriametrics/select-detail/Index.vue'),
+          },
+        ],
       },
     ],
   },
