@@ -12,12 +12,26 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums import ClusterType
+from backend.db_services.kubernetes.victoriametrics.storage import resolve_storage_sources
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
+from backend.ticket.builders.victoriametrics.base import StorageClusterIdsField
 from backend.ticket.builders.victoriametrics.k8s_victoriametrics_cluster_apply import (
     BaseK8sVictoriaMetricsApplyFlowBuilder,
+    K8sVictoriaMetricsApplyDetailSerializer,
 )
 from backend.ticket.constants import TicketType
+
+
+class K8sVictoriaMetricsSelectApplyDetailSerializer(K8sVictoriaMetricsApplyDetailSerializer):
+    storage_cluster_ids = StorageClusterIdsField()
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        resolve_storage_sources(
+            int(self.context["bk_biz_id"]), attrs["storage_cluster_ids"], attrs["k8s_cluster_name"]
+        )
+        return attrs
 
 
 @builders.BuilderFactory.register(
@@ -27,4 +41,5 @@ from backend.ticket.constants import TicketType
     iam=ActionEnum.K8S_VICTORIAMETRICS_APPLY,
 )
 class K8sVictoriaMetricsSelectApplyFlowBuilder(BaseK8sVictoriaMetricsApplyFlowBuilder):
+    serializer = K8sVictoriaMetricsSelectApplyDetailSerializer
     inner_flow_name = _("VictoriaMetrics 查询集群部署执行")

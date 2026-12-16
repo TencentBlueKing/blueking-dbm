@@ -8,7 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 """
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from django.urls import resolve
@@ -27,6 +27,12 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.views 
     VictoriaMetricsSelectResourceViewSet,
 )
 from backend.exceptions import AppBaseException
+from backend.flow.plugins.components.collections.k8s_vm.create_k8s_vm_cluster import CreateK8sVmClusterService
+from backend.flow.utils.k8s_db.vm.consts import QUERY_TOPO_NAME, STORAGE_ADDON_TYPE
+from backend.ticket.builders import BuilderFactory
+from backend.ticket.constants import TicketType
+from backend.ticket.models import Ticket
+from backend.ticket.views import TicketViewSet
 
 pytestmark = pytest.mark.django_db
 URL = "/apis/kubernetes/bizs/10/vmselect/vmselect_resources/list_storage_source_clusters/"
@@ -98,6 +104,8 @@ def test_access_modes(batch):
     opened = create_cluster("engine-c", alias="存储C")
     batch.return_value = [summary(same), summary(closed, "BCS-B"), summary(opened, "BCS-B", True)]
     result = list_clusters(k8s_cluster_name="BCS-A")
+    enabled = list_clusters(k8s_cluster_name="BCS-A", enabled_only=True)
+    assert enabled.count == 1 and enabled.data[0]["id"] == opened.id
     assert result.count == 3
     assert result.data[0] == {
         "id": same.id,
@@ -109,7 +117,7 @@ def test_access_modes(batch):
         "vmstorage_replicas": 2,
         "is_storage_entry_enabled": False,
         "access_mode": "in_cluster",
-        "selectable": True,
+        "selectable": False,
     }
     assert [(item["access_mode"], item["selectable"]) for item in result.data[1:3]] == [
         ("clb_vip", False),
@@ -220,3 +228,121 @@ def test_reject_inconsistent_dbs_identity(batch):
 @pytest.mark.parametrize("params", [{"limit": -2}, {"limit": 0}, {"offset": -1}, {"exclude_bound_of": 0}])
 def test_invalid_params(params):
     assert not ListStorageSourceClustersSerializer(data=params).is_valid()
+
+
+def test_modify_ticket_checks_sources(batch):
+    query = create_cluster("query", cluster_type=ClusterType.K8sVictoriametricsSelect)
+    source = create_cluster("standard")
+    other = create_cluster("another", biz=11)
+    ticket_type = TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE
+    detail = dict(
+        id=100,
+        clusterName="query",
+        bkBizId=10,
+        topoName=QUERY_TOPO_NAME,
+        addonInfo=dict(addonType=STORAGE_ADDON_TYPE),
+        k8sClusterConfig=dict(clusterName="BCS-A"),
+    )
+
+    def validate(ids):
+        serializer = BuilderFactory.registry[ticket_type].serializer(
+            data={"cluster_id": query.id, "storage_cluster_ids": ids},
+            context={"ticket_type": ticket_type, "bk_biz_id": 10},
+        )
+        serializer.is_valid(raise_exception=True)
+        return serializer.validated_data
+
+    with patch.object(KubernetesApi, "cluster_detail", return_value=detail):
+        batch.return_value = [summary(source, enabled=True)]
+        assert validate([source.id]) == {"cluster_id": query.id, "storage_cluster_ids": [source.id]}
+        for ids in ([source.id, source.id], [other.id], [query.id]):
+            with pytest.raises(AppBaseException):
+                validate(ids)
+
+
+def test_create_uses_resolved_addresses(batch):
+    local = create_cluster("local")
+    remote = create_cluster("remote")
+    batch.return_value = [summary(local, enabled=True), summary(remote, "BCS-B", True)]
+    data = MagicMock()
+    inputs = {
+        "kwargs": {"set_trans_data_dataclass": "K8sVmApplyContext"},
+        "global_data": dict(
+            cluster_type=ClusterType.K8sVictoriametricsSelect.value,
+            cluster_name="query",
+            cluster_alias="test",
+            created_by="user",
+            db_app_abbr="app",
+            bk_biz_id=10,
+            bk_biz_name="test",
+            k8s_cluster_name="BCS-A",
+            major_version="2",
+            storage_cluster_ids=[remote.id, local.id],
+            component_list=[
+                dict(
+                    component_name="vmselect",
+                    replicas=2,
+                    request_cpu="1",
+                    request_memory="1Gi",
+                    env={"EXTRA_ARGS": {"storageNode": "manual", "flag": "value"}},
+                )
+            ],
+        ),
+    }
+    data.get_one_of_inputs.side_effect = inputs.get
+    with patch.object(KubernetesApi, "create_cluster") as create:
+        assert CreateK8sVmClusterService()._execute(data, None)
+    args = create.call_args.args[0]["componentList"][0]["env"]["EXTRA_ARGS"]
+    assert args["flag"] == "value"
+    assert args["storageNode"].split(",") == [
+        "remote.example.com:8000",
+        "remote.example.com:8001",
+        "local-vmstorage-0.local-vmstorage-headless.vm-test-10.svc.cluster.local:8401",
+        "local-vmstorage-1.local-vmstorage-headless.vm-test-10.svc.cluster.local:8401",
+    ]
+
+
+def test_update_storage_ticket_operation_record(bk_admin, batch):
+    query = create_cluster("query", cluster_type=ClusterType.K8sVictoriametricsSelect)
+    source = create_cluster("standard")
+    batch.return_value = [summary(source, enabled=True)]
+    detail = dict(
+        id=100,
+        clusterName="query",
+        bkBizId=10,
+        topoName=QUERY_TOPO_NAME,
+        namespace="ns",
+        addonInfo=dict(addonType=STORAGE_ADDON_TYPE),
+        k8sClusterConfig=dict(clusterName="BCS-A"),
+    )
+    payload = dict(
+        bk_biz_id=10,
+        ticket_type=TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE,
+        remark="修改存储来源集群",
+        details=dict(cluster_id=query.id, storage_cluster_ids=[source.id]),
+    )
+    request = APIRequestFactory().post("/apis/tickets/", payload, format="json")
+    force_authenticate(request, user=bk_admin)
+    builder = BuilderFactory.registry[TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE]
+    with (
+        patch.object(TicketViewSet, "get_permissions", return_value=[]),
+        patch.object(KubernetesApi, "cluster_detail", return_value=detail),
+        patch.object(KubernetesApi, "add_operation_log") as log,
+        patch("backend.ticket.builders.common.base.ResourceQueryHelper.search_cc_cloud", return_value={}),
+        patch.object(builder, "init_ticket_flows"),
+        patch("backend.ticket.views.TicketFlowManager.run_next_flow"),
+    ):
+        response = TicketViewSet.as_view({"post": "create"})(request)
+    assert response.status_code in (200, 201), response.data
+    ticket = Ticket.objects.get(id=response.data["id"])
+    assert ticket.ticket_type == TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE
+    log.assert_called_once()
+    record = log.call_args.args[0]
+    assert record["ticketId"] == ticket.id and record["clusterName"] == query.name
+    with patch.object(KubernetesApi, "cluster_operation_log", return_value={"count": 1, "result": [record]}):
+        result = VictoriaMetricsSelectListRetrieveResource.get_operation_log(10, {"limit": 10}, 10, 0)
+    row = result.data[0]
+    assert row["ticketId"] == ticket.id
+    assert row["ticket_status"] == ticket.status
+    assert row["ticket_type"] == ticket.ticket_type
+    assert row["ticket_type_display"] == "VictoriaMetrics 修改存储来源集群"

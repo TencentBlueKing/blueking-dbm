@@ -17,6 +17,7 @@ from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import Service
 
 from backend.components import KubernetesApi
+from backend.db_services.kubernetes.victoriametrics.storage import get_bound_storages, get_query_cluster_detail
 from backend.exceptions import ApiRequestError, ApiResultError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 
@@ -43,6 +44,29 @@ class VmSyncClusterService(BaseService):
         except (ApiRequestError, ApiResultError) as err:
             self.log_error(_("回写VictoriaMetrics集群ID失败: {}").format(err))
             return False
+        # 回写 DBM 集群 ID 后才能据此查到查询集群的 DBS 主键，绑定接口需要双方的 DBS 主键。
+        if global_data.get("storage_cluster_ids"):
+            biz = global_data["bk_biz_id"]
+            select_id = get_query_cluster_detail(biz, trans_data.cluster_id)["id"]
+            # 上次执行可能只写入了部分绑定，重试时只补齐缺失的来源。
+            bound = get_bound_storages(biz, select_id)
+            bound_ids = {row["id"] for row, _at in bound.values()}
+            for source in trans_data.storage_sources:
+                if source["crd_id"] in bound_ids:
+                    continue
+                KubernetesApi.create_vm_cluster_binding(
+                    {
+                        "selectClusterId": select_id,
+                        "storageClusterId": source["crd_id"],
+                        "bk_username": global_data["created_by"],
+                    },
+                    use_admin=True,
+                )
+            # 详情和拓扑依赖 DBS 绑定关系，回读后按 DBM 集群 ID 核对是否与申请一致。
+            actual = get_bound_storages(biz, select_id)
+            if set(actual) != set(global_data["storage_cluster_ids"]):
+                self.log_error(_("查询集群存储来源绑定与申请不一致"))
+                return False
         return True
 
     def inputs_format(self) -> List:
