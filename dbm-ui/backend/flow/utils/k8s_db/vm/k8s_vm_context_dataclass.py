@@ -69,3 +69,18 @@ class DnsKwargs:
     dns_op_type: Optional[Any]  # 操作的域名方式
     domain_name: str = None  # 如果添加域名时,添加域名名称
     dns_op_exec_port: int = None  # 如果做添加或者更新域名管理，执行实例的port
+
+
+@dataclass
+class K8sVmSelectStorageContext:
+    """冻结查询集群身份、原始关系和完整目标，重试时不重新解释单据。"""
+
+    cluster_id: int = 0
+    select_crd_id: int = 0
+    k8s_cluster_name: str = ""
+    namespace: str = ""
+    cluster_name: str = ""
+    original_bindings: dict = field(default_factory=dict)  # DBM ID -> (DBS 主键, 绑定时间)
+    target_bindings: dict = field(default_factory=dict)  # DBM ID -> DBS 主键
+    original_config: dict = field(default_factory=dict)
+    target_config: dict = field(default_factory=dict)
