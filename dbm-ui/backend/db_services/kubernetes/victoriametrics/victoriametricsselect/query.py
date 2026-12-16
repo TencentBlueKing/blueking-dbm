@@ -22,8 +22,12 @@ from backend.db_services.kubernetes.victoriametrics.storage import (
     get_bound_storages,
     get_query_cluster_detail,
     get_storage_summaries,
+    is_storage_entry_enabled,
     list_vm_cluster_bindings,
     resolve_storage_nodes,
+)
+from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query import (
+    VictoriaMetricsClusterListRetrieveResource,
 )
 from backend.exceptions import AppBaseException
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSELECT
@@ -70,7 +74,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
             summary = {}
         source = summary.get("k8sClusterName", "")
         replicas = summary.get("vmstorageReplicas", 0)
-        enabled = bool(replicas > 0 and cluster.immute_domain and summary.get("storageEntryEnabled"))
+        enabled = is_storage_entry_enabled(summary, cluster.immute_domain)
         # 未选择目标或缺失 BCS 元数据时不能推断为同集群。
         mode, accessible = "", False
         if source and target:
@@ -89,6 +93,35 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
             "is_storage_entry_enabled": enabled,
             "access_mode": mode,
             "selectable": cluster.phase == ClusterPhase.ONLINE and replicas > 0 and accessible,
+        }
+
+    @staticmethod
+    def list_storage_nodes(
+        bk_biz_id: int, storage_cluster_id: int, query_cluster_id: int = None, k8s_cluster_name: str = None
+    ) -> dict:
+        """按已有查询集群或拟部署的 BCS 集群解析标准集群的 vmstorage 访问地址。"""
+        cluster = VictoriaMetricsClusterListRetrieveResource.get_cluster(bk_biz_id, storage_cluster_id)
+        if cluster.phase != ClusterPhase.ONLINE:
+            raise AppBaseException(_("VM 标准集群未启用"))
+        if query_cluster_id is not None:
+            detail = get_query_cluster_detail(bk_biz_id, query_cluster_id)
+            config = detail.get("k8sClusterConfig")
+            if not isinstance(config, dict) or not config.get("clusterName"):
+                raise AppBaseException(_("VM 查询集群 BCS 信息缺失"))
+            k8s_cluster_name = config["clusterName"]
+
+        # vmStorageOnly 在 DBS 侧限定了 VictoriaMetrics 标准拓扑。
+        storage = get_storage_summaries(bk_biz_id, [cluster.id]).get(cluster.id)
+        if not storage or storage.get("clusterName") != cluster.name:
+            raise AppBaseException(_("VM 标准集群元数据缺失或不一致"))
+        mode, nodes = resolve_storage_nodes(storage, cluster.immute_domain, k8s_cluster_name)
+        return {
+            "storage_cluster_id": cluster.id,
+            "cluster_name": cluster.name,
+            "same_k8s_cluster": mode == "in_cluster",
+            "access_mode": mode,
+            "is_storage_entry_enabled": is_storage_entry_enabled(storage, cluster.immute_domain),
+            "storage_nodes": nodes,
         }
 
     @classmethod

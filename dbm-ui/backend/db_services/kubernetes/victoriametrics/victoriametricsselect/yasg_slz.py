@@ -102,3 +102,12 @@ class StorageSourceClusterSLZ(serializers.Serializer):
 class StorageSourceClusterListSLZ(serializers.Serializer):
     count = serializers.IntegerField()
     results = StorageSourceClusterSLZ(many=True)
+
+
+class StorageNodesSLZ(serializers.Serializer):
+    storage_cluster_id = serializers.IntegerField()
+    cluster_name = serializers.CharField()
+    same_k8s_cluster = serializers.BooleanField()
+    access_mode = serializers.ChoiceField(choices=["in_cluster", "clb_vip"])
+    is_storage_entry_enabled = serializers.BooleanField()
+    storage_nodes = serializers.ListField(child=serializers.CharField())
