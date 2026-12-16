@@ -296,7 +296,7 @@ policies: []
 #         - "s3:GetBucketLocation"
 #         - "s3:ListBucket"
 #         - "s3:ListBucketMultipartUploads"
-## conditionsexample policy creates all access to example bucket with aws:username="johndoe" and source ip range 10.0.0.0/8 and 192.168.0.0/24 only
+## conditionsexample policy creates all access to example bucket with aws:username="johndoe" and source ip range 0.0.0.0/8 and 192.168.0.0/24 only
 # - name: conditionsexample
 #   statements:
 #     - resources:

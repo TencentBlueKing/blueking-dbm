@@ -167,7 +167,7 @@ class TestRedisClusterCMRForgetOldInstances(object):
                 {
                     "ip": "1.1.1.1",
                     "spec_id": 2,
-                    "target": {"master": {"ip": "5.5.5.5", "spec": {}}, "slave": {"ip": "6.6.6.6", "spec": {}}},
+                    "target": {"master": {"ip": "5.5.5.5", "spec": {}}, "slave": {"ip": "5.5.5.6", "spec": {}}},
                 }
             ],
         }
@@ -204,7 +204,7 @@ class TestRedisClusterCMRForgetOldInstances(object):
         act_kwargs = _make_act_kwargs(ClusterType.TendisPredixyRedisCluster.value)
         replacement = {
             "cluster_ids": [1],
-            "proxy": [{"ip": "3.3.3.3", "spec_id": 3, "target": {"ip": "7.7.7.7", "spec": {}}}],
+            "proxy": [{"ip": "3.3.3.3", "spec_id": 3, "target": {"ip": "3.3.3.4", "spec": {}}}],
         }
 
         sub = flow.generate_cluster_replacement(flow.data, act_kwargs, replacement)
