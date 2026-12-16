@@ -135,14 +135,20 @@ type cronLogAdapter struct {
 // Error error
 func (l *cronLogAdapter) Error(err error, msg string, keysAndValues ...interface{}) {
 	keysAndValues = formatTimes(keysAndValues)
-	l.Error(err, fmt.Sprintf(formatString(len(keysAndValues)+2), append([]interface{}{msg, "error", err},
+	l.Logger.Error(fmt.Sprintf(formatString(len(keysAndValues)+2), append([]interface{}{msg, "error", err},
 		keysAndValues...)...))
 }
 
 // Info info
 func (l *cronLogAdapter) Info(msg string, keysAndValues ...interface{}) {
 	keysAndValues = formatTimes(keysAndValues)
-	l.Logger.Debug(fmt.Sprintf(formatString(len(keysAndValues)), append([]interface{}{msg}, keysAndValues...)...))
+	line := fmt.Sprintf(formatString(len(keysAndValues)), append([]interface{}{msg}, keysAndValues...)...)
+	// SkipIfStillRunning 的 skip 日志属于任务跳过的关键信息,以 Warn 输出;其余 cron 调度细节保持 Debug
+	if msg == "skip" {
+		l.Logger.Warn(line)
+		return
+	}
+	l.Logger.Debug(line)
 }
 
 // formatString returns a logfmt-like format string for the number of

@@ -2,6 +2,26 @@
 
 本文件记录 bk-dbmon 的版本变更历史，采用倒序排列。
 
+## [v0.25] - 2026-12-16
+
+### 修复
+
+- 修复 binlog/全备备份记录状态确认与筛选问题：
+  - `CheckOldBinlogBackupStatus` / `CheckOldFullbackupStatus` / `DeleteTooOld*` 查询按 `server_ip/server_port` 过滤，避免多端口宿主机重复轮询、重复重试上传与重复上报
+  - 修复 `TransferToBackupSystem` 吞掉 `os.Stat`/执行权限检查错误的问题，避免误写 `to_backup_system_start` 且无 taskid 导致记录永久卡死
+  - 修复 `backupclient.QueryStatus` 返回空结果时 `resp[0]` 越界 panic
+  - 修复 cron 任务 goroutine panic 导致整个 dbmon 进程退出的问题（增加 `cron.Recover`），并修复 cron 日志适配器 `Error` 无限递归
+  - 修复本地备份记录写入与上报顺序问题及 `BackupRecordSaveToLocalDB` 覆盖已有错误的问题
+  - 修复本地备份失败错误被后续清理/状态检查覆盖导致任务结束日志误报 succ 的问题
+- 备份上报失败补偿：reverse-api 上报失败或初始化失败时写入 `/home/mysql/dbareport/event_retry/event_retry.log`，由 bklog `dbm_retry_event` 通道补偿入库
+- 修复 `backup_client queryStatus` 返回 `get task_id error`（刚注册任务状态未就绪）时大量 Error 刷屏，按上传中继续轮询
+- 上传中状态 `0~3` 增加超时兜底与告警：binlog 超过 24h、全备超过 48h 未完成则判定失败并上报，避免记录永久停留在非终态
+
+### 新增
+
+- 补齐 binlog/全备可观测性日志：本地备份成功/失败、上传开始/成功/失败/重试、状态轮询、记录保存/上报失败、缺失本地文件置终态等关键日志按 Info/Warn/Error 输出
+- `SkipIfStillRunning` 的 skip 日志提升为 Warn 输出
+
 ## [v0.24] - 2026-10-28
 
 ### 新增

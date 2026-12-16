@@ -131,6 +131,7 @@ class JsonConfigFormat:
             "target_nodes": (
                 cls.get_db_set_ctx(DBType.Sqlserver.value)["target_nodes"]
                 + cls.get_db_set_ctx(DBType.MySQL.value)["target_nodes"]
+                + cls.get_db_set_ctx(DBType.Redis.value)["target_nodes"]
             ),
         }
 

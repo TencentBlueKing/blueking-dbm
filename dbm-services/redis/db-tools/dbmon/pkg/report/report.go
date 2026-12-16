@@ -2,20 +2,92 @@
 package report
 
 import (
+	"dbm-services/common/go-pubpkg/reportlog"
 	reapi "dbm-services/common/reverseapi/apis/common"
+	reversecommon "dbm-services/common/reverseapi/define/common"
 	recore "dbm-services/common/reverseapi/pkg/core"
 	"dbm-services/redis/db-tools/dbactuator/pkg/common"
 	"dbm-services/redis/db-tools/dbmon/pkg/models"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+const retryEventReportDir = "/home/mysql/dbareport/event_retry"
+const retryEventReportFile = "event_retry.log"
 
 type RedisBinlogReportSch struct {
 	models.RedisBinlogHistorySchema
 	StartTime string `json:"start_time"`
 	EndTime   string `json:"end_time"`
+}
+
+// retryEventEnvelope 上报失败后落入 event_retry.log 的事件格式,由 bklog dbm_retry_event 采集后补偿消费
+type retryEventEnvelope struct {
+	Payload              interface{} `json:"payload"`
+	BkBizId              int64       `json:"bk_biz_id"`
+	ClusterType          string      `json:"cluster_type"`
+	EventType            string      `json:"event_type"`
+	EventCreateTimestamp int64       `json:"event_create_timestamp"`
+	EventReportTimestamp int64       `json:"event_report_timestamp"`
+	EventUuid            string      `json:"event_uuid"`
+}
+
+// writeRetryEventLog 将上报失败的事件写入本地补偿日志,由日志平台采集后经 dbm_retry_event 通道补报
+func writeRetryEventLog(ev reversecommon.ISyncReportEvent) error {
+	reporter, err := reportlog.NewReporter(retryEventReportDir, retryEventReportFile, &reportlog.LoggerOption{
+		MaxSize:    50,
+		MaxBackups: 7,
+		MaxAge:     7,
+		Compress:   false,
+	})
+	if err != nil {
+		return err
+	}
+	reporter.Println(retryEventEnvelope{
+		Payload:              ev,
+		BkBizId:              ev.EventBkBizId(),
+		ClusterType:          ev.ClusterType(),
+		EventType:            ev.EventType(),
+		EventCreateTimestamp: ev.EventCreateTime().UTC().UnixMicro(),
+		EventReportTimestamp: time.Now().UTC().UnixMicro(),
+		EventUuid:            uuid.New().String(),
+	})
+	return nil
+}
+
+// syncReportEvent 通过 reverse api 2.0 通道上报事件;
+// 上报失败时走 SyncReportWithDelegateRetry 落入本地 event_retry.log 补偿,
+// NewCore 失败(如反向地址文件暂不可用)同样写入补偿日志,避免事件直接丢失
+func syncReportEvent[T reversecommon.ISyncReportEvent](ev T, bkCloudID int64, desc string) error {
+	reverseConfig := common.GetResrveAPIConfig()
+	reportCore, err := recore.NewCoreWithAddrsFile(bkCloudID, reverseConfig)
+	if err != nil {
+		coreErr := fmt.Errorf("report NewCore failed: %s", err.Error())
+		if retryErr := writeRetryEventLog(ev); retryErr != nil {
+			return fmt.Errorf("%v; write retry log failed:%v", coreErr, retryErr)
+		}
+		return coreErr
+	}
+	if resp, err := reapi.SyncReportWithDelegateRetry(reportCore, ev); err != nil {
+		return fmt.Errorf("report %s failed:%s, resp=%s", desc, err.Error(), string(resp))
+	}
+	return nil
+}
+
+func addLocalReport(reporter Reporter, reportRow interface{}) error {
+	tmpBytes, err := json.Marshal(reportRow)
+	if err != nil {
+		return fmt.Errorf("marshal report row fail,err:%v", err)
+	}
+	if err := reporter.AddRecord(string(tmpBytes)+"\n", true); err != nil {
+		return fmt.Errorf("add local report record fail,err:%v", err)
+	}
+	return nil
 }
 
 // BackupRecordReport 备份记录上报
@@ -34,20 +106,17 @@ func RedisBinlogReport(r *models.RedisBinlogHistorySchema, reporter Reporter) er
 		StartTime:                reportData.StartTime.Local().Format(time.RFC3339),
 		EndTime:                  reportData.EndTime.Local().Format(time.RFC3339),
 	}
-	tmpBytes, _ := json.Marshal(reportRow)
-	reporter.AddRecord(string(tmpBytes)+"\n", true)
+	var errs []error
+	if err := addLocalReport(reporter, reportRow); err != nil {
+		errs = append(errs, err)
+	}
 
 	// 备份上报2.0 通道
-	reverseConfig := common.GetResrveAPIConfig()
-	reportCore, err := recore.NewCoreWithAddrsFile(reportData.BkCloudID, reverseConfig)
-	if err != nil {
-		return fmt.Errorf("report NewCore failed: %s", err.Error())
-	}
 	ev := RedisBinlogResultEvent(reportData)
-	if resp, err := reapi.SyncReport(reportCore, &ev); err != nil {
-		return fmt.Errorf("report binlog status failed:%s, resp=%s", err.Error(), string(resp))
+	if err := syncReportEvent(&ev, reportData.BkCloudID, "binlog status"); err != nil {
+		errs = append(errs, err)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 type RedisFullBackupReportSch struct {
@@ -66,43 +135,37 @@ func RedisFullBackupReport(r *models.RedisFullbackupHistorySchema, reporter Repo
 		StartTime:                    r.StartTime.Local().Format(time.RFC3339),
 		EndTime:                      r.EndTime.Local().Format(time.RFC3339),
 	}
-	tmpBytes, _ := json.Marshal(reportRow)
-	reporter.AddRecord(string(tmpBytes)+"\n", true)
+	var errs []error
+	if err := addLocalReport(reporter, reportRow); err != nil {
+		errs = append(errs, err)
+	}
 
 	// 备份上报2.0 通道
-	reverseConfig := common.GetResrveAPIConfig()
-	reportCore, err := recore.NewCoreWithAddrsFile(r.BkCloudID, reverseConfig)
-	if err != nil {
-		return fmt.Errorf("report NewCore failed: %s", err.Error())
-	}
 	ev := RedisFullBackupResultEvent(*r)
-	if resp, err := reapi.SyncReport(reportCore, &ev); err != nil {
-		return fmt.Errorf("report fullbackup status failed:%s, resp=%s", err.Error(), string(resp))
+	if err := syncReportEvent(&ev, r.BkCloudID, "fullbackup status"); err != nil {
+		errs = append(errs, err)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // RedisBackupProgressReport 上报全备进度到 reverse api 2.0 通道.
 // reporter 非空时同时写一份本地 report 文件, 作为 Kafka 不可达时的兜底.
 func RedisBackupProgressReport(r *models.RedisFullbackupHistorySchema, reporter Reporter) error {
+	var errs []error
 	if reporter != nil {
 		reportRow := RedisFullBackupReportSch{
 			RedisFullbackupHistorySchema: *r,
 			StartTime:                    r.StartTime.Local().Format(time.RFC3339),
 			EndTime:                      r.EndTime.Local().Format(time.RFC3339),
 		}
-		tmpBytes, _ := json.Marshal(reportRow)
-		reporter.AddRecord(string(tmpBytes)+"\n", true)
+		if err := addLocalReport(reporter, reportRow); err != nil {
+			errs = append(errs, err)
+		}
 	}
 
-	reverseConfig := common.GetResrveAPIConfig()
-	reportCore, err := recore.NewCoreWithAddrsFile(r.BkCloudID, reverseConfig)
-	if err != nil {
-		return fmt.Errorf("report NewCore failed: %s", err.Error())
-	}
 	ev := RedisBackupProgressEvent(*r)
-	if resp, err := reapi.SyncReport(reportCore, &ev); err != nil {
-		return fmt.Errorf("report fullbackup progress failed:%s, resp=%s", err.Error(), string(resp))
+	if err := syncReportEvent(&ev, r.BkCloudID, "fullbackup progress"); err != nil {
+		errs = append(errs, err)
 	}
-	return nil
+	return errors.Join(errs...)
 }

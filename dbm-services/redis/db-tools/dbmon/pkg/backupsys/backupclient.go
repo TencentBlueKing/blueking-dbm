@@ -49,6 +49,15 @@ func (o *COSBackupClient) Upload(fileName string) (taskId string, err error) {
 func (o *COSBackupClient) TaskStatus(taskId string) (status int, statusMsg string, err error) {
 	status, statusMsg, err = o.backupClient.QueryStatus(taskId)
 	if err != nil {
+		// 刚 register 的异步上传任务,备份系统侧任务状态可能尚未生成(或任务记录已过期清理),
+		// backup_client queryStatus 会返回 "get task_id error" 且 status 字段为空;
+		// 这种属于"状态未就绪",不是查询接口本身异常,按上传中(status=0)返回,由调用方下一轮继续轮询,
+		// 避免每轮每个文件都刷 Error 日志。长期未就绪会由调用方的上传超时逻辑判定失败并上报。
+		if strings.Contains(err.Error(), "get task_id error") {
+			mylog.Logger.Debug(fmt.Sprintf(
+				"CosBackupClient Query2 task status not ready,taskId:%s,err:%v", taskId, err))
+			return 0, "backup task not ready", nil
+		}
 		mylog.Logger.Error(fmt.Sprintf("CosBackupClient Query2 failed,err:%v,taskId:%s", err, taskId))
 		return
 	}

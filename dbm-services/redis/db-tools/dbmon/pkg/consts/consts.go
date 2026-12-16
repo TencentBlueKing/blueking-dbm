@@ -3,7 +3,7 @@ package consts
 
 // version
 const (
-	BkDbmonVersion = "v0.24"
+	BkDbmonVersion = "v0.25"
 )
 
 const (

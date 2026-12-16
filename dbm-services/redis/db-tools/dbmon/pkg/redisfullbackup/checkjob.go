@@ -39,12 +39,12 @@ func GetGlobRedisFullCheckJob(conf *config.Configuration) *CheckJob {
 
 // Run 执行例行备份
 func (job *CheckJob) Run() {
-	mylog.Logger.Info("redisfullbackup wakeup,start running...", zap.String("conf", util.ToString(job.Conf)))
+	mylog.Logger.Info("redisfullbackup check wakeup,start running...", zap.String("conf", util.ToString(job.Conf)))
 	defer func() {
 		if job.Err != nil {
-			mylog.Logger.Info(fmt.Sprintf("redisfullbackup end fail,err:%v", job.Err))
+			mylog.Logger.Error(fmt.Sprintf("redisfullbackup check end fail,err:%v", job.Err))
 		} else {
-			mylog.Logger.Info("redisfullbackup end succ")
+			mylog.Logger.Info("redisfullbackup check end succ")
 		}
 		job.IsRunning = false
 	}()
@@ -84,8 +84,8 @@ func (job *CheckJob) Run() {
 			continue
 		}
 		for _, port := range svrItem.ServerPorts {
-			job.DeleteTooOldFullBackup(port)
-			job.CheckOldFullbackupStatus(port)
+			job.DeleteTooOldFullBackup(svrItem.ServerIP, port)
+			job.CheckOldFullbackupStatus(svrItem.ServerIP, port)
 		}
 	}
 }

@@ -464,17 +464,26 @@ func (task *Task) mvBinlogToBackupDir() {
 	mylog.Logger.Info("mvBinlogToBackupDir mvCommand:" + mvCmd)
 	_, task.Err = util.RunBashCmd(mvCmd, "", nil, 1*time.Minute)
 	if task.Err != nil {
+		task.Err = fmt.Errorf("mv binlog %s to %s fail,err:%v", task.BackupFile, targetFullPath, task.Err)
+		mylog.Logger.Error(task.Err.Error())
 		return
 	}
 	task.BackupFile = targetFullPath
 }
 func (task *Task) compressAndUpload() {
 	defer func() {
+		// 先落本地 sqlite 再上报:本地记录是后续轮询上传结果的依据,
+		// 避免上报了"上传中"但本地记录缺失导致永远收不到终态上报
+		task.BackupRecordSaveToLocalDB()
+		if task.Err != nil && task.Status != consts.BackupStatusFailed &&
+			task.Status != consts.BackupStatusToBakSystemFailed {
+			task.Status = consts.BackupStatusFailed
+			task.Message = fmt.Sprintf("本地备份记录保存失败:%v", task.Err)
+		}
 		if err := report.RedisBinlogReport(&task.RedisBinlogHistorySchema, task.reporter); err != nil {
 			mylog.Logger.Error(err.Error())
 		}
 		// task.BackupRecordReport(task.reporter)
-		task.BackupRecordSaveToLocalDB()
 	}()
 	if strings.HasSuffix(task.BackupFile, ".log") {
 		task.mvBinlogToBackupDir()
@@ -493,6 +502,8 @@ func (task *Task) compressAndUpload() {
 		util.LocalFileChmodAllRead(task.BackupFile)
 		fileInfo, _ := os.Stat(task.BackupFile)
 		task.BackupFileSize = fileInfo.Size()
+		mylog.Logger.Info(fmt.Sprintf("redis(%s) binlog local backup success,file:%s,size:%d",
+			task.Addr(), task.BackupFile, task.BackupFileSize))
 	}
 	// backup-client 不存在,无法上传备份系统
 	if task.backupClient == nil {
@@ -518,19 +529,23 @@ func (task *Task) compressAndUpload() {
 // TransferToBackupSystem 备份文件上传到备份系统
 func (task *Task) TransferToBackupSystem() {
 	var msg string
-	cliFileInfo, err := os.Stat(consts.COSBackupClient)
-	if err != nil {
-		err = fmt.Errorf("os.stat(%s) failed,err:%v", consts.COSBackupClient, err)
-		mylog.Logger.Error(err.Error())
+	cliFileInfo, statErr := os.Stat(consts.COSBackupClient)
+	if statErr != nil {
+		task.Err = fmt.Errorf("os.stat(%s) failed,err:%v", consts.COSBackupClient, statErr)
+		mylog.Logger.Error(task.Err.Error())
 		return
 	}
 	if !util.IsExecOther(cliFileInfo.Mode().Perm()) {
-		err = fmt.Errorf("%s is unable to execute by other", consts.COSBackupClient)
-		mylog.Logger.Error(err.Error())
+		task.Err = fmt.Errorf("%s is unable to execute by other", consts.COSBackupClient)
+		mylog.Logger.Error(task.Err.Error())
 		return
 	}
+	mylog.Logger.Info(fmt.Sprintf("redis(%s) backupFile:%s start upload backupSystem",
+		task.Addr(), task.BackupFile))
 	task.BackupTaskID, task.Err = task.backupClient.Upload(task.BackupFile)
 	if task.Err != nil {
+		mylog.Logger.Error(fmt.Sprintf("redis(%s) backupFile:%s upload backupSystem fail,err:%v",
+			task.Addr(), task.BackupFile, task.Err))
 		return
 	}
 	msg = fmt.Sprintf("redis(%s) backupFile:%s taskid(%+v) uploading to backupSystem",
@@ -545,13 +560,13 @@ func (task *Task) BackupRecordSaveToLocalDB() {
 		return
 	}
 	task.RedisBinlogHistorySchema.ID = 0 // 重置为0,以便gorm自增
-	task.Err = mysqlite.RetryOnWriteErr(func() error {
+	saveErr := mysqlite.RetryOnWriteErr(func() error {
 		return task.sqdb.Clauses(clause.OnConflict{
 			UpdateAll: true,
 		}).Create(&task.RedisBinlogHistorySchema).Error
 	})
-	if task.Err != nil {
-		task.Err = fmt.Errorf("BackupRecordSaveToLocalDB sqdb.Create fail,err:%v", task.Err)
+	if saveErr != nil {
+		task.Err = fmt.Errorf("BackupRecordSaveToLocalDB sqdb.Create fail,err:%v", saveErr)
 		mylog.Logger.Error(task.Err.Error())
 		return
 	}

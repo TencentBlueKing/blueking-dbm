@@ -129,6 +129,7 @@ INSTANCE_BKLOG_PLUGINS = {
                 "redis_hotkey",
                 "redis_keymod",
                 "redis_bigkey",
+                "dbm_retry_event",
             ],
         },
         MachineType.TENDISCACHE: {
@@ -142,6 +143,7 @@ INSTANCE_BKLOG_PLUGINS = {
                 "redis_hotkey",
                 "redis_keymod",
                 "redis_bigkey",
+                "dbm_retry_event",
             ],
         },
         MachineType.TENDISSSD: {
@@ -155,6 +157,7 @@ INSTANCE_BKLOG_PLUGINS = {
                 "redis_hotkey",
                 "redis_keymod",
                 "redis_bigkey",
+                "dbm_retry_event",
             ],
         },
         MachineType.TENDISPLUS: {
@@ -168,6 +171,7 @@ INSTANCE_BKLOG_PLUGINS = {
                 "redis_hotkey",
                 "redis_keymod",
                 "redis_bigkey",
+                "dbm_retry_event",
             ],
         },
     },

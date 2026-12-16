@@ -77,7 +77,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 
 		// 默认每小时执行一次清理
 		entryID, err = c.AddJob("0 0 1 * * *",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				report.GetGlobalHistoryClearJob(config.GlobalConf),
 			))
 		if err != nil {
@@ -87,7 +87,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		mylog.Logger.Info(fmt.Sprintf("create cron GlobHistoryClearJob success,entryID:%d", entryID))
 		// dbmon 心跳
 		entryID, err = c.AddJob("@every 1m",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				dbmonheartbeat.GetGlobDbmonHeartbeatJob(config.GlobalConf)))
 		if err != nil {
 			fmt.Printf("dbmonheartbeat addjob fail,entryID:%d,err:%v\n", entryID, err)
@@ -97,7 +97,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 
 		// redis log 实时上报,每 1 分钟执行一次
 		entryID, err = c.AddJob("@every 1m",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				redistaillog.GetGlobRedisTailLogJob(config.GlobalConf)))
 		if err != nil {
 			fmt.Printf("redistaillog addjob fail,entryID:%d,err:%v\n", entryID, err)
@@ -107,7 +107,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 
 		if config.GlobalConf.RedisFullBackup.Cron != "" {
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisFullBackup.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redisfullbackup.GetGlobRedisFullBackupJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -118,7 +118,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		}
 		if config.GlobalConf.RedisBinlogBackup.Cron != "" {
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisBinlogBackup.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redisbinlogbackup.GetGlobRedisBinlogBackupJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -128,7 +128,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 			mylog.Logger.Info(fmt.Sprintf("create cron GlobRedisBinlogBackupJob success,entryID:%d", entryID))
 
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisBinlogBackup.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redisfullbackup.GetGlobRedisFullCheckJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -139,7 +139,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		}
 		if config.GlobalConf.RedisHeartbeat.Cron != "" {
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisHeartbeat.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redisheartbeat.GetGlobRedisHeartbeatJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -150,7 +150,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		}
 		if config.GlobalConf.RedisMonitor.Cron != "" {
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisMonitor.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redismonitor.GetGlobRedisMonitorJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -160,7 +160,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 			mylog.Logger.Info(fmt.Sprintf("create cron GlobRedisMonitorJob success,entryID:%d", entryID))
 
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.RedisMonitor.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					redisnodesreport.GetGlobRedisNodesReportJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -171,7 +171,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		}
 		if config.GlobalConf.KeyLifeCycle.Cron != "" {
 			entryID, err = c.AddJob(cronTo6Expr(config.GlobalConf.KeyLifeCycle.Cron),
-				cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+				cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 					keylifecycle.GetRedisKeyLifeCycleJob(config.GlobalConf),
 				))
 			if err != nil {
@@ -182,7 +182,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		}
 		// 动态设置 maxmemory
 		entryID, err = c.AddJob("@every 10s",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				redismaxmemory.GetGlobRedisMaxmemorySet(config.GlobalConf)))
 		if err != nil {
 			fmt.Printf("redis maxmemory_set addjob fail,entryID:%d,err:%v\n", entryID, err)
@@ -191,7 +191,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 		mylog.Logger.Info(fmt.Sprintf("create cron GRedisMaxmemorySetJob success,entryID:%d", entryID))
 		// 清理cluster nodes中failed节点
 		entryID, err = c.AddJob("@every 1m",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				failednodehandle.GetGlobFailedNodeHandleJob(config.GlobalConf)))
 		if err != nil {
 			fmt.Printf("redis failed_node_handle addjob fail,entryID:%d,err:%v\n", entryID, err)
@@ -201,7 +201,7 @@ Buildstamp:%s`, version, githash, buildstamp),
 
 		// 定期更新Ngnix反向地址
 		entryID, err = c.AddJob("@every 1m",
-			cron.NewChain(cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
+			cron.NewChain(cron.Recover(mylog.GlobCronLogger), cron.SkipIfStillRunning(mylog.GlobCronLogger)).Then(
 				reverseapi.GetReverseJob(config.GlobalConf)))
 		if err != nil {
 			fmt.Printf("redis ngnix_reverse addjob fail,entryID:%d,err:%v\n", entryID, err)
