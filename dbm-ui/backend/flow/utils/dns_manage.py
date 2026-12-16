@@ -9,13 +9,31 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
-from typing import List
+from typing import List, Optional
 
 from backend.components import DnsApi
 from backend.db_meta.enums import ClusterEntryRole, ClusterEntryType
 from backend.db_meta.models import Cluster, ClusterEntry
 
 logger = logging.getLogger("flow")
+
+
+def get_clb_dns_target(entry: ClusterEntry, fallback_port: Optional[int] = None) -> Optional[dict]:
+    """
+    若 entry.forward_to 指向 CLB（含 CLBDNS 和绑定了 CLB 的域名），返回应解析到的 clb_ip#clb_port；
+    当 CLBEntryDetail 缺失或 clb_port 为 0 时，回退到 fallback_port 或 CLB 关联 proxy 实例的端口。
+    """
+    if not (entry.forward_to and entry.forward_to.cluster_entry_type == ClusterEntryType.CLB.value):
+        return None
+    clb_detail = entry.forward_to.clbentrydetail_set.first()
+    clb_ip = clb_detail.clb_ip if clb_detail and clb_detail.clb_ip else entry.forward_to.entry
+    clb_port = clb_detail.clb_port if clb_detail and clb_detail.clb_port else fallback_port
+    if not clb_port:
+        proxy = entry.forward_to.proxyinstance_set.first()
+        clb_port = proxy.port if proxy else None
+    if not clb_ip or not clb_port:
+        return None
+    return {"domain": entry.entry, "port": clb_port, "ips": [clb_ip]}
 
 
 class DnsManage(object):
@@ -70,7 +88,9 @@ class DnsManage(object):
         cluster = Cluster.objects.get(id=cluster_id)
         if is_only_delete_slave_domain:
             dns_info = ClusterEntry.objects.filter(
-                cluster=cluster, cluster_entry_type=ClusterEntryType.DNS, role=ClusterEntryRole.SLAVE_ENTRY.value
+                cluster=cluster,
+                cluster_entry_type__in=[ClusterEntryType.DNS, ClusterEntryType.CLBDNS],
+                role=ClusterEntryRole.SLAVE_ENTRY.value,
             ).all()
         else:
             dns_info = ClusterEntry.objects.filter(
