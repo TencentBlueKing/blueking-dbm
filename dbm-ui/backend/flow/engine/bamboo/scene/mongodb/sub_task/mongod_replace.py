@@ -40,6 +40,7 @@ from backend.flow.plugins.components.collections.mongodb.mongo_add_alarm_shield 
 from backend.flow.plugins.components.collections.mongodb.mongodb_capcity_chgs_meta import MongoDBCapcityMetaComponent
 from backend.flow.plugins.components.collections.mongodb.send_media import ExecSendMediaOperationComponent
 from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
+from backend.flow.utils.mongodb.skip_primary_confirm import should_skip_primary_confirm
 
 # 活机：add → hide → remove；死机/故障：单次 MongoDReplace(sourceDown=True)
 CUTOVER_ADD_THEN_REMOVE = "add_then_remove"
@@ -248,6 +249,7 @@ def mongod_replace(
             add_node_info=add_node_info,
             remove_node_info=remove_node_info,
             node_info=node_info,
+            ticket_data=ticket_data,
         )
 
     # 密码
@@ -396,13 +398,16 @@ def _append_add_then_remove_cutover(
     add_node_info,
     remove_node_info,
     node_info,
+    ticket_data,
 ):
     """活机：可 Pause 切主 → add → DNS → shield → hide → remove。"""
     exec_ip = new_node["ip"]
     exec_ip_bk_cloud_id = new_node["bk_cloud_id"]
 
     if sub_sub_get_kwargs.db_instance.get("role_status") == "primary":
-        sub_sub_pipeline.add_act(act_name=_("primary切换-人工确认"), act_component_code=PauseComponent.code, kwargs={})
+        # 只跳过暂停。后面的主备切换照常做。死机路径不进这个函数。
+        if not should_skip_primary_confirm(ticket_data):
+            sub_sub_pipeline.add_act(act_name=_("primary切换-人工确认"), act_component_code=PauseComponent.code, kwargs={})
         step_down_info["exec_ip"] = exec_ip
         step_down_info["exec_bk_cloud_id"] = exec_ip_bk_cloud_id
         step_down_info["ip"] = sub_sub_get_kwargs.db_instance["primary_ip"]

@@ -45,6 +45,7 @@ class MongoDBScaleUpDownDetailSerializer(BaseMongoDBOperateDetailSerializer):
     ip_source = serializers.ChoiceField(
         help_text=_("主机来源"), choices=IpSource.get_choices(), default=IpSource.RESOURCE_POOL
     )
+    skip_primary_confirm = serializers.BooleanField(help_text=_("替换 Primary 前跳过人工确认"), required=False, default=False)
     infos = serializers.ListSerializer(help_text=_("集群容量变更申请信息"), child=ScaleUpDownDetailSerializer())
 
     def validate(self, attrs):

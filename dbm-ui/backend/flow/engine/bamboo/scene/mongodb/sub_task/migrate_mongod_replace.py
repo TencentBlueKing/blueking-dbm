@@ -33,6 +33,7 @@ from backend.flow.plugins.components.collections.mongodb.exec_actuator_job impor
 from backend.flow.plugins.components.collections.mongodb.mongo_add_alarm_shield import MongoAddAlarmShieldComponent
 from backend.flow.plugins.components.collections.mongodb.mongodb_capcity_chgs_meta import MongoDBCapcityMetaComponent
 from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
+from backend.flow.utils.mongodb.skip_primary_confirm import should_skip_primary_confirm
 
 
 def migrate_mongod_replace(
@@ -222,8 +223,9 @@ def migrate_mongod_replace(
 
     # mognod替换 需要适配 cluster
     if sub_sub_get_kwargs.db_instance["role_status"] == "primary":
-        # 人工确认
-        sub_sub_pipeline.add_act(act_name=_("primary切换-人工确认"), act_component_code=PauseComponent.code, kwargs={})
+        # 只跳过暂停。后面的主备切换照常做。
+        if not should_skip_primary_confirm(ticket_data):
+            sub_sub_pipeline.add_act(act_name=_("primary切换-人工确认"), act_component_code=PauseComponent.code, kwargs={})
         # 检查源端是否为主，如果为主则进行主备切换
         step_down_info["exec_ip"] = exec_ip
         step_down_info["exec_bk_cloud_id"] = exec_ip_bk_cloud_id
