@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import importlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -219,18 +220,21 @@ class DrillDbhaReportService(BaseService):
                 dbha_result = record.DBHA_QUERY_ERROR
                 detail = dbha_infos["error"]
                 dbha_status = ""
+                dbha_info = detail
                 switch_start_time = None
                 switch_finished_time = None
             elif isinstance(info, dict):
                 dbha_result = record.DBHA_SWITCHED
                 detail = ""
                 dbha_status = info.get("status") or ""
+                dbha_info = json.dumps(info, ensure_ascii=False, default=str)
                 switch_start_time = info.get("switch_start_time") or None
                 switch_finished_time = info.get("switch_finished_time") or None
             else:
                 dbha_result = record.DBHA_TIMEOUT
                 detail = _("未查到该实例类型的切换记录")
                 dbha_status = ""
+                dbha_info = ""
                 switch_start_time = None
                 switch_finished_time = None
             type_results.append(
@@ -239,6 +243,7 @@ class DrillDbhaReportService(BaseService):
                     "ip": ip,
                     "dbha_result": dbha_result,
                     "dbha_status": dbha_status,
+                    "dbha_info": dbha_info,
                     "error_message": detail,
                     "switch_start_time": switch_start_time,
                     "switch_finished_time": switch_finished_time,
@@ -296,3 +301,26 @@ class DrillDbhaReportComponent(Component):
     name = __name__
     code = "mysql_failover_drill_v1_dbha_report"
     bound_service = DrillDbhaReportService
+
+
+class DrillDbhaTriggerTimeService(BaseService):
+    """在真正下发屏蔽规则之前，记下这个角色开始触发 DBHA 的时间。"""
+
+    def _execute(self, data, parent_data) -> bool:
+        kwargs = data.get_one_of_inputs("kwargs")
+        record = importlib.import_module("backend.db_periodic_task.local_tasks.mysql_failover_drill_v1.record")
+        record.mark_dbha_trigger_time(kwargs["main_task_id"], kwargs["instance_type"])
+        self.log_info(_("已记录 {} 的 DBHA 触发时间").format(kwargs["instance_type"]))
+        return True
+
+    def inputs_format(self) -> List:
+        return [
+            Service.InputItem(name="kwargs", key="kwargs", type="dict", required=True),
+            Service.InputItem(name="global_data", key="global_data", type="dict", required=True),
+        ]
+
+
+class DrillDbhaTriggerTimeComponent(Component):
+    name = __name__
+    code = "mysql_failover_drill_v1_dbha_trigger_time"
+    bound_service = DrillDbhaTriggerTimeService

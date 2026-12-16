@@ -70,6 +70,14 @@ def failover_drill_queue_version(version: str | None) -> str:
     return FailoverDrillVersion.V1.value
 
 
+# 新版演练写在 MysqlFailoverDrillV1Dbha.dbha_result 上的结果。
+# 报告视图启动时就会导入，不能放在 local_tasks 里，否则会连带注册定时任务并查库。
+DBHA_UNKNOWN = "unknown"
+DBHA_SWITCHED = "switched"
+DBHA_TIMEOUT = "timeout"
+DBHA_QUERY_ERROR = "query_error"
+
+
 def canonical_failover_drill_version(version: str | None) -> str:
     parsed = parse_failover_drill_versions(version)
     if parsed == _FAILOVER_DRILL_VERSION_ATOMS:

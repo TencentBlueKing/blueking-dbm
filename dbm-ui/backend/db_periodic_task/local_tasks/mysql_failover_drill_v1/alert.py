@@ -21,8 +21,8 @@ from backend.db_periodic_task.local_tasks.mysql_failover_drill_v1.record import 
 
 logger = logging.getLogger("celery")
 
-# 推送先写好。改成 True 之后，15:00 才会把当天总结发到企微。
-ALERT_ENABLED = False
+# 15:00 把当天总结发到企微。改成 False 则只记日志，不推送。
+ALERT_ENABLED = True
 
 _REASON_TEXT = {
     "done": _("完成"),
@@ -33,6 +33,38 @@ _REASON_TEXT = {
     "attempt_limit": _("已到重试次数，仍未成功"),
     "switch_off": _("DBHA v2 总开关未打开"),
 }
+
+_PHASE_TEXT = {
+    "resource_apply": _("申请资源"),
+    "apply": _("上架"),
+    "dbha": _("DBHA切换"),
+    "teardown": _("下架"),
+    "return_resource": _("退回资源"),
+    "done": _("完成"),
+    "skip": _("跳过"),
+}
+
+_FLOW_RESULT_TEXT = {
+    "running": _("执行中"),
+    "failed": _("失败"),
+    "passed": _("成功"),
+    "passed_with_skips": _("成功(有忽略)"),
+    "skipped": _("已跳过"),
+}
+
+_DBHA_RESULT_TEXT = {
+    "unknown": _("未知"),
+    "switched": _("已切换"),
+    "timeout": _("超时"),
+    "query_error": _("查询失败"),
+}
+
+
+def _label(mapping, value) -> str:
+    text = "{}".format(value or "").strip()
+    if not text:
+        return "-"
+    return mapping.get(text, text)
 
 
 def _clip(message, limit=80) -> str:
@@ -64,9 +96,9 @@ def build_alert_body(rows) -> str:
                 row.get("city") or "",
                 row.get("cluster_type") or "",
                 row.get("version") or "-",
-                row.get("phase") or "-",
-                row.get("flow_result") or "-",
-                row.get("dbha_result") or "-",
+                _label(_PHASE_TEXT, row.get("phase")),
+                _label(_FLOW_RESULT_TEXT, row.get("flow_result")),
+                _label(_DBHA_RESULT_TEXT, row.get("dbha_result")),
                 row.get("attempts") or 0,
                 detail,
             )

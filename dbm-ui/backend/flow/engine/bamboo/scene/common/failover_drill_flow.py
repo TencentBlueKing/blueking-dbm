@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import shlex
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
@@ -29,6 +30,7 @@ from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import _PROBE
 from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_start_sub_flow
 from backend.flow.plugins.components.collections.common.check_resolv_conf import ExecuteShellScriptComponent
 from backend.flow.plugins.components.collections.common.failover_status_check import FailoverStatusCheckComponent
+from backend.flow.plugins.components.collections.mysql.failover_drill_v1 import DrillDbhaTriggerTimeComponent
 from backend.flow.utils.common_act_dataclass import FailoverDrillContext
 from backend.flow.utils.failover_drill_dbha import get_dbha_v2_service_ips
 
@@ -310,6 +312,11 @@ def append_dbha_trigger_acts(sub_pipeline, root_id: str, city_data: dict, role: 
     """按配置版本挂触发节点。v1 只挡 GM/agent，v2 挡服务 IP 并停探针，监测和清理两边一样。"""
     version = city_data.get("dbha_version") or FailoverDrillVersion.V1.value
     is_v2 = failover_drill_has_v2(version)
+    sub_pipeline.add_act(
+        act_name=_("记录{}开始触发DBHA的时间").format(role),
+        act_component_code=DrillDbhaTriggerTimeComponent.code,
+        kwargs={"main_task_id": city_data["main_task_id"], "instance_type": role},
+    )
     if is_v2:
         trigger_name = _("在目标{}屏蔽DBHA-v2并停止探针").format(ip)
     else:
