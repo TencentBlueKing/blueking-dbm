@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from backend.components.kubernetes.client import KubernetesApi
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import ClusterPhase, ClusterType
 from backend.db_meta.models import Cluster
 from backend.exceptions import AppBaseException
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSTORAGE, QUERY_TOPO_NAME, STORAGE_ADDON_TYPE, VMINSERT_PORT
@@ -53,6 +53,25 @@ def get_storage_summaries(bk_biz_id: int, cluster_ids: list, *, by_crd_id: bool 
                 raise AppBaseException(_("VM 标准集群元数据重复，请联系管理员"))
             summaries[cluster_id] = row
     return summaries
+
+
+def resolve_storage_sources(bk_biz_id: int, cluster_ids: list, target: str) -> list:
+    """按提单顺序返回已启用存储入口的标准集群及其实际访问地址。"""
+    clusters = Cluster.objects.filter(
+        bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster, phase=ClusterPhase.ONLINE
+    ).in_bulk(cluster_ids)
+    if not cluster_ids or len(clusters) != len(cluster_ids):
+        raise AppBaseException(_("请选择当前业务下的在线 VM 标准集群，且不能重复"))
+    summaries = get_storage_summaries(bk_biz_id, cluster_ids)
+    sources = []
+    for cluster_id in cluster_ids:
+        cluster = clusters[cluster_id]
+        summary = summaries.get(cluster_id, {})
+        if summary.get("clusterName") != cluster.name or not is_storage_entry_enabled(summary, cluster.immute_domain):
+            raise AppBaseException(_("标准集群 {} 未启用存储入口或元数据不一致").format(cluster.name))
+        _mode, nodes = resolve_storage_nodes(summary, cluster.immute_domain, target)
+        sources.append({"crd_id": summary["id"], "storage_nodes": nodes})
+    return sources
 
 
 def get_query_cluster_detail(bk_biz_id: int, query_cluster_id: int) -> dict:
