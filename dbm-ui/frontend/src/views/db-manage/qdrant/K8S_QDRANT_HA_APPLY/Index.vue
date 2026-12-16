@@ -362,7 +362,7 @@
 
     .input-desc {
       font-size: 12px;
-      color: #63656e;
+      color: @gray-color;
     }
   }
 </style>

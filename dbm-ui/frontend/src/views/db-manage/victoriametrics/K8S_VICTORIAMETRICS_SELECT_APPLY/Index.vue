@@ -58,20 +58,13 @@
             v-model:vmselect="formData.details.vmselect"
             addon-type="victoriametrics"
             :addon-version="formData.details.major_version" />
-          <FormItemWithHint
-            :label="t('Storage 节点')"
-            property="details.storage_nodes"
-            required
-            :rules="storageNodesRules">
-            <DbInput
-              v-model.trim="formData.details.storage_nodes"
-              class="item-input"
-              clearable
-              :placeholder="t('多个节点请用逗号,分隔')" />
-            <template #hint>
-              {{ t('格式为 域名:端口，取来源标准集群基本信息「存储入口」的节点列表') }}
-            </template>
-          </FormItemWithHint>
+          <StorageSourceSelector
+            ref="storageSourceSelectorRef"
+            v-model="formData.details.storage_cluster_ids"
+            :biz-id="Number(formData.bk_biz_id) || undefined"
+            :disabled="!formData.bk_biz_id"
+            :k8s-cluster-name="formData.details.k8s_cluster_name"
+            property="details.storage_cluster_ids" />
           <DbFormItem :label="t('备注')">
             <DbInput
               v-model="formData.remark"
@@ -123,10 +116,8 @@
   import { useGlobalBizs, useUserProfile } from '@stores';
 
   import { ClusterTypes, TicketTypes } from '@common/const';
-  import { domainPort } from '@common/regex';
 
   import DbForm from '@components/db-form/index.vue';
-  import FormItemWithHint from '@components/form-item-with-hint/Index.vue';
 
   import BusinessItems from '@views/db-manage/common/apply-items/BusinessItems.vue';
   import ClusterAlias from '@views/db-manage/common/apply-items/ClusterAlias.vue';
@@ -135,6 +126,7 @@
   import K8SCityCode from '@views/db-manage/common/apply-items/K8SCityCode.vue';
   import K8SClusterName from '@views/db-manage/common/apply-items/K8SClusterName.vue';
   import K8SVersion from '@views/db-manage/common/apply-items/K8SVersion.vue';
+  import StorageSourceSelector from '@views/db-manage/victoriametrics/common/storage-source-selector/Index.vue';
   import { serviceApplyKey } from '@views/service-apply/const.ts';
 
   import AddonSpecPlan, { getDefaultVmselectConfig } from './components/AddonSpecPlan.vue';
@@ -156,7 +148,7 @@
       k8s_cluster_name: '',
       major_version: '', // 大版本
       remark: '',
-      storage_nodes: '',
+      storage_cluster_ids: [] as number[],
       vmselect: [getDefaultVmselectConfig()],
     },
     remark: '',
@@ -171,29 +163,7 @@
   const userProfile = useUserProfile();
   const bizStore = useGlobalBizs();
 
-  // Storage 节点校验：多个节点用 , 分隔，逐段 trim 后均非空，且每段须为「域名:端口」或「IP:端口」
-  const storageNodesRules = [
-    {
-      message: t('多个节点请用 , 分隔，且节点间不能为空'),
-      trigger: 'blur',
-      validator: (value: string) => {
-        if (!value) {
-          return true;
-        }
-        return value.split(',').every((item) => item.trim().length > 0);
-      },
-    },
-    {
-      message: t('节点格式须为域名:端口'),
-      trigger: 'blur',
-      validator: (value: string) => {
-        if (!value) {
-          return true;
-        }
-        return value.split(',').every((item) => domainPort.test(item.trim()));
-      },
-    },
-  ];
+  const storageSourceSelectorRef = ref<InstanceType<typeof StorageSourceSelector>>();
 
   useTicketDetail<VictoriaMetrics.QueryApply>(TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY, {
     onSuccess(ticketDetail) {
@@ -213,7 +183,7 @@
         db_version: details.db_version,
         k8s_cluster_name: details.k8s_cluster_name,
         major_version: details.major_version,
-        storage_nodes: vmselectItem.env.EXTRA_ARGS.storageNode,
+        storage_cluster_ids: details.storage_cluster_ids || [],
         vmselect: [
           {
             component_name: 'vmselect',
@@ -222,6 +192,20 @@
             request_memory: Number(vmselectItem.request_memory.replace('Gi', '')),
           },
         ],
+      });
+      const storageClusterOptions = (
+        details.storage_clusters?.length
+          ? details.storage_clusters
+          : (details.storage_cluster_ids || []).map((id) => ({
+              cluster_name: details.clusters?.[id]?.name || details.clusters?.[id]?.immute_domain || '',
+              id,
+            }))
+      ).map((item) => ({
+        id: item.id,
+        name: item.cluster_name || String(item.id),
+      }));
+      nextTick(() => {
+        storageSourceSelectorRef.value?.fillInitialClusters(storageClusterOptions);
       });
     },
   });
@@ -272,7 +256,7 @@
     const getDetails = () => {
       const { details }: { details: Partial<UnwrapRef<typeof formData>['details']> } = _.cloneDeep(formData);
 
-      const { storage_nodes: storageNodes, vmselect } = details;
+      const { vmselect } = details;
       const vmselectItem = vmselect![0];
 
       // 组件版本 = 小版本-大版本（协议要求，如 1.115.0-2.0.0）
@@ -283,11 +267,6 @@
         component_list: [
           {
             ...vmselectItem,
-            env: {
-              EXTRA_ARGS: {
-                storageNode: storageNodes,
-              },
-            },
             request_cpu: `${vmselectItem.request_cpu}`,
             request_memory: `${vmselectItem.request_memory}Gi`,
             version: details.db_version,
@@ -296,12 +275,11 @@
         created_by: userProfile.username,
         creator: userProfile.username,
         remark: formData.remark,
-        // storage_nodes: storageNodes,
+        storage_cluster_ids: details.storage_cluster_ids || [],
       });
 
       delete details.apply_mode;
       delete details.vmselect;
-      delete details.storage_nodes;
 
       return details;
     };
@@ -381,7 +359,7 @@
 
     .input-desc {
       font-size: 12px;
-      color: #63656e;
+      color: @gray-color;
     }
   }
 </style>

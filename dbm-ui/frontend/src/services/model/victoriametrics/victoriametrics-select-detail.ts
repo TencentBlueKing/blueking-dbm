@@ -17,9 +17,23 @@ import VictoriametricsSelectModel from './victoriametrics-select';
 
 export default class VictoriametricsSelectDetail extends VictoriametricsSelectModel {
   cluster_entry_details: ClusterEntryDetailModel[];
+  storage_clusters: {
+    access_mode: string;
+    bound_at: string | null;
+    cluster_alias: string;
+    cluster_name: string;
+    id: number;
+    immute_domain: string;
+    k8s_cluster_name: string;
+    storage_nodes: string[];
+    vmstorage_replicas: number | null;
+  }[];
+  storage_nodes: string[];
 
   constructor(payload = {} as VictoriametricsSelectDetail) {
     super(payload);
     this.cluster_entry_details = payload.cluster_entry_details.map((item) => new ClusterEntryDetailModel(item));
+    this.storage_clusters = payload.storage_clusters || [];
+    this.storage_nodes = payload.storage_nodes || [];
   }
 }
