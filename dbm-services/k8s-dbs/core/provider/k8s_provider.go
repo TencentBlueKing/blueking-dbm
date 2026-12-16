@@ -42,6 +42,7 @@ import (
 	kbtypes "github.com/apecloud/kbcli/pkg/types"
 
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -258,6 +259,9 @@ func (k *K8sProvider) GetPodDetail(
 	}
 	podCR, err := coreutil.GetCRD(k8sClient, crd)
 	if err != nil {
+		if k8serrors.IsNotFound(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	pod, err := coreutil.ConvertUnstructuredToPod(*podCR)
