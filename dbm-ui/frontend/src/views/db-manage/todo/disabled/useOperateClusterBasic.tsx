@@ -102,6 +102,34 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
       delete: TicketTypes.HDFS_DESTROY,
       enable: TicketTypes.HDFS_ENABLE,
     },
+    [ClusterTypes.K8S_QDRANT_HA]: {
+      delete: TicketTypes.K8S_QDRANT_DELETE,
+      enable: TicketTypes.K8S_QDRANT_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB_HA]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_SURREALDB_SINGLE]: {
+      delete: TicketTypes.K8S_SURREALDB_DELETE,
+      enable: TicketTypes.K8S_SURREALDB_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
+    },
+    [ClusterTypes.K8S_VICTORIAMETRICS_SELECT]: {
+      delete: TicketTypes.K8S_VICTORIAMETRICS_DESTROY,
+      enable: TicketTypes.K8S_VICTORIAMETRICS_ENABLE,
+    },
     [ClusterTypes.KAFKA]: {
       delete: TicketTypes.KAFKA_DESTROY,
       enable: TicketTypes.KAFKA_ENABLE,
@@ -172,6 +200,10 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
     return Boolean(ticketId);
   };
 
+  // K8s 待办没有传统域名，展示集群名
+  const getClusterDisplayName = (item: TicketClusterDisableTodoModel) =>
+    item.cluster_type.includes('k8s') ? item.name || item.immute_domain : item.immute_domain;
+
   const handleEnableCluster = (clusterType: ClusterTypes, dataList: TicketClusterDisableTodoModel[]) => {
     const subTitle = (
       <div style='background-color: #F5F7FA; padding: 8px 16px;'>
@@ -180,7 +212,7 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
           <span
             class='ml-8'
             style='color: #313238'>
-            {dataList.map((item) => item.immute_domain).join('，')}
+            {dataList.map(getClusterDisplayName).join('，')}
           </span>
         </div>
         <div class='mt-4'>{t('启用后，将会恢复访问')}</div>
@@ -202,7 +234,7 @@ export const useOperateClusterBasic = (options: { onSuccess: () => void }) => {
 
   const handleDeleteCluster = (clusterType: ClusterTypes, dataList: TicketClusterDisableTodoModel[]) => {
     operateRemark.value = '';
-    const domains = dataList.map((item) => item.immute_domain).join('，');
+    const domains = dataList.map(getClusterDisplayName).join('，');
     const subTitle = () => (
       <>
         <div style='background-color: #F5F7FA; padding: 8px 16px;'>

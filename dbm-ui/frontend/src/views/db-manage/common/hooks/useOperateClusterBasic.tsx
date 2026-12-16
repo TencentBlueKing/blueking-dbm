@@ -24,6 +24,7 @@ interface ClusterCommon {
   cluster_name: string;
   cluster_type: string;
   id: number;
+  master_domain?: string;
   phase: string;
 }
 
@@ -181,6 +182,11 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
 
   const ticketTypeInfo = ticketTypeMap[clusterType];
 
+  // K8s 集群没有传统域名，仍展示集群名；传统集群展示主域名
+  const isK8sCluster = clusterType.includes('k8s');
+  const getClusterDisplayName = (item: ClusterCommon) =>
+    isK8sCluster ? item.cluster_name : item.master_domain || item.cluster_name;
+
   const handleConfirm = (ticketType: TicketTypes, dataList: { id: number }[], remark = '') =>
     createTicketRun({
       details: getDetailParam(ticketType, dataList),
@@ -203,7 +209,7 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
             <span
               class='ml-8'
               style='color: #313238'>
-              {dataList.map((item) => item.cluster_name).join('，')}
+              {dataList.map(getClusterDisplayName).join('，')}
             </span>
           </div>
           <div class='mt-4'>{t('被禁用后将无法访问，如需恢复访问，可以再次「启用」')}</div>
@@ -237,7 +243,7 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
           <span
             class='ml-8'
             style='color: #313238'>
-            {dataList.map((item) => item.cluster_name).join('，')}
+            {dataList.map(getClusterDisplayName).join('，')}
           </span>
         </div>
         <div class='mt-4'>{t('启用后，将会恢复访问')}</div>
@@ -259,7 +265,7 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
 
   const handleDeleteCluster = <T extends ClusterCommon>(dataList: T[]) => {
     operateRemark.value = '';
-    const clusterNames = dataList.map((item) => item.cluster_name).join('，');
+    const clusterDisplayNames = dataList.map(getClusterDisplayName).join('，');
     const subTitle = () => (
       <>
         <div style='background-color: #F5F7FA; padding: 8px 16px;'>
@@ -268,12 +274,12 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
             <span
               class='ml-8'
               style='color: #313238'>
-              {clusterNames}
+              {clusterDisplayNames}
             </span>
           </div>
           <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
-          <div class='mt-4'>1. {t('删除xxx集群', [clusterNames])}</div>
-          <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterNames])}</div>
+          <div class='mt-4'>1. {t('删除xxx集群', [clusterDisplayNames])}</div>
+          <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterDisplayNames])}</div>
           <div class='mt-4'>3. {t('回收主机')}</div>
         </div>
         {renderRemarkInput()}
