@@ -8,6 +8,8 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 """
+from functools import cached_property
+
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from rest_framework import status
@@ -23,6 +25,7 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.query 
     VictoriaMetricsSelectListRetrieveResource,
 )
 from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.serializers import (
+    ListStorageNodesSerializer,
     ListStorageSourceClustersSerializer,
     StorageSourceClusterFilterSerializer,
 )
@@ -92,11 +95,38 @@ class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
         )
         return Response({"count": self.paginator.count, "results": results})
 
+    @cached_property
+    def _storage_nodes_params(self):
+        return self.params_validate(self.get_serializer_class())
+
     def _get_custom_permissions(self):
         if self.action == "list_bound_storage_clusters":
             IntegerField(min_value=1, max_value=2**63 - 1).run_validation(self.kwargs["cluster_id"])
             return [ResourceActionPermission([ActionEnum.K8S_VICTORIAMETRICS_VIEW], ResourceEnum.K8S_VICTORIAMETRICS)]
+        if self.action == "list_storage_nodes":
+            params = self._storage_nodes_params
+            cluster_ids = [params["storage_cluster_id"]]
+            if "query_cluster_id" in params:
+                cluster_ids.append(params["query_cluster_id"])
+            return [
+                ResourceActionPermission(
+                    [ActionEnum.K8S_VICTORIAMETRICS_VIEW],
+                    ResourceEnum.K8S_VICTORIAMETRICS,
+                    instance_ids_getter=lambda request, view: cluster_ids,
+                )
+            ]
         return super()._get_custom_permissions()
+
+    @common_swagger_auto_schema(
+        operation_summary=_("获取标准集群 vmstorage 实例列表"),
+        operation_description=_("查询集群 ID 与目标 BCS 集群二选一。跨 BCS 未开启存储入口时返回空地址列表。"),
+        query_serializer=ListStorageNodesSerializer(),
+        responses={status.HTTP_200_OK: yasg_slz.StorageNodesSLZ()},
+        tags=[constants.RESOURCE_TAG],
+    )
+    @action(methods=["GET"], detail=False, serializer_class=ListStorageNodesSerializer)
+    def list_storage_nodes(self, request, bk_biz_id: int):
+        return Response(self.query_class.list_storage_nodes(bk_biz_id, **self._storage_nodes_params))
 
     @common_swagger_auto_schema(
         operation_summary=_("获取 VM 查询集群已绑定标准集群列表"),
