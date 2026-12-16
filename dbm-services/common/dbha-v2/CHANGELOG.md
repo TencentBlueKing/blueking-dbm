@@ -1,5 +1,11 @@
 # DBHA-v2 Change Log
 
+## v2.1.0-beta.6
+- 【新增】切换流程在 DBM 中设置实例状态后，同步更新本地元数据缓存中的实例状态，可通过 enableCacheStatusSync 关闭。
+- 【新增】dbha-cluster reset 将 DBM 中的实例状态变更同步到本地元数据缓存，需配置 analysisStorage。
+- 【优化】analysis 切换时获取切换锁失败，会通过 dbha_workflow_alarm 发送通用告警。
+- 【优化】analysis 扫描时 ReadMetadataCacheWithBizID 只返回状态为 Running 或 Available 的元数据，已切换并置为不可用的实例不再重复进入探测。
+
 ## v2.1.0-beta.5
 - 【新增】receiver 写 t_dbha_status 时可按会话设置 binlog：binlogMode 为 statement 时执行 SET binlog_format='STATEMENT'，为 off 时执行 SET sql_log_bin=OFF，为 server、未配置或为空时沿用服务端配置；取值非法或启动预检失败时 receiver 拒绝启动。
 - 【新增】receiver 写 MySQL 状态行时 data 列默认为 NULL，如需保留可将 omitDataDbTypes 设为 []（目前仅支持 mysql）。
