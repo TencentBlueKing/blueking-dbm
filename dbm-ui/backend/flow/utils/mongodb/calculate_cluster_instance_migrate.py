@@ -56,7 +56,7 @@ def calculate_instance_migrate(migrate_info: dict) -> dict:
                 }
             )
 
-        return {
+        result = {
             "uid": migrate_info["uid"],
             "ticket_type": migrate_info["ticket_type"],
             "bk_biz_id": migrate_info["bk_biz_id"],
@@ -65,3 +65,7 @@ def calculate_instance_migrate(migrate_info: dict) -> dict:
             "cluster_type": migrate_info["cluster_type"],
             "infos": infos,
         }
+        # 分片迁移会重组 payload。免确认开关在单据顶层，不带时保持原样。
+        if "skip_primary_confirm" in migrate_info:
+            result["skip_primary_confirm"] = migrate_info["skip_primary_confirm"]
+        return result

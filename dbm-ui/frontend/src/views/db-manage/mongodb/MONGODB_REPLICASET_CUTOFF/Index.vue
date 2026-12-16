@@ -116,6 +116,12 @@
             :create-row-method="createRowData" />
         </EditableRow>
       </EditableTable>
+      <BkCheckbox
+        v-model="formData.replace_primary_confirm"
+        v-bk-tooltips="t('取消勾选后只跳过 Primary 切换前的人工确认，主备切换仍会执行')"
+        class="mb-16">
+        {{ t('替换primary前人工确认') }}
+      </BkCheckbox>
       <TicketPayload v-model="formData.payload" />
     </BkForm>
     <template #action>
@@ -275,6 +281,7 @@
   const formData = reactive({
     clusterType: ClusterTypes.MONGO_REPLICA_SET,
     payload: createTicketPayload(),
+    replace_primary_confirm: true,
     tableData: [createRowData()],
   });
 
@@ -288,6 +295,7 @@
       Object.assign(formData, {
         ...createTicketPayload(ticketDetail),
         clusterType: clusters[infos[0].cluster_id].cluster_type,
+        replace_primary_confirm: details.skip_primary_confirm !== true,
         tableData: infos.flatMap((infoItem) => {
           const machineInfoList = infoItem.mongodb || [];
           return machineInfoList.map((machineInfo) =>
@@ -308,6 +316,7 @@
     cluster_type: ClusterTypes.MONGO_REPLICA_SET;
     infos: Mongodb.ResourcePool.ReplicaCutoff['infos'];
     ip_source: 'resource_pool';
+    skip_primary_confirm: boolean;
   }>(TicketTypes.MONGODB_REPLICASET_CUTOFF);
 
   watch(
@@ -418,6 +427,7 @@
           cluster_type: ClusterTypes.MONGO_REPLICA_SET,
           infos: generateRequestParam(),
           ip_source: 'resource_pool',
+          skip_primary_confirm: formData.replace_primary_confirm === false,
         },
         ...formData.payload,
       });
@@ -427,6 +437,7 @@
   const handleReset = () => {
     Object.assign(formData, {
       payload: createTicketPayload(),
+      replace_primary_confirm: true,
       tableData: [createRowData()],
     });
   };

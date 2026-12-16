@@ -32,4 +32,5 @@ export interface ShardMigrate extends ResourcePoolDetailBase {
     };
     shard_name: string[];
   }[];
+  skip_primary_confirm?: boolean;
 }

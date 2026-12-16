@@ -30,4 +30,5 @@ export interface ReplicasetMigrate extends ResourcePoolDetailBase {
       };
     };
   }[];
+  skip_primary_confirm?: boolean;
 }

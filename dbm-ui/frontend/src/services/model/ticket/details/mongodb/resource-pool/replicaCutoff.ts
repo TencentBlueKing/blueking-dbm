@@ -35,4 +35,5 @@ export interface ReplicaCutoff extends ResourcePoolDetailBase {
     };
     switch_role: string;
   }[];
+  skip_primary_confirm?: boolean;
 }

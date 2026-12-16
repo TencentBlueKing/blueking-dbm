@@ -60,6 +60,12 @@
               :table-data="formData.tableData" />
           </EditableRow>
         </EditableTable>
+        <BkCheckbox
+          v-model="formData.replace_primary_confirm"
+          v-bk-tooltips="t('取消勾选后只跳过 Primary 切换前的人工确认，主备切换仍会执行')"
+          class="mb-16">
+          {{ t('替换primary前人工确认') }}
+        </BkCheckbox>
         <TicketPayload v-model="formData.payload" />
       </DbForm>
     </div>
@@ -175,6 +181,7 @@
 
   const createDefaultFormData = () => ({
     payload: createTicketPayload(),
+    replace_primary_confirm: true,
     tableData: [createRowData()],
   });
 
@@ -200,6 +207,7 @@
       const { clusters, infos } = details;
       Object.assign(formData, {
         payload: createTicketPayload(ticketDetail),
+        replace_primary_confirm: details.skip_primary_confirm !== true,
         // 目标容量方案依赖集群当前拓扑，原单执行后已变，故意不回填，由用户按现状重选
         tableData: infos.map((item) => {
           const clusterItem = clusters[item.cluster_id];
@@ -217,6 +225,7 @@
   const { loading: isSubmitting, run: createTicketRun } = useCreateTicket<{
     infos: Mongodb.ResourcePool.ScaleUpdown['infos'];
     ip_source: string;
+    skip_primary_confirm: boolean;
   }>(TicketTypes.MONGODB_SCALE_UPDOWN);
 
   const formRef = useTemplateRef('form');
@@ -329,6 +338,7 @@
             };
           }),
           ip_source: 'resource_pool',
+          skip_primary_confirm: formData.replace_primary_confirm === false,
         },
         ...formData.payload,
       });

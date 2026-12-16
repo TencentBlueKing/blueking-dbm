@@ -25,4 +25,5 @@ export interface ScaleUpdown extends ResourcePoolDetailBase {
     shard_node_count: number;
     shards_num: number;
   }[];
+  skip_primary_confirm?: boolean;
 }
