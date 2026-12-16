@@ -30,7 +30,9 @@
     </template>
   </BkAlert>
   <div class="cluster-add-tag-main">
-    <div class="title-opeartion-main">
+    <div
+      class="title-opeartion-main"
+      :class="{ 'is-disabled': isDisabled }">
       <template v-if="isKeyValueMode">
         <div class="column-title title-key">{{ t('标签键') }}</div>
         <div class="column-title title-value">{{ t('标签值') }}</div>
@@ -226,13 +228,22 @@
 <style lang="less">
   .cluster-add-tag-main {
     .title-opeartion-main {
+      position: relative;
       display: flex;
       align-items: center;
+      padding-right: 38px;
       margin-bottom: 8px;
       font-size: 12px;
 
+      &.is-disabled {
+        padding-right: 0;
+      }
+
       .column-title {
         position: relative;
+        flex: 1;
+        min-width: 0;
+        margin-right: 8px;
         font-weight: 700;
 
         &::after {
@@ -243,21 +254,20 @@
           content: '*';
         }
 
-        &.title-key {
-          width: 254px;
-        }
-
         &.title-value {
-          flex: 1;
+          margin-right: 0;
         }
       }
 
       .switch-operation {
-        flex: 1;
+        position: absolute;
+        top: 50%;
+        right: 0;
         display: flex;
-        justify-content: flex-end;
         align-items: center;
         color: #3a84ff;
+        white-space: nowrap;
+        transform: translateY(-50%);
       }
     }
   }

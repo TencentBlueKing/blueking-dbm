@@ -294,22 +294,24 @@
     align-items: center;
     user-select: none;
 
-    .key-select {
-      width: 238px;
-    }
-
+    .key-select-wraper,
     .value-input-wraper {
       position: relative;
       flex: 1;
+      min-width: 0;
       margin-right: 8px;
-      margin-left: 14px;
+    }
 
-      .value-input {
-        width: 100%;
-      }
+    .key-select,
+    .value-input {
+      width: 100%;
     }
 
     .operation-icon-main {
+      display: flex;
+      flex: 0 0 38px;
+      align-items: center;
+      justify-content: flex-end;
       font-size: 14px;
       color: #979ba5;
       cursor: pointer;
