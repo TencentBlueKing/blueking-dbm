@@ -52,6 +52,7 @@ class MongoDBShardCutoffDetailSerializer(BaseMongoDBOperateDetailSerializer):
     ip_source = serializers.ChoiceField(
         help_text=_("主机来源"), choices=IpSource.get_choices(), default=IpSource.RESOURCE_POOL
     )
+    skip_primary_confirm = serializers.BooleanField(help_text=_("替换 Primary 前跳过人工确认"), required=False, default=False)
     cluster_type = serializers.CharField(help_text=_("集群版本"))
     infos = serializers.ListSerializer(help_text=_("整机替换信息"), child=ACutoffDetailSerializer())
 

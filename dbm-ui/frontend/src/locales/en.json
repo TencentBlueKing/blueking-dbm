@@ -603,6 +603,8 @@
   "复制异常IP": "Copy Abnormal IP",
   "复制全部IP": "Copy All IP",
   "替换": "Replace",
+  "替换primary前人工确认": "Manual confirmation before replacing primary",
+  "取消勾选后只跳过 Primary 切换前的人工确认，主备切换仍会执行": "Unchecking skips only the manual confirmation before the primary switch. Step-down still runs.",
   "节点列表": "Node List",
   "当前集群有xx暂时不能进行其他操作跳转xx查看进度": "Current cluster has {0} in progress, other operations are temporarily unavailable. Go to {1} to view progress",
   "Cold类型节点至少保留一个": "At least one Cold node must be retained",

@@ -50,6 +50,11 @@
       </template>
     </TicketInfoTableColumn>
   </TicketInfoTable>
+  <InfoList>
+    <InfoItem :label="t('替换primary前人工确认')">
+      {{ ticketDetails.details.skip_primary_confirm !== true ? t('是') : t('否') }}
+    </InfoItem>
+  </InfoList>
 </template>
 
 <script setup lang="tsx">
@@ -58,6 +63,8 @@
   import TicketModel, { type Mongodb } from '@services/model/ticket/ticket';
 
   import { TicketTypes } from '@common/const';
+
+  import InfoList, { Item as InfoItem } from '../../components/info-list/Index.vue';
 
   interface Props {
     ticketDetails: TicketModel<Mongodb.ResourcePool.ShardCutoff>;
