@@ -18,25 +18,21 @@
     class="resource-pool-applied-filters">
     <span ref="labelRef">{{ t('搜索项：') }}</span>
     <div class="resource-pool-applied-values">
-      <BkPopover
+      <span
         v-for="item in items.slice(0, visibleCount)"
         :key="item.key"
-        placement="bottom-start"
-        theme="light"
-        trigger="hover">
-        <span
-          class="resource-pool-applied-tag"
-          @click="!loading && emits('edit', item.key)">
-          <span class="resource-pool-applied-text">{{ item.text }}</span>
-          <DbIcon
-            class="resource-pool-applied-remove"
-            type="close"
-            @click.stop="emits('remove', item.key)" />
-        </span>
-        <template #content>
-          <div class="resource-pool-applied-full-text">{{ item.text }}</div>
-        </template>
-      </BkPopover>
+        class="resource-pool-applied-tag"
+        @click="!loading && emits('edit', item.key)">
+        <TextOverflowLayout
+          class="resource-pool-applied-text"
+          :content="item.text">
+          <span>{{ item.text }}</span>
+        </TextOverflowLayout>
+        <DbIcon
+          class="resource-pool-applied-remove"
+          type="close"
+          @click.stop="emits('remove', item.key)" />
+      </span>
     </div>
     <BkPopover
       v-if="visibleCount < items.length"
@@ -91,6 +87,8 @@
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+
+  import TextOverflowLayout from '@components/text-overflow-layout/Index.vue';
 
   import { useResizeObserver } from '@vueuse/core';
 
