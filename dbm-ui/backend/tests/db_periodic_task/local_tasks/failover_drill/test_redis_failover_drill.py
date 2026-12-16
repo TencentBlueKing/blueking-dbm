@@ -74,6 +74,7 @@ class TaskStatus:
     SWITCHED_NO_AUTOFIX = "switched but autofix not generated"
     SWITCHED_AUTOFIX_ERROR = "switched but autofix failed"
     NO_DBHA_V2_SERVICE_IP = "dbha-v2 service ip unavailable"
+    DRILL_TICKET_FAILED = "drill ticket failed"
     SUCCESS = "succeeded"
 
 
@@ -559,10 +560,10 @@ class TestFailoverDrillUnitResult:
         [
             ("v1", False, None, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_NO_AUTOFIX),
             ("v1", True, False, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_AUTOFIX_ERROR),
-            ("v2", False, None, True, ReportStateType.WARNING, TaskStatus.SWITCHED_NO_AUTOFIX),
-            ("v2", True, False, True, ReportStateType.WARNING, TaskStatus.SWITCHED_AUTOFIX_ERROR),
-            ("v1,v2", False, None, True, ReportStateType.WARNING, TaskStatus.SWITCHED_NO_AUTOFIX),
-            ("v2,v1", True, False, True, ReportStateType.WARNING, TaskStatus.SWITCHED_AUTOFIX_ERROR),
+            ("v2", False, None, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_NO_AUTOFIX),
+            ("v2", True, False, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_AUTOFIX_ERROR),
+            ("v1,v2", False, None, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_NO_AUTOFIX),
+            ("v2,v1", True, False, True, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_AUTOFIX_ERROR),
             ("v2", False, None, False, ReportStateType.ABNORMAL, TaskStatus.SWITCH_FAILED),
             ("v1", True, True, True, ReportStateType.NORMAL, TaskStatus.SUCCESS),
         ],
@@ -594,8 +595,10 @@ class TestFailoverDrillUnitResult:
         assert rpt.state == state
         assert rpt.task_status == task_status
         assert no_alert.called == (state != ReportStateType.NORMAL)
-        if state == ReportStateType.WARNING:
-            assert "dbha-v2 自愈未发生" in rpt.task_info
+        assert "dbha-v2 自愈未发生" not in rpt.task_info
+        if task_status == TaskStatus.SWITCHED_AUTOFIX_ERROR:
+            assert "[1]" in rpt.task_info
+            assert "dbha-v2 自愈未发生" not in no_alert.call_args.kwargs["failure_reason"]
 
     @pytest.mark.usefixtures("multi_db")
     @pytest.mark.parametrize("autofix_generated, autofix_done", [(False, False), (True, True)])
@@ -1008,6 +1011,85 @@ class TestDualFailoverDrill:
             ("create_ticket",),
             ("disable_shield", 777),
         ]
+        rpt = _report()
+        assert rpt.state == ReportStateType.ABNORMAL
+        assert rpt.task_status == TaskStatus.DRILL_TICKET_FAILED
+        assert "ticket fail" in rpt.task_info
+        no_alert.assert_called_once()
+
+    @pytest.mark.usefixtures("multi_db")
+    def test_sync_drill_ticket_failure_records_task_info_and_exits_fast(self, no_alert):
+        from backend.ticket.constants import TicketFlowStatus, TicketStatus
+
+        _create_cluster()
+        fake_ticket = SimpleNamespace(id=9901, status=TicketStatus.FAILED.value)
+        fake_flow = SimpleNamespace(
+            status=TicketFlowStatus.FAILED.value,
+            err_msg="dbha部署gm与agent ip获取异常，请查询dbha gm与agent部署情况, traceback: Traceback ...",
+        )
+
+        with self._dual_unit_env(
+            extra_patches=[
+                patch.object(drill_mod.Ticket, "create_ticket", return_value=fake_ticket),
+            ]
+        ), patch.object(utils_mod.Ticket.objects, "filter") as mock_ticket_filter, patch.object(
+            utils_mod.Flow.objects, "filter"
+        ) as mock_flow_filter, patch.object(
+            unit_mod, "autofix_tickets_polling"
+        ) as mock_poll:
+            mock_ticket_filter.return_value.first.return_value = fake_ticket
+            mock_flow_filter.return_value.order_by.return_value.first.return_value = fake_flow
+            unit_mod.failover_drill_unit(
+                {"city": "", "immute_domain": V2_DOMAIN},
+                _conf(version="v1", target_type="proxy+backend", max_retry=6, interval=10),
+            )
+
+        mock_poll.assert_not_called()
+        rpt = _report()
+        assert rpt.state == ReportStateType.ABNORMAL
+        assert rpt.task_status == TaskStatus.DRILL_TICKET_FAILED
+        assert "#9901" in rpt.task_info
+        assert "dbha部署gm与agent ip获取异常" in rpt.task_info
+        assert "traceback:" not in rpt.task_info
+        no_alert.assert_called_once()
+        assert "dbha部署gm与agent ip获取异常" in no_alert.call_args.kwargs["failure_reason"]
+
+    @pytest.mark.usefixtures("multi_db")
+    def test_async_drill_ticket_failure_stops_polling_and_reports_reason(self, no_alert):
+        _create_cluster()
+        fake_ticket = SimpleNamespace(id=9902)
+        poll_sleep = MagicMock()
+
+        with self._dual_unit_env(
+            switch_success=False,
+            extra_patches=[
+                patch.object(drill_mod.Ticket, "create_ticket", return_value=fake_ticket),
+                patch.object(
+                    unit_mod,
+                    "get_drill_ticket_failure",
+                    side_effect=[None, "容灾演练单据 #9902 执行失败: 节点执行失败"],
+                ),
+                patch.object(
+                    utils_mod,
+                    "get_drill_ticket_failure",
+                    return_value="容灾演练单据 #9902 执行失败: 节点执行失败",
+                ),
+                patch.object(utils_mod.time, "sleep", poll_sleep),
+            ],
+        ), patch.object(utils_mod.Ticket.objects, "filter") as mock_ticket_filter:
+            mock_ticket_filter.return_value.order_by.return_value = []
+            unit_mod.failover_drill_unit(
+                {"city": "", "immute_domain": V2_DOMAIN},
+                _conf(version="v2", target_type="proxy+backend", max_retry=6, interval=10),
+            )
+
+        poll_sleep.assert_not_called()
+        rpt = _report()
+        assert rpt.state == ReportStateType.ABNORMAL
+        assert rpt.task_status == TaskStatus.DRILL_TICKET_FAILED
+        assert "节点执行失败" in rpt.task_info
+        no_alert.assert_called_once()
+        assert "节点执行失败" in no_alert.call_args.kwargs["failure_reason"]
 
     @pytest.mark.usefixtures("multi_db")
     @pytest.mark.parametrize("ticket_mode", ["merged", "split"])
@@ -1060,8 +1142,8 @@ class TestDualFailoverDrill:
         "version, switch_success, query_failed, autofix_generated, autofix_done, expected_state, expected_status",
         [
             ("v1", True, False, False, False, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_NO_AUTOFIX),
-            ("v2", True, False, False, False, ReportStateType.WARNING, TaskStatus.SWITCHED_NO_AUTOFIX),
-            ("v2", True, False, True, False, ReportStateType.WARNING, TaskStatus.SWITCHED_AUTOFIX_ERROR),
+            ("v2", True, False, False, False, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_NO_AUTOFIX),
+            ("v2", True, False, True, False, ReportStateType.ABNORMAL, TaskStatus.SWITCHED_AUTOFIX_ERROR),
             ("v1", False, False, True, True, ReportStateType.ABNORMAL, TaskStatus.SWITCH_FAILED),
             ("v1", False, True, True, True, ReportStateType.ABNORMAL, TaskStatus.DBHA_QUERY_FAILED),
         ],

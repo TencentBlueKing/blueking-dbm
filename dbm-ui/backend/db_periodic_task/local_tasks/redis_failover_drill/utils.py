@@ -24,11 +24,61 @@ from backend.db_monitor.constants import MonitorShieldType
 from backend.db_monitor.utils import format_shield_description
 from backend.db_services.redis.autofix.enums import MsgPriority
 from backend.db_services.redis.autofix.message import load_chat_ids_by_priority
-from backend.ticket.constants import TicketStatus, TicketType
-from backend.ticket.models import Ticket
+from backend.ticket.constants import TicketFlowStatus, TicketStatus, TicketType
+from backend.ticket.models import Flow, Ticket
 from backend.utils.time import date2str
 
 logger = logging.getLogger("celery")
+
+DRILL_TICKET_FAILED_STATUSES = (
+    TicketStatus.FAILED.value,
+    TicketStatus.REVOKED.value,
+    TicketStatus.TERMINATED.value,
+)
+DRILL_FLOW_FAILED_STATUSES = (
+    TicketFlowStatus.FAILED.value,
+    TicketFlowStatus.REVOKED.value,
+    TicketFlowStatus.TERMINATED.value,
+)
+
+
+def _format_flow_err_msg(err_msg: Optional[str], max_len: int = 500) -> str:
+    if not err_msg:
+        return ""
+    summary = str(err_msg).split(", traceback:", 1)[0].strip()
+    if len(summary) > max_len:
+        return summary[:max_len] + "..."
+    return summary
+
+
+def get_drill_ticket_failure(drill_ticket_id: Optional[int]) -> Optional[str]:
+    """
+    检查容灾演练单据（REDIS_FAILOVER_DRILL）是否已失败/终止/撤销。
+    若失败返回可读错误摘要，否则返回 None。
+    """
+    if isinstance(drill_ticket_id, bool) or not isinstance(drill_ticket_id, int) or drill_ticket_id <= 0:
+        return None
+    try:
+        ticket = Ticket.objects.filter(id=drill_ticket_id).first()
+    except Exception as e:  # pylint: disable=broad-except
+        logger.warning(_("查询容灾演练单据状态失败，单据ID: {}, err: {}").format(drill_ticket_id, e))
+        return None
+    if ticket is None:
+        return None
+
+    failed_flow = (
+        Flow.objects.filter(ticket_id=drill_ticket_id, status__in=DRILL_FLOW_FAILED_STATUSES).order_by("-id").first()
+    )
+    if failed_flow is not None:
+        err_summary = _format_flow_err_msg(failed_flow.err_msg)
+        if err_summary:
+            return _("容灾演练单据 #{} 执行失败: {}").format(drill_ticket_id, err_summary)
+        return _("容灾演练单据 #{} 执行失败，流程状态: {}").format(drill_ticket_id, failed_flow.status)
+
+    if ticket.status in DRILL_TICKET_FAILED_STATUSES:
+        return _("容灾演练单据 #{} 执行失败，单据状态: {}").format(drill_ticket_id, ticket.status)
+
+    return None
 
 
 def log_with_context(level, city, message, **kwargs):
@@ -233,6 +283,7 @@ def autofix_tickets_polling(restriction: Dict, max_retries: int, interval: int) 
     start_time = time.time()
     timeout = interval * (max_retries - 1) * 60
     last_matched_ids: List[int] = []
+    drill_ticket_id = restriction.get("drill_ticket_id")
 
     for n in range(max_retries):
         try:
@@ -251,6 +302,10 @@ def autofix_tickets_polling(restriction: Dict, max_retries: int, interval: int) 
 
         except Exception as e:
             logger.exception("Unexpected error when polling ticket {}, error: {}".format(restriction, e))
+
+        if drill_ticket_id and not last_matched_ids and get_drill_ticket_failure(drill_ticket_id):
+            logger.warning(_("容灾演练单据 #{} 已失败，停止轮询自愈单据").format(drill_ticket_id))
+            break
 
         if timeout < time.time() - start_time:
             break

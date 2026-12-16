@@ -44,6 +44,7 @@ class RedisFailoverDrillTaskStatus:
     ABNORMAL_CLUSTER = "drill cluster abnormal"
     CLUSTER_ERROR = "cluster error"
     NO_DBHA_V2_SERVICE_IP = "dbha-v2 service ip unavailable"
+    DRILL_TICKET_FAILED = "drill ticket failed"
 
     # Post-DBHA Status
     DBHA_QUERY_FAILED = "dbha switch queue query failed"
@@ -287,7 +288,7 @@ class RedisFailoverDrill(BaseFailoverDrill):
         FailoverDrillReport.objects.filter(main_task_id=self.main_task_id).update(
             drill_info=_("容灾演练单据执行信息： {}").format(self.failover_drill_info)
         )
-        Ticket.create_ticket(
+        return Ticket.create_ticket(
             ticket_type=TicketType.REDIS_FAILOVER_DRILL,
             creator="dba",
             bk_biz_id=self.bk_biz_id,
