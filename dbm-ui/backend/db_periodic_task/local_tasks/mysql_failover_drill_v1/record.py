@@ -8,13 +8,21 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import json
 import logging
 from datetime import timedelta
 
 from django.utils import timezone
 
-from backend.db_periodic_task.constants import FailoverDrillVersion, failover_drill_has_v2
+from backend.db_periodic_task.constants import (
+    DBHA_QUERY_ERROR,
+    DBHA_SWITCHED,
+    DBHA_TIMEOUT,
+    DBHA_UNKNOWN,
+    FailoverDrillVersion,
+    failover_drill_has_v2,
+)
 from backend.db_periodic_task.models import (
     MysqlFailoverDrillV1Config,
     MysqlFailoverDrillV1Dbha,
@@ -38,11 +46,6 @@ RESULT_FAILED = "failed"
 RESULT_PASSED = "passed"
 RESULT_PASSED_WITH_SKIPS = "passed_with_skips"
 RESULT_SKIPPED = "skipped"
-
-DBHA_UNKNOWN = "unknown"
-DBHA_SWITCHED = "switched"
-DBHA_TIMEOUT = "timeout"
-DBHA_QUERY_ERROR = "query_error"
 
 STATUS_RUNNING = "running"
 STATUS_SUCCEEDED = "succeeded"
@@ -234,6 +237,20 @@ def _clip(message) -> str:
     return "{}".format(message or "")[:4000]
 
 
+def mark_dbha_trigger_time(main_task_id, instance_type):
+    """这个角色开始触发 DBHA 时打点。行在演练发起时已经建好。"""
+    updated = MysqlFailoverDrillV1Dbha.objects.filter(
+        run__main_task_id=main_task_id,
+        instance_type=instance_type,
+    ).update(trigger_dbha_time=timezone.now())
+    if not updated:
+        logger.warning(
+            "dbha trigger time skipped, row missing: main_task_id=%s instance_type=%s",
+            main_task_id,
+            instance_type,
+        )
+
+
 def open_dbha_rows(run, drill_ips):
     """按实例类型先占一行。报告节点回来后更新，没跑到报告节点时保持 unknown。"""
     rows = []
@@ -279,6 +296,7 @@ def mark_dbha_results(main_task_id, type_results):
                 "ip": item.get("ip") or "",
                 "dbha_result": dbha_result,
                 "dbha_status": (item.get("dbha_status") or "")[:64],
+                "dbha_info": item.get("dbha_info") or "",
                 "error_message": error_message,
                 "switch_start_time": item.get("switch_start_time") or None,
                 "switch_finished_time": item.get("switch_finished_time") or None,
@@ -491,8 +509,8 @@ def sync_running_runs():
             logger.exception("sync failover drill v1 run failed: root_id=%s", run.root_id)
 
 
-# 9:00 一次，11:00、13:00 各一次。次数到了就停，15:00 用当天最新结果做总结。
-MAX_DAILY_ATTEMPTS = 3
+# v1：9:00 发起，10:30 补一次。v2：11:30 发起，14:00 补一次。次数到了就停，15:00 用当天最新结果做总结。
+MAX_DAILY_ATTEMPTS = 2
 
 
 def local_day_window(now=None):

@@ -74,6 +74,7 @@ class ReportType(StrStructuredEnum):
     SQLSERVER_LOG_BACKUP_CHECK_BY_MODEL = EnumField("sqlserver_log_backup_check_by_model", _("增量备份文件异常报告"))
 
     FAIL_OVER_DRILL = EnumField("fail_over_drill", _("切换演练任务报告"))
+    FAIL_OVER_DRILL_V1 = EnumField("fail_over_drill_v1", _("切换演练任务报告"))
     BACKUP_RECOVER_DRILL = EnumField("backup_recover_drill", _("回档演练任务报告"))
 
     # ES

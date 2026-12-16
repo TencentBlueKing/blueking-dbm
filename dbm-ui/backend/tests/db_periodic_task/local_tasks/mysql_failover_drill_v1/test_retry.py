@@ -119,11 +119,11 @@ def test_alert_body_summarizes_latest_results(drill_alert):
         ]
     )
     assert "启用 2，完成 1，失败 1，进行中 0，未发起 0，开关关闭 0" in body
-    assert "上海 tendbha v1 done passed switched 1" in body
-    assert "上海 tendbcluster v2 resource_apply failed unknown 2" in body
+    assert "上海 tendbha v1 完成 成功 已切换 1" in body
+    assert "上海 tendbcluster v2 申请资源 失败 未知 2" in body
     assert "资源不足" in body
 
 
-def test_alert_task_stays_off(drill_alert):
-    assert drill_alert.ALERT_ENABLED is False
+def test_alert_task_skips_send_when_disabled(drill_alert, monkeypatch):
+    monkeypatch.setattr(drill_alert, "ALERT_ENABLED", False)
     assert drill_alert.mysql_failover_drill_v1_alert_task() is None

@@ -370,43 +370,43 @@ def tendbcluster_failover_drill_v1_task():
     )
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour="11,13"))
+@register_periodic_task(run_every=crontab(minute=30, hour=10))
 def mysql_failover_drill_v1_retry_task():
-    """11:00、13:00 只补 TenDBHA 的 DBHA v1。"""
+    """10:30 只补一次 TenDBHA 的 DBHA v1。"""
     _run_failover_drill_v1(ClusterType.TenDBHA.value, MysqlFailoverDrillV1Flow, FailoverDrillVersion.V1.value)
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour="11,13"))
+@register_periodic_task(run_every=crontab(minute=30, hour=10))
 def tendbcluster_failover_drill_v1_retry_task():
-    """11:00、13:00 只补 TenDBCluster 的 DBHA v1。"""
+    """10:30 只补一次 TenDBCluster 的 DBHA v1。"""
     _run_failover_drill_v1(
         ClusterType.TenDBCluster.value, TendbClusterFailoverDrillV1Flow, FailoverDrillVersion.V1.value
     )
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour=15))
+@register_periodic_task(run_every=crontab(minute=30, hour=11))
 def mysql_failover_drill_v2_task():
-    """TenDBHA、DBHA v2 的发起入口。"""
+    """TenDBHA、DBHA v2。每天 11:30 发起。"""
     _run_failover_drill_v1(ClusterType.TenDBHA.value, MysqlFailoverDrillV1Flow, FailoverDrillVersion.V2.value)
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour=15))
+@register_periodic_task(run_every=crontab(minute=30, hour=11))
 def tendbcluster_failover_drill_v2_task():
-    """TenDBCluster、DBHA v2 的发起入口。"""
+    """TenDBCluster、DBHA v2。每天 11:30 发起。"""
     _run_failover_drill_v1(
         ClusterType.TenDBCluster.value, TendbClusterFailoverDrillV1Flow, FailoverDrillVersion.V2.value
     )
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour="17,19"))
+@register_periodic_task(run_every=crontab(minute=0, hour=14))
 def mysql_failover_drill_v2_retry_task():
-    """TenDBHA、DBHA v2 的补跑入口。"""
+    """14:00 只补一次 TenDBHA 的 DBHA v2。"""
     _run_failover_drill_v1(ClusterType.TenDBHA.value, MysqlFailoverDrillV1Flow, FailoverDrillVersion.V2.value)
 
 
-@register_periodic_task(run_every=crontab(minute=0, hour="17,19"))
+@register_periodic_task(run_every=crontab(minute=0, hour=14))
 def tendbcluster_failover_drill_v2_retry_task():
-    """TenDBCluster、DBHA v2 的补跑入口。"""
+    """14:00 只补一次 TenDBCluster 的 DBHA v2。"""
     _run_failover_drill_v1(
         ClusterType.TenDBCluster.value, TendbClusterFailoverDrillV1Flow, FailoverDrillVersion.V2.value
     )
