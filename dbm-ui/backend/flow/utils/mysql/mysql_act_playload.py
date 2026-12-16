@@ -1962,6 +1962,9 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             return {}
         databases = [db.strip() for db in (obj_filter.get("databases") or "").split(",") if db.strip()]
         exclude_databases = [db.strip() for db in (obj_filter.get("exclude_databases") or "").split(",") if db.strip()]
+        # 备份阶段默认就会排除系统库，只排除了系统库等价于没有排除，按空处理
+        if set(exclude_databases).issubset(set(SYSTEM_DBS)):
+            exclude_databases = []
         if databases in ([], ["*"]) and not exclude_databases:
             return {}
         return {

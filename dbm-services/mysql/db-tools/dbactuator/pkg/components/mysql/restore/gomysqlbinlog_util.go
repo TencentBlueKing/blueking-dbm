@@ -144,10 +144,10 @@ func (b *GoMySQLBinlogUtil) BuildArgs(filterObject bool) ([]string, error) {
 		} else {
 			b.cmdArgs = append(b.cmdArgs, "--tables='*'")
 		}
-		if len(b.ExcludeDatabases) > 0 {
-			b.ExcludeDatabases = lo.Uniq(append(b.ExcludeDatabases, native.INFODBA_SCHEMA))
-			b.cmdArgs = append(b.cmdArgs, "--exclude-databases", strconv.Quote(strings.Join(b.ExcludeDatabases, ",")))
-		}
+		// 始终排除 infodba_schema
+		b.ExcludeDatabases = lo.Uniq(append(b.ExcludeDatabases, native.INFODBA_SCHEMA))
+		b.cmdArgs = append(b.cmdArgs, "--exclude-databases", strconv.Quote(strings.Join(b.ExcludeDatabases, ",")))
+
 		if len(b.ExcludeTables) > 0 {
 			b.cmdArgs = append(b.cmdArgs, "--exclude-tables", strconv.Quote(strings.Join(b.ExcludeTables, ",")))
 		}
