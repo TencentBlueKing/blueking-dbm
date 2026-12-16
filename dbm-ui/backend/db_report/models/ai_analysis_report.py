@@ -11,11 +11,10 @@ specific language governing permissions and limitations under the License.
 import struct
 import zlib
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from uuid_utils import uuid7
-
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class ResultFormat(StrStructuredEnum):

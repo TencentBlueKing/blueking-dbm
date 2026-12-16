@@ -9,13 +9,13 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from backend.bk_web.constants import LEN_LONG, LEN_NORMAL, LEN_XX_LONG
 from backend.bk_web.models import AuditedModel
 from backend.db_meta.enums import ClusterType
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 from .enums import AutofixStatus, SwitchSource
 

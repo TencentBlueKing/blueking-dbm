@@ -46,6 +46,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple, Type
 
+from blue_krill.data_types.enum import StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.constants import DBType
@@ -53,7 +54,6 @@ from backend.db_meta.enums import ClusterType
 from backend.db_report.portrait import MysqlPortraitDimensionCode, RedisPortraitDimensionCode, ingest_summary
 from backend.db_report.portrait.exceptions import PortraitInvalidPayloadException, PortraitReportTimeStaleException
 from backend.dbm_aiagent.mcp_tools.common.impl.portrait_query import PortraitQueryService
-from blue_krill.data_types.enum import StrStructuredEnum
 
 logger = logging.getLogger("root")
 

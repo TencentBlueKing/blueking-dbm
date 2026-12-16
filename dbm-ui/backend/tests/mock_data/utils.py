@@ -12,9 +12,8 @@ specific language governing permissions and limitations under the License.
 from typing import Any, Callable, Optional, Union
 
 import wrapt
-from django.utils.crypto import get_random_string
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.crypto import get_random_string
 
 
 class MockReturnType(StrStructuredEnum):

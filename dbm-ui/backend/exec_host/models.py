@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """跨 DB 执行机元数据（无 Cluster / 域名）。"""
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from backend.bk_web.constants import LEN_LONG, LEN_NORMAL, LEN_SHORT
 from backend.bk_web.models import AuditedModel
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class ExecHostStatus(StrStructuredEnum):

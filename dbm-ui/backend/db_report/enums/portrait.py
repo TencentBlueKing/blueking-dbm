@@ -14,9 +14,8 @@ specific language governing permissions and limitations under the License.
     - 定义 :class:`SummaryFetchStrategy`，声明"读取某个维度摘要结果"时的取数策略
     - 该枚举落库到 :class:`PortraitDimensionRegistry.summary_fetch_strategy` 字段
 """
-from django.utils.translation import gettext_lazy as _
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext_lazy as _
 
 #: 维度评分权重的默认值，语义为「中等重要」。
 #: 仅在 SDK/MCP 首次上报触发懒注册时作为 weight 的初始值落库；

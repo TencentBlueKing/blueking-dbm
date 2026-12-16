@@ -10,13 +10,13 @@ specific language governing permissions and limitations under the License.
 """
 import os
 
+from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 from django.conf import settings
 from django.utils.translation import gettext as _
 
 from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType, MachineType
-from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 
 # 集群负载查询默认时间窗口(单位: 小时)，接口未显式传入 time_range 时使用
 CLUSTER_LOAD_QUERY_RANGE_HOURS = 24

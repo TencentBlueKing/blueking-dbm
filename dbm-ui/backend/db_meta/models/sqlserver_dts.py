@@ -12,6 +12,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.db.models import Q
 from django.utils.timezone import localtime
@@ -22,7 +23,6 @@ from backend.db_meta.exceptions import ClusterExclusiveOperateException
 from backend.flow.consts import SqlserverDtsMode
 from backend.ticket.builders.common.base import fetch_cluster_ids
 from backend.ticket.constants import TicketType
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("root")
 

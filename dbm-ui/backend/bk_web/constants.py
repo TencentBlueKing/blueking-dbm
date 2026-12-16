@@ -10,8 +10,9 @@ specific language governing permissions and limitations under the License.
 """
 import re
 
-from backend.ticket.constants import TicketType
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+
+from backend.ticket.constants import TicketType
 
 # 常规字段长度定义
 LEN_SHORT = 32

@@ -1030,6 +1030,44 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         }
         return payload
 
+    def sync_to_spider_checksum_payload(self, **kwargs) -> dict:
+        db_patterns = [
+            ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
+            for ele in self.ticket_data["db_patterns"]
+        ]
+        ignore_dbs = [
+            ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
+            for ele in self.ticket_data["ignore_dbs"]
+        ]
+        return {
+            "db_type": DBActuatorTypeEnum.MySQL.value,
+            "action": DBActuatorActionEnum.Checksum.value,
+            "payload": {
+                "general": {"runtime_account": self.account},
+                "extend": {
+                    "bk_biz_id": self.ticket_data["bk_biz_id"],
+                    "cluster_id": self.ticket_data["cluster_id"],
+                    "immute_domain": self.ticket_data["immute_domain"],
+                    "master_ip": self.cluster["source_ip"],
+                    "master_port": self.cluster["source_port"],
+                    "inner_role": self.cluster["source_inner_role"],
+                    "slaves": [self.ticket_data["target_address"]],
+                    "master_access_slave_user": kwargs["trans_data"]["master_access_slave_user"],
+                    "master_access_slave_password": kwargs["trans_data"]["master_access_slave_password"],
+                    "db_patterns": db_patterns,
+                    "ignore_dbs": ignore_dbs,
+                    "table_patterns": self.ticket_data["table_patterns"],
+                    "ignore_tables": self.ticket_data["ignore_tables"],
+                    "runtime_hour": self.ticket_data["runtime_hour"],
+                    "replicate_table": f"{CHECKSUM_DB}.{self.ticket_data['repl_table']}",
+                    "system_dbs": SYSTEM_DBS,
+                    "stage_db_header": STAGE_DB_HEADER,
+                    "rollback_db_tail": ROLLBACK_DB_TAIL,
+                    "dts_mode": True,
+                },
+            },
+        }
+
     def get_checksum_payload(self, **kwargs) -> dict:
         """
         数据校验

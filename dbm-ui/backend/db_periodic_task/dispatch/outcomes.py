@@ -11,8 +11,9 @@ specific language governing permissions and limitations under the License.
 from dataclasses import dataclass
 from typing import Optional
 
-from backend.db_periodic_task.dispatch.config import DEFAULT_REQUEUE_COOLDOWN_SECONDS
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+
+from backend.db_periodic_task.dispatch.config import DEFAULT_REQUEUE_COOLDOWN_SECONDS
 
 
 class DispatchOutcomeType(StrStructuredEnum):

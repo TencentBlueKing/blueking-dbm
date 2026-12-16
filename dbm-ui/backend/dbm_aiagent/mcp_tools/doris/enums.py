@@ -10,10 +10,10 @@ specific language governing permissions and limitations under the License.
 """
 from typing import List, Tuple
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums import InstanceRole
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class DorisMetricName(StrStructuredEnum):

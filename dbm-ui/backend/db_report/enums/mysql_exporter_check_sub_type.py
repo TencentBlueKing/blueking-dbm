@@ -1,6 +1,5 @@
-from django.utils.translation import gettext_lazy as _
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext_lazy as _
 
 
 class MysqlExporterCheckSubType(StrStructuredEnum):

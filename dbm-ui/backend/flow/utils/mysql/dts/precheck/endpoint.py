@@ -12,12 +12,12 @@ specific language governing permissions and limitations under the License.
 import logging
 from collections.abc import Callable
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums import ClusterType, InstanceRole, TenDBClusterSpiderRole
 from backend.db_meta.models import Cluster
 from backend.flow.utils.mysql.dts.precheck.collector import Endpoint, PrecheckCollectError
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("root")
 

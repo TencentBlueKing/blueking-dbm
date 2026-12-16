@@ -13,6 +13,7 @@ import os
 from dataclasses import asdict, dataclass
 from typing import Callable
 
+from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 from blueapps.account.models import User
 from django.utils.translation import gettext_lazy as _
 
@@ -21,7 +22,6 @@ from backend.ticket.constants import TODO_RUNNING_STATUS
 from backend.ticket.exceptions import TodoDuplicateProcessException, TodoWrongOperatorException
 from backend.ticket.models import Todo
 from backend.utils.register import re_import_modules
-from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 
 logger = logging.getLogger("root")
 

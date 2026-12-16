@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 import os
 from typing import Any, Optional
 
+from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.constants import DBType
@@ -18,7 +19,6 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.exceptions import ClusterExclusiveOperateException
 from backend.flow.consts import StateType
 from backend.ticket.exceptions import TicketBaseException
-from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
 from config import BASE_DIR
 
 
@@ -276,6 +276,7 @@ class TicketType(StrStructuredEnum):
     MYSQL_HA_TRUNCATE_DATA = TicketEnumField("MYSQL_HA_TRUNCATE_DATA", _("MySQL 高可用清档"), _("数据处理"))
     MYSQL_HA_DB_TABLE_BACKUP = TicketEnumField("MYSQL_HA_DB_TABLE_BACKUP", _("MySQL 库表备份"), _("备份"), register_iam=True)
     MYSQL_DTS_CHECKSUM = TicketEnumField("MYSQL_DTS_CHECKSUM", _("MySQL DTS 数据校验"), _("数据处理"))
+    SYNC_TO_SPIDER_CHECKSUM = TicketEnumField("SYNC_TO_SPIDER_CHECKSUM", _("同步到 spider 的数据校验"), _("数据处理"))
     MYSQL_DTS_PRECHECK = TicketEnumField("MYSQL_DTS_PRECHECK", _("MySQL DTS 迁移预检查"), _("数据处理"))
     MYSQL_CHECKSUM = TicketEnumField("MYSQL_CHECKSUM", _("MySQL 数据校验修复"), _("数据处理"))
     MYSQL_CHECKSUM_CRON = TicketEnumField("MYSQL_CHECKSUM_CRON", _("MySQL 数据校验定时任务"))

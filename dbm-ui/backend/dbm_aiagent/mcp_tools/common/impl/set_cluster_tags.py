@@ -11,13 +11,13 @@ specific language governing permissions and limitations under the License.
 
 from typing import List, Optional
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import transaction
 from django.utils.translation import gettext as _
 
 from backend.db_meta.enums.comm import TagType
 from backend.db_meta.models import Cluster, Tag
 from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpForbiddenException
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class ClusterTagMode(StrStructuredEnum):

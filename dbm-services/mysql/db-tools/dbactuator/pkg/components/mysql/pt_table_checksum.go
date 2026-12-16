@@ -90,9 +90,11 @@ func (c *PtTableChecksumComp) CleanLegacy() error {
 		return err
 	}
 
-	_, err = conn.ExecContext(context.Background(), fmt.Sprintf(`DROP TABLE IF EXISTS %s`, c.Params.ReplicateTable))
-	if err != nil {
-		return err
+	if !c.Params.DtsMode {
+		_, err = conn.ExecContext(context.Background(), fmt.Sprintf(`DROP TABLE IF EXISTS %s`, c.Params.ReplicateTable))
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

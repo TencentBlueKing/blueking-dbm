@@ -11,10 +11,9 @@ specific language governing permissions and limitations under the License.
 import posixpath
 import re
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy as _lazy
-
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 MYSQL_DTS_DEPLOY_BASE_PATH = "/data/dts"
 MYSQL_DTS_MASTER_PORT = 18301

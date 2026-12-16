@@ -14,9 +14,8 @@ import json
 from dataclasses import dataclass, fields
 from typing import ClassVar
 
-from django.core.exceptions import ValidationError
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.core.exceptions import ValidationError
 
 DEFAULT_REQUEUE_COOLDOWN_SECONDS = 60
 DEFAULT_MAX_REQUEUE_ATTEMPTS = 3

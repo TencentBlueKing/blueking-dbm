@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 from typing import List, Union
 
+from blue_krill.data_types.enum import EnumField, StructuredEnum
 from django.db import models
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
@@ -20,7 +21,6 @@ from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType, InstancePhase, InstanceRole, InstanceStatus, MachineType
 from backend.db_meta.models import Cluster, ProxyInstance, StorageInstance
 from backend.ticket.constants import TicketStatus
-from blue_krill.data_types.enum import EnumField, StructuredEnum
 
 
 class MySQLDBHAAutofixTicketPriority(int, StructuredEnum):

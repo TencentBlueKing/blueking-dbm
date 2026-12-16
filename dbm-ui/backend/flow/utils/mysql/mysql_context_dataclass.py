@@ -222,6 +222,12 @@ class MysqlChecksumContext:
 
 
 @dataclass()
+class SyncToSpiderChecksumContext:
+    master_access_slave_user: str = None
+    master_access_slave_password: str = None
+
+
+@dataclass()
 class MysqlPartitionContext:
     """
     定义checksum的上下文dataclass

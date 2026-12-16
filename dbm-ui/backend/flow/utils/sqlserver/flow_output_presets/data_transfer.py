@@ -28,11 +28,11 @@ SQLServer 数据传输类摘要预设。
   - databases 为列表 / 映射时由调用方拼接为纯文本，禁止塞结构化数据。
 """
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
 from backend.flow.utils.base.flow_output import BaseFlowOutputSerializer
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class SqlserverDataTransferMode(StrStructuredEnum):

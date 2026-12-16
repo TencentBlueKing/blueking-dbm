@@ -27,10 +27,9 @@ the specific language governing permissions and limitations under the License.
 """
 from typing import Dict
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 from django_stubs_ext import StrOrPromise
-
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class RedisPortraitDimensionCode(StrStructuredEnum):

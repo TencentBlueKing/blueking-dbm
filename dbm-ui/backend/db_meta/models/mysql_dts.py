@@ -14,6 +14,7 @@ import operator
 from datetime import datetime
 from typing import Any, Dict
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils.timezone import localtime, now
@@ -22,7 +23,6 @@ from django.utils.translation import gettext_lazy as _
 from backend.bk_web.constants import LEN_LONG, LEN_NORMAL, LEN_SHORT
 from backend.bk_web.models import AuditedModel
 from backend.db_meta.exceptions import ClusterExclusiveOperateException
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 logger = logging.getLogger("root")
 

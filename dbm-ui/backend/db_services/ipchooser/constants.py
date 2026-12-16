@@ -11,12 +11,12 @@ specific language governing permissions and limitations under the License.
 from enum import Enum
 from typing import Dict
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 
 from backend.utils import env
 from backend.utils.basic import choices_to_namedtuple, tuple_choices
 from backend.utils.enum import EnhanceEnum
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class CommonEnum(EnhanceEnum):

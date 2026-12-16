@@ -10,10 +10,10 @@ specific language governing permissions and limitations under the License.
 """
 from typing import Dict, List
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, DBType
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class ClusterType(StrStructuredEnum):

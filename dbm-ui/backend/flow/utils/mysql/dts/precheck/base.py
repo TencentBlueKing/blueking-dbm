@@ -12,12 +12,12 @@ specific language governing permissions and limitations under the License.
 from dataclasses import dataclass, field
 from typing import Callable
 
+from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
 
 from backend.flow.utils.mysql.dts.precheck.collector import InstanceCollector, PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.scope import SyncScope
-from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 
 
 class CheckLevel(StrStructuredEnum):

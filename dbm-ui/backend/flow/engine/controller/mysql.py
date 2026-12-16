@@ -86,6 +86,7 @@ from backend.flow.engine.bamboo.scene.mysql.revoke.mysql_revoke_flows import (
     MysqlRestoreSlaveRevokeFlow,
     MysqlSingleApplyRevokeFlow,
 )
+from backend.flow.engine.bamboo.scene.mysql.sync_to_spider_checksum import SyncToSpiderChecksumFlow
 from backend.flow.engine.bamboo.scene.mysql.validate.dbconsole_dump_validator import DbConsoleDumpFlowValidator
 from backend.flow.engine.bamboo.scene.mysql.validate.mysql_dts_migrate_validator import MysqlDtsMigrateFlowValidator
 from backend.flow.engine.bamboo.scene.mysql.validate.mysql_local_upgrade_validator import MySQLLocalUpgradeValidator
@@ -916,3 +917,7 @@ class MySQLController(BaseController):
     def mysql_dts_precheck_scene(self):
         flow = MysqlDtsPrecheckFlow(root_id=self.root_id, data=self.ticket_data)
         flow.run_flow()
+
+    def sync_to_spider_checksum_scene(self):
+        flow = SyncToSpiderChecksumFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.checksum_flow()
