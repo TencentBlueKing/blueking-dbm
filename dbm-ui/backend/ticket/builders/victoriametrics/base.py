@@ -9,10 +9,20 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from django.utils.translation import gettext_lazy as _
+from rest_framework import serializers
+
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.flow.utils.k8s_db.vm.consts import NAMESPACE_PREFIX
 from backend.ticket.builders.surrealdb.base import BaseSurrealDBTicketFlowBuilder
+
+
+class StorageClusterIdsField(serializers.ListField):
+    child = serializers.IntegerField(min_value=1)
+
+    def __init__(self):
+        super().__init__(allow_empty=False, help_text=_("存储来源集群 ID"))
 
 
 class BaseK8sVmTicketFlowBuilder(BaseSurrealDBTicketFlowBuilder):

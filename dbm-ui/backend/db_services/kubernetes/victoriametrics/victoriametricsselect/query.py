@@ -11,7 +11,6 @@ specific language governing permissions and limitations under the License.
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
-from backend.components.kubernetes.client import KubernetesApi
 from backend.db_meta.api.cluster.k8s_vm.victoriametricsselect.detail import scan_cluster
 from backend.db_meta.enums import ClusterPhase, ClusterType, InstanceRole
 from backend.db_meta.models.cluster import Cluster
@@ -30,7 +29,6 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query
     VictoriaMetricsClusterListRetrieveResource,
 )
 from backend.exceptions import AppBaseException
-from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSELECT
 
 
 @register_resource_decorator()
@@ -56,13 +54,24 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
             bound = get_storage_summaries(bk_biz_id, [b["storageClusterId"] for b in bindings], by_crd_id=True)
             clusters = clusters.exclude(id__in=bound.keys())
 
+        target = query_params.get("k8s_cluster_name", "")
+        if query_params.get("enabled_only"):
+            candidates = list(
+                clusters.filter(phase=ClusterPhase.ONLINE)
+                .only("id", "name", "alias", "immute_domain", "phase")
+                .order_by("id")
+            )
+            summaries = get_storage_summaries(bk_biz_id, [cluster.id for cluster in candidates])
+            rows = (cls._storage_source_cluster(c, summaries.get(c.id, {}), target) for c in candidates)
+            enabled = [row for row in rows if row["is_storage_entry_enabled"]]
+            return ResourceList(count=len(enabled), data=enabled[offset : None if limit == -1 else offset + limit])
+
         count = clusters.count()
         if offset >= count:
             return ResourceList(count=count, data=[])
         end = count if limit == -1 else offset + limit
         page = clusters.only("id", "name", "alias", "immute_domain", "phase").order_by("id")[offset:end]
         summaries = get_storage_summaries(bk_biz_id, [cluster.id for cluster in page])
-        target = query_params.get("k8s_cluster_name", "")
         return ResourceList(
             count=count,
             data=[cls._storage_source_cluster(cluster, summaries.get(cluster.id, {}), target) for cluster in page],
@@ -92,7 +101,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
             "vmstorage_replicas": replicas,
             "is_storage_entry_enabled": enabled,
             "access_mode": mode,
-            "selectable": cluster.phase == ClusterPhase.ONLINE and replicas > 0 and accessible,
+            "selectable": cluster.phase == ClusterPhase.ONLINE and enabled and accessible,
         }
 
     @staticmethod
@@ -129,53 +138,21 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         cluster_info = super()._to_cluster_representation(cluster, *args, **kwargs)
         # 查询集群无 vminsert 组件，无写入口
         cluster_info["write_entry"] = ""
-        # storage_nodes 需要请求第三方接口，列表只占位返回空列表，真实数据由详情接口返回
-        cluster_info["storage_nodes"] = []
         return cluster_info
 
     @classmethod
     def _retrieve_cluster(cls, cluster_details: dict, cluster_id: int) -> dict:
-        """集群详情补充外部 VMStorage 节点
-
-        storage_nodes 需要请求第三方接口获取组件配置，只在详情接口返回；
-        列表接口不再逐集群请求，避免 N+1 拖慢列表。
-        """
         cluster_details = super()._retrieve_cluster(cluster_details, cluster_id)
-        k8s_cluster_name = cluster_details.get("k8s_cluster_name", "")
-        namespace = cluster_details.get("namespace", "")
-        if k8s_cluster_name and namespace:
-            cluster_details["storage_nodes"] = cls._get_storage_nodes(
-                cluster_details.get("cluster_name", ""), cluster_details.get("phase", ""), k8s_cluster_name, namespace
-            )
-        else:
-            cluster_details["storage_nodes"] = []
+        cluster_details["storage_clusters"] = cls.list_bound_storage_clusters(cluster_details["bk_biz_id"], cluster_id)
         return cluster_details
-
-    @classmethod
-    def _get_storage_nodes(cls, cluster_name: str, phase: str, bcs_cluster_name: str, namespace: str) -> list:
-        """从 VMSelect 当前组件配置读取外部 VMStorage 节点，支持同步接入的集群。"""
-        # 禁用集群不再查询组件配置
-        if phase == ClusterPhase.OFFLINE.value:
-            return []
-        component = KubernetesApi.component_config(
-            {
-                "k8sClusterName": bcs_cluster_name,
-                "clusterName": cluster_name,
-                "namespace": namespace,
-                "componentName": COMPONENT_VMSELECT,
-            },
-            use_admin=True,
-        )
-        storage_node = (component.get("config") or {}).get("storageNode") or ""
-        return [node.strip() for node in storage_node.split(",") if node.strip()]
 
     @classmethod
     def get_topo_graph(
         cls, bk_biz_id: int, cluster_id: int, bcs_cluster_name: str = None, namespace: str = None
     ) -> dict:
         cluster = Cluster.objects.get(bk_biz_id=bk_biz_id, id=cluster_id)
-        storage_nodes = cls._get_storage_nodes(cluster.name, cluster.phase, bcs_cluster_name, namespace)
-        return scan_cluster(cluster, bcs_cluster_name, namespace, storage_nodes).to_dict()
+        sources = cls.list_bound_storage_clusters(bk_biz_id, cluster_id)
+        return scan_cluster(cluster, bcs_cluster_name, namespace, sources).to_dict()
 
     @staticmethod
     def list_bound_storage_clusters(bk_biz_id: int, query_cluster_id: int) -> list:

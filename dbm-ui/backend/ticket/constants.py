@@ -752,6 +752,12 @@ class TicketType(StrStructuredEnum):
     K8S_VICTORIAMETRICS_DELETE = TicketEnumField("K8S_VICTORIAMETRICS_DELETE", _("VictoriaMetrics 集群卸载"))
     K8S_VICTORIAMETRICS_DESTROY = TicketEnumField("K8S_VICTORIAMETRICS_DESTROY", _("VictoriaMetrics 集群删除"))
     K8S_VICTORIAMETRICS_RESTART = TicketEnumField("K8S_VICTORIAMETRICS_RESTART", _("VictoriaMetrics 集群重启"))
+    K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE = TicketEnumField(
+        "K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE",
+        _("VictoriaMetrics 修改存储来源集群"),
+        subgroup=_("集群管理"),
+        register_iam=False,
+    )
     K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT = TicketEnumField(
         "K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT", _("VictoriaMetrics vmstorage 水平扩容"), register_iam=False
     )
