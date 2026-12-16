@@ -304,14 +304,14 @@ func (i *InstallMySQLComp) InitDefaultParam() (err error) {
 }
 
 func replenishTokudbCnf(cfg *util.CnfFile, size uint64, datadir string) (err error) {
-	tokudb_cache_size := fmt.Sprintf("%dM", size/2)
+	tokudbCacheSize := fmt.Sprintf("%dM", size/2)
 	tokuBasedir := path.Join(datadir, "tokudb")
 	tokuDatadir := path.Join(tokuBasedir, "data")
-	tokuLogdir := path.Join(tokuBasedir, "log")
+	tokuLogDir := path.Join(tokuBasedir, "log")
 	tokuTmpdir := path.Join(tokuBasedir, "tmp")
-	cfg.Cfg.Section("mysqld").Key("tokudb_cache_size").SetValue(tokudb_cache_size)
+	cfg.Cfg.Section("mysqld").Key("tokudb_cache_size").SetValue(tokudbCacheSize)
 	cfg.Cfg.Section("mysqld").Key("tokudb_data_dir").SetValue(tokuDatadir)
-	cfg.Cfg.Section("mysqld").Key("tokudb_log_dir").SetValue(tokuLogdir)
+	cfg.Cfg.Section("mysqld").Key("tokudb_log_dir").SetValue(tokuLogDir)
 	cfg.Cfg.Section("mysqld").Key("tokudb_tmp_dir").SetValue(tokuTmpdir)
 	cfg.Cfg.Section("mysqld").Key("tokudb_commit_sync").SetValue("0")
 	cfg.Cfg.Section("mysqld").Key("tokudb_fsync_log_period").SetValue("1000")
@@ -635,7 +635,7 @@ func (i *InstallMySQLComp) generateMycnfOnePort(port Port, tmplFileName string) 
 	}
 	cnf := util.GetMyCnfFileName(port)
 	// 可能存在之前的配置文件
-	os.Remove(cnf)
+	_ = os.Remove(cnf)
 	f, err := os.Create(cnf)
 	if err != nil {
 		return err
@@ -686,7 +686,7 @@ func (i *InstallMySQLComp) InitInstanceDirs() (err error) {
 		}
 	}
 	defaultDbBakCmd := fmt.Sprintf("mkdir -p /data/dbbak ; chown mysql /data/dbbak")
-	osutil.ExecShellCommand(false, defaultDbBakCmd)
+	_, _ = osutil.ExecShellCommand(false, defaultDbBakCmd)
 	return nil
 }
 
@@ -893,6 +893,7 @@ func (i *InstallMySQLComp) generateDefaultMysqlAccount(realVersion string) (init
 	privPairs = append(privPairs, runp.MySQLMonitorAccount.GetAccountPrivs(realVersion, i.Params.Host))
 	privPairs = append(privPairs, runp.MySQLYwAccount.GetAccountPrivs())
 	privPairs = append(privPairs, runp.MySQLDbBackupAccount.GetAccountPrivs(realVersion, i.Params.Host))
+	privPairs = append(privPairs, runp.MySQLChecksumAccount.GetAccountPrivs())
 	for _, v := range privPairs {
 		initAccountsql = append(initAccountsql, v.GenerateInitSql(realVersion)...)
 	}
@@ -1177,7 +1178,6 @@ func (i *InstallMySQLComp) InitDefaultPrivAndSchemaWithResetMaster() (err error)
 	return nil
 }
 
-// 校验入参 ExpectedSysTimeZone（期望时区）与机器实际时区是否一致，不一致直接中止安装
 func (i *InstallMySQLComp) CheckSysTimeZoneSetting() (err error) {
 	execCmd := "date +%:z"
 	sysTimeZone, err := osutil.ExecShellCommand(false, execCmd)

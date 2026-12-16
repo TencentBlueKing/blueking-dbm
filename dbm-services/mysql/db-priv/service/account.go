@@ -39,7 +39,11 @@ func (m *AccountPara) AddAccount(jsonPara string, ticket string) (TbAccounts, er
 		m.ClusterType = &ct
 		// return errno.ClusterTypeIsEmpty
 	}
-	err = DB.Self.Model(&TbAccounts{}).Where(&TbAccounts{BkBizId: m.BkBizId, User: m.User, ClusterType: *m.ClusterType}).
+	err = DB.Self.Model(&TbAccounts{}).Where(
+		&TbAccounts{
+			BkBizId: m.BkBizId, User: m.User, ClusterType: *m.ClusterType,
+		},
+	).
 		Count(&count).Error
 	if err != nil {
 		return detail, err
@@ -50,9 +54,11 @@ func (m *AccountPara) AddAccount(jsonPara string, ticket string) (TbAccounts, er
 	innerAccount := make(map[string][]string)
 	innerAccount[sqlserver] = []string{"mssql_exporter", "dbm_admin", "sa", "sqlserver"}
 	innerAccount[mongodb] = []string{"dba", "apppdba", "monitor", "appmonitor"}
-	innerAccount[mysql] = []string{"gcs_admin", "gcs_dba", "monitor", "gm", "admin", "repl", "dba_bak_all_sel",
+	innerAccount[mysql] = []string{
+		"gcs_admin", "gcs_dba", "monitor", "gm", "admin", "repl", "dba_bak_all_sel",
 		"yw", "partition_yw", "spider", "mysql.session", "mysql.sys", "gcs_spider", "sync", "monitor_all",
-		"default", "mysql", "mysql.infoschema", "proxy", "root"}
+		"default", "mysql", "mysql.infoschema", "proxy", "root", "checksum_user",
+	}
 	innerAccount[tendbcluster] = innerAccount[mysql]
 	if !m.MigrateFlag {
 		if util.HasElem(strings.ToLower(m.User), innerAccount[*m.ClusterType]) {
@@ -88,8 +94,10 @@ func (m *AccountPara) AddAccount(jsonPara string, ticket string) (TbAccounts, er
 		psw = fmt.Sprintf(`{"sm4":"%s"}`, psw)
 	}
 	vtime := time.Now()
-	account = &TbAccounts{BkBizId: m.BkBizId, ClusterType: *m.ClusterType, User: m.User, Psw: psw, Creator: m.Operator,
-		CreateTime: vtime, UpdateTime: vtime, Sid: m.Sid}
+	account = &TbAccounts{
+		BkBizId: m.BkBizId, ClusterType: *m.ClusterType, User: m.User, Psw: psw, Creator: m.Operator,
+		CreateTime: vtime, UpdateTime: vtime, Sid: m.Sid,
+	}
 	err = DB.Self.Model(&TbAccounts{}).Create(&account).Error
 	if err != nil {
 		return detail, err
@@ -268,8 +276,10 @@ func (m *GetAccountIncludePswPara) GetAccountIncludePsw() ([]*TbAccounts, int, e
 	// mongodb 需要查询psw，使用占位符参数化查询，避免 SQL 注入
 	result = DB.Self.Model(&TbAccounts{}).
 		Where("bk_biz_id = ? and cluster_type = ? and user in (?)", m.BkBizId, *m.ClusterType, m.Users).
-		Select("id,bk_biz_id,user,cluster_type,json_unquote(json_extract(psw,'$.sm4')) as psw," +
-			"creator,create_time,update_time,sid").Scan(&accounts)
+		Select(
+			"id,bk_biz_id,user,cluster_type,json_unquote(json_extract(psw,'$.sm4')) as psw," +
+				"creator,create_time,update_time,sid",
+		).Scan(&accounts)
 	if result.Error != nil {
 		return nil, 0, result.Error
 	}
@@ -299,8 +309,10 @@ func EncryptPswInDb(psw string) (string, error) {
 	}
 	var result Psw
 	// 获取2种密文：mysql_old_password,mysql_native_password，密码为 json 格式，新增加密方式，方便扩展
-	err := DBVersion56.Self.Table("user").Select("OLD_PASSWORD(?) AS old_psw,PASSWORD(?) AS psw", psw,
-		psw).Take(&result).
+	err := DBVersion56.Self.Table("user").Select(
+		"OLD_PASSWORD(?) AS old_psw,PASSWORD(?) AS psw", psw,
+		psw,
+	).Take(&result).
 		Error
 
 	if err != nil {

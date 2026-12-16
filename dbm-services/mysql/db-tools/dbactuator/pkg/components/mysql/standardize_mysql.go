@@ -116,6 +116,7 @@ func (c *StandardizeMySQLComp) DropOldAccounts() error {
 		c.GeneralParam.RuntimeAccountParam.MonitorAccessAllUser,
 		c.GeneralParam.RuntimeAccountParam.YwUser,
 		c.GeneralParam.RuntimeAccountParam.DbBackupUser,
+		c.GeneralParam.RuntimeAccountParam.ChecksumUser,
 		// 不再 drop 这两个账号, 因为高危
 		//c.Params.SuperAccount.User,
 		//c.Params.DBHAAccount.User,

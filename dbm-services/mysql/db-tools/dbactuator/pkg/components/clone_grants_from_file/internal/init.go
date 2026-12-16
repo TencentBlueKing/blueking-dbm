@@ -21,4 +21,5 @@ var StaticSystemUsers = []string{
 	"dba_bak_all_sel",
 	"partition_yw",
 	"yw",
+	"checksum_user",
 }
