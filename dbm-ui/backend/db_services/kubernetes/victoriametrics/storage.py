@@ -43,7 +43,11 @@ def get_storage_summaries(bk_biz_id: int, cluster_ids: list, *, by_crd_id: bool 
             if not isinstance(row, dict) or "dbmClusterId" not in row:
                 raise AppBaseException(_("DBS 未返回 VM 存储摘要，请检查服务版本"))
             cluster_id = row["dbmClusterId"]
-            if row.get("bkBizId") != bk_biz_id or not _valid_cluster_id(cluster_id):
+            if (
+                row.get("bkBizId") != bk_biz_id
+                or not _valid_cluster_id(cluster_id)
+                or not _valid_cluster_id(row.get("id"))
+            ):
                 continue
             if cluster_id in summaries:
                 raise AppBaseException(_("VM 标准集群元数据重复，请联系管理员"))
@@ -60,11 +64,13 @@ def get_query_cluster_detail(bk_biz_id: int, query_cluster_id: int) -> dict:
         raise AppBaseException(_("当前业务下不存在该 VM 查询集群"))
     detail = KubernetesApi.cluster_detail({"cluster_id": cluster.id}, use_admin=True) or {}
     if (
-        not _valid_cluster_id(detail.get("id"))
+        not isinstance(detail, dict)
+        or not _valid_cluster_id(detail.get("id"))
         or detail.get("clusterName") != cluster.name
         or detail.get("bkBizId") != bk_biz_id
         or detail.get("topoName") != QUERY_TOPO_NAME
-        or (detail.get("addonInfo") or {}).get("addonType") != STORAGE_ADDON_TYPE
+        or not isinstance(detail.get("addonInfo"), dict)
+        or detail["addonInfo"].get("addonType") != STORAGE_ADDON_TYPE
     ):
         raise AppBaseException(_("VM 查询集群元数据校验失败"))
     return detail
@@ -123,23 +129,37 @@ def get_bound_storages(bk_biz_id: int, select_crd_id: int) -> dict[int, tuple[di
     return result
 
 
+def is_storage_entry_enabled(storage: dict, domain: str) -> bool:
+    """DBS 已核对共享 CLB、VIP 和全部实例端口，DBM 还需提供统一域名。"""
+    # 共享 CLB 的 8480、8481 已分配给 vminsert 和 vmselect。
+    replicas = storage.get("vmstorageReplicas")
+    return (
+        type(replicas) is int
+        and 0 < replicas <= VMINSERT_PORT - VMSTORAGE_NODE_START_PORT
+        and bool(domain and domain.strip())
+        and storage.get("storageEntryEnabled") is True
+    )
+
+
 def resolve_storage_nodes(storage: dict, domain: str, target_k8s_cluster: str) -> tuple[str, list[str]]:
     """同 BCS 使用各 Pod 的 Headless Service 域名，跨 BCS 使用统一域名和实例端口。"""
     source = storage.get("k8sClusterName")
     replicas = storage.get("vmstorageReplicas")
-    if not source or not target_k8s_cluster or type(replicas) is not int or not 0 < replicas <= MAX_COMPONENT_REPLICAS:
-        raise AppBaseException(_("VM 标准集群 BCS 信息或 vmstorage 副本数无效"))
+    namespace = storage.get("namespace")
+    names = (source, target_k8s_cluster, storage.get("clusterName"), namespace)
+    if not all(isinstance(name, str) and name.strip() for name in names):
+        raise AppBaseException(_("VM 集群名称、BCS 信息或命名空间缺失"))
+    if type(replicas) is not int or not 0 < replicas <= MAX_COMPONENT_REPLICAS:
+        raise AppBaseException(_("VM 标准集群 vmstorage 副本数无效"))
     if source == target_k8s_cluster:
-        namespace = storage.get("namespace")
-        if not namespace or not storage.get("clusterName"):
-            raise AppBaseException(_("VM 标准集群名称或命名空间缺失"))
         component = f"{storage['clusterName']}-{COMPONENT_VMSTORAGE}"
         headless = f"{component}-headless.{namespace}.svc.cluster.local"
         return "in_cluster", [f"{component}-{i}.{headless}:{VMSELECT_STORAGE_PORT}" for i in range(replicas)]
 
-    # 共享 CLB 的 8480、8481 已分配给 vminsert 和 vmselect。
-    if not domain or VMSTORAGE_NODE_START_PORT + replicas > VMINSERT_PORT:
-        raise AppBaseException(_("VM 标准集群存储入口域名或端口无效"))
+    if not is_storage_entry_enabled(storage, domain):
+        if storage.get("storageEntryEnabled") is True:
+            raise AppBaseException(_("VM 标准集群存储入口域名或端口无效"))
+        return "clb_vip", []
     return "clb_vip", [f"{domain}:{VMSTORAGE_NODE_START_PORT + i}" for i in range(replicas)]
 
 
