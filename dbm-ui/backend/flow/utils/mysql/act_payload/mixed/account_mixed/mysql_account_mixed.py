@@ -62,7 +62,7 @@ class MySQLAccountMixed(AccountMixedBase):
                 UserName.BACKUP,
                 UserName.MONITOR,
                 UserName.MONITOR_ACCESS_ALL,
-                # UserName.OS_MYSQL,
+                UserName.MYSQL_CHECKSUM_ACCOUNT,
                 UserName.REPL,
                 UserName.YW,
                 UserName.PARTITION_YW,
@@ -74,6 +74,11 @@ class MySQLAccountMixed(AccountMixedBase):
     def mysql_partition_yw_account():
         res = MySQLAccountMixed.mysql_static_account(UserName.PARTITION_YW)
         return {k.removeprefix("partition_yw_"): v for k, v in res.items()}
+
+    @staticmethod
+    def mysql_checksum_account():
+        res = MySQLAccountMixed.mysql_static_account(UserName.MYSQL_CHECKSUM_ACCOUNT)
+        return {k.removeprefix("mysql_checksum_account_"): v for k, v in res.items()}
 
     @staticmethod
     def mysql_drs_account(bk_cloud_id) -> Dict:
