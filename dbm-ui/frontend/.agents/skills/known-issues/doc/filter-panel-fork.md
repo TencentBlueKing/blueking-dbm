@@ -13,6 +13,16 @@
   一个文件（`rg -n expanedParent src`），quick-search 那份已改名，是漂移的又一个实例
 - **核实**：2026-09-23
 
+## 表头新增级联筛选
+
+新增与单据类型同类的表头筛选时，直接复用 `src/components/db-table/components/MultCascader.vue`，页面只负责候选树、`value` 和 `change` 到查询字段的转换，不另写搜索框、左右分栏、复选框与对应样式。此规则不要求将搜索栏和表头两套公共实现强行合并。
+
+在自带 popover 中复用表头面板时，也必须复用宿主样式结构：`t-table__filter-pop` → `t-table__filter-pop-content` → `t-table__filter-pop-content-inner`；底栏使用 `t-table__filter--bottom-buttons`。搜索框底线样式依赖这些父级选择器，仅引入组件而套业务自定义 padding、固定宽度和底栏样式，会导致外观偏离原表头。不新增业务 CSS 来修补公共面板外观。默认样式位于 `src/components/tdesign-ui/table/components/table.less` 和 `src/styles/td-patch.less`。
+
+子项可以按 `字段#值` 编码，回显为逗号分隔字符串，提交前解码到实际查询字段。不要仅因复用了多选面板就擅自将单值接口改成多值：资源归属的 `for_biz` 经 `Number(forBiz)` 转换，仍只接受一个业务 ID；不把整个编码串直接传给接口。
+
+已核对的复用入口：`src/views/resource-manage/pool/components/host-list/components/HeaderFilter.vue`；协议位置：`src/views/resource-manage/pool/components/host-list/components/search-box/search.ts`。本次仅核对源码和差异，未进行类型检查、lint 或页面验证。
+
 ## 补充
 
 四份 `renderList` 的差异：

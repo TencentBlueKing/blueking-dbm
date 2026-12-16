@@ -14,7 +14,8 @@
 <template>
   <div
     ref="rootRef"
-    class="resource-pool-search-fields">
+    class="resource-pool-search-fields"
+    :class="{ 'resource-pool-search-single': !!onlyField }">
     <div class="resource-pool-search-grid">
       <div
         v-for="field in basicFields"
@@ -106,7 +107,7 @@
       </div>
     </div>
     <BkButton
-      v-if="!isShowMore"
+      v-if="!onlyField && !isShowMore"
       class="resource-pool-search-more"
       text
       theme="primary"
@@ -115,10 +116,10 @@
       <DbIcon type="down-big" />
     </BkButton>
     <div
-      v-else
+      v-if="isShowMore || (onlyField && moreFields.includes(onlyField))"
       class="resource-pool-search-grid resource-pool-search-more-fields">
       <div
-        v-for="field in moreFields"
+        v-for="field in visibleMoreFields"
         :key="field"
         class="resource-pool-search-field"
         :data-search-field="field"
@@ -198,6 +199,7 @@
     inventory: DbResourceModel[];
     isBusiness: boolean;
     modelValue: SearchParams;
+    onlyField?: string;
     subzones: ServiceReturnType<typeof getInfrasSubzonesByCity>;
   }
 
@@ -222,17 +224,20 @@
 
   const rangeFields = ['cpu', 'mem', 'disk'];
   const multipleFields = ['status', 'subzone_ids', 'label_names'];
-  const basicFields = computed(() => [
-    ...(!props.isBusiness ? ['for_biz'] : []),
-    'resource_type',
-    'spec_id',
-    'status',
-    'idle_days',
-    'city',
-    'subzone_ids',
-    'device_class',
-    'label_names',
-  ]);
+  const basicFields = computed(() =>
+    [
+      ...(!props.isBusiness ? ['for_biz'] : []),
+      'resource_type',
+      'spec_id',
+      'status',
+      'idle_days',
+      'city',
+      'subzone_ids',
+      'device_class',
+      'label_names',
+    ].filter((field) => !props.onlyField || field === props.onlyField),
+  );
+  const visibleMoreFields = computed(() => moreFields.filter((field) => !props.onlyField || field === props.onlyField));
   const isShowMore = ref(moreFields.some((key) => props.modelValue[key] !== undefined));
   const specDetail = shallowRef<ResourceSpecModel>();
   const inferredDbType = ref('');
@@ -436,9 +441,23 @@
       return;
     }
     target.scrollIntoView({ block: 'center', inline: 'nearest' });
-    // 业务选择器的输入框在隐藏菜单里，优先聚焦可见触发器。
-    const input = target.querySelector<HTMLElement>('[tabindex="-1"], input:not(:disabled), textarea:not(:disabled)');
+    // 业务选择器没有可见输入框，通过触发器展开菜单。
+    const bizSelect = target.querySelector<HTMLElement>('.resource-pool-search-biz-select:not(.is-disabled)');
+    if (bizSelect) {
+      bizSelect.focus({ preventScroll: true });
+      bizSelect.firstElementChild?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return;
+    }
+    const select = target.querySelector<HTMLElement>('.dbm-select:not(.is-disabled) .dbm-select-trigger');
+    if (select) {
+      select.click();
+      return;
+    }
+    const input = target.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not(:disabled), textarea:not(:disabled)');
     (input ?? target).focus({ preventScroll: true });
+    if (input && (input instanceof HTMLTextAreaElement || input.type === 'text')) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   };
 
   defineExpose({ locateField });
@@ -446,6 +465,18 @@
 <style lang="less" scoped>
   .resource-pool-search-fields {
     margin-top: 24px;
+
+    &.resource-pool-search-single {
+      margin-top: 0;
+
+      .resource-pool-search-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .resource-pool-search-more-fields {
+        margin-top: 0;
+      }
+    }
 
     .resource-pool-search-grid {
       display: grid;

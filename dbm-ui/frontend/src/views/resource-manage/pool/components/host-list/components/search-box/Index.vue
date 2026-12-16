@@ -87,6 +87,7 @@
         <DbInput
           ref="draftIpRef"
           v-model="draftIps"
+          clearable
           :placeholder="t('请输入 IP，支持批量粘贴')"
           :resize="false"
           :rows="3"
@@ -397,7 +398,9 @@
     }
     if (locateField.value === 'hosts') {
       draftIpRef.value?.$el.scrollIntoView({ block: 'center', inline: 'nearest' });
-      draftIpRef.value?.focus();
+      const input = draftIpRef.value?.$el.querySelector('textarea') as HTMLTextAreaElement | undefined;
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
     } else {
       await fieldInputRef.value?.locateField(locateField.value);
     }
@@ -460,7 +463,14 @@
     ipValue.value = props.applied.hosts ?? '';
   });
 
-  defineExpose({ openSearch });
+  const getHeaderContext = () => ({
+    cities: cities.value,
+    inventory: inventory.value?.results ?? [],
+    isBusiness: props.isBusiness,
+    subzones: subzones.value ?? [],
+  });
+
+  defineExpose({ getHeaderContext, openSearch, query });
 </script>
 <style lang="less">
   .resource-pool-search-box {

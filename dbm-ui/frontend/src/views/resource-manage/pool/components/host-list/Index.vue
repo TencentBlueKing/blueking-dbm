@@ -15,7 +15,9 @@
   <div
     ref="pageRef"
     class="resource-pool-list-page">
-    <div ref="searchBoxRef">
+    <div
+      ref="searchBoxRef"
+      class="resource-pool-list-search">
       <SearchBox
         ref="searchRef"
         :applied="searchParams"
@@ -161,9 +163,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['hosts']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            title="IP"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            title="IP" />
         </template>
       </TableColumn>
       <TableColumn
@@ -174,9 +177,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['bk_cloud_ids']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('管控区域')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('管控区域')" />
         </template>
       </TableColumn>
       <TableColumn
@@ -187,9 +191,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['agent_status']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('Agent 状态')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('Agent 状态')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <HostAgentStatus :data="row.agent_status" />
@@ -203,9 +208,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['status']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('资源状态')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('资源状态')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">
           {{ row.resourceStatusDisplay }}
@@ -221,9 +227,10 @@
             :fields="
               type === ResourcePool.global ? ['for_biz', 'resource_type', 'label_names'] : ['resource_type', 'label_names']
             "
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('资源归属')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('资源归属')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <BkPopover
@@ -283,9 +290,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['city']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('地域')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('地域')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.city || '--' }}</template>
       </TableColumn>
@@ -297,9 +305,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['subzone_ids']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('园区')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('园区')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.sub_zone || '--' }}</template>
       </TableColumn>
@@ -341,9 +350,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['os_names']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('操作系统名称')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('操作系统名称')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.os_name || '--' }}</template>
       </TableColumn>
@@ -355,9 +365,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['device_class']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('机型')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('机型')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.device_class || '--' }}</template>
       </TableColumn>
@@ -368,9 +379,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['cpu']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('CPU（核）')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('CPU（核）')" />
         </template>
       </TableColumn>
       <TableColumn
@@ -381,9 +393,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['mem']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('内存（G）')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('内存（G）')" />
         </template>
       </TableColumn>
       <TableColumn
@@ -394,9 +407,10 @@
           <HeaderFilter
             :applied="searchParams"
             :fields="['disk']"
+            :get-context="getHeaderContext"
             :loading="isSearchPreparing"
-            :title="t('数据盘容量（G）')"
-            @edit="handleEditFilter" />
+            :search="handleHeaderSearch"
+            :title="t('数据盘容量（G）')" />
         </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <DiskPopInfo
@@ -575,7 +589,8 @@
   const tableRef = useTemplateRef('tableRef');
   const searchRef = useTemplateRef('searchRef');
 
-  const handleEditFilter = (field: string) => searchRef.value?.openSearch(field);
+  const getHeaderContext = () => searchRef.value?.getHeaderContext();
+  const handleHeaderSearch = (params: SearchParams) => searchRef.value?.query(params) ?? Promise.resolve(false);
 
   const isShowBatchSetting = ref(false);
   const isShowBatchCovertToPublic = ref(false);
@@ -616,10 +631,12 @@
     return `${t('所有 IP')}（${isFilter.value ? t('筛选后') : t('全量')}）`;
   });
 
-  useResizeObserver(searchBoxRef, () => {
-    const targetPageHeight = window.innerHeight - 200;
-    const pageHeightDiff = pageRef.value!.getBoundingClientRect().height - targetPageHeight;
-    tableContentHeight.value -= pageHeightDiff;
+  useResizeObserver([pageRef, searchBoxRef], () => {
+    if (!pageRef.value || !searchBoxRef.value || pageRef.value.clientHeight === 0) {
+      return;
+    }
+    // 容器剩余高度包含表格和分页，随窗口及搜索条件区变化同步更新。
+    tableContentHeight.value = Math.max(61, pageRef.value.clientHeight - searchBoxRef.value.offsetHeight);
     tableRef.value?.updateTableHeight(tableContentHeight.value);
   });
 
@@ -864,6 +881,20 @@
 </script>
 <style lang="less">
   .resource-pool-list-page {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+
+    .resource-pool-list-search {
+      display: flow-root;
+      flex-shrink: 0;
+    }
+
+    .db-instance-table {
+      min-height: 0;
+    }
+
     .action-box {
       display: flex;
       align-items: center;

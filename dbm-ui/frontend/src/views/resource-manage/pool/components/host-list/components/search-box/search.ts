@@ -39,7 +39,7 @@ export const searchFields = [
 
 export const moreFields = ['cpu', 'mem', 'disk', 'disk_type', 'mount_point', 'os_type', 'os_names', 'bk_cloud_ids', 'agent_status'];
 
-export const parseIps = (value: string) => [...new Set(value.split(/[,，;；\s]+/).filter(Boolean))];
+export const parseIps = (value: string) => [...new Set(value.split(/[,，;；|｜\s]+/).filter(Boolean))];
 
 // URL 与旧收藏中的数组、数字统一转换；0 和单边区间不能被当成空值。
 export const normalizeSearch = (value: Record<string, unknown>): SearchParams => {
