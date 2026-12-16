@@ -46,11 +46,13 @@ class K8sVictoriaMetricsApplyDetailSerializer(TicketBaseValidateSerializerMixin,
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
-        if attrs.get("cluster_type") not in [
-            ClusterType.K8sVictoriametricsCluster.value,
-            ClusterType.K8sVictoriametricsSelect.value,
-        ]:
-            raise serializers.ValidationError(_("VictoriaMetrics 标准集群类型不正确"))
+        expected = (
+            ClusterType.K8sVictoriametricsSelect
+            if self.context["ticket_type"] == TicketType.K8S_VICTORIAMETRICS_SELECT_APPLY
+            else ClusterType.K8sVictoriametricsCluster
+        )
+        if attrs["cluster_type"] != expected:
+            raise serializers.ValidationError(_("VictoriaMetrics 集群类型与单据不匹配"))
 
         # 独占集群必须绑定业务ID，未显式传入时默认取当前提单的业务ID
         if attrs.get("bk_biz_id") is None:

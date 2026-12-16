@@ -22,7 +22,7 @@ def scan_cluster(
     cluster: Cluster,
     k8s_cluster_name: str,
     namespace: str,
-    storage_nodes: list = None,
+    storage_clusters: list = None,
 ) -> Graphic:
     def _get_component_instances(component_name: str) -> list:
         data = {
@@ -52,14 +52,14 @@ def scan_cluster(
     for vmselect in _get_component_instances(COMPONENT_VMSELECT):
         graph.add_node(vmselect, to_group=vmselect_group)
 
-    vmstorage_group = Group(node_id="external_vmstorage", group_name=_("外部 VMStorage"))
-    # 外部 vmstorage 节点地址由调用方从 VMSelect 当前组件配置读取
-    for storage_node in storage_nodes or []:
-        graph.add_node(
-            {"pod_name": storage_node, "component_name": COMPONENT_VMSTORAGE, "status": ""},
-            to_group=vmstorage_group,
-        )
-
     graph.add_line(source=entry_group, target=vmselect_group, label=LineLabel.Bind)
-    graph.add_line(source=vmselect_group, target=vmstorage_group, label=LineLabel.Bind)
+    vmstorage_group = Group(node_id=COMPONENT_VMSTORAGE, group_name=_("存储来源集群的 vmstorage"))
+    for source in storage_clusters or []:
+        for node in source["storage_nodes"]:
+            _node, vmstorage_group = graph.add_node(
+                {"pod_name": node, "component_name": COMPONENT_VMSTORAGE, "status": ""},
+                to_group=vmstorage_group,
+            )
+    if vmstorage_group.children_id:
+        graph.add_line(source=vmselect_group, target=vmstorage_group, label=LineLabel.Bind)
     return graph
