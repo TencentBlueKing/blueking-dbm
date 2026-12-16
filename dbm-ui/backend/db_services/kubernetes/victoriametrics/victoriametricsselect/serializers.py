@@ -26,3 +26,16 @@ class ListStorageSourceClustersSerializer(StorageSourceClusterFilterSerializer):
         if value == 0:
             raise serializers.ValidationError(_("每页条数必须为正数或 -1"))
         return value
+
+
+class ListStorageNodesSerializer(serializers.Serializer):
+    storage_cluster_id = serializers.IntegerField(help_text=_("标准集群 ID"), min_value=1, max_value=2**63 - 1)
+    query_cluster_id = serializers.IntegerField(
+        help_text=_("查询集群 ID"), required=False, min_value=1, max_value=2**63 - 1
+    )
+    k8s_cluster_name = serializers.CharField(help_text=_("拟部署的目标 BCS 集群"), required=False)
+
+    def validate(self, attrs):
+        if ("query_cluster_id" in attrs) == ("k8s_cluster_name" in attrs):
+            raise serializers.ValidationError(_("query_cluster_id 与 k8s_cluster_name 必须且只能提供一个"))
+        return attrs
