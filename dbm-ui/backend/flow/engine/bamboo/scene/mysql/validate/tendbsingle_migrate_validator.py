@@ -14,9 +14,7 @@ logger = logging.getLogger("root")
 
 class TendbSingleMigrateFlowValidator(MysqlBaseValidator):
     def __call__(self):
-        logging.info("tendbCluster rollback flow validator xxxxxxxxxx")
         logging.info(self.data)
-        logging.info("tendbCluster rollback flow validator zzzzzzzzzz")
         print(json.dumps(self.data))
         error_msgs = []
         # 以下迁移类型先判断实例是否联通

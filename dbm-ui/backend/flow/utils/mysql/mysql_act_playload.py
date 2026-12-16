@@ -1804,7 +1804,9 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
 
     def tendb_restore_from_context_payload(self, **kwargs):
         self.cluster["backupinfo"] = kwargs["trans_data"]["backupinfo"]
-        return self.tendb_restore_remotedb_payload()
+        payload = self.tendb_restore_remotedb_payload()
+        payload["payload"]["extend"]["src_instance"] = {}
+        return payload
 
     def tendb_stop_remotedb_payload(self, **kwargs):
         """
