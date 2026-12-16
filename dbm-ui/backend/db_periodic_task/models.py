@@ -632,7 +632,9 @@ class MysqlFailoverDrillV1Dbha(models.Model):
         help_text=_("switched、timeout、query_error、unknown"),
     )
     dbha_status = models.CharField(max_length=64, default="", blank=True, help_text=_("HADB 返回的切换状态"))
+    dbha_info = models.TextField(default="", blank=True, help_text=_("HADB 切换队列原始记录；查询失败时为错误文本"))
     error_message = models.TextField(default="", blank=True)
+    trigger_dbha_time = models.DateTimeField(null=True, blank=True, help_text=_("开始触发 DBHA 的时间"))
     switch_start_time = models.DateTimeField(null=True, blank=True)
     switch_finished_time = models.DateTimeField(null=True, blank=True)
 

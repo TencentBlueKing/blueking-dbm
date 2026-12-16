@@ -22,7 +22,7 @@ logger = logging.getLogger("celery")
 # @register_periodic_task(run_every=crontab(minute=3, hour=10))
 def mysql_failover_drill_task():
     """
-    mysql回档演练定时任务
+    mysql演练定时任务
     上架
     容灾演练（触发dbha）
     下架
@@ -41,7 +41,7 @@ def mysql_failover_drill_task():
 # @register_periodic_task(run_every=crontab(minute=3, hour=10))
 def spider_failover_drill_task():
     """
-    spider回档演练定时任务
+    spider演练定时任务
     上架
     容灾演练（触发dbha）
     下架

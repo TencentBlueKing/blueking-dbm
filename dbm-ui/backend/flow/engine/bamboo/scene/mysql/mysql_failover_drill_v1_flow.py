@@ -23,6 +23,7 @@ from backend.db_periodic_task.constants import FailoverDrillVersion, failover_dr
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
 from backend.exceptions import AppBaseException
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.clean_residual_exporter import add_clean_residual_exporter_acts
 from backend.flow.engine.bamboo.scene.common.failover_drill_flow import FailoverDrillFlow, append_dbha_trigger_acts
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mysql.common.common_sub_flow import init_machine_sub_flow
@@ -90,7 +91,7 @@ class MysqlFailoverDrillV1Flow(object):
 
     上架节点从 MySQLHAApplyFlow 抄过来，DBHA 触发从 FailoverDrillFlow 抄过来。
     不跑禁用：禁用的连接检查会把系统进程当成业务连接。
-    DBHA 是否切换成功都不影响后面的下架、清元数据、带标签退回资源池。
+    DBHA 是否切换成功都不影响后面的下架、清元数据、清理 exporter、带标签退回资源池。
     """
 
     def __init__(self, root_id: str, data: Optional[Dict]):
@@ -112,6 +113,7 @@ class MysqlFailoverDrillV1Flow(object):
         for drill_flow in self._build_drill_subflows(city_data):
             sub_pipeline.add_sub_pipeline(drill_flow)
         self._add_teardown(sub_pipeline, city_data)
+        self._add_clean_exporter(sub_pipeline, city_data)
         self._add_return_resource(sub_pipeline, city_data)
         return sub_pipeline.build_sub_process(sub_name=_("容灾演练 {} {}").format(city["city"], city["main_task_id"]))
 
@@ -453,6 +455,17 @@ class MysqlFailoverDrillV1Flow(object):
                 "dbha_version": city_data.get("dbha_version") or FailoverDrillVersion.V1.value,
             },
             error_ignorable=True,
+        )
+
+    def _add_clean_exporter(self, sub_pipeline: SubBuilder, city_data: Dict):
+        """退回资源池前清掉这批机器上的 exporter 残留。"""
+        iplist = [host["ip"] for host in city_data.get("hosts") or [] if host.get("ip")]
+        add_clean_residual_exporter_acts(
+            p=sub_pipeline,
+            db_type=DBType.MySQL.value,
+            bk_cloud_id=int(city_data["bk_cloud_id"]),
+            bk_biz_id=int(city_data["bk_biz_id"]),
+            iplist=iplist,
         )
 
     def _add_return_resource(self, sub_pipeline: SubBuilder, city_data: Dict):
