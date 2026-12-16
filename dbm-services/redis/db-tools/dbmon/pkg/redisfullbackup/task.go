@@ -156,7 +156,10 @@ func (task *BackupTask) BakcupToLocal() {
 	defer flock.Unlock()
 
 	defer func() {
-		if task.Err != nil && (task.Status == "" || task.Status == consts.BackupStatusRunning) {
+		if task.Err != nil && task.Status != consts.BackupStatusFailed &&
+			task.Status != consts.BackupStatusToBakSystemFailed {
+			mylog.Logger.Error(fmt.Sprintf("redis(%s) fullbackup task fail,status:%s,err:%v",
+				task.Addr(), task.Status, task.Err))
 			task.Message = task.Err.Error()
 			task.Status = consts.BackupStatusFailed
 		}
@@ -166,6 +169,8 @@ func (task *BackupTask) BakcupToLocal() {
 		task.reportBackupProgress()
 		// task.BackupRecordReport(task.reporter)
 	}()
+	// 本地 sqlite 保存注册在 report defer 之后,按 LIFO 先落库再上报
+	defer task.BackupRecordSaveToLocalDB()
 
 	task.Status = consts.BackupStatusRunning
 	task.Message = "start backup..."
@@ -207,12 +212,11 @@ func (task *BackupTask) BakcupToLocal() {
 		}
 		task.TendisSSDSetLougCount()
 	}
-	mylog.Logger.Info(fmt.Sprintf("redis(%s) dbType:%s start backup...", task.Addr(), task.DbType))
+	mylog.Logger.Info(fmt.Sprintf("redis(%s) dbType:%s local backup finished", task.Addr(), task.DbType))
 
 	if task.Err != nil {
 		return
 	}
-	defer task.BackupRecordSaveToLocalDB()
 	// 备份上传备份系统
 	if strings.ToLower(task.ToBackupSystem) != "yes" {
 		task.Status = consts.BackupStatusLocalSuccess
@@ -322,9 +326,15 @@ func (task *BackupTask) CheckDiskUsageAndCleanPreviousBackup() {
 				if taskStatus == 4 {
 					prevRow.Status = consts.BackupStatusToBakSysSuccess
 					prevRow.Message = "上传备份系统成功"
+					mylog.Logger.Info(fmt.Sprintf(
+						"redis(%s) previous backupFile:%s taskid(%s) upload backupSystem success",
+						task.Addr(), prevRow.BackupFile, prevRow.BackupTaskID))
 				} else {
 					prevRow.Status = consts.BackupStatusToBakSystemFailed
 					prevRow.Message = fmt.Sprintf("上传失败,statusCode:%d,err:%s", taskStatus, statusMsg)
+					mylog.Logger.Error(fmt.Sprintf(
+						"redis(%s) previous backupFile:%s taskid(%s) upload backupSystem fail:%s",
+						task.Addr(), prevRow.BackupFile, prevRow.BackupTaskID, prevRow.Message))
 				}
 				if saveErr := task.sqdb.Save(&prevRow).Error; saveErr != nil {
 					mylog.Logger.Error(fmt.Sprintf("redis(%s) save fullbackup record fail,err:%v",
@@ -658,13 +668,13 @@ func (task *BackupTask) BackupRecordSaveToLocalDB() {
 		return
 	}
 	task.RedisFullbackupHistorySchema.ID = 0 // 重置为0,以便gorm自增
-	task.Err = mysqlite.RetryOnWriteErr(func() error {
+	saveErr := mysqlite.RetryOnWriteErr(func() error {
 		return task.sqdb.Clauses(clause.OnConflict{
 			UpdateAll: true,
 		}).Create(&task.RedisFullbackupHistorySchema).Error
 	})
-	if task.Err != nil {
-		task.Err = fmt.Errorf("BackupRecordSaveToLocalDB sqdb.Create fail,err:%v", task.Err)
+	if saveErr != nil {
+		task.Err = fmt.Errorf("BackupRecordSaveToLocalDB sqdb.Create fail,err:%v", saveErr)
 		mylog.Logger.Error(task.Err.Error())
 		return
 	}

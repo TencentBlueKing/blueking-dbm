@@ -141,6 +141,10 @@ func (b *BackupClient) QueryStatus(backupTaskId string) (status int, statusMsg s
 		return 0, "", errors.Wrapf(err, "BackupClient parse query response %s fail,queryArgs:%v",
 			string(stdout), queryArgs)
 	}
+	if len(resp) == 0 {
+		return 0, "", errors.Errorf(
+			"BackupClient query response is empty, taskId:%s,queryArgs:%v", backupTaskId, queryArgs)
+	}
 	if resp[0].Status < 0 && resp[0].Message != "ok" {
 		// 表示执行 backup_client 客户端失败，不代表文件状态
 		return resp[0].Status, resp[0].Message, errors.New(resp[0].Message)
