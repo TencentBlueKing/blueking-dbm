@@ -1,7 +1,6 @@
-package cmd
+package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -16,6 +15,7 @@ var (
 	grantsFile               string
 	dryRun, execute          bool
 	allowUnknownGrant        bool
+	outputFormat             string
 )
 
 // rootCmd 是 mysql-priv-tidy 的根命令, 本身不执行功能, 具体功能见各子命令
@@ -42,15 +42,7 @@ func init() {
 	flags.BoolVar(&execute, "execute", false, "execute the plan and show the result")
 	flags.BoolVar(&allowUnknownGrant, "allow-unknown-grant", false,
 		"keep unrecognized GRANT lines unchanged instead of failing")
-}
-
-// validateMode 校验通用的执行方式参数: --dry-run 与 --execute 必须且只能指定一个
-// 没有用 cobra 的 MarkFlagsOneRequired: 它只对标在本命令上的参数生效, 根命令的通用参数需要每个子命令各自标记
-func validateMode() error {
-	if dryRun == execute {
-		return errors.New("--dry-run 和 --execute 必须且只能指定一个")
-	}
-	return nil
+	flags.StringVar(&outputFormat, "output", "line", "output format: line or json")
 }
 
 // Execute 执行根命令, 出错时以非零状态退出

@@ -1,4 +1,4 @@
-package cmd
+package dbmerge
 
 import (
 	"bufio"
@@ -9,24 +9,25 @@ import (
 	"strconv"
 	"strings"
 
-	"dbm-services/mysql/db-tools/mysql-priv-tidy/pkg/merger"
+	"dbm-services/common/go-pubpkg/cmutil"
+	"dbm-services/mysql/db-tools/dbactuator/pkg/components/mysql-priv-tidy/pkg/merger"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jmoiron/sqlx"
 )
 
-// openDB 按根命令的连接参数连接 mysql
-func openDB() (*sqlx.DB, error) {
+// openDB 按参数连接 mysql
+func openDB(opts Options) (*sqlx.DB, error) {
 	cfg := mysql.NewConfig()
-	cfg.User, cfg.Passwd = loginUser, loginPassword
-	cfg.Net, cfg.Addr = "tcp", net.JoinHostPort(host, strconv.Itoa(port))
+	cfg.User, cfg.Passwd = opts.LoginUser, opts.LoginPassword
+	cfg.Net, cfg.Addr = "tcp", net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
 	db, err := sqlx.Open("mysql", cfg.FormatDSN())
 	if err != nil {
 		return nil, err
 	}
 	if err = db.Ping(); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("connect mysql %s:%d as %s: %w", host, port, loginUser, err)
+		return nil, fmt.Errorf("connect mysql %s:%d as %s: %w", opts.Host, opts.Port, opts.LoginUser, err)
 	}
 	return db, nil
 }
@@ -83,7 +84,8 @@ func queryInstance(db *sqlx.DB) (*merger.Instance, error) {
 	if err = db.Get(&mandatoryRoles, "SELECT @@mandatory_roles"); err != nil && !isUnknownSystemVariable(err) {
 		return nil, fmt.Errorf("get mandatory_roles: %w", err)
 	}
-	inst.PartialRevokes = strings.EqualFold(partialRevokes, "ON")
+	// SELECT @@var 返回 1/0, SHOW VARIABLES 才返回 ON/OFF, ToBoolExt 两种都支持
+	inst.PartialRevokes = cmutil.ToBoolExt(partialRevokes)
 	inst.MandatoryRoles = strings.TrimSpace(mandatoryRoles)
 	return inst, nil
 }

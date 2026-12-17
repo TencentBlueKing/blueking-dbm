@@ -1,14 +1,14 @@
 # mysql-priv-tidy
 
-整理 MySQL 账号权限的命令行工具。目前提供 `dbmerge` 子命令：把**一个账号**落在目标库模式范围内的多条库级权限（`mysql.db` 里的行），合并成目标模式上的一条 `GRANT`，并回收被并入的那些行。
+整理 MySQL 账号权限的命令行工具。目前提供 `mergedb` 子命令：把**一个账号**落在目标库模式范围内的多条库级权限（`mysql.db` 里的行），合并成目标模式上的一条 `GRANT`，并回收被并入的那些行。
 
 典型场景：账号在 `dbTest1`、`dbTest2`、... 上各有一条权限，希望统一成 `` `db%`.* `` 一条，减少权限行数、方便后续管理。
 
-**只处理库级权限，且只处理 `--user` 指定的那一个账号**。全局权限、表级/列级/例程级权限、其它账号的权限都不参与合并。
+**只处理库级权限，且只处理 `--target-user` 指定的那一个账号**。全局权限、表级/列级/例程级权限、其它账号的权限都不参与合并。
 
 本文档分两部分，面向不同读者：
 
-1. **第一部分：使用文档** —— 面向 DBA / 运维人员，如何安全地使用 `dbmerge` 整理权限。
+1. **第一部分：使用文档** —— 面向 DBA / 运维人员，如何安全地使用 `mergedb` 整理权限。
 2. **第二部分：开发文档** —— 面向开发者，如何编译、测试和维护本模块。
 
 ---
@@ -21,22 +21,22 @@
 
 ```bash
 # 1. 只输出方案，不改动数据库
-mysql-priv-tidy dbmerge \
+mysql-priv-tidy mergedb \
     --host 1.1.1.2 --port 3306 --login-user root --login-password 'xxx' \
-    --user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --dry-run
+    --target-user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --dry-run
 
 # 2. 确认「整理语句」后执行
-mysql-priv-tidy dbmerge \
+mysql-priv-tidy mergedb \
     --host 1.1.1.2 --port 3306 --login-user root --login-password 'xxx' \
-    --user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --execute
+    --target-user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --execute
 ```
 
 也可以不连数据库，直接拿 `SHOW GRANTS FOR` 的输出做离线计算：
 
 ```bash
 mysql -h1.1.1.2 -P3306 -uroot -p -N -e "SHOW GRANTS FOR 'demo_user'@'1.1.1.1'" > grants.txt
-mysql-priv-tidy dbmerge --grants-file grants.txt \
-    --user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --dry-run
+mysql-priv-tidy mergedb --grants-file grants.txt \
+    --target-user "demo_user@'1.1.1.1'" --target-db-pattern 'db%' --dry-run
 ```
 
 `--grants-file` 只能配 `--dry-run`，不能配 `--execute`。文件支持直接粘贴 mysql 客户端的表格输出，也支持整实例权限导出文件里的语句（行尾分号会被去掉）；但**导出文件含多个账号时会直接报错**，需要先抽出目标账号的行。
@@ -57,12 +57,13 @@ mysql-priv-tidy dbmerge --grants-file grants.txt \
 | `--dry-run` | `false` | 只输出方案，不执行 |
 | `--execute` | `false` | 执行方案并展示执行后的权限与校验结果 |
 | `--allow-unknown-grant` | `false` | 放行无法识别的 GRANT 行，保持不变并单独展示 |
+| `--output` | `line` | 输出格式，`line`（人类可读）或 `json`（结构化结果） |
 
-### `dbmerge` 参数
+### `mergedb` 参数
 
 | 参数 | 说明 |
 |---|---|
-| `--user` | 必填，账号，如 `xxx@'1.1.1.1'`、`xxx@1.1.1.1`、``'xxx'@`1.1.1.1` `` |
+| `--target-user` | 必填，账号，如 `xxx@'1.1.1.1'`、`xxx@1.1.1.1`、``'xxx'@`1.1.1.1` `` |
 | `--target-db-pattern` | 必填，目标库模式，如 `db%`、`xiaogTest2%`、`%` |
 
 `version` 子命令输出编译时注入的版本信息；`--help` 查看完整参数。
@@ -81,6 +82,8 @@ mysql-priv-tidy dbmerge --grants-file grants.txt \
 在线模式查 `information_schema.SCHEMATA`，如果目标模式会**新增覆盖**账号目前没有权限的现存库，会在「权限范围变化」里列出这些库名；没有新增覆盖时不输出这一节。离线模式无法查询，只提示「无法判断目标模式是否会新增覆盖已有的库」。
 
 `--execute` 会逐条打印 `[OK]` / `[FAIL]`，然后展示整理后的实际权限和收敛校验。执行失败或校验未收敛都以**退出码 1** 结束。
+
+`--output json` 输出一个 JSON 对象，包含 `account`、`target_db_pattern`、`mode`、`original_grants`、`incomplete`、`target_present`、`merged_privileges`、`sources`、`kept_grants`、`object_grants`、`unknown_grants`、`foreign_grants`、`databases_known`、`newly_covered`、`status`、`statements`、`expected_grants`；`--execute` 时还有 `executed`（每条语句的 `ok`/`error`）、`after_grants`、`after_status`、`residual`。运行失败时仍会输出 JSON，`error` 字段为失败原因，同时以非零状态退出。`status` 取值为 `nothing` / `pending` / `settled`。
 
 ## 4. 合并规则
 
@@ -101,7 +104,7 @@ mysql-priv-tidy dbmerge --grants-file grants.txt \
 | `partial_revokes` | 实例开启（8.0.16+），或 `SHOW GRANTS` 输出里出现 `REVOKE` 行（权限限制） |
 | 对象级权限 | 表级、列级、`FUNCTION` / `PROCEDURE` 例程级权限 |
 | 无法识别的 GRANT 行 | 解析失败或解析不出权限层级；可用 `--allow-unknown-grant` 放行 |
-| 属于其它账号的 GRANT 行 | 与 `--user` 不一致，一律报错，`--allow-unknown-grant` 不能放行 |
+| 属于其它账号的 GRANT 行 | 与 `--target-user` 不一致，一律报错，`--allow-unknown-grant` 不能放行 |
 
 后三类会在输出里**单独成节列出行内容**，不会静默跳过。覆盖冲突与不支持的形态可以同时报出。
 
@@ -125,8 +128,8 @@ mysql-priv-tidy dbmerge --grants-file grants.txt \
 
 ### 输入与账号
 
-- `--user` 精确到 `user@host` 一行；`u@'1.1.1.%'` 这类其它账号不受影响，也不会被整理。
-- 输入里所有 GRANT 行都必须是 `--user` 这个账号的，否则报错。整实例权限导出文件（`CREATE USER` + 多账号 GRANT）需要先抽出目标账号的行。
+- `--target-user` 精确到 `user@host` 一行；`u@'1.1.1.%'` 这类其它账号不受影响，也不会被整理。
+- 输入里所有 GRANT 行都必须是 `--target-user` 这个账号的，否则报错。整实例权限导出文件（`CREATE USER` + 多账号 GRANT）需要先抽出目标账号的行。
 - `CREATE USER` 行不参与计算，会被跳过；密码不会出现在任何输出里。5.6/5.7 的 `SHOW GRANTS` 全局行常带 `IDENTIFIED BY PASSWORD '*HASH'`，工具按原文保留在「预期整理结果」中，但不会重放它。
 - 「预期整理结果」是 `SHOW GRANTS` 的预期输出，不是可直接重放的脚本（尤其 8.0 下含 `IDENTIFIED BY PASSWORD` 时）。
 - `--login-password` 走命令行，`ps` 可见，注意使用环境。
@@ -150,11 +153,18 @@ mysql-priv-tidy dbmerge --grants-file grants.txt \
 
 ## 1. 工程环境
 
-项目是独立 Go module（`go 1.25.0`），已登记在 `dbm-services/go.work` 的 `use` 块里；新增模块必须同步登记，否则在工作区内无法编译。
+本工具位于 dbactuator 模块内（`dbm-services/mysql/db-tools/dbactuator/pkg/components/mysql-priv-tidy`），**不是独立的 Go module**，没有自己的 `go.mod`，依赖沿用 dbactuator 的 `go.mod`。
 
-直接依赖只有 3 个：`go-sql-driver/mysql`、`jmoiron/sqlx`、`spf13/cobra`。注意 `dbm-services/go.work` 把 `go-sql-driver/mysql` 统一 replace 到 `v1.7.1`，工作区内编译时以它为准。
+它有两种使用方式：
+
+1. **单独编译成命令行工具**：`cmd/` 是一个 `package main`，用下面的 Makefile 单独构建出 `mysql-priv-tidy` 二进制。
+2. **作为库被 dbactuator 调用**：dbactuator 的 `mysql priv-mergedb` 子命令（`pkg/components/mysql/priv_merge.go`）直接 import `pkg/dbmerge`，调用 `dbmerge.Run`。
+
+直接依赖：`go-sql-driver/mysql`、`jmoiron/sqlx`、`spf13/cobra`，以及 `dbm-services/common/go-pubpkg`（只用 `cmutil`）。注意 `dbm-services/go.work` 把 `go-sql-driver/mysql` 统一 replace 到 `v1.7.1`，工作区内编译时以它为准。
 
 ## 2. 编译与测试
+
+在本目录执行 `make`（Makefile 会自动 `cd` 到 dbactuator 模块根目录，再构建 `./pkg/components/mysql-priv-tidy/cmd`）：
 
 ```bash
 make test                    # 单元测试
@@ -164,29 +174,40 @@ make release-bin VERSION=1.0.0 GITHASH=$(git rev-parse --short HEAD) GITDATE=$(d
 make clean
 ```
 
-`release-bin` 必须给 `VERSION`、`GITHASH`、`GITDATE`；`-ldflags -X ...cmd.version/-X ...cmd.gitHash` 注入 `version` 子命令的输出。`touch -t` + `gzip -n` 保证同一 GITDATE 下重复打包的 md5 一致。
+也可以不走 Makefile，直接在 dbactuator 目录下构建：
 
-`build/`、`.idea`、`.DS_Store`、`*.priv` 已在 `.gitignore` 中。权限导出文件含密码哈希和内网主机清单，**不要提交**。
+```bash
+cd dbm-services/mysql/db-tools/dbactuator
+go build -o /tmp/mysql-priv-tidy ./pkg/components/mysql-priv-tidy/cmd
+```
 
-在 `dbm-services` 工作区根目录直接跑 `go vet ./...` 会命中 `mysql-monitor` 提交的 ANTLR 生成文件（`mysql_parser.go`）报大量 unreachable code；本模块内执行 `go vet ./...` 是干净的。
+`release-bin` 必须给 `VERSION`、`GITHASH`、`GITDATE`；`-ldflags -X main.version/-X main.gitHash` 注入 `version` 子命令的输出（变量定义在 `main` 包里）。`touch -t` + `gzip -n` 保证同一 GITDATE 下重复打包的 md5 一致。
+
+
+在 `dbm-services` 工作区根目录直接跑 `go vet ./...` 会命中 `mysql-monitor` 提交的 ANTLR 生成文件（`mysql_parser.go`）报大量 unreachable code；本目录内执行 `go vet ./pkg/components/mysql-priv-tidy/...` 是干净的。
 
 ## 3. 目录结构
 
 ```
-main.go                     调用 cmd.Execute()
-cmd/root.go                 根命令、通用参数、执行方式校验
-cmd/subcmd_dbmerge.go        dbmerge 子命令与执行/校验流程
+Makefile                     单独构建 mysql-priv-tidy 二进制 / 跑单测
+cmd/main.go                  入口，调用 Execute()
+cmd/root.go                  根命令、通用参数
+cmd/subcmd_mergedb.go        mergedb 子命令，把参数透传给 pkg/dbmerge
 cmd/subcmd_version.go        version 子命令
-cmd/conn.go                 连接实例、查询实例信息、读取离线输入
-pkg/merger/grant.go         SHOW GRANTS 行的解析、账号解析
-pkg/merger/pattern.go       库模式匹配与覆盖关系
-pkg/merger/plan.go          方案计算与语句生成
-pkg/merger/render.go        输出渲染
+pkg/dbmerge/dbmerge.go       dbmerge 执行/校验流程与 Run 入口
+pkg/dbmerge/result.go        json 输出结构
+pkg/dbmerge/conn.go          连接实例、查询实例信息、读取离线输入
+pkg/merger/grant.go          SHOW GRANTS 行的解析、账号解析
+pkg/merger/pattern.go        库模式匹配与覆盖关系
+pkg/merger/plan.go           方案计算与语句生成
+pkg/merger/render.go         输出渲染
 ```
 
-入口遵循同级 `db-tools/*` 项目的惯例：根 `main.go` → `cmd.Execute()`；`cmd/` 用 `PersistentFlags` 放通用参数，子命令一个 `subcmd_<name>.go` 在 `init()` 里注册；库代码放 `pkg/`。Makefile 的 `build` / `release-bin` / `dev-bin` / `clean` 目标名也与同级项目一致，外部发布流水线按同样方式调用。
+`cmd/` 整个目录是 `package main`，用 `PersistentFlags` 放通用参数，子命令一个 `subcmd_<name>.go` 在 `init()` 里注册；库代码放 `pkg/`。Makefile 的 `build` / `release-bin` / `dev-bin` / `clean` 目标名与同级 `db-tools/*` 项目一致，外部发布流水线按同样方式调用。
 
-`--dry-run` / `--execute` 的二选一没有用 cobra 的 `MarkFlagsOneRequired` / `MarkFlagsMutuallyExclusive`：这些标记只对标在本命令上的参数生效，子命令在 `init()` 时还没挂到根命令上、看不到继承的通用参数，会 panic。因此用 `validateMode()` 在子命令 `RunE` 开头显式校验；新增子命令时也要调用它。
+`--dry-run` / `--execute` 的二选一没有用 cobra 的 `MarkFlagsOneRequired` / `MarkFlagsMutuallyExclusive`：这些标记只对标在本命令上的参数生效，子命令在 `init()` 时还没挂到根命令上、看不到继承的通用参数，会 panic。因此由 `pkg/dbmerge` 的 `Run` 入口显式校验；新增子命令时也要做同样的校验。
+
+`pkg/dbmerge` 是对外可复用的入口（dbactuator 的 `mysql priv-mergedb` 直接调用 `dbmerge.Run`），`cmd` 只负责把命令行参数转成 `dbmerge.Options`。
 
 ## 4. 实现要点
 
