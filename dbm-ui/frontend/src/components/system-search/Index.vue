@@ -19,8 +19,8 @@
     data-role="db-system-search"
     :style="styles"
     v-bind="$attrs">
-    <BkInput
-      v-model="serach"
+    <DbInput
+      v-model.trim="serach"
       class="search-input"
       clearable
       :placeholder="t('不清楚 DB 所属业务？试试全站搜索（支持域名 / IP，回车直达结果页）')"
@@ -51,7 +51,7 @@
           </BkButton>
         </div>
       </template>
-    </BkInput>
+    </DbInput>
   </div>
   <div
     ref="popRef"
@@ -335,16 +335,17 @@
 
     .search-input {
       overflow: hidden;
+      background: transparent;
       border: 1px solid transparent;
       border-radius: 2px;
 
-      .bk-input--text,
-      .bk-input--suffix-icon {
+      .dbm-input-text,
+      .dbm-input-suffix-icon {
         background: #303d55;
         border-radius: 0;
       }
 
-      .bk-input--text {
+      .dbm-input-text {
         color: #fff;
         border-radius: 0;
 

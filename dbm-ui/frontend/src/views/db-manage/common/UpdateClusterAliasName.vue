@@ -34,8 +34,8 @@
           :label="t('集群别名')"
           property="new_alias"
           required>
-          <BkInput
-            v-model="formData.new_alias"
+          <DbInput
+            v-model.trim="formData.new_alias"
             style="width: 300px; margin-top: 8px" />
           <div style="display: flex; margin-top: 8px"></div>
         </BkFormItem>

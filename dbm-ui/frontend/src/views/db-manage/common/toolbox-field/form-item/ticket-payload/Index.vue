@@ -12,7 +12,7 @@
 -->
 <template>
   <BkFormItem :label="t('备注')">
-    <BkInput
+    <DbInput
       v-model="modelValue.remark"
       v-test="{ type: 'input', value: 'ticketRemark' }"
       :maxlength="500"

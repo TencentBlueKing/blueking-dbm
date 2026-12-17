@@ -23,8 +23,8 @@
       @click="handleGoCreate">
       {{ t('新建') }}
     </AuthButton>
-    <BkInput
-      v-model="searchKey"
+    <DbInput
+      v-model.trim="searchKey"
       clearable
       :placeholder="t('请输入模板关键字')"
       style="width: 390px" />

@@ -65,7 +65,7 @@
             :apply-mode="formData.details.apply_mode"
             :bk-biz-id="formData.bk_biz_id" />
           <DbFormItem :label="t('备注')">
-            <BkInput
+            <DbInput
               v-model="formData.remark"
               :maxlength="500"
               :placeholder="t('请提供更多有用信息申请信息_以获得更快审批')"

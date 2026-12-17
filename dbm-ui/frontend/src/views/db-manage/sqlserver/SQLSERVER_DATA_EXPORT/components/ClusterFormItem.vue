@@ -22,7 +22,7 @@
     style="width: 750px">
     <div class="cluster-form-item">
       <BkLoading :loading="isLoading">
-        <BkInput
+        <DbInput
           v-model="clusterDomain"
           :autosize="{ minRows: 5, maxRows: 20 }"
           :over-max-length-limit="false"

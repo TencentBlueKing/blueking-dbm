@@ -80,7 +80,7 @@
             col-key="kafka_pwd"
             :title="t('密码')">
             <template #default="{ row }:{ row:RowData }">
-              <BkInput
+              <DbInput
                 disabled
                 :model-value="row.kafka_pwd"
                 type="password" />

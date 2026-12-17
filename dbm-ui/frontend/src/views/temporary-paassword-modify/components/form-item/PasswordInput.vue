@@ -5,10 +5,11 @@
     required
     :rules="rules">
     <BkLoading :loading="isRSAPublicKeysLoading || isPasswordPolicyLoading">
-      <BkComposeFormItem>
-        <BkInput
+      <div class="password-input-box">
+        <DbInput
           ref="passwordInputRef"
           v-model="modelValue"
+          class="password-input"
           style="width: 300px"
           type="password"
           @blur="handlePasswordBlur"
@@ -21,7 +22,7 @@
           @click="handleRandomlyGenerate">
           {{ t('随机生成') }}
         </BkButton>
-      </BkComposeFormItem>
+      </div>
     </BkLoading>
   </BkFormItem>
   <div
@@ -52,6 +53,10 @@
     getRSAPublicKeys,
     verifyPasswordStrength,
   } from '@services/source/permission';
+
+  const modelValue = defineModel<string>({
+    required: true,
+  });
 
   const encypt = new JSEncrypt();
 
@@ -89,10 +94,6 @@
     });
     return `password-strength-status-${isPass ? 'success' : 'failed'}`;
   };
-
-  const modelValue = defineModel<string>({
-    required: true,
-  });
 
   const passwordInputRef = ref();
   const passwordRuleTipsRef = ref();
@@ -258,6 +259,19 @@
   });
 </script>
 <style lang="less" scoped>
+  .password-input-box {
+    display: flex;
+
+    .password-input {
+      border-right: none;
+      border-radius: 2px 0 0 2px;
+    }
+
+    .form-item-suffix {
+      border-radius: 0 2px 2px 0;
+    }
+  }
+
   .temporart-password-modify-tips {
     .password-strength {
       min-width: 180px;

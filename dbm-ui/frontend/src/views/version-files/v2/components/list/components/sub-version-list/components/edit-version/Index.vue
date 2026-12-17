@@ -61,8 +61,8 @@
             :label="t('版本号')"
             property="full_version"
             required>
-            <BkInput
-              v-model="formModel.full_version"
+            <DbInput
+              v-model.trim="formModel.full_version"
               :disabled="!!dbVersion"
               :maxlength="50"
               :placeholder="t('请输入xx', [t('版本号')])"
@@ -90,8 +90,8 @@
               @click="handleResetDefaultVersionName">
               {{ t('重置为默认') }}
             </BkButton>
-            <BkInput
-              v-model="formModel.name"
+            <DbInput
+              v-model.trim="formModel.name"
               :maxlength="50"
               :placeholder="t('请输入xx', [t('版本名')])"
               show-word-limit
@@ -137,7 +137,7 @@
         <BkFormItem
           :label="t('描述')"
           property="description">
-          <BkInput
+          <DbInput
             v-model="formModel.description"
             :maxlength="500"
             :placeholder="t('请输入子版本描述，如：“修复 XX 漏洞”“优化性能”')"

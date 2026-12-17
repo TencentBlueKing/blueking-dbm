@@ -53,8 +53,8 @@
           :label="t('备注')"
           property="remark"
           required>
-          <BkInput
-            v-model="formData.remark"
+          <DbInput
+            v-model.trim="formData.remark"
             class="mt-6" />
         </BkFormItem>
       </DbForm>
