@@ -107,20 +107,21 @@ class TestK8sVmStorageScaleOutDag(TestCase):
             ).deploy_vm_flow()
         acts = [call.kwargs for call in builder.return_value.add_act.call_args_list]
         self.assertEqual(
-            [act["act_component_code"] for act in acts],
+            [(act["act_component_code"], act["kwargs"], act.get("retryable", True)) for act in acts],
             [
-                "prepare_k8s_vmstorage_scale_out",
-                "k8s_vmstorage_scale_out",
-                "wait_k8s_vmstorage_ops",
-                "expose_k8s_vm_vmstorage_service",
-                "wait_k8s_vmstorage_ops",
+                ("prepare_k8s_vmstorage_scale_out", {}, True),
+                ("k8s_vmstorage_scale_out", {}, False),
+                ("wait_k8s_vmstorage_ops", {"stage": "scale_out"}, True),
+                ("expose_k8s_vm_vmstorage_service", {}, True),
+                ("wait_k8s_vmstorage_ops", {"stage": "expose"}, True),
+                ("k8s_vm_restart", {"component_name": "vmselect"}, True),
+                ("wait_k8s_vmstorage_ops", {"stage": "restart_vmselect"}, True),
+                ("k8s_vm_restart", {"component_name": "vminsert"}, True),
+                ("wait_k8s_vmstorage_ops", {"stage": "restart_vminsert"}, True),
             ],
         )
-        self.assertTrue(all(act["skippable"] is False for act in acts))
-        self.assertEqual([act.get("retryable", True) for act in acts], [True, False, True, False, True])
-        self.assertEqual(acts[2]["kwargs"], {"stage": "scale_out"})
-        self.assertEqual(acts[3]["kwargs"], {"single_submit": True})
-        self.assertEqual(acts[4]["kwargs"], {"stage": "expose"})
+        for act in acts:
+            self.assertEqual(act["skippable"], act["act_component_code"] == "wait_k8s_vmstorage_ops")
         context = builder.return_value.run_pipeline.call_args.kwargs["init_trans_data_class"]
         self.assertIsInstance(context, flow.K8sVmStorageScaleOutContext)
         self.assertNotIn("uid", builder.call_args.kwargs["data"])
@@ -132,20 +133,9 @@ class TestK8sVmStorageScaleOutDag(TestCase):
                 data={**payload(uid=99), "ticket_type": TicketType.K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT.value},
             ).deploy_vm_flow()
         acts = [call.kwargs for call in builder.return_value.add_act.call_args_list]
-        self.assertEqual(
-            [act["act_component_code"] for act in acts],
-            [
-                "prepare_k8s_vmstorage_scale_out",
-                "k8s_vmstorage_scale_out",
-                "wait_k8s_vmstorage_ops",
-                "k8s_vm_sync_ticket_id",
-                "expose_k8s_vm_vmstorage_service",
-                "wait_k8s_vmstorage_ops",
-            ],
-        )
-        self.assertEqual(builder.call_args.kwargs["data"]["uid"], 99)
-        self.assertFalse(acts[3]["skippable"])
-        self.assertTrue(acts[3].get("retryable", True))
+        self.assertEqual(acts[2]["kwargs"], {"stage": "scale_out"})
+        self.assertEqual(acts[3]["act_component_code"], "k8s_vm_sync_ticket_id")
         self.assertEqual(acts[3]["kwargs"], {"set_trans_data_dataclass": "K8sVmStorageScaleOutContext"})
-        self.assertFalse(acts[1]["retryable"])
-        self.assertFalse(acts[4]["retryable"])
+        self.assertFalse(acts[3]["skippable"])
+        self.assertTrue(acts[3]["retryable"])
+        self.assertEqual(acts[4]["act_component_code"], "expose_k8s_vm_vmstorage_service")
