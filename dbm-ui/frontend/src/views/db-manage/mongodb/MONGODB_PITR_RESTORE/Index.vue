@@ -54,8 +54,9 @@
         property="shardNum"
         required>
         <div class="mongo-dbstruct">
-          <BkInput
+          <DbInput
             v-model="formData.shardNum"
+            :allow-empty-value="false"
             :min="1"
             type="number" />
           <span class="need-tip">{{ t('共需n台主机', { n: needHostNum }) }}</span>
@@ -204,7 +205,7 @@
 </script>
 <style lang="less" scoped>
   .mongo-dbstruct {
-    :deep(.bk-input) {
+    :deep(.dbm-input) {
       width: 400px;
     }
 

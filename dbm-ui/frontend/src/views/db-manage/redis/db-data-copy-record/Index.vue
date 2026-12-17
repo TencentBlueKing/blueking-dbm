@@ -18,8 +18,8 @@
       theme="info"
       :title="t('数据复制记录：数据复制记录提供数据复制后相关操作')" />
     <div class="top-operate">
-      <BkInput
-        v-model="searchValue"
+      <DbInput
+        v-model.trim="searchValue"
         clearable
         :placeholder="t('请输入集群名称')"
         style="width: 500px; margin-bottom: 16px"

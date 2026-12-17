@@ -89,6 +89,8 @@
 
   import { BizSettingKeys, InputMessageTypes, MessageTipMap, MessageTypes } from '@common/const';
 
+  import DbInput from '@components/bkui-vue/input/Index.vue';
+
   import { messageSuccess } from '@utils';
 
   type AlarmGroupNotify = ServiceReturnType<typeof getAlarmGroupNotifyList>;
@@ -166,7 +168,7 @@
         cell: (_, { row }) => {
           if (isInputType) {
             return (
-              <bk-input
+              <DbInput
                 v-model={row.input[item.type]}
                 placeholder={t('请输入群ID')}
               />

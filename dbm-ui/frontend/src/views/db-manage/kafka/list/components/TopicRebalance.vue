@@ -54,10 +54,11 @@
             :label="t('速率')"
             required>
             <div class="flex-center">
-              <BkInput
+              <DbInput
                 v-model="formData.throttle_rate"
+                :allow-empty-value="false"
                 type="number">
-              </BkInput>
+              </DbInput>
               <span class="ml-8">byte/s</span>
             </div>
           </BkFormItem>
@@ -93,8 +94,8 @@
                     {{ t('仅显示已选内容') }}
                   </BkCheckbox>
                 </div>
-                <BkInput
-                  v-model="searchValue"
+                <DbInput
+                  v-model.trim="searchValue"
                   class="ml-12"
                   :placeholder="t('搜索实例')"
                   :style="{ width: '298px' }"

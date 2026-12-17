@@ -1,8 +1,9 @@
 <template>
   <BkLoading :loading="loading">
-    <BkInput
+    <DbInput
       ref="inputRef"
       v-model="localValue"
+      :allow-empty-value="false"
       class="priority-input"
       :max="100"
       :min="1"
@@ -57,7 +58,7 @@
 </script>
 <style lang="less" scoped>
   .priority-input {
-    :deep(.bk-input--number-control) {
+    :deep(.dbm-input-number-control) {
       display: none;
     }
   }

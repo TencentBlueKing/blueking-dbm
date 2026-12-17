@@ -44,8 +44,8 @@
               property="conf_name"
               required
               :rules="rules.conf_name">
-              <BkInput
-                v-model="addParamForm.conf_name"
+              <DbInput
+                v-model.trim="addParamForm.conf_name"
                 :disabled="isEditMode"
                 :maxlength="100"
                 :placeholder="t('请输入参数名')"
@@ -58,8 +58,8 @@
               :model="addParamForm.conf_name_lc"
               property="conf_name_lc"
               :rules="rules.conf_name_lc">
-              <BkInput
-                v-model="addParamForm.conf_name_lc"
+              <DbInput
+                v-model.trim="addParamForm.conf_name_lc"
                 :maxlength="100"
                 :placeholder="t('请输入参数显示名')"
                 show-word-limit
@@ -121,8 +121,8 @@
             :model="addParamForm.value_allowed"
             property="value_allowed"
             :required="isValueAllowedRequired">
-            <BkInput
-              v-model="addParamForm.value_allowed"
+            <DbInput
+              v-model.trim="addParamForm.value_allowed"
               :disabled="isValueAllowedDisabled"
               :placeholder="isValueAllowedDisabled ? valueAllowedPlaceholder : t('请输入允许值')"
               @change="markDirty" />
@@ -150,8 +150,8 @@
             property="value_default"
             :required="!addParamForm.flag_empty_string">
             <div class="default-value-row">
-              <BkInput
-                v-model="addParamForm.value_default"
+              <DbInput
+                v-model.trim="addParamForm.value_default"
                 :disabled="addParamForm.flag_empty_string"
                 :placeholder="addParamForm.flag_empty_string ? t('空字符串') : t('请输入')"
                 @change="markDirty" />
@@ -202,7 +202,7 @@
               t('描述不在列表中单独占列_有内容时将显示为参数名后的说明图标')
             }}</span>
           </template>
-          <BkInput
+          <DbInput
             v-model="addParamForm.description"
             :maxlength="100"
             :placeholder="t('请输入参数描述')"

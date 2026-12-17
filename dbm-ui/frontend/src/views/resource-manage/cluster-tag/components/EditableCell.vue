@@ -13,11 +13,11 @@
 
 <template>
   <div class="edit-cell-main">
-    <BkInput
+    <DbInput
       v-if="isEdit"
       ref="inputRef"
       v-bind="$attrs"
-      v-model="editVal"
+      v-model.trim="editVal"
       :clearable="false"
       @blur="handleInputBlur" />
     <template v-else>

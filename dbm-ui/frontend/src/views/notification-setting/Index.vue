@@ -25,15 +25,16 @@
             :label="t('通知内容')"
             property="after"
             required>
-            <BkInput
+            <DbInput
               v-model="formData.after"
+              :allow-empty-value="false"
               :clearable="false"
               :max="100"
               :min="1"
               :prefix="t('未来')"
               style="width: 200px"
               type="number">
-            </BkInput>
+            </DbInput>
             <span class="input-suffix">{{ t('天的排班表') }}</span>
           </DbFormItem>
           <Channels

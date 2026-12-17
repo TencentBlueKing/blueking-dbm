@@ -5,7 +5,8 @@
     required
     :rules="capacityRules">
     <div class="input-box">
-      <BkInput
+      <DbInput
+        :allow-empty-value="false"
         class="mb10"
         :min="0"
         :model-value="capacity"
