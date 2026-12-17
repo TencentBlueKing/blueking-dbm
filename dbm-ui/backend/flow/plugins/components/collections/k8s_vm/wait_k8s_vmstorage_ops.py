@@ -29,6 +29,7 @@ from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_sc
     storage_replicas,
 )
 from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
+from backend.flow.utils.k8s_db.vm.consts import RESTART_TARGETS
 
 POD_CHECK_BATCH_SIZE = 50
 POD_CHECK_WORKERS = 5
@@ -47,6 +48,11 @@ def validate_operation(detail, context, stage):
         or spec.get("clusterName") != context.cluster_name
     ):
         raise InvalidVmOperation(_("OpsRequest 身份与目标集群不符"))
+    if stage in RESTART_TARGETS:
+        component = RESTART_TARGETS[stage]
+        if spec.get("type") != "Restart" or spec.get("restart") != [{"componentName": component}]:
+            raise InvalidVmOperation(_("OpsRequest 不是目标组件 {component} 的单组件重启").format(component=component))
+        return
     if stage == "scale_out":
         scaling = spec.get("horizontalScaling") or []
         if (
@@ -138,7 +144,7 @@ class WaitK8sVmStorageOpsService(BaseService):
     def _execute(self, data, parent_data):
         kwargs = data.get_one_of_inputs("kwargs")
         stage = kwargs["stage"]
-        if stage not in ("scale_out", "expose"):
+        if stage not in ("scale_out", "expose") and stage not in RESTART_TARGETS:
             raise InvalidVmOperation(_("未知的 VM 运维阶段"))
         context = data.get_one_of_inputs("trans_data")
         name = getattr(context, f"{stage}_ops_request_name")
@@ -152,7 +158,9 @@ class WaitK8sVmStorageOpsService(BaseService):
                 raise InvalidVmOperation(_("无法读取节点检查点，停止恢复以避免丢失完成依据"))
             state = (result.data or {}).get("vm_ops_state") or state
         if state and (state["ops_request_name"] != name or state["stage"] != stage):
-            raise InvalidVmOperation(_("检查点与当前 OpsRequest 不一致"))
+            if stage not in RESTART_TARGETS or state["stage"] != stage:
+                raise InvalidVmOperation(_("检查点与当前 OpsRequest 不一致"))
+            state = None  # 组件已重新提交，不能沿用上一轮重启的检查点。
         state = (
             copy.deepcopy(state)
             if state
@@ -203,14 +211,16 @@ class WaitK8sVmStorageOpsService(BaseService):
                 )
                 return True
 
-            if stage == "scale_out" and not self._verify_pods(state, username):
-                return True
+            if stage == "scale_out":
+                if not self._verify_pods(state, username):
+                    return True
+                criterion = "OpsRequest=Succeed; all vmstorage Pods Ready"
+            elif stage == "expose":
+                criterion = "OpsRequest=Succeed; expose spec covers all target Pods; CLB listeners not probed"
+            else:
+                criterion = f"OpsRequest=Succeed; restart target={RESTART_TARGETS[stage]}"
             setattr(context, f"{stage}_verified", True)
-            data.outputs["completion_criterion"] = (
-                "OpsRequest=Succeed; all vmstorage Pods Ready"
-                if stage == "scale_out"
-                else "OpsRequest=Succeed; expose spec covers all target Pods; CLB listeners not probed"
-            )
+            data.outputs["completion_criterion"] = criterion
             self.finish_schedule()
             return True
         except InvalidVmOperation as error:
