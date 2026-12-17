@@ -120,6 +120,8 @@
   interface Props {
     // 拉取标签候选，由搜索项配置传入，与 URL 回显共用同一份转换
     getTagList: () => Promise<ITagItem[]>;
+    // 当前编辑的拆分标签所含的取值，打开面板时定位到标签对应的标签键；新建条件时为空
+    groupValues?: IValueItem[];
     // 已生效的条件（编辑已有标签时传入），新建条件时为空
     modelValue?: IValueItem[];
   }
@@ -132,6 +134,7 @@
   });
 
   const props = withDefaults(defineProps<Props>(), {
+    groupValues: undefined,
     modelValue: undefined,
   });
 
@@ -208,15 +211,18 @@
     },
   );
 
-  // 当前标签键：优先第一个已有取值的标签键，否则第一个标签键
+  // 当前标签键：优先当前编辑标签所属的标签键，其次第一个已有取值的标签键，否则第一个标签键
   watch(
     tagList,
     () => {
       if (activeTag.value) {
         return;
       }
+      const groupValue = props.groupValues?.[0];
+      const groupTagValue = groupValue ? anyValueMap.value[String(groupValue.value)] : undefined;
+      const groupTag = tagList.value.find((item) => String(item.value) === groupTagValue);
       const selectedTag = tagList.value.find((item) => selectedCountMap.value[item.value]);
-      activeTagValue.value = String((selectedTag || tagList.value[0])?.value ?? '');
+      activeTagValue.value = String((groupTag || selectedTag || tagList.value[0])?.value ?? '');
     },
     {
       immediate: true,
