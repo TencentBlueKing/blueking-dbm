@@ -108,8 +108,11 @@ def auth_parse_clusters(request: HttpRequest, *args, **kwargs) -> ClusterIdList:
             raise ValueError("parse error, no clusters found for the given cluster_id")
         return cluster_ids
 
-    domains = cluster_domain or cluster_domains
-    domains = domains if isinstance(domains, list) else [domains]
+    domains = []
+    if cluster_domain is not None:
+        domains.extend(cluster_domain if isinstance(cluster_domain, list) else [cluster_domain])
+    if cluster_domains is not None:
+        domains.extend(cluster_domains if isinstance(cluster_domains, list) else [cluster_domains])
     cluster_ids = list(Cluster.objects.filter(immute_domain__in=domains).values_list("id", flat=True))
 
     if not cluster_ids:

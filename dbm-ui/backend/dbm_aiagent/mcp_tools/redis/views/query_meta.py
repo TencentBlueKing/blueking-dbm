@@ -21,6 +21,7 @@ from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
 from backend.dbm_aiagent.mcp_tools.redis.impl.cluster_meta import (
     cluster_basic_overview,
+    cluster_basic_overviews,
     cluster_proxies,
     cluster_proxy_overview,
     cluster_storage_overiew,
@@ -37,7 +38,8 @@ from backend.dbm_aiagent.mcp_tools.redis.serializers.cluster_meta import (
     RedisBizInputSerializer,
     RedisBizNameInputSerializer,
     RedisBizsListSerializer,
-    RedisClusterBasicOutputSerializer,
+    RedisClusterBasicBatchOutputSerializer,
+    RedisClusterDomainsInputSerializer,
     RedisClustersOutputSerializer,
     RedisClusterStorageDepOutputSerializer,
     RedisEmptyInputSerializer,
@@ -109,9 +111,16 @@ class RedisQueryMetaMcpToolsViewSet(McpToolsViewSet):
         return Response(redis_list_clusters(bk_biz_id=bk_biz_id, page=page, page_size=page_size))
 
     @mcp_tools_api_decorator(
-        description=str(_("查询指定 Redis 集群的基本概览信息，需要提供集群域名（cluster_domain）。")),
-        request_slz=RedisTopoInputSerializer,
-        response_slz=RedisClusterBasicOutputSerializer,
+        description=str(
+            _(
+                "查询指定 Redis 集群的基本概览信息。支持批量查询：通过 cluster_domains（集群域名列表）一次查询多个集群；"
+                "同时兼容单集群查询，可只传 cluster_domain 或仅传一个 cluster_domains。"
+                "只查询一个集群时直接返回单个集群概览对象；批量查询时返回 "
+                '{"clusters": [...], "not_found": [...]} 结构。'
+            )
+        ),
+        request_slz=RedisClusterDomainsInputSerializer,
+        response_slz=RedisClusterBasicBatchOutputSerializer,
         permission_classes=[McpClusterDetailPermission],
         mcp_auth_parser=auth_parse_clusters,
         tags=[DBMMCPTags.READ],
@@ -119,8 +128,11 @@ class RedisQueryMetaMcpToolsViewSet(McpToolsViewSet):
         name_prefix="redis_query_meta",
     )
     def cluster_basic_overview(self, request, *args, **kwargs):
-        immute_domain = self.get_param("cluster_domain")
-        return Response(cluster_basic_overview(immute_domain=immute_domain))
+        immute_domains = self.get_param("cluster_domains")
+        # 兼容只查询一个集群的场景：保持原有单个对象返回结构
+        if len(immute_domains) == 1:
+            return Response(cluster_basic_overview(immute_domain=immute_domains[0]))
+        return Response(cluster_basic_overviews(immute_domains=immute_domains))
 
     @mcp_tools_api_decorator(
         description=str(_("查询指定 Redis 集群的 Proxy（代理层）实例统计摘要。适合快速了解集群代理层整体健康状况，不返回具体实例列表。")),

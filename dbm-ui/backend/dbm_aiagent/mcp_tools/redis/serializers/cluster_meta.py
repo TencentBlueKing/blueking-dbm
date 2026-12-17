@@ -68,6 +68,38 @@ class RedisTopoInputSerializer(serializers.Serializer):
     cluster_domain = serializers.CharField(help_text=_("集群域名"))
 
 
+class RedisClusterDomainsInputSerializer(serializers.Serializer):
+    """支持批量查询集群，同时兼容旧的单集群参数 cluster_domain。"""
+
+    cluster_domain = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        help_text=_("集群域名（单集群查询，兼容旧调用；与 cluster_domains 至少提供一个）"),
+    )
+    cluster_domains = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        allow_null=True,
+        default=[],
+        help_text=_("集群域名列表（批量查询；与 cluster_domain 至少提供一个）"),
+    )
+
+    def validate(self, attrs):
+        domains = []
+        cluster_domain = (attrs.get("cluster_domain") or "").strip()
+        if cluster_domain:
+            domains.append(cluster_domain)
+        for domain in attrs.get("cluster_domains") or []:
+            if domain and domain.strip():
+                domains.append(domain.strip())
+        # 去重并保持传入顺序
+        domains = list(dict.fromkeys(domains))
+        if not domains:
+            raise serializers.ValidationError(_("cluster_domain 或 cluster_domains 至少提供一个"))
+        attrs["cluster_domains"] = domains
+        return attrs
+
+
 class RedisHostInputSerializer(serializers.Serializer):
     """Redis主机列表序列化器"""
 
@@ -167,6 +199,13 @@ class RedisClusterBasicOutputSerializer(serializers.Serializer):
     cluster_entries = serializers.ListField(child=ClusterEntrySerializer(), help_text=_("集群访问入口列表"))
 
 
+class RedisClusterBasicBatchOutputSerializer(serializers.Serializer):
+    """批量查询集群基本信息输出序列化器"""
+
+    clusters = RedisClusterBasicOutputSerializer(many=True, help_text=_("成功查询到的集群基本概览列表"))
+    not_found = serializers.ListField(child=serializers.CharField(), help_text=_("未查询到的集群域名列表"))
+
+
 class RedisClusterStorageDepOutputSerializer(serializers.Serializer):
     redis_master = RedisInstancesTopoSerializer(help_text=_("Master实例统计"))
     redis_slave = RedisInstancesTopoSerializer(help_text=_("Slave实例统计"))
@@ -193,6 +232,7 @@ class RedisSingleClusterSerializer(serializers.Serializer):
     immute_domain = serializers.CharField(help_text=_("集群域名"))
     alias = serializers.CharField(help_text=_("集群别名"))
     region = serializers.CharField(help_text=_("地域"))
+    tags = serializers.ListField(child=serializers.CharField(), help_text=_("标签列表，格式 key:value"))
 
 
 class RedisClustersOutputSerializer(serializers.Serializer):

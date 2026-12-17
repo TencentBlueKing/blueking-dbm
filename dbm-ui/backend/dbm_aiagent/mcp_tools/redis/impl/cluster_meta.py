@@ -41,16 +41,20 @@ def list_biz_by_name(biz_name: str) -> List[dict]:
 
 
 def redis_list_clusters(bk_biz_id: int, page: int = 1, page_size: int = 30) -> dict:
-    qs = Cluster.objects.filter(
-        bk_biz_id=bk_biz_id,
-        cluster_type__in=[
-            ClusterType.TendisPredixyRedisCluster,
-            ClusterType.TendisPredixyTendisplusCluster,
-            ClusterType.TwemproxyTendisSSDInstance,
-            ClusterType.TendisTwemproxyRedisInstance,
-            ClusterType.RedisInstance,
-        ],
-    ).order_by("id")
+    qs = (
+        Cluster.objects.filter(
+            bk_biz_id=bk_biz_id,
+            cluster_type__in=[
+                ClusterType.TendisPredixyRedisCluster,
+                ClusterType.TendisPredixyTendisplusCluster,
+                ClusterType.TwemproxyTendisSSDInstance,
+                ClusterType.TendisTwemproxyRedisInstance,
+                ClusterType.RedisInstance,
+            ],
+        )
+        .prefetch_related("tags")
+        .order_by("id")
+    )
 
     total = qs.count()
     offset = (page - 1) * page_size
@@ -66,6 +70,7 @@ def redis_list_clusters(bk_biz_id: int, page: int = 1, page_size: int = 30) -> d
                 "cluster_type": c.cluster_type,
                 "alias": c.alias,
                 "region": c.region,
+                "tags": ["{}:{}".format(tag.key, tag.value) for tag in c.tags.all()],
             }
             for c in clusters
         ],
@@ -106,27 +111,52 @@ def get_machine_stats(all_machine_ids) -> Dict:
     return machine_distribution
 
 
+def _build_cluster_basic_overview(cluster_obj: Cluster, cluster_entries) -> Dict:
+    return {
+        "bk_biz_id": cluster_obj.bk_biz_id,
+        "cluster_id": cluster_obj.id,
+        "immute_domain": cluster_obj.immute_domain,
+        "alias": cluster_obj.alias,
+        "cluster_type": cluster_obj.cluster_type,
+        "major_version": cluster_obj.major_version,
+        "region": cluster_obj.region,
+        "disaster_tolerance_level": cluster_obj.disaster_tolerance_level,
+        "tags": ["{}:{}".format(tag.key, tag.value) for tag in cluster_obj.tags.all()],
+        "cluster_entries": [{"entry_type": ce.cluster_entry_type, "entry_addr": ce.entry} for ce in cluster_entries],
+    }
+
+
 def cluster_basic_overview(immute_domain: str) -> Dict:
     # 基本信息
     try:
         cluster_obj = Cluster.objects.prefetch_related("tags").get(immute_domain=immute_domain)
-        return {
-            "bk_biz_id": cluster_obj.bk_biz_id,
-            "cluster_id": cluster_obj.id,
-            "immute_domain": cluster_obj.immute_domain,
-            "alias": cluster_obj.alias,
-            "cluster_type": cluster_obj.cluster_type,
-            "major_version": cluster_obj.major_version,
-            "region": cluster_obj.region,
-            "disaster_tolerance_level": cluster_obj.disaster_tolerance_level,
-            "tags": ["{}:{}".format(tag.key, tag.value) for tag in cluster_obj.tags.all()],
-            "cluster_entries": [
-                {"entry_type": ce.cluster_entry_type, "entry_addr": ce.entry}
-                for ce in ClusterEntry.objects.filter(cluster=cluster_obj)
-            ],
-        }
     except Cluster.DoesNotExist:
         return {"error": "集群不存在"}
+
+    return _build_cluster_basic_overview(cluster_obj, ClusterEntry.objects.filter(cluster=cluster_obj))
+
+
+def cluster_basic_overviews(immute_domains: List[str]) -> Dict:
+    """批量查询多个集群的基本概览信息"""
+    domains = list(dict.fromkeys(d.strip() for d in immute_domains if d and d.strip()))
+    clusters = list(Cluster.objects.filter(immute_domain__in=domains).prefetch_related("tags"))
+    cluster_by_domain = {cluster_obj.immute_domain: cluster_obj for cluster_obj in clusters}
+
+    entries_by_cluster_id = defaultdict(list)
+    if clusters:
+        for ce in ClusterEntry.objects.filter(cluster_id__in=[cluster_obj.id for cluster_obj in clusters]):
+            entries_by_cluster_id[ce.cluster_id].append(ce)
+
+    clusters_result = []
+    not_found = []
+    for domain in domains:
+        cluster_obj = cluster_by_domain.get(domain)
+        if cluster_obj is None:
+            not_found.append(domain)
+            continue
+        clusters_result.append(_build_cluster_basic_overview(cluster_obj, entries_by_cluster_id[cluster_obj.id]))
+
+    return {"clusters": clusters_result, "not_found": not_found}
 
 
 def cluster_proxy_overview(immute_domain: str) -> Dict:
