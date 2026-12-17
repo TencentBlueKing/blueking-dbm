@@ -14,8 +14,21 @@ from rest_framework import serializers
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
+from backend.db_meta.models import Cluster
 from backend.flow.utils.k8s_db.vm.consts import NAMESPACE_PREFIX
 from backend.ticket.builders.surrealdb.base import BaseSurrealDBTicketFlowBuilder
+
+
+def storage_cluster_names(bk_biz_id, ids):
+    """按提单顺序展示标准集群，已删除的来源仍保留原 ID。"""
+    names = {}
+    if ids and bk_biz_id:
+        names = dict(
+            Cluster.objects.filter(
+                bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster, id__in=ids
+            ).values_list("id", "name")
+        )
+    return [{"id": cid, "cluster_name": names.get(cid, "")} for cid in ids]
 
 
 class StorageClusterIdsField(serializers.ListField):

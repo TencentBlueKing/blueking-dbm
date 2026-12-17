@@ -47,6 +47,10 @@ from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
     name="retrieve",
     decorator=common_swagger_auto_schema(
         operation_summary=_("获取集群详情"),
+        operation_description=_(
+            "优先展示真实绑定。无绑定时按 vmselect 配置识别历史来源，识别出的来源 bound_at 为 null，"
+            "缺少摘要时副本数为 null、BCS 名为空。未识别的地址返回在顶层 storage_nodes。"
+        ),
         responses={status.HTTP_200_OK: yasg_slz.ResourceSLZ()},
         tags=[constants.RESOURCE_TAG],
     ),

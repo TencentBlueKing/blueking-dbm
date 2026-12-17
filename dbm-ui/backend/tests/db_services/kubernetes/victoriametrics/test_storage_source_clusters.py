@@ -302,10 +302,28 @@ def test_create_uses_resolved_addresses(batch):
     ]
 
 
-def test_update_storage_ticket_operation_record(bk_admin, batch):
+@pytest.mark.parametrize("scenario", ["bound", "domain", "headless", "unmatched"])
+def test_update_storage_ticket_operation_record(bk_admin, batch, scenario):
     query = create_cluster("query", cluster_type=ClusterType.K8sVictoriametricsSelect)
     source = create_cluster("standard")
-    batch.return_value = [summary(source, enabled=True)]
+    previous = create_cluster("previous")
+    bound = scenario == "bound"
+    nodes = ["unknown.example.com:8001"]
+    if scenario == "domain":
+        nodes.append(f"{previous.immute_domain}:8000")
+    elif scenario == "headless":
+        nodes.append("previous-vmstorage-0.previous-vmstorage-headless.vm-test-10.svc.cluster.local:8401")
+
+    def summaries(params, **kwargs):
+        cluster = source if params.get("clusterIds") == [source.id] else previous
+        return [summary(cluster, enabled=True)]
+
+    batch.side_effect = summaries
+    binding = {
+        "selectClusterId": 100,
+        "storageClusterId": summary(previous)["id"],
+        "createdAt": "2026-03-14 19:00:00",
+    }
     detail = dict(
         id=100,
         clusterName="query",
@@ -327,6 +345,14 @@ def test_update_storage_ticket_operation_record(bk_admin, batch):
     with (
         patch.object(TicketViewSet, "get_permissions", return_value=[]),
         patch.object(KubernetesApi, "cluster_detail", return_value=detail),
+        patch.object(
+            KubernetesApi,
+            "list_vm_cluster_bindings",
+            return_value={"count": int(bound), "result": [binding] if bound else []},
+        ),
+        patch.object(
+            KubernetesApi, "component_config", return_value={"config": {"storageNode": ",".join(nodes)}}
+        ) as config,
         patch.object(KubernetesApi, "add_operation_log") as log,
         patch("backend.ticket.builders.common.base.ResourceQueryHelper.search_cc_cloud", return_value={}),
         patch.object(builder, "init_ticket_flows"),
@@ -336,6 +362,17 @@ def test_update_storage_ticket_operation_record(bk_admin, batch):
     assert response.status_code in (200, 201), response.data
     ticket = Ticket.objects.get(id=response.data["id"])
     assert ticket.ticket_type == TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE
+    assert config.call_count == (0 if bound else 1)
+    expected = [] if scenario == "unmatched" else [{"id": previous.id, "cluster_name": "previous"}]
+    assert response.data["details"]["before_storage_clusters"] == expected
+    assert response.data["details"]["after_storage_clusters"] == [{"id": source.id, "cluster_name": "standard"}]
+    Cluster.objects.filter(id=previous.id).update(name="previous-renamed")
+    Cluster.objects.filter(id=source.id).update(name="renamed")
+    serializer = BuilderFactory.get_serializer(ticket.ticket_type)
+    serializer.context["ticket_bk_biz_id"] = ticket.bk_biz_id
+    saved = serializer.to_representation(ticket.details)
+    assert saved["before_storage_clusters"] == response.data["details"]["before_storage_clusters"]
+    assert saved["after_storage_clusters"] == response.data["details"]["after_storage_clusters"]
     log.assert_called_once()
     record = log.call_args.args[0]
     assert record["ticketId"] == ticket.id and record["clusterName"] == query.name
@@ -346,3 +383,19 @@ def test_update_storage_ticket_operation_record(bk_admin, batch):
     assert row["ticket_status"] == ticket.status
     assert row["ticket_type"] == ticket.ticket_type
     assert row["ticket_type_display"] == "VictoriaMetrics 修改存储来源集群"
+
+
+def test_legacy_modify_storage_ticket_names():
+    first = create_cluster("first")
+    second = create_cluster("second")
+    serializer = BuilderFactory.get_serializer(TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE)
+    serializer.context["ticket_bk_biz_id"] = 10
+    details = {"cluster_id": 2001, "storage_cluster_ids": [second.id, first.id]}
+    result = serializer.to_representation(details)
+    assert result["before_storage_clusters"] is None
+    assert result["after_storage_clusters"] == [
+        {"id": second.id, "cluster_name": "second"},
+        {"id": first.id, "cluster_name": "first"},
+    ]
+    details["before_storage_clusters"] = []
+    assert serializer.to_representation(details)["before_storage_clusters"] == []

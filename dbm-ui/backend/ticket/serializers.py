@@ -86,7 +86,9 @@ class TicketDetailsSerializer(serializers.Serializer):
     def to_representation(self, instance):
         parent_instance = self.parent.instance
         ticket_type = "" if isinstance(parent_instance, list) else parent_instance.ticket_type
-        return self.get_exact_serializer(ticket_type).to_representation(instance)
+        serializer = self.get_exact_serializer(ticket_type)
+        serializer.context["ticket_bk_biz_id"] = getattr(parent_instance, "bk_biz_id", None)
+        return serializer.to_representation(instance)
 
     def to_internal_value(self, data):
         ticket_type = data.get("ticket_type", None) or self.get_context_ticket_type()

@@ -17,8 +17,9 @@ from django.urls import resolve
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from backend.components.kubernetes.client import KubernetesApi
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import ClusterPhase, ClusterType
 from backend.db_meta.models import Cluster
+from backend.db_services.kubernetes.victoriametrics.query import VictoriaMetricsBaseListRetrieveResource
 from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.query import (
     VictoriaMetricsSelectListRetrieveResource,
 )
@@ -244,3 +245,77 @@ def test_reject_changed_count_between_pages(dbs):
     dbs[1].side_effect = [{"count": 2, "result": [binding(200)]}, {"count": 1, "result": []}]
     with pytest.raises(AppBaseException, match="分页"):
         list_bound(10, 1)
+
+
+def display_detail(phase=ClusterPhase.ONLINE):
+    data = {"bk_biz_id": 10, "phase": phase}
+    with patch.object(VictoriaMetricsBaseListRetrieveResource, "_retrieve_cluster", return_value=data):
+        return VictoriaMetricsSelectListRetrieveResource._retrieve_cluster(data, 1)
+
+
+def test_display_legacy_sources_and_topology(dbs):
+    detail, bindings, batch = dbs
+    detail.return_value["namespace"] = "query-ns"
+    Cluster.objects.bulk_create([make_cluster(2, "vm"), make_cluster(3, "vm"), make_cluster(4, "other", biz=11)])
+    batch.return_value = [summary(12, 2), summary(13, 3, "BCS-B")]
+    local = "vm-vmstorage-1.vm-vmstorage-headless.vm-test-10.svc.cluster.local:8401"
+    remote = "vm-3.example.com:8000"
+    unknown = ["manual:8401", "vm-4.example.com:8000", "vm-3.example.com:8481", local.replace("vm-test-10", "other")]
+    nodes = [remote, local, *unknown]
+    config = {"config": {"storageNode": " , " + ", ".join(nodes) + ","}}
+    with patch.object(KubernetesApi, "component_config", return_value=config) as get_config:
+        result = display_detail()
+        get_config.assert_called_once_with(
+            {"k8sClusterName": "BCS-A", "clusterName": "select", "namespace": "query-ns", "componentName": "vmselect"},
+            use_admin=True,
+        )
+        assert result["storage_nodes"] == unknown
+        assert [(s["id"], s["storage_nodes"], s["bound_at"]) for s in result["storage_clusters"]] == [
+            (3, [remote], None),
+            (2, [local], None),
+        ]
+        assert list_bound(10, 1) == []
+        with patch.object(KubernetesApi, "component_pods", return_value={"result": []}):
+            graph = VictoriaMetricsSelectListRetrieveResource.get_topo_graph(10, 1, "BCS-A", "query-ns")
+        assert next(g for g in graph["groups"] if g["node_id"] == "vmstorage")["children_id"] == nodes
+        batch.assert_called_once()
+
+
+@pytest.mark.parametrize("config", [{}, {"storageNode": ""}, {"storageNode": " , "}])
+def test_display_empty_storage_arrays(dbs, config):
+    dbs[0].return_value["namespace"] = "query-ns"
+    with patch.object(KubernetesApi, "component_config", return_value={"config": config}):
+        result = display_detail()
+    assert result["storage_clusters"] == []
+    assert result["storage_nodes"] == []
+
+
+def test_display_binding_priority_and_errors(dbs):
+    detail, bindings, batch = dbs
+    detail.return_value["namespace"] = "query-ns"
+    make_cluster(2, "vm").save()
+    with patch.object(KubernetesApi, "component_config") as config:
+        offline = display_detail(ClusterPhase.OFFLINE)
+        assert offline["storage_clusters"] == []
+        assert offline["storage_nodes"] == []
+        bindings.return_value = {"count": 1, "result": [binding(12)]}
+        batch.return_value = [summary(12, 2)]
+        result = display_detail()
+        assert result["storage_clusters"][0]["bound_at"]
+        assert result["storage_nodes"] == []
+        bindings.return_value = {"count": 1, "result": []}
+        with pytest.raises(AppBaseException):
+            display_detail()
+        config.assert_not_called()
+
+
+def test_ambiguous_legacy_headless_stays_unmatched(dbs):
+    detail, bindings, batch = dbs
+    detail.return_value["namespace"] = "query-ns"
+    Cluster.objects.bulk_create([make_cluster(2, "vm"), make_cluster(3, "vm")])
+    batch.return_value = [summary(12, 2), summary(13, 3)]
+    node = "vm-vmstorage-0.vm-vmstorage-headless.vm-test-10.svc.cluster.local:8401"
+    with patch.object(KubernetesApi, "component_config", return_value={"config": {"storageNode": node}}):
+        result = display_detail()
+        assert result["storage_clusters"] == []
+        assert result["storage_nodes"] == [node]
