@@ -3,6 +3,7 @@ package redismaxmemory
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -23,6 +24,9 @@ import (
 	"dbm-services/redis/db-tools/dbmon/pkg/sendwarning"
 	"dbm-services/redis/db-tools/dbmon/util"
 )
+
+// errNoAvailableServer 本机没有需要管控 maxmemory 的 redis 实例(例如只有 proxy/tendisplus/tendisssd 等)
+var errNoAvailableServer = errors.New("no avaiable server found")
 
 // globRedisMaxmemoryJob global var
 var globRedisMaxmemoryJob *Job
@@ -102,8 +106,13 @@ func (job *Job) Run() {
 	defer job.DisConnectAllRedis() // release handle
 	// 获取本机器上所有redis used_memory总和
 	if err := job.GetRedisUsedMemory(); err != nil {
+		if errors.Is(err, errNoAvailableServer) {
+			// 本机没有 redis_master/redis_slave 实例(如仅部署 proxy 或 tendisplus/tendisssd 等无需管控 maxmemory)
+			mylog.Logger.Info(fmt.Sprintf("no redis instance need maxmemory management on this host,skip maxmemory set"))
+			return
+		}
 		job.Err = err
-		mylog.Logger.Error(fmt.Sprintf("get host available memory failed :+%v", err))
+		mylog.Logger.Error(fmt.Sprintf("get redis used memory failed :+%v", err))
 		return
 	}
 
@@ -142,7 +151,7 @@ func (job *Job) GetRedisUsedMemory() (err error) {
 		}
 	}
 	if len(job.SortUsedMemItems) == 0 {
-		return fmt.Errorf("no avaiable server found")
+		return errNoAvailableServer
 	}
 	// 获取每个redis实例的password
 	for _, item := range job.SortUsedMemItems {

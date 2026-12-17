@@ -86,6 +86,12 @@ ps aux|grep predixy|grep %d|grep predixy.conf|grep -v grep|head -1|awk '{print $
 		if err != nil {
 			return
 		}
+		confFile = strings.TrimSpace(confFile)
+	}
+	if confFile == "" {
+		err = fmt.Errorf("get predixy local conf file failed,confFile is empty,port:%d", port)
+		mylog.Logger.Error(err.Error())
+		return
 	}
 	return confFile, nil
 }
@@ -98,22 +104,33 @@ func GetProxyPasswdFromConfFlie(port int, role string) (password string, err err
 		if err != nil {
 			return
 		}
-		grepCmd = fmt.Sprintf(`grep -w "password" %s|grep -vE "^#"|awk '{print $NF}'`, confFile)
+		grepCmd = fmt.Sprintf(`set -o pipefail; grep -w "password" %s|grep -vE "^#"|awk '{print $NF}'`, confFile)
 	} else if role == consts.MetaRolePredixy {
 		confFile, err = GetPredixyLocalConfFile(port)
 		if err != nil {
 			return
 		}
-		grepCmd = fmt.Sprintf(`grep -Pi -B 2 "Mode\s*?write" %s|grep -iw "auth"|awk '{print $2}'`, confFile)
+		grepCmd = fmt.Sprintf(`set -o pipefail; grep -Pi -B 2 "Mode\s*?write" %s|grep -iw "auth"|awk '{print $2}'`, confFile)
+	} else {
+		err = fmt.Errorf("get proxy password failed,unknown role:%s,port:%d", role, port)
+		mylog.Logger.Error(err.Error())
+		return
 	}
 	password, err = util.RunBashCmd(grepCmd, "", nil, 10*time.Second)
 	if err != nil {
 		return
 	}
+	password = strings.TrimSpace(password)
 	password = strings.TrimPrefix(password, "\"")
 	password = strings.TrimSuffix(password, "\"")
 	password = strings.TrimPrefix(password, "'")
 	password = strings.TrimSuffix(password, "'")
+	password = strings.TrimSpace(password)
+	if password == "" {
+		err = fmt.Errorf("get proxy password failed,password is empty,role:%s,port:%d,confFile:%s", role, port, confFile)
+		mylog.Logger.Error(err.Error())
+		return
+	}
 	return
 }
 
