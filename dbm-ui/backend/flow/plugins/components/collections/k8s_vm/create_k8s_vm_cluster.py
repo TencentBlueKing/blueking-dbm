@@ -64,10 +64,9 @@ class CreateK8sVmClusterService(BaseService):
 
         component_items = global_data["component_list"]
         component_names = [item.get("component_name") for item in component_items]
+        is_query_cluster = global_data["cluster_type"] == ClusterType.K8sVictoriametricsSelect.value
         expected_component_names = (
-            {COMPONENT_VMSELECT}
-            if global_data["cluster_type"] == ClusterType.K8sVictoriametricsSelect.value
-            else {COMPONENT_VMINSERT, COMPONENT_VMSELECT, COMPONENT_VMSTORAGE}
+            {COMPONENT_VMSELECT} if is_query_cluster else {COMPONENT_VMINSERT, COMPONENT_VMSELECT, COMPONENT_VMSTORAGE}
         )
         if len(component_names) != len(expected_component_names) or set(component_names) != expected_component_names:
             self.log_error(
@@ -87,12 +86,14 @@ class CreateK8sVmClusterService(BaseService):
                 return False
 
         # 审批期间存储入口状态和副本数可能变化，部署时按来源集群 ID 重新校验并解析当前地址。
-        if global_data.get("storage_cluster_ids"):
+        storage_nodes = ""
+        if is_query_cluster and "storage_cluster_ids" in global_data:
             trans_data.storage_sources = resolve_storage_sources(
                 global_data["bk_biz_id"], global_data["storage_cluster_ids"], global_data["k8s_cluster_name"]
             )
+            nodes = (node for source in trans_data.storage_sources for node in source["storage_nodes"])
+            storage_nodes = ",".join(dict.fromkeys(nodes))
         component_list = []
-        is_query_cluster = global_data["cluster_type"] == ClusterType.K8sVictoriametricsSelect.value
         for item in component_items:
             component = {
                 "componentName": item["component_name"],
@@ -120,10 +121,8 @@ class CreateK8sVmClusterService(BaseService):
                 }
 
             # vmselect 的 storageNode 接收逗号分隔的地址，按提单顺序合并各来源节点，覆盖旧表单的手填值。
-            if item["component_name"] == COMPONENT_VMSELECT and global_data.get("storage_cluster_ids"):
-                component["env"]["EXTRA_ARGS"]["storageNode"] = ",".join(
-                    node for source in trans_data.storage_sources for node in source["storage_nodes"]
-                )
+            if item["component_name"] == COMPONENT_VMSELECT and storage_nodes:
+                component["env"]["EXTRA_ARGS"]["storageNode"] = storage_nodes
             component_list.append(component)
 
         params = {
