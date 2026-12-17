@@ -128,10 +128,8 @@
     // 默认选中
     selected?: unknown[];
     // 是否单选
-    // eslint-disable-next-line vue/no-unused-properties
     selectSingle?: boolean;
     // 是否显示跨页全选（透传给 useSelect）
-    // eslint-disable-next-line vue/no-unused-properties
     showSelectAllPage?: boolean;
   }
 
@@ -240,7 +238,7 @@
     defaultLimit: props.defaultLimit,
   });
 
-  const { handleClearWholeSelect, handleSelect, selectColumn, selectedRowMap } = useSelect(
+  const { handleClearWholeSelect, handleSelect, rebuildSelectedRowMap, selectColumn, selectedRowMap } = useSelect(
     props,
     tableData,
     pagination,
@@ -253,7 +251,7 @@
 
   const isSearching = ref(false);
   const isRequestFailed = ref(false);
-  const selectedCount = computed(() => Object.keys(selectedRowMap.value).length);
+  const selectedCount = computed(() => Object.keys(selectedRowMap).length);
 
   let paramsMemo = {};
   let sortParams = {};
@@ -283,7 +281,7 @@
   };
 
   const triggerSelection = () => {
-    emits('selection', Object.keys(selectedRowMap.value), Object.values(selectedRowMap.value));
+    emits('selection', Object.keys(selectedRowMap), Object.values(selectedRowMap));
   };
 
   const fetchListData = (loading = true, isPolling = false) => {
@@ -393,11 +391,12 @@
   watch(
     () => props.selected,
     () => {
-      selectedRowMap.value = props.selected.reduce<typeof selectedRowMap.value>((acc, item) => {
+      const next = props.selected.reduce<Record<string | number, Record<any, any>>>((acc, item) => {
         return Object.assign(acc, {
           [_.get(item, props.rowKey)]: item,
         });
       }, {});
+      rebuildSelectedRowMap(next);
     },
     {
       immediate: true,
@@ -536,10 +535,8 @@
     },
     loading: isLoading,
     removeSelectByKey(key: string) {
-      // selectedRowMap 是 shallowRef，必须整体替换才能触发更新
-      const selectedMap = { ...selectedRowMap.value };
-      delete selectedMap[key];
-      selectedRowMap.value = selectedMap;
+      // 按 key 删除，只有对应行的勾选单元格失效
+      delete selectedRowMap[key];
     },
     updateTableHeight,
     updateTableKey() {

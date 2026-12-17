@@ -179,7 +179,7 @@
   });
 
   watch(
-    route,
+    () => route.query.instance,
     () => {
       searchKeyword.value = (route.query.instance as string) || '';
     },

@@ -148,7 +148,7 @@
   const isSubscribed = computed(() => subscribedDomainInfo.value.dataSet.has(props.data.master_domain));
 
   watch(
-    route,
+    () => route.query.domain,
     () => {
       searchKeyword.value = (route.query.domain as string) || '';
     },
