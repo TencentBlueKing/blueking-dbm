@@ -56,6 +56,7 @@ def engine():
             asleep=True,
             suspended_by=None,
             suspended=False,
+            frozen=False,
             need_ack=0,
             ack_num=0,
         )
@@ -70,6 +71,16 @@ def engine():
 
         def state_query(**kwargs):
             query = MagicMock()
+            if "parent_id" in kwargs:
+                query.exists.return_value = any(
+                    getattr(record, "parent_id", None) == kwargs["parent_id"] for record in records.values()
+                )
+                return query
+            if "node_id__in" in kwargs:
+                query.values_list.return_value = [
+                    key for key in kwargs["node_id__in"] if key in records and records[key].name == kwargs["name"]
+                ]
+                return query
             query.first.return_value = records.get(kwargs["node_id"])
             query.exists.return_value = kwargs["node_id"] in records
             query.only.return_value = query
@@ -190,3 +201,97 @@ def test_scan_rejects_reversed_time_before_process_query(engine):
     with pytest.raises(ValueError):
         doctor.StuckFlowDoctor().scan("2026-11-11 04:00", "2026-11-11 03:00")
     doctor.Process.objects.filter.assert_not_called()
+
+
+@pytest.mark.parametrize("node_type", [NodeType.EmptyStartEvent, NodeType.ConvergeGateway])
+def test_running_event_replay(engine, node_type):
+    process, state, _, runtime = engine
+    state.name = states.RUNNING
+    runtime.get_node.return_value.type = node_type
+    _, rows = doctor._analyze("root", 600)
+    assert rows[0]["action"] == ("replay_running", process.id, "node", "sub")
+
+
+def test_running_subprocess_already_stacked(engine):
+    process, _, records, runtime = engine
+    process.current_node_id = "sub"
+    records.pop("node")
+    node = NS(type=NodeType.SubProcess, start_event_id="start")
+    start = NS(type=NodeType.EmptyStartEvent, target_nodes=["activity"])
+    runtime.get_node.side_effect = lambda node_id: node if node_id == "sub" else start
+    assert doctor._analyze("root", 600)[1][0]["action"] == ("execute", 1, "start", "sub")
+    records["activity"] = NS(name=states.RUNNING)
+    assert doctor._analyze("root", 600)[1][0]["action"] is None
+
+
+@pytest.mark.parametrize("targets,valid", [(["a", "b"], True), (["a", "b", "c"], False)])
+def test_fork_requires_complete_unique_branches(engine, targets, valid):
+    process, _, records, _ = engine
+    node = NS(target_nodes=targets, converge_gateway_id="join")
+    records["a"] = NS(name=states.FINISHED)
+    children = [
+        NS(current_node_id="a", destination_id="join", dead=True),
+        NS(current_node_id="b", destination_id="join", dead=False, suspended=False),
+        NS(current_node_id="old", destination_id="old_join", dead=True),
+    ]
+    owned, pending, done, actual_valid = doctor._fork_snapshot(process, node, children)
+    assert len(owned) == 2
+    assert actual_valid is valid
+    if valid:
+        assert pending == [children[1]]
+        assert done == [children[0]]
+
+
+def test_resume_fork_owns_stale_pending_child(engine):
+    parent, state, records, runtime = engine
+    parent.need_ack = -1
+    state.name = states.RUNNING
+    gateway = NS(type=NodeType.ParallelGateway, target_nodes=["a", "b"], converge_gateway_id="join")
+    runtime.get_node.side_effect = lambda key: gateway if key == "node" else NS(type=NodeType.ServiceActivity)
+    records["a"] = NS(name=states.FINISHED)
+    done = NS(
+        id=2, parent_id=1, dead=True, current_node_id="a", destination_id="join", last_heartbeat=parent.last_heartbeat
+    )
+    pending = NS(**{**vars(parent), "id": 3, "parent_id": 1, "current_node_id": "b", "destination_id": "join"})
+    doctor.Process.objects.filter.return_value = ProcessQuery([parent, done, pending])
+    _, rows = doctor._analyze("root", 600)
+    assert [row["action"] for row in rows] == [("resume_fork", 1, "node", "sub"), None]
+
+
+@pytest.mark.parametrize("executable", [False, True])
+def test_new_end_running_only_replays_empty_event(engine, executable):
+    process, state, records, runtime = engine
+    state.name = states.RUNNING
+    runtime.get_node.return_value = NS(
+        type=NodeType.ExecutableEndEvent if executable else NodeType.EmptyEndEvent, parent_pipeline_id="sub"
+    )
+    row = doctor._analyze("root", 600)[1][0]
+    assert row["case"] == "end_running"
+    assert row["action"] == (None if executable else ("replay_running", 1, "node", "sub"))
+    records["sub"].name = states.FINISHED
+    assert doctor._analyze("root", 600)[1][0]["action"] is None
+
+
+def test_new_dead_running_activity_is_diagnostic_only(engine):
+    process, state, _, runtime = engine
+    process.dead = True
+    state.name = states.RUNNING
+    runtime.get_node.return_value.type = NodeType.ServiceActivity
+    row = doctor._analyze("root", 600)[1][0]
+    assert row["case"] == "dead_process_running_activity"
+    assert row["action"] is None
+
+
+@pytest.mark.parametrize(
+    "kind,case", [(1, "callback_lost"), (2, "multi_callback_incomplete"), (3, "poll_version_mismatch")]
+)
+def test_new_schedule_cases_never_resend_without_evidence(engine, kind, case):
+    _, state, _, runtime = engine
+    state.name = states.RUNNING
+    runtime.get_node.return_value.type = NodeType.ServiceActivity
+    doctor.Schedule.objects.filter.return_value.order_by.return_value.first.return_value = NS(
+        type=kind, version="old", expired=False, finished=False, schedule_times=1
+    )
+    row = doctor._analyze("root", 600)[1][0]
+    assert row["case"] == case
+    assert row["action"] is None
