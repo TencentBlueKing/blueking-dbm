@@ -97,6 +97,9 @@ class _PartitionApi(BaseApi):
             url="partition/v2/query_conf",
             description=_("查询分区配置v2"),
         )
+        # bk_biz_id 取自 Cluster.bk_biz_id，按 cluster_id 查询。
+        # bk_biz_name、db_app_abbr 取自 AppCache，按 bk_biz_id 查询。AppCache 同步自配置平台。
+        # 写入位置：PartitionCreateSerializer.validate；Excel 导入见 PartitionHandler，按 immute_domain 解析集群。
         self.create_conf_v2 = self.generate_data_api(
             method="POST",
             url="partition/v2/create_conf",
@@ -116,6 +119,21 @@ class _PartitionApi(BaseApi):
             method="POST",
             url="partition/v2/update_conf",
             description=_("修改分区配置v2"),
+        )
+        # 将集群分区配置的业务归属从原业务更新为目标业务。参数均必填。
+        #
+        # Args:
+        #     cluster_type (str): 集群类型，用于确定分区配置表。
+        #     old_bk_biz_id (int): 原业务 ID。与 immute_domain、cluster_id 组成查询条件。
+        #     immute_domain (str): 集群域名。
+        #     cluster_id (int): 集群 ID。
+        #     bk_biz_id (int): 目标业务 ID，取目标集群 Cluster.bk_biz_id。
+        #     db_app_abbr (str): 目标业务英文名，取该业务 AppCache.db_app_abbr。
+        #     bk_biz_name (str): 目标业务中文名，取该业务 AppCache.bk_biz_name。
+        self.migrate_biz_v2 = self.generate_data_api(
+            method="POST",
+            url="partition/v2/migrate_biz",
+            description=_("业务迁移更新分区配置"),
         )
         self.del_conf_v2 = self.generate_data_api(
             method="POST",
