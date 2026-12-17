@@ -8,6 +8,8 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+from copy import copy
+
 from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 
@@ -32,7 +34,8 @@ def submit_once(service, data, context, stage, api, params):
     setattr(context, submitted_field, True)
     data.outputs["stage"] = stage
     try:
-        response = api(params, use_admin=True) or {}
+        # DataAPI 会把 retry_times 写回实例；仅对这次扩容或暴露禁用超时重发。
+        response = copy(api)(params, use_admin=True, retry_times=1) or {}
         name = response.get("opsRequestName")
         if not isinstance(name, str) or not name.strip():
             raise ValueError(_("响应缺少 opsRequestName"))
@@ -66,7 +69,7 @@ class K8sVmStorageScaleOutService(BaseService):
             data,
             context,
             "scale_out",
-            KubernetesApi.hscaling_component_once,
+            KubernetesApi.hscaling_component,
             {
                 **cluster_params(context, username),
                 "async_to_dbm": False,

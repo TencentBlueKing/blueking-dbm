@@ -12,13 +12,14 @@ import copy
 import time
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, call, create_autospec, patch
 
 import requests
 import yaml
 
 from backend.components.kubernetes.client import KubernetesApi
 from backend.flow.plugins.components.collections.k8s_vm import expose_k8s_vm_vmstorage_service as expose
+from backend.flow.plugins.components.collections.k8s_vm import k8s_vm_restart as restart
 from backend.flow.plugins.components.collections.k8s_vm import k8s_vm_sync_ticket_id as sync_ticket
 from backend.flow.plugins.components.collections.k8s_vm import k8s_vmstorage_scale_out as scale
 from backend.flow.plugins.components.collections.k8s_vm import prepare_k8s_vmstorage_scale_out as prepare
@@ -154,7 +155,7 @@ class TestPrepareVmScaleOut(TestCase):
                 getattr(resource, method).side_effect = ValueError("invalid cluster or CLB")
                 with self.assertRaises(ValueError):
                     service(prepare.PrepareK8sVmStorageScaleOutService)._execute(FakeData(None), None)
-                api.hscaling_component_once.assert_not_called()
+                api.hscaling_component.assert_not_called()
 
     def test_reject_non_expansion_and_port_conflict(self):
         for target in (0, 2, 3, 481, 65536):
@@ -273,8 +274,8 @@ class TestVmSyncTicketId(TestCase):
                 getattr(api, failed_api).side_effect = sync_ticket.ApiResultError("DBS error")
                 self.assertFalse(service(sync_ticket.K8sVmSyncTicketIdService)._execute(data, None))
                 self.assertIs(data.outputs["trans_data"], ctx)
-                api.hscaling_component_once.assert_not_called()
-                api.expose_instance_once.assert_not_called()
+                api.hscaling_component.assert_not_called()
+                api.expose_instance.assert_not_called()
                 if failed_api == "cluster_detail":
                     api.update_log_ticket_id.assert_not_called()
 
@@ -286,11 +287,12 @@ class TestVmSubmissions(TestCase):
         with patch.object(scale, "storage_replicas", return_value=3), patch.object(
             scale, "storage_pod_names", return_value=pod_names(3)
         ), patch.object(scale, "KubernetesApi") as api:
-            api.hscaling_component_once.return_value = {"opsRequestName": "ops-scale_out"}
+            api.hscaling_component = create_autospec(KubernetesApi.hscaling_component.__call__)
+            api.hscaling_component.return_value = {"opsRequestName": "ops-scale_out"}
             self.assertTrue(node._execute(data, None))
             self.assertTrue(node._execute(data, None))
-        api.hscaling_component_once.assert_called_once()
-        params = api.hscaling_component_once.call_args.args[0]
+        api.hscaling_component.assert_called_once()
+        params = api.hscaling_component.call_args.args[0]
         self.assertEqual(
             params["horizontalScaling"], [{"componentName": "vmstorage", "scaleOut": {"replicaChanges": 2}}]
         )
@@ -301,12 +303,12 @@ class TestVmSubmissions(TestCase):
         with patch.object(scale, "storage_replicas", return_value=4), patch.object(scale, "KubernetesApi") as api:
             with self.assertRaises(ValueError):
                 service(scale.K8sVmStorageScaleOutService)._execute(FakeData(context()), None)
-            api.hscaling_component_once.assert_not_called()
+            api.hscaling_component.assert_not_called()
 
     def test_uncertain_submission_cannot_be_repeated(self):
         for response in (None, {}, {"unexpected": "name"}, TimeoutError("accepted but response lost")):
             with self.subTest(response=response):
-                api = MagicMock()
+                api = create_autospec(KubernetesApi.hscaling_component.__call__)
                 if isinstance(response, Exception):
                     api.side_effect = response
                 else:
@@ -322,23 +324,25 @@ class TestVmSubmissions(TestCase):
 
     def test_expose_requires_verified_scale_out(self):
         with patch.object(expose, "KubernetesApi") as api, self.assertRaises(ValueError):
-            service(expose.ExposeK8sVmVmstorageServiceService)._execute(FakeData(context(), single_submit=True), None)
-        api.expose_instance_once.assert_not_called()
+            service(expose.ExposeK8sVmVmstorageServiceService)._schedule(FakeData(context()), None)
+        api.expose_instance.assert_not_called()
 
     def test_expose_once_always_enables_and_survives_fresh_schedule_outputs(self):
         ctx = context(scale_out_verified=True, target_pod_names=pod_names())
-        data = FakeData(ctx, single_submit=True)
+        data = FakeData(ctx)
         node = service(expose.ExposeK8sVmVmstorageServiceService)
         with patch.object(expose, "storage_replicas", return_value=5), patch.object(
             expose, "storage_pod_names", return_value=pod_names()
         ), patch.object(expose, "KubernetesApi") as api:
-            api.expose_instance_once.return_value = {"opsRequestName": "ops-expose"}
+            api.expose_instance = create_autospec(KubernetesApi.expose_instance.__call__)
+            api.expose_instance.return_value = {"opsRequestName": "ops-expose"}
             self.assertTrue(node._execute(data, None))
+            api.expose_instance.assert_not_called()
             data.outputs = {}
             self.assertTrue(node._schedule(data, None))
             self.assertTrue(node._schedule(data, None))
-        api.expose_instance_once.assert_called_once()
-        self.assertTrue(api.expose_instance_once.call_args.args[0]["enable"])
+        api.expose_instance.assert_called_once()
+        self.assertTrue(api.expose_instance.call_args.args[0]["enable"])
         self.assertEqual(data.outputs["trans_data"].expose_ops_request_name, "ops-expose")
 
     def test_creation_component_keeps_original_mode(self):
@@ -351,23 +355,82 @@ class TestVmSubmissions(TestCase):
             self.assertTrue(node._execute(data, None))
             self.assertTrue(node._schedule(data, None))
         api.expose_instance.assert_called_once()
-        api.expose_instance_once.assert_not_called()
 
-    def test_single_request_handles_are_isolated_and_timeout_does_not_resend(self):
-        shared_retries = KubernetesApi.hscaling_component.max_retry_times
-        for attribute in ("hscaling_component_once", "expose_instance_once"):
-            with self.subTest(attribute=attribute):
-                api = getattr(KubernetesApi, attribute)
-                self.assertIsNot(api, getattr(KubernetesApi, attribute))
-                self.assertEqual(api.max_retry_times, 1)
-                with patch.object(api, "_send_request", side_effect=requests.exceptions.Timeout) as request:
-                    with self.assertRaises(Exception):
-                        api({})
-                request.assert_called_once()
-        self.assertEqual(KubernetesApi.hscaling_component.max_retry_times, shared_retries)
+    def test_cluster_restart_omits_component_list(self):
+        with patch.object(restart, "KubernetesApi") as api:
+            api.cluster_detail.return_value = {
+                "k8sClusterConfig": {"clusterName": "k8s"},
+                "namespace": "ns",
+                "clusterName": "vm",
+            }
+            api.restart_cluster = create_autospec(KubernetesApi.restart_cluster.__call__)
+            self.assertTrue(service(restart.K8sVmRestartService)._execute(FakeData(None), None))
+            api.restart_cluster.assert_called_once_with(
+                {**prepare.cluster_params(context(), "admin"), "async_to_dbm": False}, use_admin=True, retry_times=None
+            )
+
+    def test_restart_targets_one_component_after_previous_stage(self):
+        ctx = context()
+        node = service(restart.K8sVmRestartService)
+        for component in ("vmselect", "vminsert"):
+            stage = f"restart_{component}"
+            data = FakeData(ctx, component_name=component)
+            with self.subTest(component=component), patch.object(restart, "KubernetesApi") as api:
+                with self.assertRaises(ValueError):
+                    node._execute(data, None)
+                api.restart_cluster.assert_not_called()
+                if component == "vmselect":
+                    ctx.expose_verified = True
+                else:
+                    ctx.restart_vmselect_verified = True
+                api.restart_cluster = create_autospec(KubernetesApi.restart_cluster.__call__)
+                api.restart_cluster.side_effect = [{"opsRequestName": "ops-first"}, {"opsRequestName": "ops-next"}]
+                self.assertTrue(node._execute(data, None))
+                setattr(ctx, f"{stage}_verified", True)
+                setattr(ctx, f"{stage}_succeeded", True)
+                self.assertTrue(node._execute(data, None))
+                params = {
+                    **prepare.cluster_params(ctx, "admin"),
+                    "async_to_dbm": False,
+                    "restart": [{"componentName": component}],
+                }
+                self.assertEqual(api.restart_cluster.call_args_list, [call(params, use_admin=True, retry_times=1)] * 2)
+                self.assertEqual(getattr(ctx, f"{stage}_ops_request_name"), "ops-next")
+                self.assertFalse(getattr(ctx, f"{stage}_verified"))
+                self.assertFalse(getattr(ctx, f"{stage}_succeeded"))
+
+    def test_scale_out_timeout_does_not_resend(self):
+        api = KubernetesApi.hscaling_component
+        retries = api.max_retry_times
+        ctx = context()
+        node = service(scale.K8sVmStorageScaleOutService)
+        with patch.object(api, "_send_request", side_effect=requests.exceptions.Timeout) as send:
+            self.assertFalse(scale.submit_once(node, FakeData(ctx), ctx, "scale_out", api, {}))
+        send.assert_called_once()
+        self.assertEqual(api.max_retry_times, retries)
 
 
 class TestVmWait(TestCase):
+    def test_restart_only_accepts_success_for_the_requested_component(self):
+        for target in ("vmselect", "vminsert"):
+            node, data = start_wait(stage="restart_vmselect", restart_vmselect_ops_request_name="ops-select")
+            with self.subTest(target=target), patch.object(wait, "KubernetesApi") as api:
+                data.inputs.kwargs["vm_ops_state"]["ops_request_name"] = "ops-previous"
+                data.inputs.kwargs["vm_ops_state"]["operation_verified"] = True
+                self.assertTrue(node._execute(data, None))
+                api.ops_request_describe.return_value = {
+                    "metadata": {"opsRequestName": "ops-select", "namespace": "ns"},
+                    "spec": {"clusterName": "vm", "type": "Restart", "restart": [{"componentName": target}]},
+                    "status": {"phase": "Succeed"},
+                }
+                if target == "vmselect":
+                    self.assertTrue(node._schedule(data, None))
+                    self.assertTrue(node._schedule(data, None))
+                else:
+                    self.assertFalse(node._schedule(data, None))
+                self.assertEqual(data.outputs["trans_data"].restart_vmselect_verified, target == "vmselect")
+                node.finish_schedule.assert_called_once()
+
     def test_success_checkpoint_is_saved_before_pod_validation(self):
         node, data = start_wait()
         with patch.object(wait, "KubernetesApi") as api, patch.object(node, "_verify_pods", return_value=True) as pods:
@@ -453,8 +516,8 @@ class TestVmWait(TestCase):
             self.assertTrue(node._schedule(data, None))
         self.assertTrue(data.outputs["trans_data"].expose_verified)
         self.assertIn("CLB listeners not probed", data.outputs["completion_criterion"])
-        api.expose_instance_once.assert_not_called()
-        api.hscaling_component_once.assert_not_called()
+        api.expose_instance.assert_not_called()
+        api.hscaling_component.assert_not_called()
 
     def test_reject_wrong_identity_delta_expose_coverage_and_clb(self):
         ctx = context(
