@@ -2,6 +2,7 @@ package checksum
 
 import (
 	"bytes"
+	"dbm-services/mysql/db-tools/dbactuator/pkg/core/cst"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/tools"
 	"fmt"
 	"os/exec"
@@ -31,6 +32,7 @@ func GenConfig(bkCloudId int64, nginxAddrs []string, ports []int) error {
 	logger.Info(genCmdStr)
 
 	cmd := exec.Command("sh", "-c", genCmdStr)
+	cmd.Dir = cst.ChecksumInstallPath
 	logger.Info(cmd.String())
 
 	var stderr bytes.Buffer

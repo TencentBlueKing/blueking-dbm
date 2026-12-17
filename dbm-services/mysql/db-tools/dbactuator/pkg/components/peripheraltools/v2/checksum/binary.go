@@ -35,11 +35,16 @@ func DeployBinary(medium *components.Medium) (err error) {
 		return err
 	}
 
-	chmodCmd := fmt.Sprintf(`chmod +x %s`, filepath.Join(cst.ChecksumInstallPath, "pt-table-checksum"))
-	_, err = osutil.ExecShellCommand(false, chmodCmd)
-	if err != nil {
-		logger.Error("chmod pt-table-checksum failed: %s", err.Error())
-		return err
+	ptTableChecksumFile := filepath.Join(cst.ChecksumInstallPath, "pt-table-checksum")
+	chmodCmd := fmt.Sprintf(`chmod +x %s`, ptTableChecksumFile)
+	if _, statErr := os.Stat(ptTableChecksumFile); statErr == nil {
+		_, err = osutil.ExecShellCommand(false, chmodCmd)
+		if err != nil {
+			logger.Error("chmod pt-table-checksum failed: %s", err.Error())
+			return err
+		}
+	} else {
+		logger.Info("pt-table-checksum not exists, skip chmod")
 	}
 
 	chmodCmd = fmt.Sprintf(`chmod +x %s`, filepath.Join(cst.ChecksumInstallPath, "pt-table-sync"))

@@ -1,0 +1,162 @@
+# ============================================================
+# mysql-table-checksum-rs 配置文件样例
+# ============================================================
+# 所有字段都有默认值，只需配置需要覆盖的部分。
+# CLI 参数优先级高于配置文件。
+# 完整字段说明见 README「配置文件」一节。
+
+# ---- 运行控制 ----
+
+# 例行校验总开关：false 时不跑校验、不动结果表和进度表，
+# 只在 {result_tbl}_history 写一行标记记录（DBHA 切换前置检查要求最近有成功结果）
+# 默认: true
+enable: true
+
+# 断点续跑：中断后从上次 chunk 位置继续
+# 默认: false
+resume: false
+
+# 每轮结束后把结果归档到 {result_tbl}_history 并清空结果表，然后自动开始下一轮
+# 需要 resume=true，否则启动时配置校验直接报错
+# 默认: false
+auto_renew: false
+
+# 是否计算 CRC 校验和
+# true = 完整模式（比对 CRC），false = 快速模式（仅比对行数）
+# 默认: true
+with_crc: true
+
+# 是否把一致的 chunk 也写入结果表（默认只写不一致的）
+# 默认: false
+keep_all_result: false
+
+# 完成后是否保留本地 SQLite 迭代表（调试用）
+# 默认: false
+keep_iter_db: false
+
+# 源和目标是否有同步关系（true 时执行快照对齐）
+# 默认: true
+synced: true
+
+# 允许被外部指令停止（通过 control socket 发送 terminate）
+# 默认: true
+stoppable: true
+
+# 全局超时时间（支持人类可读格式：2h, 30m, 1h30m 等）
+# 默认: 2h
+timeout: "2h"
+
+# 分块方向
+# force_asc = 与 pt-table-checksum 一致，边界按值升序生成，产物可交给 pt-table-sync；
+#             全 ASC 正扫、全 DESC 反扫都不排序，只有 ASC/DESC 混合的复合索引会走 filesort
+# native    = 按索引真实方向分块，能利用索引顺序，性能更好；结果表 chunk_index
+#             带 :native 后缀，产物不能交给 pt-table-sync（它按升序拼 WHERE，会修错行）
+# 默认: force_asc
+index_order: force_asc
+
+# ---- 连接信息 ----
+
+username: "checksum_user"
+password: "xxx"
+
+# 源端地址（通常是被复制的 master）
+source:
+  host: "192.168.0.1"
+  port: 3306
+
+# 主目标端地址（通常是 standby slave）
+lead_target:
+  host: "192.168.0.2"
+  port: 3306
+
+# 其他目标端地址（仅 filter 模式支持多目标）
+other_targets:
+  - host: "192.168.0.3"
+    port: 3306
+  # - host: "192.168.0.4"
+  #   port: 3306
+
+# ---- 校验参数 ----
+
+# chunk 目标大小，内部按 AVG_ROW_LENGTH 换算成行数
+# 支持人类可读格式：10MB, 50 MiB 等
+# 默认: 10 MiB
+chunk_size: "10 MiB"
+
+# source 端拆分阈值：target 执行超过此时间的 chunk 会在 source 端被拆分
+# 支持人类可读格式：500ms, 1s 等；最小 500ms
+# 默认: 500ms
+re_split: "500ms"
+
+# 再切分的安全系数：耗时超过 re_split 的 chunk 会按该系数多切几份
+# 份数 = ceil(耗时 / re_split) * re_split_factor，必须大于 1.0
+# 默认: 1.5
+re_split_factor: 1.5
+
+# ---- 工作空间配置（元数据存储位置）----
+
+workspace:
+  db: "infodba_schema"          # 工作空间库（MySQL 结果表所在库）
+  chunk_iter_tbl: "chunk_iter"  # SQLite 迭代表名
+  result_tbl: "checksum"        # MySQL 结果表名
+
+# ---- 过滤规则（未配置 table_map_config 时生效）----
+# 规则优先级：ignore > include
+# 有 include 配置时为白名单模式，匹配大小写不敏感
+
+filter_config:
+  databases: []                     # 白名单：只校验这些库
+  tables: []                        # 白名单：只校验这些表（支持 db.tbl 格式）
+  ignore_databases:                 # 黑名单：跳过这些库（与 default 合并，不覆盖）
+    - mysql
+    - test
+    - information_schema
+    - performance_schema
+    - sys
+    - infodba_schema
+    - db_infobase
+    # 以下来自 default（无需重复写，配置加载时会自动合并）：
+    #   lost+found, percona_schema
+  ignore_tables: []                 # 黑名单：跳过这些表（与 default 合并）
+    # 以下来自 default（无需重复写，配置加载时会自动合并）：
+    #   mysql.general_log, mysql.gtid_executed, mysql.innodb_index_stats,
+    #   mysql.innodb_table_stats, mysql.slave_master_info,
+    #   mysql.slave_relay_log_info, mysql.slave_worker_info, mysql.slow_log
+  databases_regex: null             # 白名单正则
+  tables_regex: null                # 白名单正则
+  ignore_databases_regex: "stage_truncate.*|.*rollback|bak_.*"  # 黑名单正则
+  ignore_tables_regex: null         # 黑名单正则
+
+# ---- 表名映射（配置后自动进入 table-map 模式，此时 other_targets 必须为空）----
+# 支持精确映射和通配映射：
+#   精确：db1.tbl1 -> db2.tbl1
+#   通配：db1.* -> db2.*（db1 下所有表映射到 db2 下同名表）
+
+# table_map_config:
+#   - source: "db1.users"
+#     target: "db2.users"
+#   - source: "db1.*"
+#     target: "db3.*"
+
+# ---- 快照对齐参数（synced=true 时生效）----
+
+align_snapshot:
+  lock_wait_timeout: "2s"           # FTWRL 锁等待超时
+  wait_slave_until_timeout: "10s"   # 等待从库追上指定位点
+  re_align_interval: "30m"          # 快照自动刷新间隔（避免长事务导致 undo log 膨胀）
+  commit_timeout: "2s"              # 释放快照时 COMMIT 超时
+  stop_slave_wait_timeout: "2s"     # STOP REPLICA 超时
+
+# ---- 负载控制（source 侧）----
+
+throttle:
+  wait_timeout: "30s"               # 过载时最多等待恢复的时间
+  metrics:
+    thread_running: 25              # Threads_running 阈值
+
+# ---- 日志配置 ----
+
+log_config:
+  level: "info"                     # 日志级别：trace / debug / info / warn / error
+  path: "logs"                      # 日志目录（支持相对路径、绝对路径、~/path）
+  to_console: false                 # 是否同时输出到控制台

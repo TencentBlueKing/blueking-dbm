@@ -16,8 +16,9 @@ from backend.components.constants import SSLEnum
 from backend.configuration.constants import DBType
 from backend.db_meta.api.db_module.version import get_layer_package_or_latest
 from backend.db_meta.enums import AccessLayer
+from backend.db_meta.enums.version_phase import PkgSeries
 from backend.db_package.exceptions import PackageNotExistException
-from backend.db_package.models import Package
+from backend.db_package.models import Package, VersionSeries
 from backend.db_services.redis.util import is_predixy_proxy_type
 from backend.db_services.version.constants import PredixyVersion, TwemproxyVersion
 from backend.flow.consts import CLOUD_SSL_PATH, MediumEnum, MysqlVersionToDBBackupForMap
@@ -74,6 +75,7 @@ class GetFileList(object):
         is_install_backup: bool = True,
         is_install_monitor: bool = True,
         is_install_toolkit: bool = True,
+        is_install_checksum: bool = True,
         db_backup_pkg_type: MediumEnum = None,
     ):
         """
@@ -83,14 +85,25 @@ class GetFileList(object):
         @param is_install_toolkit 是否要下发dba-toolkit的介质包
         @param db_backup_pkg_type 下发备份程序的介质包类型
         """
-        checksum_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLChecksum)
         rotate_binlog = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLRotateBinlog)
         mysql_crond_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLCrond)
         pkg_list = [
-            f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{checksum_pkg.path}",
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{rotate_binlog.path}",
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{mysql_crond_pkg.path}",
         ]
+
+        if is_install_checksum:
+            checksum_series = VersionSeries.objects.filter(
+                distribution__db_type=DBType.MySQL, distribution__pkg_type=MediumEnum.MySQLChecksum
+            ).exclude(name=PkgSeries.LATEST)
+            checksum_pkgs = [
+                Package.get_latest_package_v2_release(
+                    pkg_type=MediumEnum.MySQLChecksum, series=cs.name, db_type=DBType.MySQL
+                )
+                for cs in checksum_series
+            ]
+            pkg_list.extend([f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{cp.path}" for cp in checksum_pkgs])
+
         if is_install_toolkit:
             # 下发dba-toolkit的介质包
             dba_toolkit_pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=MediumEnum.MySQLToolKit)

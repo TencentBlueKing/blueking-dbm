@@ -54,6 +54,7 @@ def deploy_binary(
                     is_install_backup=DeployPeripheralToolsDepart.MySQLDBBackup in departs,
                     is_install_monitor=DeployPeripheralToolsDepart.MySQLMonitor in departs,
                     is_install_toolkit=DeployPeripheralToolsDepart.DBAToolKit in departs,
+                    is_install_checksum=DeployPeripheralToolsDepart.MySQLTableChecksum in departs,
                 ),
             )
         ),

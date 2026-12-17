@@ -42,7 +42,7 @@ type PtChecksum struct {
 }
 
 type Cluster struct {
-	Id           int    `yaml:"id"`
+	Id           int64  `yaml:"id"`
 	ImmuteDomain string `yaml:"immute_domain"`
 }
 
@@ -60,7 +60,7 @@ const (
 
 // Config 配置结构
 type Config struct {
-	BkBizId    int `yaml:"bk_biz_id" json:"bk_biz_id"`
+	BkBizId    int64 `yaml:"bk_biz_id" json:"bk_biz_id"`
 	Cluster    `yaml:"cluster" json:"cluster"`
 	Host       `yaml:",inline" json:"host"`
 	InnerRole  InnerRoleEnum `yaml:"inner_role" json:"inner_role"`

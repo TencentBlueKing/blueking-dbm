@@ -101,9 +101,9 @@ func generateOneRuntimeConfig(cfg *reversemysqldef.ChecksumConfig) error {
 	}
 
 	rcfg := config.Config{
-		BkBizId: cfg.BkBizId,
+		BkBizId: int64(cfg.BkBizId),
 		Cluster: config.Cluster{
-			Id:           cfg.ClusterId,
+			Id:           int64(cfg.ClusterId),
 			ImmuteDomain: cfg.ImmuteDomain,
 		},
 		Host: config.Host{

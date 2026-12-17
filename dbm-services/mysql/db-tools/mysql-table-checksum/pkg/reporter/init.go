@@ -23,9 +23,9 @@ type ChecksumResult struct {
 // ReportRecord 上报记录
 type ReportRecord struct {
 	*ChecksumResult `json:",inline"`
-	BKBizId         int    `json:"bk_biz_id"`
+	BKBizId         int64  `json:"bk_biz_id"`
 	ImmuteDomain    string `json:"immute_domain"`
-	ClusterId       int    `json:"cluster_id"`
+	ClusterId       int64  `json:"cluster_id"`
 	Ip              string `json:"ip"`
 	Port            int    `json:"port"`
 	InnerRole       string `json:"inner_role"`

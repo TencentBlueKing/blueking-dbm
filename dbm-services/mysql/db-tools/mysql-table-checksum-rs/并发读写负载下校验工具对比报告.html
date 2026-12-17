@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>并发读写负载下校验工具对比报告（exp2）</title>
+<style>
+  :root {
+    --bg: #0d1117; --bg2: #161b22; --bg3: #1c2128; --border: #30363d;
+    --text: #e6edf3; --text2: #8b949e; --text3: #6e7681;
+    --accent: #58a6ff; --green: #3fb950; --red: #f85149; --orange: #d29922; --purple: #bc8cff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; line-height: 1.7; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 40px 24px; }
+  h1 { font-size: 2em; font-weight: 700; margin-bottom: 8px; color: #fff; }
+  h2 { font-size: 1.5em; font-weight: 600; margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border); color: #fff; }
+  h3 { font-size: 1.15em; font-weight: 600; margin: 32px 0 12px; color: var(--accent); }
+  h4 { font-size: 1em; font-weight: 600; margin: 24px 0 8px; color: var(--text); }
+  p, li { font-size: 0.95em; margin-bottom: 10px; }
+  ul, ol { padding-left: 1.5em; margin-bottom: 16px; }
+  ol li { margin-bottom: 12px; }
+  .subtitle { color: var(--text2); font-size: 0.9em; margin-bottom: 32px; }
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 20px 24px; margin: 20px 0; }
+  .card-warn { border-left: 4px solid var(--red); }
+  .card-info { border-left: 4px solid var(--accent); }
+  .card-ok { border-left: 4px solid var(--green); }
+  .bad { color: var(--red); font-weight: 600; }
+  .good { color: var(--green); font-weight: 600; }
+  .warn { color: var(--orange); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.88em; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { background: var(--bg3); color: var(--text2); font-weight: 600; white-space: nowrap; }
+  td { color: var(--text); }
+  tr:hover td { background: rgba(88,166,255,0.04); }
+  .chart-wrap { overflow: visible; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin: 20px 0; }
+  .chart-note { background: var(--bg3); border-radius: 6px; padding: 14px 18px; margin: 8px 0 24px; font-size: 0.9em; color: var(--text2); line-height: 1.6; }
+  .chart-note strong { color: var(--text); }
+  .toc { list-style: none; padding: 0; }
+  .toc li { margin: 6px 0; }
+  .toc a { color: var(--accent); text-decoration: none; font-size: 0.92em; }
+  .toc a:hover { text-decoration: underline; }
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 20px 0; }
+  .summary-card { background: var(--bg3); border-radius: 8px; padding: 16px; text-align: center; }
+  .summary-card .num { font-size: 1.5em; font-weight: 700; }
+  .summary-card .label { font-size: 0.82em; color: var(--text2); margin-top: 4px; }
+  .summary-card .vs { font-size: 0.78em; margin-top: 6px; }
+  code { background: var(--bg3); padding: 2px 6px; border-radius: 4px; font-size: 0.88em; color: var(--orange); }
+  pre { background: var(--bg3); border: 1px solid var(--border); border-radius: 6px; padding: 16px; overflow-x: auto; font-size: 0.85em; line-height: 1.5; margin: 16px 0; color: var(--text2); }
+  pre code { background: none; padding: 0; color: inherit; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
+  .tag-pt { background: rgba(248,81,73,0.15); color: var(--red); }
+  .tag-rs { background: rgba(63,185,80,0.15); color: var(--green); }
+  .tag-base { background: rgba(139,148,158,0.15); color: var(--text2); }
+  .highlight-row td { background: rgba(88,166,255,0.08); }
+  @media (max-width: 768px) { .container { padding: 20px 12px; } .summary-grid { grid-template-columns: 1fr; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+</head>
+<body>
+<div class="container">
+
+<h1>并发读写负载下校验工具对比报告</h1>
+<p class="subtitle">pt-table-checksum vs mysql-table-checksum-rs · ~400 QPS 并发读写负载 · re_align_interval=1m · 2026-09-29</p>
+
+<!-- ===== Summary Grid ===== -->
+<div class="summary-grid">
+  <div class="summary-card">
+    <div class="num bad">2,896ms</div>
+    <div class="label">pt 复制延迟 p50</div>
+    <div class="vs"><span class="good">rs 264ms</span>（基线 238ms）</div>
+  </div>
+  <div class="summary-card">
+    <div class="num good">1/20</div>
+    <div class="label">rs 磁盘读尖峰 vs pt</div>
+    <div class="vs">≥200MB/s: pt 95 vs <span class="good">rs 5</span></div>
+  </div>
+  <div class="summary-card">
+    <div class="num good">0.13%</div>
+    <div class="label">rs 工具慢查询率 vs pt</div>
+    <div class="vs">pt 608条 vs <span class="good">rs 1条</span></div>
+  </div>
+  <div class="summary-card">
+    <div class="num good">&lt;1%</div>
+    <div class="label">业务 QPS 影响</div>
+    <div class="vs">两款工具均未影响业务吞吐</div>
+  </div>
+  <div class="summary-card">
+    <div class="num good">✓ 验证通过</div>
+    <div class="label">Guard 三层防御</div>
+    <div class="vs">锁超时→清理→断点续跑</div>
+  </div>
+</div>
+
+<!-- ===== TOC ===== -->
+<h2 id="toc">目录</h2>
+<ul class="toc">
+  <li>1. <a href="#s1">实验环境与时间窗口</a></li>
+  <li>2. <a href="#s2">业务响应影响</a></li>
+  <li>3. <a href="#s3">主机负载对比</a></li>
+  <li>4. <a href="#s4">负载波动性分析</a></li>
+  <li>5. <a href="#s5">复制延迟（核心差异）</a></li>
+  <li>6. <a href="#s6">慢查询日志分析</a></li>
+  <li>7. <a href="#s7">Re-align 与 FTWRL 机制</a></li>
+  <li>8. <a href="#s8">Guard 机制验证</a></li>
+  <li>9. <a href="#s9">综合结论</a></li>
+  <li>10. <a href="#s10">re-align 周期的实际考量</a></li>
+</ul>
+
+<!-- ===== Section 1 ===== -->
+<h2 id="s1">1. 实验环境与时间窗口</h2>
+
+<h3>1.1 硬件与软件</h3>
+<table>
+<tr><th>项目</th><th>取值</th></tr>
+<tr><td>主机</td><td>test-host-01（192.168.0.1）</td></tr>
+<tr><td>OS</td><td>Tencent tlinux 2.6（CentOS 7.9），内核 5.4.241</td></tr>
+<tr><td>CPU / 内存</td><td>16 核 / 64 GB</td></tr>
+<tr><td>数据盘</td><td><code>/dev/vdb</code> 3840 GB（挂载 <code>/data</code>）</td></tr>
+<tr><td>MySQL</td><td>5.7，本地实例，端口 20000</td></tr>
+<tr><td>nmon 采样</td><td>每 5s 一次，三个文件覆盖 16:00~18:52</td></tr>
+<tr><td>并发负载</td><td>open-loop 固定速率，30 workers，目标 4000 QPS，50/50 读写</td></tr>
+</table>
+
+<h3>1.2 时间窗口</h3>
+<table>
+<tr><th>阶段</th><th>时间（CST）</th><th>时长</th><th>说明</th></tr>
+<tr><td><span class="tag tag-pt">pt-table-checksum</span></td><td>17:09 ~ 17:41</td><td>≈ 32 min</td><td><code>--chunk-time=1 --chunk-size-limit=5</code></td></tr>
+<tr><td><span class="tag tag-base">Gap（基线）</span></td><td>17:41 ~ 18:01</td><td>≈ 20 min</td><td>纯负载空跑，buffer pool 已预热</td></tr>
+<tr><td><span class="tag tag-rs">rs Run 1</span></td><td>18:01 ~ 18:15</td><td>≈ 13 min</td><td>运行中触发锁超时，进程退出</td></tr>
+<tr><td><span class="tag tag-rs">rs Run 2（resume）</span></td><td>18:21 ~ 18:43</td><td>≈ 22 min</td><td>断点续跑，从 tcs_db2 继续</td></tr>
+</table>
+
+<div class="card card-info">
+<p><strong>统计口径说明：</strong>rs 统计数据已排除崩溃恢复空档期（18:15~18:21），仅含 430 个活跃期采样点。Gap 期间 buffer pool 已充分预热，作为性能基线。实际 QPS 约 394（目标 4000 的 ~10%），受限于 30 workers × 1/36ms ≈ 833 QPS 理论上限。</p>
+</div>
+
+<h3>1.3 rs 工具配置</h3>
+<table>
+<tr><th>参数</th><th>取值</th><th>说明</th></tr>
+<tr><td><code>chunk_size</code></td><td>20 MB</td><td>较 exp1 更小，避免触发 re_split</td></tr>
+<tr><td><code>re_split</code></td><td>500ms</td><td>target 校验超时阈值</td></tr>
+<tr><td><code>re_align_interval</code></td><td><strong>1m</strong></td><td>极短的一致性快照对齐间隔（exp1 为 5m/30m）</td></tr>
+<tr><td><code>lock_wait_timeout</code></td><td>2s</td><td>FTWRL 等待超时</td></tr>
+<tr><td><code>synced</code></td><td>true</td><td>源目标有复制关系</td></tr>
+<tr><td><code>keep_all_result</code></td><td>true</td><td>记录所有校验结果</td></tr>
+</table>
+
+<!-- ===== Section 2 ===== -->
+<h2 id="s2">2. 业务响应影响</h2>
+
+<h3>2.1 QPS 对比</h3>
+<div class="chart-wrap"><canvas id="c_qps"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>QPS 均值</td><td>395.67</td><td>393.13</td><td>394.09</td></tr>
+<tr><td>QPS 中位数</td><td>397</td><td>394</td><td>396</td></tr>
+<tr><td>QPS p95</td><td>437</td><td>432</td><td>434</td></tr>
+<tr><td>QPS CV(%)</td><td>7.16</td><td>6.72</td><td>7.11</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>结论：</strong></p>
+<ol>
+  <li>三个阶段 QPS 均值 / 中位数 / p95 差异均 &lt; 1%，处于噪声范围。</li>
+  <li><span class="good">两款工具均未对业务吞吐量造成可观测影响</span>。</li>
+</ol>
+</div>
+
+<h3>2.2 Workload 请求响应延迟</h3>
+<p style="font-size:0.85em;color:var(--text2);">此处延迟为 workload 每条 DML/SELECT 请求的端到端响应时间，反映主库对业务请求的响应能力。复制延迟见第 5 节。</p>
+<div class="chart-wrap"><canvas id="c_lat"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>p50</td><td>36.28 ms</td><td>36.40 ms</td><td>36.44 ms</td></tr>
+<tr><td>p95</td><td>269.37 ms</td><td>270.63 ms</td><td>268.99 ms</td></tr>
+<tr><td>p99</td><td>329.38 ms</td><td>337.35 ms</td><td>327.37 ms</td></tr>
+<tr><td>max</td><td>29,860 ms</td><td>2,674 ms</td><td>4,624 ms</td></tr>
+<tr><td>错误数</td><td>0</td><td>0</td><td class="good">0</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>结论：</strong></p>
+<ol>
+  <li>p50 / p95 / p99 三个阶段差异均 &lt; 3%，处于噪声范围。</li>
+  <li>三个阶段业务错误数均为零。</li>
+  <li>基线 max 异常值（29.8s）为偶发基础设施抖动，与校验工具无关。</li>
+  <li>全程 5 个 Deadlock 均发生在无校验工具运行的时段（预热期 3 个 + 崩溃空档期 2 个），与两款工具无关。</li>
+</ol>
+</div>
+
+<h3>2.3 Canary 探测延迟</h3>
+<p style="font-size:0.85em;color:var(--text2);">canary 探针使用独立连接每秒执行一条 SELECT，测量单条查询端到端延迟。</p>
+<div class="chart-wrap"><canvas id="c_canary"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>p50</td><td>31.1 ms</td><td>31.2 ms</td><td>31.1 ms</td></tr>
+<tr><td>p95</td><td>48.0 ms</td><td>47.9 ms</td><td>47.9 ms</td></tr>
+<tr><td>p99</td><td>90.0 ms</td><td>91.4 ms</td><td>95.7 ms</td></tr>
+<tr><td>max</td><td>29,738 ms</td><td>832 ms</td><td class="warn">2,039 ms</td></tr>
+<tr><td>&gt; 500ms</td><td>1 次</td><td>2 次</td><td>1 次</td></tr>
+</table>
+<div class="card card-warn">
+<p><strong>rs max 2,039ms 溯源：</strong></p>
+<ol>
+  <li>最大延迟发生在 <strong>18:15:01.524</strong>，与 FTWRL 锁超时（18:15:03）几乎同一时刻。</li>
+  <li>锁超时前后 ±30s 内共 6 个 &gt;100ms 尖峰，确认 <strong>FTWRL 等待期间的 MDL 级联阻塞</strong>是直接原因。</li>
+  <li>超时后尖峰迅速回落，影响窗口 &lt; 1 分钟。</li>
+</ol>
+</div>
+
+<!-- ===== Section 3 ===== -->
+<h2 id="s3">3. 主机负载对比</h2>
+
+<h3>3.1 CPU Busy%</h3>
+<div class="chart-wrap"><canvas id="c_cpu"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>均值</td><td>7.23%</td><td class="warn">13.96%（+93%）</td><td>12.53%（+73%）</td></tr>
+<tr><td>p50</td><td>7.10%</td><td>13.80%</td><td>12.45%</td></tr>
+<tr><td>p95</td><td>9.00%</td><td>15.57%</td><td>14.80%</td></tr>
+<tr><td>Max</td><td>13.40%</td><td>17.90%</td><td>18.50%</td></tr>
+<tr><td>CV(%)</td><td>18.3</td><td>6.5</td><td>9.7</td></tr>
+<tr><td>峰均比</td><td>1.85</td><td>1.28</td><td>1.48</td></tr>
+</table>
+<div class="card card-info">
+<p><strong>解读：</strong></p>
+<ol>
+  <li>pt CPU 均值更高（+93%），CV 极低（6.5%），表现为"持续稳定偏高"——CPU 不波动，但始终维持在较高水平</li>
+  <li>rs CPU 增量较小（+73%），CV 介于两者之间（9.7%），负载更轻且波动适中</li>
+  <li>两者 Max 接近（17.9% vs 18.5%），16 核整机远未饱和</li>
+</ol>
+</div>
+
+<h3>3.2 磁盘读吞吐（MB/s）</h3>
+<div class="chart-wrap"><canvas id="c_disk_read"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>均值</td><td>8.17</td><td class="warn">171.61（+2000%）</td><td>155.18（+1799%）</td></tr>
+<tr><td>p95</td><td>9.28</td><td class="bad">251.30</td><td class="good">192.06</td></tr>
+<tr><td>Max</td><td>10.46</td><td class="bad">289.42</td><td class="good">202.50</td></tr>
+<tr><td>CV(%)</td><td>17.1</td><td class="bad">26.9</td><td class="good">18.3</td></tr>
+<tr><td>峰均比</td><td>1.28</td><td class="bad">1.69</td><td class="good">1.30</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>解读：</strong></p>
+<ol>
+  <li>rs 读吞吐 CV（18.3%）低于 pt（26.9%），接近基线水平（17.1%），扫描节奏几乎不引入额外波动</li>
+  <li>rs 峰均比 1.30 接近基线（1.28），pt 为 1.69——rs 峰值相对均值的突出程度极小</li>
+  <li>rs max 仅 202.5 MB/s，<span class="good">磁盘读有天然上限控制</span>；pt max 达 289.4 MB/s，存在更大的尖峰空间</li>
+</ol>
+</div>
+
+<h3>3.3 磁盘 Busy%</h3>
+<div class="chart-wrap"><canvas id="c_disk_busy"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>均值</td><td>22.93%</td><td>51.37%（+124%）</td><td>51.35%（+124%）</td></tr>
+<tr><td>p95</td><td>24.90%</td><td class="bad">64.61%</td><td class="good">58.00%</td></tr>
+<tr><td>Max</td><td>26.50%</td><td class="bad">70.70%</td><td class="good">60.10%</td></tr>
+<tr><td>CV(%)</td><td>14.0</td><td>14.7</td><td class="good">9.8</td></tr>
+<tr><td>峰均比</td><td>1.16</td><td class="bad">1.38</td><td class="good">1.17</td></tr>
+</table>
+<div class="card card-info">
+<p><strong>解读：</strong></p>
+<ol>
+  <li>Busy 均值两工具持平（51.4%），但<strong>分布差异显著</strong>。</li>
+  <li>rs 的 CV（9.8%）与峰均比（1.17）均低于 pt（14.7%、1.38），接近基线（14.0%、1.16）。</li>
+  <li>p95 差距尤为明显：<span class="good">rs 58.0% vs pt 64.6%（-10%）</span>。</li>
+  <li><span class="good">rs 的磁盘使用在均值相近的前提下明显更平稳、尖峰更低</span>。</li>
+</ol>
+</div>
+
+<h3>3.4 突刺统计</h3>
+<div class="chart-wrap"><canvas id="c_spike"></canvas></div>
+<table>
+<tr><th>阈值</th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th><th>倍数</th></tr>
+<tr><td>读 ≥ 200 MB/s</td><td class="bad">95（24.5%）</td><td class="good">5（1.2%）</td><td class="good">19×</td></tr>
+<tr><td>读 ≥ 250 MB/s</td><td class="bad">23（5.9%）</td><td class="good">0</td><td>—</td></tr>
+<tr><td>Busy ≥ 60%</td><td class="bad">53（13.7%）</td><td class="good">2（0.5%）</td><td class="good">27×</td></tr>
+<tr><td>CPU ≥ 15%</td><td class="bad">54（14.0%）</td><td class="good">19（4.4%）</td><td>3×</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>结论：</strong></p>
+<ol>
+  <li>磁盘读 ≥200 MB/s：pt 95 次 vs <span class="good">rs 5 次（1/19）</span>。</li>
+  <li>读 ≥250 MB/s：pt 23 次 vs <span class="good">rs 0 次</span>。</li>
+  <li>磁盘 Busy ≥60%：pt 53 次 vs <span class="good">rs 2 次（1/27）</span>。</li>
+  <li>rs 几乎消除了高位尖峰。</li>
+</ol>
+</div>
+
+<!-- ===== Section 4 ===== -->
+<h2 id="s4">4. 负载波动性分析</h2>
+
+<h3>4.1 变异系数 CV 对比</h3>
+<div class="chart-wrap"><canvas id="c_cv"></canvas></div>
+<div class="chart-note"><strong>解读：</strong>
+<ol style="margin:8px 0 0;padding-left:1.2em;">
+  <li>CV（标准差/均值）越低越平稳，但<strong>仅均值量级相近的序列间可直接比较</strong>。</li>
+  <li>rs 的 CPU Busy CV（9.7%）/ 磁盘 Busy CV（9.8%）低于基线（18.3% / 14.0%），<strong>主要是 CV 的"均值效应"叠加 workload 随机波动，不代表 rs 比纯负载更平稳</strong>——基线 CPU 均值仅 7.23%、磁盘 Busy 均值 22.93%，低均值会把同样的绝对波动 σ 放大成更高的 CV。以磁盘 Busy 为例，rs 的绝对标准差 σ≈5.03 其实略大于基线 σ≈3.22，只是均值抬升到 51.35% 才使 CV 降到 9.8%。</li>
+  <li><strong>真正可比的是均值接近的 pt vs rs</strong>：磁盘读 CV 18.3% vs 26.9%、磁盘 Busy CV 9.8% vs 14.7%，<span class="good">rs 相对 pt 引入的额外波动更小</span>。</li>
+</ol>
+</div>
+
+<h3>4.2 峰均比对比</h3>
+<div class="chart-wrap"><canvas id="c_peak"></canvas></div>
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>磁盘读</td><td>1.28</td><td class="bad">1.69</td><td class="good">1.30</td></tr>
+<tr><td>磁盘 Busy</td><td>1.16</td><td class="bad">1.38</td><td class="good">1.17</td></tr>
+<tr><td>CPU Busy</td><td>1.85</td><td>1.28</td><td>1.48</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>结论：</strong></p>
+<ol>
+  <li>rs 磁盘读峰均比 <span class="good">1.30</span>、磁盘 Busy 峰均比 <span class="good">1.17</span>，均<strong>接近基线水平</strong>（1.28 / 1.16）。</li>
+  <li>pt 对应为 1.69 / 1.38，明显更高。</li>
+  <li>rs 磁盘负载不仅均值更低，峰值相对均值的突出程度也极小——与纯负载运行时的平稳度无显著差异。</li>
+</ol>
+</div>
+
+<!-- ===== Section 5 ===== -->
+<h2 id="s5">5. 复制延迟（核心差异）</h2>
+
+<div class="card card-warn" style="border-left-width:6px;">
+<p style="font-size:1.05em;font-weight:600;">⚠️ 这是本实验最显著的差异指标</p>
+</div>
+
+<div class="chart-wrap"><canvas id="c_repl" style="max-height:350px;"></canvas></div>
+<div class="chart-note"><strong>解读：</strong>
+<ol style="margin:8px 0 0;padding-left:1.2em;">
+  <li>pt-table-checksum 导致复制延迟 p50 从基线 238ms 飙升至 <span class="bad">2,896ms（12.2 倍）</span>，85.8% 采样点超过 1 秒。</li>
+  <li>mysql-table-checksum-rs 复制延迟与基线完全持平：<span class="good">p50 264ms、&gt;5s 为零</span>。</li>
+</ol>
+</div>
+
+<table>
+<tr><th>指标</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr class="highlight-row"><td>p50</td><td>238 ms</td><td class="bad">2,896 ms（12.2×）</td><td class="good">264 ms（1.1×）</td></tr>
+<tr><td>p95</td><td>490 ms</td><td class="bad">7,047 ms（14.4×）</td><td class="good">484 ms（1.0×）</td></tr>
+<tr><td>&gt; 1s 占比</td><td>5.4%</td><td class="bad">85.8%</td><td class="good">0.2%</td></tr>
+<tr><td>&gt; 5s 占比</td><td>50 次</td><td class="bad">752 次</td><td class="good">0 次</td></tr>
+</table>
+
+<h3>5.1 pt 延迟机制：REPLACE INTO … SELECT</h3>
+<div class="card card-info">
+<p><strong>根因分析：</strong>pt 把校验计算和结果写入合并为一条 <code>REPLACE INTO ... SELECT</code> 语句（每条 ~1s），通过 STATEMENT 复制到从库。</p>
+<pre><code>REPLACE INTO infodba_schema.checksum (db, tbl, chunk, this_crc, this_cnt, ...)
+SELECT 'db', 'tbl', N, BIT_XOR(CRC32(CONCAT_WS(...))), COUNT(*)
+FROM db.tbl FORCE INDEX(idx)
+WHERE &lt;chunk 边界&gt;</code></pre>
+<p><strong>因果链：</strong></p>
+<ol>
+  <li>主库执行 REPLACE INTO … SELECT（扫描数据 + 计算 CRC + 写入结果，~1s）</li>
+  <li>binlog 记录该 STATEMENT 事件</li>
+  <li>从库 SQL 线程回放：<strong>重新执行同一条 REPLACE</strong>（包含完整数据扫描 + CRC 计算，~1s）</li>
+  <li>553 条 REPLACE 每条都是慢查询，从库串行回放 + 业务写入争抢 → <span class="bad">延迟持续累积</span></li>
+</ol>
+</div>
+
+<h3>5.2 rs 零延迟机制：直连从库</h3>
+<div class="card card-ok">
+<p><strong>rs 直接连接从库建立一致性快照</strong>，在从库本地计算 CRC 并与主库对比。</p>
+<table>
+<tr><th>动作</th><th>主库影响</th><th>binlog</th></tr>
+<tr><td>校验查询（SELECT）</td><td>执行 CRC 查询（纯读）</td><td class="good">无</td></tr>
+<tr><td>结果写入</td><td>无</td><td class="good">无</td></tr>
+<tr><td>快照对齐（FTWRL）</td><td>短暂全局读锁（亚毫秒）</td><td class="good">无</td></tr>
+</table>
+<p>从库复制通道<span class="good">保持通畅</span>——除 re-align 时短暂 STOP SLAVE（追平后立即 START SLAVE），从库始终在正常回放业务 binlog，不存在额外的回放负担。</p>
+</div>
+
+<!-- ===== Section 6 ===== -->
+<h2 id="s6">6. 慢查询日志分析</h2>
+
+<div class="chart-wrap"><canvas id="c_slow"></canvas></div>
+
+<h3>6.1 慢查询对比</h3>
+<table>
+<tr><th>维度</th><th><span class="tag tag-base">基线</span></th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th></tr>
+<tr><td>慢查询总数</td><td>5</td><td class="bad">615</td><td class="good">23</td></tr>
+<tr><td>工具自身产生</td><td>0</td><td class="bad">608</td><td class="good">1（FTWRL 超时）</td></tr>
+<tr><td>业务 workload 产生</td><td>5</td><td>7</td><td class="warn">22</td></tr>
+<tr><td>REPLACE INTO（工具写入）</td><td>0</td><td class="bad">553</td><td class="good">0</td></tr>
+<tr><td>业务慢查询速率</td><td>0.25/min</td><td>0.22/min</td><td class="warn">0.52/min</td></tr>
+<tr><td>工具慢查询速率</td><td>0</td><td class="bad">0.31/s</td><td class="good">0.0004/s</td></tr>
+</table>
+<div class="card card-info">
+<p><strong>结论：</strong>慢查询分两类，需分开看待：</p>
+<ol>
+  <li><strong>工具自身慢查询：</strong>rs 仅 1 条（FTWRL 锁超时），pt 高达 608 条（553 条 REPLACE INTO + 55 条 SELECT），<span class="good">rs 工具慢查询率仅为 pt 的 0.13%</span>，这是 rs 的核心优势。</li>
+  <li><strong>业务慢查询（<code>t3_big_row</code> 大行点查）：</strong>需要如实指出，排除工具自身慢查询和 lock 影响后，<span class="warn">rs 阶段业务慢查询（22 条，0.52 条/min）在统计上反而多于 pt（7 条，0.22 条/min）和基线（5 条，0.25 条/min）</span>。详见 6.3 节。</li>
+</ol>
+</div>
+
+<h3>6.2 pt 慢查询分布</h3>
+<table>
+<tr><th>类型</th><th>数量</th><th>平均耗时</th><th>说明</th></tr>
+<tr><td>REPLACE INTO</td><td>553</td><td>1.02s</td><td>pt 写入校验结果（工具自身），每条都是慢查询</td></tr>
+<tr><td>SELECT（pt 工具）</td><td>55</td><td>~1.6s</td><td>pt 的 chunk 边界查询 + 校验查询</td></tr>
+<tr><td>SELECT（业务）</td><td>7</td><td>~1.5s</td><td>workload 的 <code>t3_big_row</code> 查询</td></tr>
+</table>
+
+<h3>6.3 rs 慢查询</h3>
+<p>rs 阶段 23 条慢查询中，只有 1 条来自工具自身（<code>FLUSH TABLES WITH READ LOCK</code>，18:15:03 锁超时），其余 22 条全部是业务 workload 的 <code>SELECT * FROM t3_big_row WHERE id=N LIMIT 1</code>（<code>test_admin</code> 用户），<strong>并非 rs 的校验查询</strong>。该表为大行表（单行约 11 MB，<code>Bytes_sent≈11,000,157</code>），点查慢是因单次需传输 11 MB 数据，属业务固有特性。</p>
+
+<table>
+<tr><th>类型</th><th>数量</th><th>说明</th></tr>
+<tr><td>FLUSH TABLES WITH READ LOCK</td><td>1</td><td>18:15:03 锁超时（2.02s = lock_wait_timeout），rs 工具唯一慢查询</td></tr>
+<tr><td>SELECT（<code>t3_big_row</code>，业务）</td><td>22</td><td>业务 workload 大行点查（11 MB/行），非工具校验查询</td></tr>
+</table>
+
+<h4>6.3.1 22 条业务慢查询的时间分布</h4>
+<table>
+<tr><th>时段</th><th>rs 状态</th><th>时长</th><th>条数</th><th>速率</th></tr>
+<tr><td>Run 1（18:01~18:15）</td><td>运行中</td><td>≈13 min</td><td>2</td><td>0.15 条/min</td></tr>
+<tr><td>空档期（18:15~18:21）</td><td class="warn">rs 已退出</td><td>≈6 min</td><td>5</td><td class="warn">0.83 条/min</td></tr>
+<tr><td>Run 2（18:21~18:43）</td><td>运行中</td><td>≈22 min</td><td>15</td><td>0.68 条/min</td></tr>
+</table>
+
+<div class="card card-info">
+<ol>
+  <li><strong>与 lock 有关：</strong>18:15:03 FTWRL 锁超时后，18:15:05 立即出现一条业务慢查询（4.19s，id=1），是 FTWRL 等待期间 MDL 级联阻塞的直接后果。</li>
+  <li><strong>工具退出后 workload 自身：</strong>18:15:32~18:19:07 的慢查询发生在 rs 已退出的空档期，与工具无关，速率反而最高（0.83 条/min）。</li>
+  <li><strong>Run 2 与工具重叠：</strong>15 条集中在 18:22~18:41（最后一条 18:41:07），而 <code>t3_big_row</code> 校验 18:43:39 才开始，且这些慢查询的 SQL 是 workload 的点查 <code>SELECT * FROM t3_big_row WHERE id=N LIMIT 1</code>，不是校验语句。</li>
+</ol>
+</div>
+
+<!-- ===== Section 7 ===== -->
+<h2 id="s7">7. Re-align 与 FTWRL 机制</h2>
+
+<h3>7.1 对齐操作概览</h3>
+<p>rs 配置 <code>re_align_interval: 1m</code>，在 3 个 database 的校验过程中共执行 <strong>17 次对齐操作</strong>（含初始对齐），<strong>16 次成功、1 次锁超时</strong>。<strong>说明：</strong><code>1m</code> 是本实验刻意设置的极端压力配置，用于检验高频对齐的鲁棒性；实际生产通常为 <strong>30m 一次</strong>，对齐频率远低于本实验。</p>
+
+<table>
+<tr><th>Database</th><th>对齐次数</th><th>时间点（CST）</th></tr>
+<tr><td>tcs_db1</td><td>5</td><td>18:01:54, 18:05:32, 18:08:02, 18:11:17, 18:13:46</td></tr>
+<tr><td>tcs_db2</td><td>7</td><td>18:13:46, <span class="bad">18:15:01 ❌</span>, 18:21:02, 18:23:54, 18:26:33, 18:29:49, 18:32:25</td></tr>
+<tr><td>tcs_db3</td><td>5</td><td>18:32:26, 18:36:09, 18:38:32, 18:41:37, 18:43:39</td></tr>
+</table>
+
+<h3>7.2 FTWRL 锁机制</h3>
+<div class="card card-info">
+<p><strong>FTWRL 写阻塞原理：</strong><code>FLUSH TABLES WITH READ LOCK</code> 在 MDL 子系统中请求全局 <code>SHARED_NO_WRITE</code> 锁，与业务 DML 的 <code>SHARED_WRITE</code> 锁互斥：</p>
+<table>
+<tr><th>持有者</th><th>MDL 类型</th><th>与 FTWRL 的关系</th></tr>
+<tr><td>SELECT</td><td>SHARED_READ</td><td class="good">兼容 — SELECT 不受影响</td></tr>
+<tr><td>UPDATE / INSERT / DELETE</td><td>SHARED_WRITE</td><td class="bad">互斥 — FTWRL 必须等待 DML 完成</td></tr>
+<tr><td>FTWRL</td><td>SHARED_NO_WRITE</td><td>获取后阻塞所有新的 SHARED_WRITE</td></tr>
+</table>
+<p><strong>正常写阻塞窗口</strong>：持锁期间仅执行 <code>SHOW MASTER STATUS</code> + <code>START TRANSACTION</code>（亚毫秒级），然后立即 <code>UNLOCK TABLES</code>。16 次成功对齐均未在 workload 或 nmon 数据中产生可观测抖动。</p>
+</div>
+
+<h3>7.3 Re-align 对业务的实测影响</h3>
+<p>对 15 个 re-align 时间点各取 ±5s 窗口分析偏差：</p>
+<div class="chart-wrap"><canvas id="c_realign"></canvas></div>
+<table>
+<tr><th>偏差范围</th><th>QPS</th><th>p99</th></tr>
+<tr><td>&lt; ±5%</td><td>10 个</td><td>6 个</td></tr>
+<tr><td>5%~10%</td><td>4 个</td><td>5 个</td></tr>
+<tr><td>10%~20%</td><td>1 个</td><td>3 个</td></tr>
+<tr><td>&gt; 20%</td><td>0 个</td><td>1 个（首次启动 +44.3%）</td></tr>
+</table>
+<div class="card card-ok">
+<p><strong>结论：</strong></p>
+<ol>
+  <li>排除启动事件后，所有 re-align 的 QPS 偏差 &lt; 8%、p99 偏差 &lt; 23%、零错误。</li>
+  <li><span class="good">re_align_interval 从 30m 压缩到 1m，频繁的 FTWRL/COMMIT/START TRANSACTION 对业务响应无可观测影响</span>。</li>
+</ol>
+</div>
+
+<!-- ===== Section 8 ===== -->
+<h2 id="s8">8. Guard 机制验证</h2>
+
+<div class="card card-ok" style="border-left-color: var(--accent); border-left-width: 6px;">
+<p style="font-size:1.05em;"><strong>🛡️ Guard 机制验证：</strong>在真实并发负载下，工具遭遇 FTWRL 竞争冲突，<strong>三层防御链全部正确生效</strong>：</p>
+<ol>
+  <li><strong>第一层：<code>lock_wait_timeout</code> 防卡死</strong><br>FTWRL 等待 2s 后主动放弃，不会无限阻塞。</li>
+  <li><strong>第二层：<code>align_safe_guard</code> 防残留</strong><br>超时后自动 KILL 主库和从库快照连接 + START SLAVE 恢复从库复制，确保不会遗留全局锁或停滞的从库。</li>
+  <li><strong>第三层：<code>resume: true</code> 断点续跑</strong><br>进程退出后重新启动，从 tcs_db2 断点处继续，后续 12 次 FTWRL 均成功，无需人工干预、无需重头开始。</li>
+</ol>
+</div>
+
+<div class="card card-info">
+<p><strong>生效验证：</strong>16 次成功对齐证明正常路径无误；本次异常路径的 1 次锁超时则证明<strong>三层防御能自动保护、自动恢复</strong>——在生产环境中遇到长事务阻塞 FTWRL 时，工具可自行应对。</p>
+</div>
+
+<h3>8.1 锁超时对业务的影响</h3>
+<table>
+<tr><th>指标</th><th>rs 期间均值</th><th>锁超时 ±30s 窗口</th><th>偏差</th></tr>
+<tr><td>QPS</td><td>394.09</td><td>375.48</td><td>-4.7%</td></tr>
+<tr><td>SELECT p99</td><td>383.39 ms</td><td>455.35 ms</td><td class="warn">+18.8%</td></tr>
+<tr><td>错误数</td><td>—</td><td class="good">0</td><td>—</td></tr>
+</table>
+<div class="card card-info">
+<p><strong>解读：</strong></p>
+<ol>
+  <li>FTWRL 等待期间<strong>并未获取到全局读锁</strong>（是等待超时，不是持锁超时），所以不存在"全表写阻塞"。</li>
+  <li>业务侧延迟抬升主要来自 MDL 排队的级联效应，最长不超过 <code>lock_wait_timeout</code>（2s）。</li>
+  <li>影响轻微、零错误。</li>
+</ol>
+</div>
+
+<h3>8.2 校验结果</h3>
+<table>
+<tr><th>维度</th><th>数值</th></tr>
+<tr><td>校验表数</td><td>22</td></tr>
+<tr><td>跳过表数</td><td>4（无可用 PK/UK）</td></tr>
+<tr><td>chunk 总数</td><td>18,914</td></tr>
+<tr><td>CRC 不一致</td><td class="good">0</td></tr>
+<tr><td>re_split 触发</td><td>0（20 MB chunk 均在 500ms 内完成）</td></tr>
+</table>
+
+<!-- ===== Section 9 ===== -->
+<h2 id="s9">9. 综合结论</h2>
+
+<div class="card card-ok" style="border-left-color: var(--accent); border-left-width: 6px;">
+<p style="margin-bottom:12px;"><strong>各项指标总览：</strong></p>
+<table>
+<tr><th>维度</th><th><span class="tag tag-pt">pt</span></th><th><span class="tag tag-rs">rs</span></th><th>更优</th></tr>
+<tr><td>复制延迟 p50</td><td class="bad">2,896ms（12.2×）</td><td class="good">264ms（1.1×）</td><td class="good">rs</td></tr>
+<tr><td>业务 QPS / 延迟影响</td><td colspan="2" style="text-align:center;">两者差异均 &lt; 3%（噪声）</td><td>基本持平</td></tr>
+<tr><td>CPU Busy 均值</td><td>13.96%</td><td class="good">12.53%（-10%）</td><td class="good">rs</td></tr>
+<tr><td>磁盘读均值</td><td>171.6 MB/s</td><td class="good">155.2 MB/s（-10%）</td><td class="good">rs</td></tr>
+<tr><td>磁盘 Busy p95 / Max</td><td>64.6% / 70.7%</td><td class="good">58.0% / 60.1%</td><td class="good">rs</td></tr>
+<tr><td>读尖峰 ≥200 MB/s</td><td class="bad">95 次</td><td class="good">5 次（1/19）</td><td class="good">rs</td></tr>
+<tr><td>读尖峰 ≥250 MB/s</td><td class="bad">23 次</td><td class="good">0 次</td><td class="good">rs</td></tr>
+<tr><td>磁盘 Busy ≥60%</td><td class="bad">53 次</td><td class="good">2 次（1/27）</td><td class="good">rs</td></tr>
+<tr><td>磁盘读 CV / Busy CV</td><td>26.9% / 14.7%</td><td class="good">18.3% / 9.8%</td><td class="good">rs</td></tr>
+<tr><td>工具慢查询</td><td class="bad">608 条</td><td class="good">1 条（0.13%）</td><td class="good">rs</td></tr>
+<tr><td>业务慢查询（大行点查）</td><td class="good">7 条（0.22/min）</td><td class="warn">22 条（0.52/min）</td><td class="bad">pt</td></tr>
+<tr><td>re-align 影响（1m 极端配置）</td><td>—</td><td class="good">无观测影响</td><td class="good">rs</td></tr>
+<tr><td>Guard 三层防御</td><td>—</td><td class="good">真实冲突下全部生效</td><td class="good">rs</td></tr>
+</table>
+<p style="margin-top:12px;"><strong>统计：</strong>rs 更优 <span class="good">11 项</span>、基本持平 1 项、pt 更优 <span class="warn">1 项</span>。</p>
+</div>
+
+<!-- ===== Section 10 ===== -->
+<h2 id="s10">10. re-align 周期的实际考量</h2>
+
+<div class="card card-info">
+<p><strong>本实验的 <code>1m</code> 是刻意加压，并非真实配置。</strong>rs 在两个 Run 的有效运行窗口（18:01~18:15、18:21~18:43，合计约 35 min）内触发了 <strong>17 次对齐</strong>。而实际生产中 <code>re_align_interval</code> 通常配置为 <strong>30m 及以上</strong>（常见还有 1h），同样时长下大约只会发生 <strong>1~2 次对齐</strong>，对齐频率比本实验低约一个数量级。</p>
+</div>
+
+<div class="card card-ok">
+<p><strong>因此，真实部署下由 FTWRL / 锁引入的业务抖动实际上会更低：</strong></p>
+<ol>
+  <li>本实验唯一一次可观测的业务抖动来自 <strong>锁超时</strong>（8.1 节：QPS -4.7%、SELECT p99 +18.8%），其根源是高频对齐放大了 FTWRL 与业务 DML 的竞争概率。</li>
+  <li>其余 <strong>16 次成功对齐本身无可观测影响</strong>（7.3 节），说明正常对齐路径对业务是透明的。</li>
+  <li>当周期从 1m 放宽到 30m+，对齐事件数量下降约一个数量级，触发锁超时竞争的概率与频率同步下降，本实验测得的 -4.7% / +18.8% 抖动上界在真实配置下几乎不会被频繁触发。</li>
+</ol>
+<p><strong>结论：</strong>1m 是刻意放大的压力上限场景，报告第 7、8 节中「无观测影响 / 影响轻微」的结论在真实 30m+ 周期下是保守成立的——实际锁抖动只会更低。</p>
+</div>
+
+<p style="text-align:center;color:var(--text3);margin-top:48px;font-size:0.82em;">
+  报告生成于 2026-09-29 · 基于 nmon / workload / collector / 慢查询日志数据 · mysql-table-checksum-rs exp2
+</p>
+
+</div>
+
+<script>
+Chart.defaults.color = '#e6edf3';
+Chart.defaults.borderColor = '#30363d';
+Chart.defaults.font.family = '-apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+Chart.register(ChartDataLabels);
+
+var LABELS3 = ['基线', 'pt', 'rs'];
+var BG3 = ['rgba(139,148,158,0.75)', 'rgba(248,81,73,0.75)', 'rgba(63,185,80,0.75)'];
+var BD3 = ['#8b949e', '#f85149', '#3fb950'];
+
+function bar3(id, title, data, unit) {
+  var u = unit || '';
+  new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: { labels: LABELS3, datasets: [{ data: data, backgroundColor: BG3, borderColor: BD3, borderWidth: 2 }] },
+    options: {
+      responsive: true,
+      layout: { padding: { top: 32 } }, clip: false,
+      plugins: {
+        legend: { display: false },
+        title: { display: true, text: title, font: { size: 14, weight: 'bold' }, color: '#fff', padding: { bottom: 12 } },
+        datalabels: { clip: false, anchor: 'end', align: 'end', color: '#e6edf3', font: { size: 12, weight: 'bold' }, formatter: function(v){return v+u} },
+      },
+      scales: {
+        x: { ticks: { font: { size: 13, weight: 'bold' } }, grid: { display: false } },
+        y: { grace: '15%', beginAtZero: true, ticks: { callback: function(v){return v+u} }, grid: { color: 'rgba(48,54,61,0.5)' } },
+      },
+    },
+  });
+}
+
+function groupBar(id, title, labels, datasets, unit) {
+  var u = unit || '';
+  new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: { labels: labels, datasets: datasets },
+    options: {
+      responsive: true,
+      layout: { padding: { top: 32 } }, clip: false,
+      plugins: {
+        title: { display: true, text: title, font: { size: 14, weight: 'bold' }, color: '#fff', padding: { bottom: 12 } },
+        legend: { position: 'top', labels: { font: { size: 12 }, usePointStyle: true, padding: 16 } },
+        datalabels: { clip: false, anchor: 'end', align: 'end', color: '#e6edf3', font: { size: 11, weight: 'bold' }, formatter: function(v){return v+u} },
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: { grace: '15%', beginAtZero: true, ticks: { callback: function(v){return v+u} }, grid: { color: 'rgba(48,54,61,0.5)' } },
+      },
+    },
+  });
+}
+
+function mkDs(label, hex, data) {
+  var r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
+  return { label: label, data: data, backgroundColor: 'rgba('+r+','+g+','+b+',0.75)', borderColor: '#'+hex, borderWidth: 2 };
+}
+
+// Section 2: 业务响应
+groupBar('c_qps', 'QPS 对比', ['QPS 均值', 'QPS 中位数', 'QPS p95'], [
+  mkDs('基线', '8b949e', [395.67, 397, 437]),
+  mkDs('pt', 'f85149', [393.13, 394, 432]),
+  mkDs('rs', '3fb950', [394.09, 396, 434]),
+]);
+
+groupBar('c_lat', 'Workload 请求响应延迟 (ms)', ['p50', 'p95', 'p99'], [
+  mkDs('基线', '8b949e', [36.28, 269.37, 329.38]),
+  mkDs('pt', 'f85149', [36.40, 270.63, 337.35]),
+  mkDs('rs', '3fb950', [36.44, 268.99, 327.37]),
+], 'ms');
+
+groupBar('c_canary', 'Canary 探测延迟 (ms)', ['p50', 'p95', 'p99'], [
+  mkDs('基线', '8b949e', [31.1, 48.0, 90.0]),
+  mkDs('pt', 'f85149', [31.2, 47.9, 91.4]),
+  mkDs('rs', '3fb950', [31.1, 47.9, 95.7]),
+], 'ms');
+
+// Section 4.2: 峰均比
+groupBar('c_peak', '峰均比对比', ['磁盘读', '磁盘 Busy', 'CPU Busy'], [
+  mkDs('基线', '8b949e', [1.28, 1.16, 1.85]),
+  mkDs('pt', 'f85149', [1.69, 1.38, 1.28]),
+  mkDs('rs', '3fb950', [1.30, 1.17, 1.48]),
+]);
+
+// Section 7.3: re-align 偏差分布
+groupBar('c_realign', 'Re-align 偏差分布（15 个时间点，个）', ['<±5%', '5%~10%', '10%~20%', '>20%'], [
+  mkDs('QPS 偏差', '8b949e', [10, 4, 1, 0]),
+  mkDs('p99 偏差', '3fb950', [6, 5, 3, 1]),
+], '个');
+
+// Section 3 charts
+bar3('c_cpu', 'CPU Busy% 均值', [7.23, 13.96, 12.53], '%');
+bar3('c_disk_read', '磁盘读吞吐均值 (MB/s)', [8.17, 171.61, 155.18]);
+bar3('c_disk_busy', '磁盘 Busy% 均值', [22.93, 51.37, 51.35], '%');
+
+// Section 5: Replication delay (prominent)
+bar3('c_repl', '复制延迟 p50 (ms) — 核心差异指标', [238, 2896, 264], 'ms');
+
+// Section 3.4: Spike counts
+(function(){
+  new Chart(document.getElementById('c_spike'), {
+    type: 'bar',
+    data: {
+      labels: ['读 ≥200MB/s', '读 ≥250MB/s', 'Busy ≥60%', 'CPU ≥15%'],
+      datasets: [
+        { label: 'pt', data: [95, 23, 53, 54], backgroundColor: 'rgba(248,81,73,0.75)', borderColor: '#f85149', borderWidth: 2 },
+        { label: 'rs', data: [5, 0, 2, 19], backgroundColor: 'rgba(63,185,80,0.75)', borderColor: '#3fb950', borderWidth: 2 },
+      ]
+    },
+    options: {
+      responsive: true,
+      layout: { padding: { top: 32 } }, clip: false,
+      plugins: {
+        title: { display: true, text: '突刺采样点数量对比', font: { size: 14, weight: 'bold' }, color: '#fff', padding: { bottom: 12 } },
+        legend: { position: 'top', labels: { font: { size: 12 }, usePointStyle: true, padding: 16 } },
+        datalabels: { clip: false, anchor: 'end', align: 'end', color: '#e6edf3', font: { size: 11, weight: 'bold' } },
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: { grace: '15%', beginAtZero: true, grid: { color: 'rgba(48,54,61,0.5)' } },
+      },
+    },
+  });
+})();
+
+// Section 4: CV grouped bar
+(function(){
+  var metrics = ['CPU Busy', '磁盘读', '磁盘 Busy'];
+  var ds = [
+    { label: '基线', data: [18.3, 17.1, 14.0], backgroundColor: 'rgba(139,148,158,0.75)', borderColor: '#8b949e', borderWidth: 2 },
+    { label: 'pt', data: [6.5, 26.9, 14.7], backgroundColor: 'rgba(248,81,73,0.75)', borderColor: '#f85149', borderWidth: 2 },
+    { label: 'rs', data: [9.7, 18.3, 9.8], backgroundColor: 'rgba(63,185,80,0.75)', borderColor: '#3fb950', borderWidth: 2 },
+  ];
+  new Chart(document.getElementById('c_cv'), {
+    type: 'bar',
+    data: { labels: metrics, datasets: ds },
+    options: {
+      responsive: true,
+      layout: { padding: { top: 32 } }, clip: false,
+      plugins: {
+        title: { display: true, text: '变异系数 CV(%) — 越低越平稳', font: { size: 14, weight: 'bold' }, color: '#fff', padding: { bottom: 12 } },
+        legend: { position: 'top', labels: { font: { size: 12 }, usePointStyle: true, padding: 16 } },
+        datalabels: { clip: false, anchor: 'end', align: 'end', color: '#e6edf3', font: { size: 10 }, formatter: function(v){return v+'%'} },
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: { grace: '15%', beginAtZero: true, ticks: { callback: function(v){return v+'%'} }, grid: { color: 'rgba(48,54,61,0.5)' } },
+      },
+    },
+  });
+})();
+
+// Section 6: Slow query
+(function(){
+  new Chart(document.getElementById('c_slow'), {
+    type: 'bar',
+    data: {
+      labels: ['慢查询总数', '工具自身', 'REPLACE INTO', '业务 workload'],
+      datasets: [
+        { label: '基线', data: [5, 0, 0, 5], backgroundColor: 'rgba(139,148,158,0.75)', borderColor: '#8b949e', borderWidth: 2 },
+        { label: 'pt', data: [615, 608, 553, 7], backgroundColor: 'rgba(248,81,73,0.75)', borderColor: '#f85149', borderWidth: 2 },
+        { label: 'rs', data: [23, 1, 0, 22], backgroundColor: 'rgba(63,185,80,0.75)', borderColor: '#3fb950', borderWidth: 2 },
+      ]
+    },
+    options: {
+      responsive: true,
+      layout: { padding: { top: 32 } }, clip: false,
+      plugins: {
+        title: { display: true, text: '慢查询数量对比', font: { size: 14, weight: 'bold' }, color: '#fff', padding: { bottom: 12 } },
+        legend: { position: 'top', labels: { font: { size: 12 }, usePointStyle: true, padding: 16 } },
+        datalabels: { clip: false, anchor: 'end', align: 'end', color: '#e6edf3', font: { size: 11, weight: 'bold' } },
+      },
+      scales: {
+        x: { ticks: { font: { size: 12 } }, grid: { display: false } },
+        y: { grace: '15%', beginAtZero: true, grid: { color: 'rgba(48,54,61,0.5)' } },
+      },
+    },
+  });
+})();
+</script>
+</body>
+</html>
