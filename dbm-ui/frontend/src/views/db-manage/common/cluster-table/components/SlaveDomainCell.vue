@@ -105,7 +105,7 @@
   const searchKeyword = ref('');
 
   watch(
-    route,
+    () => route.query.domain,
     () => {
       searchKeyword.value = (route.query.domain as string) || '';
     },

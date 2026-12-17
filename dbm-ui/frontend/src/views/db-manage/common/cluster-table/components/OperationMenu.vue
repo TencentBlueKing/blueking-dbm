@@ -16,6 +16,19 @@
     </div>
   </div>
 </template>
+<script lang="ts">
+  // 只用到 hide()，不引入 tippy 类型，避免和 <script setup> 里的同名导入重复声明
+  type MenuInstance = { hide: () => void };
+
+  // 当前处于展开状态的菜单实例，用于一次性收起所有行的菜单（同一时刻只会有一个处于展开状态）
+  const shownMenus = new Set<MenuInstance>();
+
+  export const hideAllOperationMenus = () => {
+    shownMenus.forEach((instance) => {
+      instance.hide();
+    });
+  };
+</script>
 <script setup lang="ts">
   import tippy, { type Instance, type SingleTarget } from 'tippy.js';
 
@@ -54,10 +67,14 @@
       offset: [0, 12],
       onHidden() {
         isActive.value = false;
+        // 收起后卸载菜单内容：操作列不再随列表刷新整体重建，菜单内容不能常驻在弹层里
+        isShowPopMenu.value = false;
+        shownMenus.delete(tippyIns);
       },
       onShow() {
         isActive.value = true;
         isShowPopMenu.value = true;
+        shownMenus.add(tippyIns);
         emits('show');
       },
       placement: 'bottom-start',
@@ -81,6 +98,7 @@
 
   onBeforeUnmount(() => {
     if (tippyIns) {
+      shownMenus.delete(tippyIns);
       tippyIns.hide();
       tippyIns.unmount();
       tippyIns.destroy();

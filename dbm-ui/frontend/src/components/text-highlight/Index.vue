@@ -13,28 +13,34 @@
 
 <template>
   <span>
-    <template
-      v-for="(item, index) in renderKeywordList"
-      :key="index">
-      <span
-        v-if="item.hightlight"
-        :style="{
-          display: 'inline !important',
-          color: highLightColor,
-        }">
-        {{ item.text }}
-      </span>
-      <template v-else>
-        {{ item.text }}
+    <template v-if="hasKeyword">
+      <template
+        v-for="(item, index) in renderKeywordList"
+        :key="index">
+        <span
+          v-if="item.hightlight"
+          :style="{
+            display: 'inline !important',
+            color: highLightColor,
+          }">
+          {{ item.text }}
+        </span>
+        <template v-else>
+          {{ item.text }}
+        </template>
       </template>
+      <span
+        ref="root"
+        style="display: none !important">
+        <slot>
+          {{ text }}
+        </slot>
+      </span>
     </template>
-    <span
-      ref="root"
-      style="display: none !important">
-      <slot>
-        {{ text }}
-      </slot>
-    </span>
+    <!-- keyword 为空时只渲染一遍文本，不测量、不监听 -->
+    <slot v-else>
+      {{ text }}
+    </slot>
   </span>
 </template>
 <script setup lang="ts">
@@ -406,9 +412,13 @@
     ];
   };
 
+  const keywordList = computed(() => _.filter(props.keyword.split(batchSplitRegex), (item) => Boolean(_.trim(item))));
+
+  // keyword 为空时走纯文本路径：不渲染高亮片段、不测量文本、不监听 DOM 变化
+  const hasKeyword = computed(() => keywordList.value.length > 0);
+
   const renderKeywordList = computed(() => {
-    const keywordList = _.filter(props.keyword.split(batchSplitRegex), (item) => Boolean(_.trim(item)));
-    if (!localText.value || keywordList.length < 1) {
+    if (!localText.value || keywordList.value.length < 1) {
       return [
         {
           hightlight: false,
@@ -419,11 +429,11 @@
 
     // 精确搜索模式
     if (props.filterType === FilterType.EXACT) {
-      return getExactHighlightResult(localText.value, keywordList);
+      return getExactHighlightResult(localText.value, keywordList.value);
     }
 
     // 模糊搜索模式（保持现有逻辑）
-    const keywordReg = new RegExp(`^(${keywordList.map((item) => encodeRegexp(item)).join('|')})`, '');
+    const keywordReg = new RegExp(`^(${keywordList.value.map((item) => encodeRegexp(item)).join('|')})`, '');
 
     const splitStack: {
       hightlight: boolean;
@@ -461,8 +471,11 @@
   });
 
   watch(
-    renderKeywordList,
+    () => (hasKeyword.value ? renderKeywordList.value : null),
     () => {
+      if (!hasKeyword.value) {
+        return;
+      }
       setTimeout(() => {
         emits(
           'highlightHite',
@@ -475,7 +488,8 @@
     },
   );
 
-  onMounted(() => {
+  // 读取隐藏节点的文本并监听其变化，仅 keyword 非空时需要
+  const startMeasure = () => {
     localText.value = rootRef.value!.innerText;
 
     observer = new MutationObserver(() => {
@@ -488,13 +502,36 @@
       childList: true, // 监听子节点变化
       subtree: true, // 监听所有后代节点
     });
-  });
+  };
 
-  onBeforeUnmount(() => {
+  const stopMeasure = () => {
     if (observer) {
       observer.disconnect();
       observer = null;
     }
+  };
+
+  onMounted(() => {
+    if (hasKeyword.value) {
+      startMeasure();
+    }
+  });
+
+  // keyword 在空与非空之间切换时，同步启停文本测量与监听
+  watch(
+    hasKeyword,
+    (isHighlight) => {
+      if (isHighlight) {
+        startMeasure();
+      } else {
+        stopMeasure();
+      }
+    },
+    { flush: 'post' },
+  );
+
+  onBeforeUnmount(() => {
+    stopMeasure();
   });
 
   defineExpose<Expose>({
