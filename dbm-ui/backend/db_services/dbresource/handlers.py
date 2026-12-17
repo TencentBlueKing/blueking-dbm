@@ -13,7 +13,7 @@ import logging
 import math
 import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from celery import shared_task
@@ -31,6 +31,7 @@ from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import AppCache, Machine, Spec, Tag
 from backend.db_services.dbresource.exceptions import ResourceReturnException, SpecOperateException
+from backend.db_services.dbresource.inventory import INVENTORY_STATUSES, aggregate_inventory, summarize_inventory
 from backend.db_services.dbresource.models import ResourceReplenishRecord
 from backend.db_services.ipchooser.constants import ModeType
 from backend.db_services.ipchooser.handlers.topo_handler import TopoHandler
@@ -499,6 +500,27 @@ class ResourceHandler(object):
 
         resource_data["results"] = resource_data.pop("details")
         return resource_data
+
+    @staticmethod
+    def inventory_groups(group_by: str):
+        """库存结果表。数据来自主机列表，按维度在本地聚合。"""
+        resource_data = DBResourceApi.resource_list(
+            params={"status": list(INVENTORY_STATUSES), "limit": -1, "offset": 0}
+        )
+        hosts = (resource_data or {}).get("details") or []
+        return aggregate_inventory(hosts, group_by, datetime.now(timezone.utc))
+
+    @staticmethod
+    def inventory_overview(params):
+        """库存概览。筛选沿用主机列表，规格在列表参数里展开。"""
+        stat_time = datetime.now(timezone.utc)
+        # 规格绑了机型，又另选了机型，交集为空就没有可统计的主机。
+        if "device_class" in params and not params["device_class"]:
+            return summarize_inventory([], stat_time)
+        params.update({"status": list(INVENTORY_STATUSES), "limit": -1, "offset": 0})
+        resource_data = DBResourceApi.resource_list(params=params)
+        hosts = (resource_data or {}).get("details") or []
+        return summarize_inventory(hosts, stat_time)
 
     @classmethod
     def spec_cost_estimate(cls, db_type: DBType, resource_spec: dict):
