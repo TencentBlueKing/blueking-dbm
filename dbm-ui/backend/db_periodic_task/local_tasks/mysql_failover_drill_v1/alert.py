@@ -59,6 +59,19 @@ _DBHA_RESULT_TEXT = {
     "query_error": _("查询失败"),
 }
 
+_VERSION_TEXT = {
+    "v1": "DBHA v1",
+    "v2": "DBHA v2",
+}
+
+_CLUSTER_TYPE_TEXT = {
+    "tendbha": "TenDBHA",
+    "tendbcluster": "TenDBCluster",
+}
+
+_VERSION_ORDER = ("v1", "v2")
+_CLUSTER_TYPE_ORDER = ("tendbha", "tendbcluster")
+
 
 def _label(mapping, value) -> str:
     text = "{}".format(value or "").strip()
@@ -74,35 +87,73 @@ def _clip(message, limit=80) -> str:
     return text[:limit] + "..."
 
 
-def build_alert_body(rows) -> str:
-    """用每个城市、每种集群类型的当天最新结果拼总结。"""
+def _order_rank(value, order) -> int:
+    try:
+        return order.index(value)
+    except ValueError:
+        return len(order)
+
+
+def _group_rows(rows):
+    """先按 DBHA 版本，再按集群类型。组内保持原顺序。"""
+    grouped = {}
+    for row in rows:
+        key = (row.get("version") or "-", row.get("cluster_type") or "-")
+        grouped.setdefault(key, []).append(row)
+    return sorted(
+        grouped.items(),
+        key=lambda item: (
+            _order_rank(item[0][0], _VERSION_ORDER),
+            _order_rank(item[0][1], _CLUSTER_TYPE_ORDER),
+            item[0],
+        ),
+    )
+
+
+def _row_line(row) -> str:
+    reason = _REASON_TEXT.get(row.get("reason"), row.get("reason") or "")
+    detail = reason
+    error_message = _clip(row.get("error_message"))
+    if error_message:
+        detail = "{} {}".format(reason, error_message)
+    return "{} {} {} {} {}".format(
+        row.get("city") or "",
+        _label(_PHASE_TEXT, row.get("phase")),
+        _label(_FLOW_RESULT_TEXT, row.get("flow_result")),
+        _label(_DBHA_RESULT_TEXT, row.get("dbha_result")),
+        detail,
+    )
+
+
+def _summary_line(rows) -> str:
     done = sum(1 for row in rows if row.get("reason") == "done")
     running = sum(1 for row in rows if row.get("reason") == "running")
     not_started = sum(1 for row in rows if row.get("reason") == "not_started")
     switch_off = sum(1 for row in rows if row.get("reason") == "switch_off")
     failed = len(rows) - done - running - not_started - switch_off
-    lines = [
-        _("启用 {}，完成 {}，失败 {}，进行中 {}，未发起 {}，开关关闭 {}").format(len(rows), done, failed, running, not_started, switch_off),
-        _("城市 集群类型 版本 阶段 流程结果 DBHA 次数 说明"),
-    ]
-    for row in rows:
-        reason = _REASON_TEXT.get(row.get("reason"), row.get("reason") or "")
-        detail = reason
-        error_message = _clip(row.get("error_message"))
-        if error_message:
-            detail = "{} {}".format(reason, error_message)
-        lines.append(
-            "{} {} {} {} {} {} {} {}".format(
-                row.get("city") or "",
-                row.get("cluster_type") or "",
-                row.get("version") or "-",
-                _label(_PHASE_TEXT, row.get("phase")),
-                _label(_FLOW_RESULT_TEXT, row.get("flow_result")),
-                _label(_DBHA_RESULT_TEXT, row.get("dbha_result")),
-                row.get("attempts") or 0,
-                detail,
-            )
-        )
+    return _("启用 {}，完成 {}，失败 {}，进行中 {}，未发起 {}，开关关闭 {}").format(
+        len(rows), done, failed, running, not_started, switch_off
+    )
+
+
+def build_alert_body(rows) -> str:
+    """按 DBHA 版本、集群类型分组。每个版本单独统计。"""
+    lines = []
+    header = _("城市 阶段 流程结果 DBHA 说明")
+    current_version = None
+    for (version, cluster_type), group in _group_rows(rows):
+        if version != current_version:
+            if current_version is not None:
+                lines.append("")
+            lines.append(_VERSION_TEXT.get(version, version))
+            same_version = [row for row in rows if (row.get("version") or "-") == version]
+            lines.append(_summary_line(same_version))
+            current_version = version
+        else:
+            lines.append("")
+        lines.append(_CLUSTER_TYPE_TEXT.get(cluster_type, cluster_type))
+        lines.append(header)
+        lines.extend(_row_line(row) for row in group)
     return "\n".join(lines)
 
 
@@ -111,8 +162,7 @@ def _cut_content(content: str):
     chunks = []
     current = ""
     for index, line in enumerate(parts):
-        if line:
-            current += line + "\n"
+        current += line + "\n"
         if len(current) > 1024 or index == len(parts) - 1:
             chunks.append(current)
             current = ""

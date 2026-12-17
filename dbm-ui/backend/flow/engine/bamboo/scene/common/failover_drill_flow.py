@@ -30,6 +30,7 @@ from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import _PROBE
 from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_start_sub_flow
 from backend.flow.plugins.components.collections.common.check_resolv_conf import ExecuteShellScriptComponent
 from backend.flow.plugins.components.collections.common.failover_status_check import FailoverStatusCheckComponent
+from backend.flow.plugins.components.collections.common.sleep_time_service import SleepTimerComponent
 from backend.flow.plugins.components.collections.mysql.failover_drill_v1 import DrillDbhaTriggerTimeComponent
 from backend.flow.utils.common_act_dataclass import FailoverDrillContext
 from backend.flow.utils.failover_drill_dbha import get_dbha_v2_service_ips
@@ -306,6 +307,18 @@ su - mysql -c "cd {PROBE_DIR} && ./stop-probe.sh"
         )
 
         sub_pipeline.add_sub_pipeline(sub_flow=start_probe)
+
+
+def append_v2_dbha_wait(sub_pipeline, city_data: dict):
+    """v2 上架完成后等 10 分钟再触发 DBHA。v1 不加这个节点。"""
+    version = city_data.get("dbha_version") or FailoverDrillVersion.V1.value
+    if not failover_drill_has_v2(version):
+        return
+    sub_pipeline.add_act(
+        act_name=_("等待10分钟后再触发DBHA"),
+        act_component_code=SleepTimerComponent.code,
+        kwargs={"timing": "600", "force_check_timing": False},
+    )
 
 
 def append_dbha_trigger_acts(sub_pipeline, root_id: str, city_data: dict, role: str, ip: str):
