@@ -19,6 +19,7 @@ from backend.db_meta.models import LogicalCity
 from backend.db_periodic_task.constants import FailoverDrillVersion
 from backend.db_periodic_task.local_tasks import register_periodic_task
 from backend.db_periodic_task.local_tasks.mysql_failover_drill_v1.record import (
+    RESULT_FAILED,
     attach_root,
     dbha_v2_switch_open,
     dbha_version_of,
@@ -27,17 +28,19 @@ from backend.db_periodic_task.local_tasks.mysql_failover_drill_v1.record import 
     fail_resource_apply,
     finish_resource_apply,
     mark_emergency_return,
+    mark_held_hosts_released,
     open_city_run,
     open_dbha_rows,
     record_skip,
     select_configs_to_start,
+    sync_run,
     sync_run_by_main_task,
     sync_running_runs,
 )
-from backend.db_periodic_task.models import MysqlFailoverDrillV1Config
+from backend.db_periodic_task.models import MysqlFailoverDrillV1Config, MysqlFailoverDrillV1Run
 from backend.db_report.enums import ReportStateType
 from backend.db_report.models.failover_drill_report import FailoverDrillReport
-from backend.db_services.cmdb.biz import get_resource_biz
+from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
 from backend.db_services.dbresource.exceptions import ResourceApplyException, ResourceApplyInsufficientException
 from backend.flow.engine.bamboo.scene.mysql.mysql_failover_drill_v1_flow import (
     MysqlFailoverDrillV1Flow,
@@ -48,6 +51,7 @@ from backend.flow.engine.bamboo.scene.spider.tendbcluster_failover_drill_v1_flow
     TendbClusterFailoverDrillV1Flow,
 )
 from backend.flow.models import FlowTree
+from backend.flow.utils.cc_manage import CcManage
 from backend.ticket.constants import ResourceApplyErrCode, TicketType
 from backend.utils.basic import generate_root_id
 
@@ -121,14 +125,24 @@ def _apply_hosts(bk_biz_id: int, bk_cloud_id: int, city: str, labels: list, task
     return hosts
 
 
+def _resource_host(host: dict):
+    host_id = host.get("bk_host_id") or host.get("host_id")
+    if not host.get("ip") or not host_id:
+        return None
+    return {"ip": host["ip"], "host_id": host_id, "bk_host_id": host_id, "bk_cloud_id": host.get("bk_cloud_id") or 0}
+
+
 def _return_hosts(bk_biz_id: int, labels: list, hosts: list, task_id: str):
-    """流程还没拉起来时，把已经申请到的机器带标签退回去。"""
+    """把已经申请到的机器带标签退回资源池。"""
+    imported = [host for host in (_resource_host(host) for host in hosts) if host]
+    if not imported:
+        return False
     params = {
         "for_biz": bk_biz_id,
         "bk_biz_id": get_resource_biz(),
         "resource_type": "mysql",
         "hosts": [
-            {"ip": host["ip"], "host_id": host["bk_host_id"], "bk_cloud_id": host["bk_cloud_id"]} for host in hosts
+            {"ip": host["ip"], "host_id": host["host_id"], "bk_cloud_id": host["bk_cloud_id"]} for host in imported
         ],
         "labels": labels,
         "task_id": task_id,
@@ -294,6 +308,58 @@ def _emergency_return_city(city: dict, error_message: str):
     mark_emergency_return(city["main_task_id"], returned, error_message)
 
 
+def _transfer_held_hosts(hosts: list):
+    host_ids = [host["bk_host_id"] for host in hosts if host.get("bk_host_id")]
+    if not host_ids:
+        return
+    CcManage(bk_biz_id=get_resource_biz(), cluster_type="").transfer_host_module(
+        bk_host_ids=host_ids,
+        target_module_ids=[get_or_create_resource_module()],
+        update_host_properties={"dbm_meta": [], "need_monitor": False, "update_operator": False},
+    )
+
+
+def _release_held_run(run):
+    """流程仍失败时退回这行记录上的机器。导入成功即视为已退回。"""
+    hosts = [host for host in (_resource_host(host) for host in run.hosts or []) if host]
+    if not hosts:
+        return
+    returned = _return_hosts(run.bk_biz_id, run.labels or [], hosts, run.main_task_id)
+    transfer_error = ""
+    if returned:
+        try:
+            _transfer_held_hosts(hosts)
+        except Exception as err:  # pylint: disable=broad-except
+            transfer_error = "{}".format(err)
+            logger.exception("transfer held drill hosts failed: main_task_id=%s", run.main_task_id)
+    mark_held_hosts_released(run, returned, transfer_error)
+
+
+def _release_unhandled_holds(configs):
+    """调度前先按流程树回写。仍失败且占着机器的，退回后再决定要不要重新发起。"""
+    cities = [conf.city for conf in configs]
+    runs = MysqlFailoverDrillV1Run.objects.filter(
+        cluster_type=configs[0].cluster_type,
+        city__in=cities,
+        version=dbha_version_of(configs[0].version),
+        flow_result=RESULT_FAILED,
+        resource_returned=False,
+    ).order_by("id")
+    for run in runs:
+        if not run.hosts:
+            continue
+        if run.root_id:
+            try:
+                sync_run(run)
+            except Exception:  # pylint: disable=broad-except
+                logger.exception("sync held failover drill failed: main_task_id=%s", run.main_task_id)
+                continue
+            run.refresh_from_db()
+        if run.flow_result != RESULT_FAILED or run.resource_returned or not run.hosts:
+            continue
+        _release_held_run(run)
+
+
 def _run_failover_drill_v1(cluster_type: str, flow_cls, version: str):
     """一个集群类型、一个 DBHA 版本一次。v1 和 v2 不在同一个任务里申请机器。"""
     configs = MysqlFailoverDrillV1Config.select_enabled(
@@ -302,6 +368,7 @@ def _run_failover_drill_v1(cluster_type: str, flow_cls, version: str):
     if not configs:
         logger.info("failover drill has no enabled city: type=%s version=%s", cluster_type, version)
         return
+    _release_unhandled_holds(configs)
     configs, skipped = select_configs_to_start(configs)
     for conf, reason in skipped:
         record_skip(conf, reason)
@@ -350,9 +417,9 @@ def _run_failover_drill_v1(cluster_type: str, flow_cls, version: str):
         sync_run_by_main_task(city["main_task_id"])
 
 
-@register_periodic_task(run_every=crontab(minute="*/5"))
+@register_periodic_task(run_every=crontab(minute="*/5", hour="9-15"))
 def mysql_failover_drill_v1_sync_task():
-    """按 root_id 读 flow_node，回写还在跑的演练结果。"""
+    """9:00 到 15:55 每 5 分钟回写还在跑的演练，以及失败后仍未退机器的演练。"""
     sync_running_runs()
 
 

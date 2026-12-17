@@ -24,11 +24,16 @@ from backend.db_services.cmdb.biz import get_or_create_resource_module, get_reso
 from backend.exceptions import AppBaseException
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.clean_residual_exporter import add_clean_residual_exporter_acts
-from backend.flow.engine.bamboo.scene.common.failover_drill_flow import FailoverDrillFlow, append_dbha_trigger_acts
+from backend.flow.engine.bamboo.scene.common.failover_drill_flow import (
+    FailoverDrillFlow,
+    append_dbha_trigger_acts,
+    append_v2_dbha_wait,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mysql.common.common_sub_flow import init_machine_sub_flow
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import standardize_mysql_cluster_subflow
 from backend.flow.plugins.components.collections.common.external_service import ExternalServiceComponent
+from backend.flow.plugins.components.collections.common.sleep_time_service import SleepTimerComponent
 from backend.flow.plugins.components.collections.common.transfer_host_service import TransferHostServiceComponent
 from backend.flow.plugins.components.collections.mysql.clear_machine import MySQLClearMachineComponent
 from backend.flow.plugins.components.collections.mysql.dns_manage import MySQLDnsManageComponent
@@ -110,6 +115,7 @@ class MysqlFailoverDrillV1Flow(object):
         city_data["ticket_type"] = TicketType.MYSQL_FAILOVER_DRILL.value
         sub_pipeline = SubBuilder(root_id=self.root_id, data=city_data)
         sub_pipeline.add_sub_pipeline(self._build_apply_subflow(city_data))
+        append_v2_dbha_wait(sub_pipeline, city_data)
         for drill_flow in self._build_drill_subflows(city_data):
             sub_pipeline.add_sub_pipeline(drill_flow)
         self._add_teardown(sub_pipeline, city_data)
@@ -482,6 +488,12 @@ class MysqlFailoverDrillV1Flow(object):
             "bill_type": "RESOURCE_IMPORT",
             "operator": "dba",
         }
+        # 下架会把主机转到资源池业务，CC 生效前按该业务查会漏 IP。
+        sub_pipeline.add_act(
+            act_name=_("等待CC主机归属生效"),
+            act_component_code=SleepTimerComponent.code,
+            kwargs={"timing": "60", "force_check_timing": False},
+        )
         sub_pipeline.add_act(
             act_name=_("机器归还资源池并打标签 {}").format(",".join(labels)),
             act_component_code=ExternalServiceComponent.code,
