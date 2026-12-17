@@ -170,9 +170,27 @@ def plan_storage_change(data, context, config, *, syncing=False):
     context.target_config = {**config, "storageNode": ",".join(ordered)}
 
 
+def bind_deployed_storage_sources(data, context):
+    """部署完成后核对回写的查询集群和创建时解析的来源，只补齐缺失的绑定。"""
+    live = query_context({**data, "cluster_id": context.cluster_id})
+    if (
+        live.cluster_name != data["cluster_name"]
+        or live.namespace != context.namespace
+        or live.k8s_cluster_name != data["k8s_cluster_name"]
+    ):
+        raise ValueError(_("回写的 VM 查询集群与部署信息不一致"))
+
+    ids = data["storage_cluster_ids"]
+    sources = storage.resolve_storage_sources(data["bk_biz_id"], ids, live.k8s_cluster_name)
+    if sources != context.storage_sources:
+        raise ValueError(_("部署期间 VM 存储来源或地址发生变化，请核对配置"))
+    target = {key: source["crd_id"] for key, source in zip(ids, sources)}
+    current = _binding_versions(storage.get_bound_storages(data["bk_biz_id"], live.select_crd_id))
+    _sync_bindings(data, live.select_crd_id, before={}, current=current, target=target)
+
+
 def sync_storage_bindings(data, context):
-    """只接受原计划的中间状态。写失败后从 DBS 重读进度，不重建保留的记录。"""
-    biz, username = data["bk_biz_id"], data["created_by"]
+    """修改存储来源时，先确认查询集群和配置仍与变更计划一致。"""
     select_id = context.select_crd_id
     before, target = context.original_bindings, context.target_bindings
     live = query_context(data)
@@ -186,7 +204,12 @@ def sync_storage_bindings(data, context):
         or live.target_config != context.target_config
     ):
         raise ValueError(_("查询集群或目标存储地址发生变化，请核对配置"))
-    current = live.original_bindings
+    _sync_bindings(data, select_id, before, live.original_bindings, target)
+
+
+def _sync_bindings(data, select_id, before, current, target):
+    """只接受原计划的中间状态。写失败后从 DBS 重读进度，不重建保留的记录。"""
+    biz, username = data["bk_biz_id"], data["created_by"]
     if (before.keys() & target.keys()) - current.keys():
         raise ValueError(_("需保留的 VM 存储绑定已丢失"))
     for key, version in current.items():

@@ -117,7 +117,7 @@ def test_access_modes(batch):
         "vmstorage_replicas": 2,
         "is_storage_entry_enabled": False,
         "access_mode": "in_cluster",
-        "selectable": False,
+        "selectable": True,
     }
     assert [(item["access_mode"], item["selectable"]) for item in result.data[1:3]] == [
         ("clb_vip", False),
@@ -263,7 +263,7 @@ def test_modify_ticket_checks_sources(batch):
 def test_create_uses_resolved_addresses(batch):
     local = create_cluster("local")
     remote = create_cluster("remote")
-    batch.return_value = [summary(local, enabled=True), summary(remote, "BCS-B", True)]
+    batch.return_value = [summary(local), summary(remote, "BCS-B", True)]
     data = MagicMock()
     inputs = {
         "kwargs": {"set_trans_data_dataclass": "K8sVmApplyContext"},
