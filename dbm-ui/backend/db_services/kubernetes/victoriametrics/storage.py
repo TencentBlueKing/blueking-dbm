@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from backend.components.kubernetes.client import KubernetesApi
-from backend.db_meta.enums import ClusterPhase, ClusterType
+from backend.db_meta.enums import ClusterPhase, ClusterStatus, ClusterType
 from backend.db_meta.models import Cluster
 from backend.exceptions import AppBaseException
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSTORAGE, QUERY_TOPO_NAME, STORAGE_ADDON_TYPE, VMINSERT_PORT
@@ -56,20 +56,29 @@ def get_storage_summaries(bk_biz_id: int, cluster_ids: list, *, by_crd_id: bool 
 
 
 def resolve_storage_sources(bk_biz_id: int, cluster_ids: list, target: str) -> list:
-    """按提单顺序返回已启用存储入口的标准集群及其实际访问地址。"""
+    """按提单顺序解析标准集群，只有跨 BCS 访问才依赖存储入口。"""
+    if not isinstance(cluster_ids, list) or not cluster_ids or not all(map(_valid_cluster_id, cluster_ids)):
+        raise AppBaseException(_("请传入非空的 VM 标准集群 ID 列表"))
     clusters = Cluster.objects.filter(
-        bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster, phase=ClusterPhase.ONLINE
+        bk_biz_id=bk_biz_id,
+        cluster_type=ClusterType.K8sVictoriametricsCluster,
+        phase=ClusterPhase.ONLINE,
+        status=ClusterStatus.NORMAL,
     ).in_bulk(cluster_ids)
-    if not cluster_ids or len(clusters) != len(cluster_ids):
-        raise AppBaseException(_("请选择当前业务下的在线 VM 标准集群，且不能重复"))
+    if len(clusters) != len(cluster_ids):
+        raise AppBaseException(_("请选择当前业务下在线且状态正常的 VM 标准集群，且不能重复"))
     summaries = get_storage_summaries(bk_biz_id, cluster_ids)
+    if summaries.keys() != clusters.keys() or len({row["id"] for row in summaries.values()}) != len(clusters):
+        raise AppBaseException(_("VM 标准集群元数据缺失或 DBS 主键重复"))
     sources = []
     for cluster_id in cluster_ids:
         cluster = clusters[cluster_id]
-        summary = summaries.get(cluster_id, {})
-        if summary.get("clusterName") != cluster.name or not is_storage_entry_enabled(summary, cluster.immute_domain):
-            raise AppBaseException(_("标准集群 {} 未启用存储入口或元数据不一致").format(cluster.name))
+        summary = summaries[cluster_id]
+        if summary.get("clusterName") != cluster.name:
+            raise AppBaseException(_("标准集群 {} 元数据不一致").format(cluster.name))
         _mode, nodes = resolve_storage_nodes(summary, cluster.immute_domain, target)
+        if not nodes:
+            raise AppBaseException(_("跨 BCS 标准集群 {} 未启用存储入口").format(cluster.name))
         sources.append({"crd_id": summary["id"], "storage_nodes": nodes})
     return sources
 
