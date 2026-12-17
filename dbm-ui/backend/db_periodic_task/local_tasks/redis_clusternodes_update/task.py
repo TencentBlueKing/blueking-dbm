@@ -46,6 +46,51 @@ from backend.utils.time import datetime2str, strptime
 
 logger = logging.getLogger("celery")
 
+# 会变更集群节点/主从关系的单据类型: 这类单据执行期间及执行完成后的旧 nodes 上报不能再回写元数据
+NODE_CHANGE_TICKET_TYPES = [
+    TicketType.REDIS_CLUSTER_AUTOFIX.value,
+    TicketType.REDIS_SCALE_UPDOWN.value,
+    TicketType.REDIS_CLUSTER_CUTOFF.value,
+    TicketType.REDIS_MASTER_SLAVE_SWITCH.value,
+    TicketType.REDIS_CLUSTER_ADD_SLAVE.value,
+    TicketType.REDIS_VERSION_UPDATE_ONLINE.value,
+    TicketType.REDIS_TENDISPLUS_LIGHTNING_DATA.value,
+]
+
+
+def get_nodes_update_skip_reason(cluster: Cluster, report_time: datetime) -> str:
+    """
+    判断本次 nodes 上报是否应跳过处理, 返回跳过原因; 可以处理时返回空字符串.
+    1. 存在节点变更类型的单据正在执行;
+    2. 上报时间早于最近一次节点变更单据的更新时间, 说明这次上报只是单据执行前的旧快照,
+       单据(如版本升级/主从切换)执行完成后再消费旧快照会把元数据改回去, 甚至会误触发自愈.
+    """
+    opers = ClusterOperateRecord.objects.get_cluster_active_operations(cluster_id=cluster.id)
+    for oper in opers:
+        if oper["ticket_type"] in NODE_CHANGE_TICKET_TYPES:
+            return _("集群:{} 存在'{}({})'的单据正在执行").format(cluster.immute_domain, oper["title"], oper["ticket_type"])
+
+    latest_record = (
+        ClusterOperateRecord.objects.select_related("ticket")
+        .filter(
+            cluster_id=cluster.id,
+            ticket__ticket_type__in=NODE_CHANGE_TICKET_TYPES,
+            ticket__update_at__gt=report_time,
+        )
+        .order_by("-ticket__update_at")
+        .first()
+    )
+    if latest_record:
+        ticket = latest_record.ticket
+        return _("集群:{} 的nodes上报时间({})早于最近一次节点变更单据'{}({})'的更新时间({}), 上报数据已过期").format(
+            cluster.immute_domain,
+            report_time,
+            TicketType.get_choice_label(ticket.ticket_type),
+            ticket.ticket_type,
+            ticket.update_at,
+        )
+    return ""
+
 
 # 获取最近N分钟的redis cluster nodes上报日志
 def last_Nmin_clusternodes_report(minute: int = 2):
@@ -104,13 +149,17 @@ def redis_clusternodes_update_record():
         # 单个集群的上报数据处理异常不能影响其他集群
         row = None
         try:
+            report_time = strptime(nodes_data["update_at"])
+            # ES查询窗口为2分钟, 相邻两轮任务会重复查到同一条上报, 这里按 域名+上报时间 去重
+            if TbRedisClusterNodesUpdateTask.objects.filter(immute_domain=domain, report_time=report_time).exists():
+                continue
             row = TbRedisClusterNodesUpdateTask.objects.create(
                 bk_biz_id=nodes_data["bk_biz_id"],
                 immute_domain=nodes_data["immute_domain"],
                 report_server_ip=nodes_data["server_ip"],
                 report_server_port=nodes_data["server_port"],
                 report_nodes_data=nodes_data["nodes_data"],
-                report_time=strptime(nodes_data["update_at"]),
+                report_time=report_time,
                 status=NodeUpdateTaskStatus.TODO.value,
             )
             cluster = Cluster.objects.filter(
@@ -124,26 +173,11 @@ def redis_clusternodes_update_record():
                 continue
             row.cluster_id = cluster.id
             row.cluster_type = cluster.cluster_type
-            # 判断是否有节点变更类型的单据正在执行,如果有,不做处理
-            opers = ClusterOperateRecord.objects.get_cluster_active_operations(cluster_id=cluster.id)
-            oper_title = ""
-            oper_type = ""
-            for oper in opers:
-                if oper["ticket_type"] and oper["ticket_type"] in [
-                    TicketType.REDIS_CLUSTER_AUTOFIX.value,
-                    TicketType.REDIS_SCALE_UPDOWN.value,
-                    TicketType.REDIS_CLUSTER_CUTOFF.value,
-                    TicketType.REDIS_MASTER_SLAVE_SWITCH.value,
-                    TicketType.REDIS_CLUSTER_ADD_SLAVE.value,
-                    TicketType.REDIS_VERSION_UPDATE_ONLINE.value,
-                    TicketType.REDIS_TENDISPLUS_LIGHTNING_DATA.value,
-                ]:
-                    oper_title = oper["title"]
-                    oper_type = oper["ticket_type"]
-                    break
-            if oper_type:
+            # 存在节点变更类型单据执行中, 或上报数据早于最近一次节点变更单据时, 不做处理
+            skip_reason = get_nodes_update_skip_reason(cluster, report_time)
+            if skip_reason:
                 row.status = NodeUpdateTaskStatus.CANCELED.value
-                row.message = _("集群:{} 存在'{}({})'的单据正在执行").format(domain, oper_title, oper_type)
+                row.message = skip_reason
                 row.save()
                 continue
             # 记录为待执行
@@ -178,6 +212,13 @@ def redis_clusternodes_update_deal():
                 # 根据上报的immute_domain找不到对应的集群,记做失败
                 row.status = NodeUpdateTaskStatus.FAILED.value
                 row.message = _("根据上报的immute_domain找不到对应的集群")
+                row.save(update_fields=["status", "message"])
+                continue
+            # 记录入队后集群可能又开始执行节点变更单据, 消费前再次检查, 避免用过期快照回写元数据
+            skip_reason = get_nodes_update_skip_reason(cluster, row.report_time)
+            if skip_reason:
+                row.status = NodeUpdateTaskStatus.CANCELED.value
+                row.message = skip_reason
                 row.save(update_fields=["status", "message"])
                 continue
             job = RedisClusterNodesUpdateJob(
