@@ -184,6 +184,13 @@ func LocalDirChownMysql(localDir string) (err error) {
 	return
 }
 
+// LocalLinkChownMysql 改变符号链接本身的属主为mysql(不跟随链接)
+func LocalLinkChownMysql(localPath string) (err error) {
+	cmd := fmt.Sprintf("chown -h %s:%s %s", consts.MysqlAaccount, consts.MysqlGroup, localPath)
+	_, err = RunBashCmd(cmd, "", nil, 1*time.Hour)
+	return
+}
+
 // LocalFileChmodAllRead 改变localFile的权限为所有人可读
 func LocalFileChmodAllRead(localFile string) (err error) {
 	cmd := fmt.Sprintf("chmod a+r %s", localFile)

@@ -76,6 +76,11 @@ func (pkg *DbToolsMediaPkg) Install() (err error) {
 
 	toolsName := filepath.Base(consts.DbToolsPath)
 	backupDir := filepath.Join(consts.GetRedisBackupDir(), "dbbak") // 如 /data/dbbak
+	// 无论成功还是失败退出,都兜底修复 /data/dbbak 及软链属主,避免解压/拷贝产生的文件残留 root 属主
+	defer func() {
+		util.LocalDirChownMysql(backupDir + "/")
+		util.LocalLinkChownMysql(consts.DbToolsPath)
+	}()
 	bakdirToolsTar := filepath.Join(backupDir, toolsName+".tar.gz") // 如 /data/dbbak/dbtools.tar.gz
 	installToolTar := pkg.GetAbsolutePath()
 	if util.FileExists(bakdirToolsTar) {
@@ -95,6 +100,7 @@ func (pkg *DbToolsMediaPkg) Install() (err error) {
 		if err != nil {
 			return
 		}
+		util.LocalDirChownMysql(backupDir + "/")
 	}
 	if !util.FileExists(filepath.Join(backupDir, toolsName)) { // 如 /data/dbbak/dbtools 目录不存在
 		err = fmt.Errorf("dir:%s not exists", filepath.Join(backupDir, toolsName))
@@ -128,8 +134,10 @@ func (pkg *DbToolsMediaPkg) Install() (err error) {
 	if err != nil {
 		return
 	}
-	util.LocalDirChownMysql(consts.DbToolsPath)
-	util.LocalDirChownMysql(backupDir)
+	// consts.DbToolsPath 是软链,需带尾斜杠才能递归修改指向目录;软链本身用 -h 单独修改
+	util.LocalDirChownMysql(consts.DbToolsPath + "/")
+	util.LocalLinkChownMysql(consts.DbToolsPath)
+	util.LocalDirChownMysql(backupDir + "/")
 	return nil
 }
 
