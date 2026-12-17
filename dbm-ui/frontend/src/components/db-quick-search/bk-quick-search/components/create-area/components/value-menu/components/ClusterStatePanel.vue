@@ -107,6 +107,8 @@
 
   interface Props {
     clusterType: ClusterTypes;
+    // 当前编辑的拆分标签所含的取值，打开面板时定位到标签对应的字段；新建条件时为空
+    groupValues?: IValueItem[];
     // 已生效的条件（编辑已有标签时传入），新建条件时为空
     modelValue?: IValueItem[];
   }
@@ -119,6 +121,7 @@
   });
 
   const props = withDefaults(defineProps<Props>(), {
+    groupValues: undefined,
     modelValue: undefined,
   });
 
@@ -169,15 +172,18 @@
     },
   );
 
-  // 当前字段：优先第一个已有取值的字段，否则第一个字段
+  // 当前字段：优先当前编辑标签所属的字段，其次第一个已有取值的字段，否则第一个字段
   watch(
     filterFields,
     () => {
       if (filterFields.value.some((item) => item.key === activeFieldKey.value)) {
         return;
       }
+      const groupValue = props.groupValues?.[0];
+      const groupFieldKey = groupValue ? decodeClusterStateFilterKey(groupValue.value) : '';
+      const groupField = filterFields.value.find((item) => item.key === groupFieldKey);
       const selectedField = filterFields.value.find((item) => selectedCountMap.value[item.key]);
-      activeFieldKey.value = (selectedField || filterFields.value[0])?.key || '';
+      activeFieldKey.value = (groupField || selectedField || filterFields.value[0])?.key || '';
     },
     {
       immediate: true,

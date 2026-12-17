@@ -13,6 +13,7 @@
       #edit>
       <TagEdit
         :config="currentDataConfig!"
+        :group-values="value.values"
         :last-value="editValue"
         :last-value-text="lastValueText"
         @change="handleChange"

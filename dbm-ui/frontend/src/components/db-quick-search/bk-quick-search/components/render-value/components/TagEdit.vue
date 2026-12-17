@@ -29,6 +29,7 @@
         <ValueMenu
           v-if="isShowValueMenu"
           :config="config"
+          :group-values="groupValues"
           :model-value="lastValue.values"
           @change="handleValueMenuChange" />
       </div>
@@ -69,6 +70,8 @@
 
   export interface Props {
     config: ContextProps['data'][number];
+    // 当前编辑的拆分标签所含的取值，供自定义面板定位到标签对应的分组；未拆分时等于整个搜索项的取值
+    groupValues: IValue['values'];
     lastValue: IValue;
     lastValueText: string;
   }
