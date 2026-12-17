@@ -22,6 +22,7 @@ from django.utils.translation import gettext as _
 
 from backend.components import CCApi
 from backend.components.dbresource.client import DBResourceApi
+from backend.configuration.tasks.host_operators import reconcile_host_operators
 from backend.db_dirty.constants import PoolType
 from backend.db_dirty.models import DirtyMachine
 from backend.db_meta.models import Machine
@@ -189,7 +190,7 @@ def update_all_host_property():
         task_count = machine_count // 500 if not machine_count % 500 else machine_count // 500 + 1
 
         for index, batch in enumerate(batch_generator_large(machines, 500)):
-            countdown = calculate_countdown(count=task_count, index=index, duration=3 * TimeUnit.HOUR)
+            countdown = calculate_countdown(count=task_count, index=index, duration=50 * TimeUnit.MINUTE)
             with start_new_span(update_machine_field):
                 bk_host_ids = [machine.bk_host_id for machine in batch]
                 update_machine_field.apply_async(kwargs={"bk_host_ids": bk_host_ids}, countdown=countdown)
@@ -201,9 +202,7 @@ def update_all_host_property():
 @app.task
 def update_machine_field(bk_host_ids):
     # 初始化请求参数
-    params = {"bk_fields": DEFAULT_BK_FIELDS, "page": {"start": 0, "limit": 500}}
-    batch_machines = Machine.objects.filter(bk_host_id__in=bk_host_ids)
-    machine_ip_map = {machine.bk_host_id: machine for machine in batch_machines}
+    params = {"fields": [*DEFAULT_BK_FIELDS, "operator", "bk_bak_operator"], "page": {"start": 0, "limit": 500}}
     machine_fields = [
         ("bk_os_name", "bk_os_name"),
         ("bk_idc_area", "bk_idc_area"),
@@ -226,20 +225,27 @@ def update_machine_field(bk_host_ids):
     }
     res = CCApi.list_hosts_without_biz(params, use_admin=True)
     host_infos = res.get("info", [])
+    machines = Machine.objects.in_bulk(bk_host_ids)
     host_updates = {
         host["bk_host_id"]: {
-            # 确保包含_id的字段不为None 否则更新会出错
-            field_name: 0 if (field_name.endswith("_id") and host.get(detail_name) is None) else host.get(detail_name)
+            # CC 可能为 rack_id 等数字字段返回空字符串。
+            field_name: 0
+            if field_name.endswith("_id") and host.get(detail_name) in (None, "")
+            else host.get(detail_name)
             for field_name, detail_name in machine_fields
+            if detail_name in host
         }
         for host in host_infos
     }
     # 批量更新machine属性
-    machines_to_update = update_hosts(machine_ip_map, host_updates)
+    machines_to_update = update_hosts(machines, host_updates)
     if machines_to_update:
         Machine.objects.bulk_update(
             machines_to_update, fields=[field for field, __ in machine_fields if hasattr(Machine, field)]
         )
+
+    # 硬件属性从 CMDB 拉取，主备负责人以 DBM 的 DBA 配置为准。
+    reconcile_host_operators(machines, host_infos)
 
 
 @register_periodic_task(run_every=crontab(hour=1, minute=0))
