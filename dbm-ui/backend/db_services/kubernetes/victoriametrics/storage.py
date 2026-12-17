@@ -8,8 +8,12 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 """
+import logging
+import re
+from collections import defaultdict
 from datetime import datetime
 
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -17,9 +21,17 @@ from backend.components.kubernetes.client import KubernetesApi
 from backend.db_meta.enums import ClusterPhase, ClusterStatus, ClusterType
 from backend.db_meta.models import Cluster
 from backend.exceptions import AppBaseException
-from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSTORAGE, QUERY_TOPO_NAME, STORAGE_ADDON_TYPE, VMINSERT_PORT
+from backend.flow.utils.k8s_db.vm.consts import (
+    COMPONENT_VMSELECT,
+    COMPONENT_VMSTORAGE,
+    QUERY_TOPO_NAME,
+    STORAGE_ADDON_TYPE,
+    VMINSERT_PORT,
+)
 from backend.flow.utils.vm.consts import VMSELECT_STORAGE_PORT, VMSTORAGE_NODE_START_PORT
 from backend.utils.basic import chunk_lists
+
+logger = logging.getLogger(__name__)
 
 # DBS 批量集群查询和绑定关系分页的上限均为 100。
 DBS_BATCH_SIZE = 100
@@ -85,6 +97,10 @@ def resolve_storage_sources(bk_biz_id: int, cluster_ids: list, target: str) -> l
 
 def get_query_cluster_detail(bk_biz_id: int, query_cluster_id: int) -> dict:
     """校验 DBM 查询集群，获取 DBS 主键及所在 BCS 集群信息。"""
+    return _query_cluster_and_detail(bk_biz_id, query_cluster_id)[1]
+
+
+def _query_cluster_and_detail(bk_biz_id: int, query_cluster_id: int) -> tuple[Cluster, dict]:
     cluster = Cluster.objects.filter(
         id=query_cluster_id, bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsSelect
     ).first()
@@ -101,7 +117,7 @@ def get_query_cluster_detail(bk_biz_id: int, query_cluster_id: int) -> dict:
         or detail["addonInfo"].get("addonType") != STORAGE_ADDON_TYPE
     ):
         raise AppBaseException(_("VM 查询集群元数据校验失败"))
-    return detail
+    return cluster, detail
 
 
 def list_vm_cluster_bindings(select_crd_id: int) -> list:
@@ -200,3 +216,127 @@ def format_bound_at(created_at: str) -> str:
     if timezone.is_naive(value):
         value = timezone.make_aware(value, timezone.get_default_timezone())
     return value.isoformat()
+
+
+def storage_cluster_info(cluster, storage, mode, nodes, bound_at):
+    return {
+        "id": cluster.id,
+        "cluster_name": cluster.name,
+        "cluster_alias": cluster.alias,
+        "immute_domain": cluster.immute_domain,
+        "k8s_cluster_name": storage.get("k8sClusterName", ""),
+        "vmstorage_replicas": storage.get("vmstorageReplicas"),
+        "access_mode": mode,
+        "storage_nodes": nodes,
+        "bound_at": bound_at,
+    }
+
+
+def match_legacy_storage_nodes(bk_biz_id, target, nodes):
+    """仅用于展示。按完整域名或同 BCS、同命名空间的 Headless 地址匹配，不创建绑定。"""
+    headless = re.compile(
+        rf"(?P<name>[^.]+)-{COMPONENT_VMSTORAGE}-[0-9]+\.(?P=name)-{COMPONENT_VMSTORAGE}-headless"
+        rf"\.(?P<namespace>[^.]+)\.svc\.cluster\.local:{VMSELECT_STORAGE_PORT}"
+    )
+    addresses = {}
+    domains, names = set(), set()
+    for node in nodes:
+        if match := headless.fullmatch(node):
+            names.add(match["name"])
+            addresses[node] = ("in_cluster", match["name"], match["namespace"])
+            continue
+        host, _, port = node.rpartition(":")
+        if host and re.fullmatch("[0-9]{4}", port) and VMSTORAGE_NODE_START_PORT <= int(port) < VMINSERT_PORT:
+            domains.add(host)
+            addresses[node] = ("clb_vip", host, "")
+
+    if not addresses:
+        return [], nodes
+    clusters = (
+        Cluster.objects.filter(
+            Q(immute_domain__in=domains) | Q(name__in=names),
+            bk_biz_id=bk_biz_id,
+            cluster_type=ClusterType.K8sVictoriametricsCluster,
+        )
+        .only("name", "alias", "immute_domain")
+        .in_bulk()
+    )
+    try:
+        summaries = get_storage_summaries(bk_biz_id, list(clusters))
+    except AppBaseException:
+        # 旧版 DBS 可能没有存储摘要；仍可按唯一域名识别，不能仅凭同名推断 Headless 归属。
+        logger.warning("无法获取历史 VM 存储摘要，bk_biz_id=%s", bk_biz_id, exc_info=True)
+        summaries = {}
+
+    candidates = defaultdict(list)
+    for cluster in clusters.values():
+        summary = summaries.get(cluster.id, {})
+        if summary and summary.get("clusterName") != cluster.name:
+            continue
+        candidates[("clb_vip", cluster.immute_domain, "")].append(cluster)
+        if summary.get("k8sClusterName") == target:
+            candidates[("in_cluster", cluster.name, summary.get("namespace"))].append(cluster)
+
+    sources, unmatched = {}, []
+    for node in nodes:
+        address = addresses.get(node)
+        matches = candidates.get(address, [])
+        if len(matches) != 1:
+            unmatched.append(node)
+            continue
+        cluster = matches[0]
+        if cluster.id not in sources:
+            sources[cluster.id] = storage_cluster_info(cluster, summaries.get(cluster.id, {}), address[0], [], None)
+        sources[cluster.id]["storage_nodes"].append(node)
+    return list(sources.values()), unmatched
+
+
+def get_bound_storage_sources(bk_biz_id: int, detail: dict) -> list:
+    target = (detail.get("k8sClusterConfig") or {}).get("clusterName")
+    if not target:
+        raise AppBaseException(_("VM 查询集群 BCS 信息缺失"))
+    bindings = get_bound_storages(bk_biz_id, detail["id"])
+    if not bindings:
+        return []
+
+    clusters = (
+        Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster)
+        .only("name", "alias", "immute_domain")
+        .in_bulk(bindings.keys())
+    )
+    results = []
+    for cluster_id, (storage, bound_at) in bindings.items():
+        cluster = clusters.get(cluster_id)
+        if not cluster or storage.get("clusterName") != cluster.name:
+            raise AppBaseException(_("当前业务下已绑定的 VM 标准集群不存在或元数据不一致"))
+        mode, nodes = resolve_storage_nodes(storage, cluster.immute_domain, target)
+        results.append(storage_cluster_info(cluster, storage, mode, nodes, bound_at))
+    return results
+
+
+def get_display_storage(bk_biz_id: int, cluster_id: int, phase=None, *, match_legacy=True) -> tuple[list, list]:
+    """详情与提单快照共用来源识别逻辑。拓扑可跳过旧地址匹配，直接展示原始节点。"""
+    cluster, detail = _query_cluster_and_detail(bk_biz_id, cluster_id)
+    sources = get_bound_storage_sources(bk_biz_id, detail)
+    target = detail["k8sClusterConfig"]["clusterName"]
+    if sources or (phase or cluster.phase) == ClusterPhase.OFFLINE or not detail.get("namespace"):
+        return sources, []
+
+    # 仅在确认无绑定时读取历史配置，使用服务端校验过的集群身份。
+    component = (
+        KubernetesApi.component_config(
+            {
+                "k8sClusterName": target,
+                "clusterName": detail["clusterName"],
+                "namespace": detail["namespace"],
+                "componentName": COMPONENT_VMSELECT,
+            },
+            use_admin=True,
+        )
+        or {}
+    )
+    raw = (component.get("config") or {}).get("storageNode") or ""
+    nodes = [node.strip() for node in raw.split(",") if node.strip()]
+    if match_legacy and nodes:
+        return match_legacy_storage_nodes(bk_biz_id, target, nodes)
+    return [], nodes
