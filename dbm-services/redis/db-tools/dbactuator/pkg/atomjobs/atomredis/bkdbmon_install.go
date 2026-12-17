@@ -296,7 +296,13 @@ func (job *BkDbmonInstall) UntarMedia() (err error) {
 		job.runtime.Logger.Error("UntarMedia check failed,err:%v,skip...", err)
 		// return
 	}
-	defer util.LocalDirChownMysql(consts.BkDbmonPath + "/")
+	// 无论成功还是失败退出,都兜底修复 /data/dbbak 及 bk-dbmon 目录属主
+	bakDir := filepath.Join(consts.GetRedisBackupDir(), "dbbak")
+	defer func() {
+		util.LocalDirChownMysql(bakDir + "/")
+		util.LocalDirChownMysql(consts.BkDbmonPath + "/")
+		util.LocalLinkChownMysql(consts.BkDbmonPath)
+	}()
 	verReg := regexp.MustCompile(`bk-dbmon-(v\d+.\d+).tar.gz`)
 	l01 := verReg.FindStringSubmatch(job.params.BkDbmonPkg.Pkg)
 	if len(l01) != 2 {
@@ -337,6 +343,7 @@ func (job *BkDbmonInstall) UntarMedia() (err error) {
 	cpCmd := fmt.Sprintf("cp -f %s %s", job.params.BkDbmonPkg.GetAbsolutePath(), bakDbmonTar)
 	job.runtime.Logger.Info(cpCmd)
 	util.RunBashCmd(cpCmd, "", nil, 5*time.Minute)
+	util.LocalDirChownMysql(bakDbmonTar)
 
 	// 更新bk-dbmon
 	err = job.StopBkDbmon()
@@ -359,14 +366,15 @@ func (job *BkDbmonInstall) UntarMedia() (err error) {
 	// 解压新版本
 	pkgAbsPath := job.params.BkDbmonPkg.GetAbsolutePath()
 	pkgBasename := job.params.BkDbmonPkg.GePkgBaseName()
-	bakDir := filepath.Join(consts.GetRedisBackupDir(), "dbbak")
 	tarCmd := fmt.Sprintf(" tar -zxf %s -C %s", pkgAbsPath, bakDir)
 	job.runtime.Logger.Info(tarCmd)
 	_, err = util.RunBashCmd(tarCmd, "", nil, 1*time.Minute)
 	if err != nil {
 		return
 	}
+	// 解压出来的目录是 root 属主,立即改为 mysql
 	bkDbmonRealDir := filepath.Join(bakDir, pkgBasename)
+	util.LocalDirChownMysql(bkDbmonRealDir)
 	if !util.FileExists(bkDbmonRealDir) {
 		err = fmt.Errorf("untar %s success but %s not exists", pkgAbsPath, bkDbmonRealDir)
 		job.runtime.Logger.Error(err.Error())
@@ -375,13 +383,19 @@ func (job *BkDbmonInstall) UntarMedia() (err error) {
 	// 创建软链接
 	var stat fs.FileInfo
 	var link string
-	stat, err = os.Stat(consts.BkDbmonPath)
+	stat, err = os.Lstat(consts.BkDbmonPath)
 	if err == nil && stat.Mode()&os.ModeSymlink != 0 {
 		link, err = os.Readlink(consts.BkDbmonPath)
 		if err == nil && link == bkDbmonRealDir {
-			// 软链接已经存在,且指向正确,无需再创建
+			// 软链接已经存在,且指向正确,无需再创建,但仍需修复属主并确保 dbtools 安装
 			job.runtime.Logger.Info("软链接%s已经存在,且指向正确,无需再创建", consts.BkDbmonPath)
-			return
+			util.LocalDirChownMysql(bkDbmonRealDir)
+			util.LocalLinkChownMysql(consts.BkDbmonPath)
+			err = job.params.DbToolsPkg.Install()
+			if err != nil {
+				return err
+			}
+			return nil
 		}
 	}
 	err = os.Symlink(bkDbmonRealDir, consts.BkDbmonPath)
@@ -390,6 +404,7 @@ func (job *BkDbmonInstall) UntarMedia() (err error) {
 		job.runtime.Logger.Error(err.Error())
 		return
 	}
+	util.LocalLinkChownMysql(consts.BkDbmonPath)
 	util.LocalDirChownMysql(bkDbmonRealDir)
 	err = job.params.DbToolsPkg.Install()
 	if err != nil {
@@ -430,6 +445,7 @@ func (job *BkDbmonInstall) backupDbmonSqliteDB() (err error) {
 	backupCmd := fmt.Sprintf("cp -r %s %s", sqliteDBDir, backupDir)
 	job.runtime.Logger.Info(backupCmd)
 	util.RunBashCmd(backupCmd, "", nil, 10*time.Minute)
+	util.LocalDirChownMysql(backupDir)
 	job.runtime.Logger.Info("bk-dbmon sqlite db backup success")
 	return nil
 }
@@ -449,6 +465,8 @@ func (job *BkDbmonInstall) restoreDbmonSqliteDB() (err error) {
 	restoreCmd := fmt.Sprintf("cp -r %s %s", backupDir, sqliteDBDir)
 	job.runtime.Logger.Info(restoreCmd)
 	util.RunBashCmd(restoreCmd, "", nil, 10*time.Minute)
+	// 恢复的 db 目录是 root 属主,这里显式改为 mysql,不依赖调用方的 defer
+	util.LocalDirChownMysql(sqliteDBDir)
 	job.runtime.Logger.Info("bk-dbmon sqlite db restore success")
 	return nil
 }
