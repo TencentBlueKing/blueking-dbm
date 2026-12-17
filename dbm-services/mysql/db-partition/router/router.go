@@ -45,6 +45,8 @@ func RegisterRouter(engine *gin.Engine) {
 	p2.POST("/mcp_create_conf", v2.McpCreateConf)
 	p2.POST("/clone_conf", v2.CloneConf)
 	p2.POST("/update_conf", v2.UpdateConf)
+	// 业务迁移：只更新 bk_biz_id、db_app_abbr、bk_biz_name
+	p2.POST("/migrate_biz", v2.MigrateBiz)
 	p2.POST("/del_conf", v2.DelConf)
 	p2.POST("/disable_partition", v2.DisablePartition)
 	p2.POST("/enable_partition", v2.EnablePartition)
