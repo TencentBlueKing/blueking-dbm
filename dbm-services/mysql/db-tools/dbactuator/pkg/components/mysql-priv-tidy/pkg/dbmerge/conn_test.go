@@ -1,10 +1,12 @@
-package cmd
+package dbmerge
 
 import (
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"dbm-services/common/go-pubpkg/cmutil"
 )
 
 func TestReadGrantsFile(t *testing.T) {
@@ -38,5 +40,24 @@ func TestReadGrantsFile(t *testing.T) {
 func TestReadGrantsFileMissing(t *testing.T) {
 	if _, err := readGrantsFile(filepath.Join(t.TempDir(), "not_exists")); err == nil {
 		t.Fatal("expect error for missing file")
+	}
+}
+
+func TestPartialRevokesValue(t *testing.T) {
+	// SELECT @@var 返回 1/0, SHOW VARIABLES 返回 ON/OFF, 两种都要能识别
+	for _, c := range []struct {
+		in   string
+		want bool
+	}{
+		{"1", true},
+		{"ON", true},
+		{"on", true},
+		{"0", false},
+		{"OFF", false},
+		{"", false},
+	} {
+		if got := cmutil.ToBoolExt(c.in); got != c.want {
+			t.Errorf("ToBoolExt(%q) = %v, want %v", c.in, got, c.want)
+		}
 	}
 }

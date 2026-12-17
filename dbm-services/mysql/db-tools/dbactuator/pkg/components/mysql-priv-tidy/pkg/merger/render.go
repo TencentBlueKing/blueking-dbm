@@ -92,7 +92,7 @@ func (p *Plan) Render(w io.Writer) {
 // renderRejectedGrants 单独展示工具不处理或无法识别的 GRANT 行
 func (p *Plan) renderRejectedGrants(w io.Writer) {
 	if len(p.ForeignGrants) > 0 {
-		fmt.Fprintf(w, "\n-- 属于其它账号的 GRANT 行(与 --user 不一致)\n")
+		fmt.Fprintf(w, "\n-- 属于其它账号的 GRANT 行(与 --target-user 不一致)\n")
 		for _, line := range p.ForeignGrants {
 			fmt.Fprintf(w, "  %s;\n", line)
 		}

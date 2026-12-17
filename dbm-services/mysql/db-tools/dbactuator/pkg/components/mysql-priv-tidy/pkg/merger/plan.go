@@ -116,7 +116,7 @@ type Plan struct {
 	ObjectGrants []string
 	// UnknownGrants 是无法识别的 GRANT 行, 默认报错, 单独展示
 	UnknownGrants []string
-	// ForeignGrants 是 TO 后面账号与 --user 不一致的 GRANT 行, 一律报错, 单独展示
+	// ForeignGrants 是 TO 后面账号与 --target-user 不一致的 GRANT 行, 一律报错, 单独展示
 	ForeignGrants []string
 
 	// DatabasesKnown 表示已查询过实例上的现存库(在线模式)
@@ -184,7 +184,7 @@ func BuildPlan(account Account, target string, grants []string, inst *Instance, 
 			unsupported = append(unsupported, "角色授权: "+line)
 			continue
 		}
-		// 所有 GRANT 行都必须属于 --user 指定的账号, 否则会生成针对错误账号的方案
+		// 所有 GRANT 行都必须属于 --target-user 指定的账号, 否则会生成针对错误账号的方案
 		acc, accErr := grantAccount(line)
 		if accErr != nil || acc != account {
 			foreignGrants = append(foreignGrants, line)
@@ -238,7 +238,7 @@ func BuildPlan(account Account, target string, grants []string, inst *Instance, 
 	p.ObjectGrants, p.UnknownGrants, p.ForeignGrants = objectGrants, unknownGrants, foreignGrants
 	if len(foreignGrants) > 0 {
 		unsupported = append(unsupported,
-			fmt.Sprintf("%d 条 GRANT 行的账号与 --user 不一致, 请检查输入文件(明细见上方)", len(foreignGrants)))
+			fmt.Sprintf("%d 条 GRANT 行的账号与 --target-user 不一致, 请检查输入文件(明细见上方)", len(foreignGrants)))
 	}
 	if len(objectGrants) > 0 {
 		unsupported = append(unsupported,
