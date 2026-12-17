@@ -278,6 +278,15 @@ def normalize_to_str_set(values) -> set[str]:
     return {str(value) for value in values if value not in [None, ""]}
 
 
+def node_instance_role(node) -> str:
+    """Return the meta role used by affinity backup exclusion.
+
+    ``MongoNode`` stores ``StorageInstance.instance_role`` on ``role`` (for example ``backup``).
+    ``instance_role`` is only present on some test doubles and offline JSON rows.
+    """
+    return str(getattr(node, "role", "") or getattr(node, "instance_role", "") or "")
+
+
 def collect_topology_by_set(nodes: list, is_sharded_cluster: bool = False) -> dict:
     topology_by_set = {}
     ip_list = list({node.ip for node in nodes})
@@ -342,7 +351,7 @@ def collect_topology_by_set(nodes: list, is_sharded_cluster: bool = False) -> di
                 "bk_cloud_id": node.bk_cloud_id,
                 "actual_sub_zone": sub_zone,
                 "actual_rack": rack,
-                "instance_role": str(getattr(node, "instance_role", "") or ""),
+                "instance_role": node_instance_role(node),
             }
         )
 

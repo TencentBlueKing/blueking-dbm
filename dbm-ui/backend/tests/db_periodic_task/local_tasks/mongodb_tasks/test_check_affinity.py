@@ -181,6 +181,56 @@ class TestTopologyHelpers:
             ret = check_affinity_module.collect_topology_by_set(nodes)
         assert ret["rs0"]["missing_messages"][0]["msg"] == "machine not found in db_meta"
 
+    def test_collect_topology_reads_mongo_node_role(self, check_affinity_module):
+        """MongoNode keeps meta role on role, not instance_role. backup must stay backup."""
+        nodes = [
+            SimpleNamespace(ip="127.0.0.21", port=27017, bk_cloud_id=0, set_name="rs0", role="m1"),
+            SimpleNamespace(ip="127.0.0.22", port=27017, bk_cloud_id=0, set_name="rs0", role="m2"),
+            SimpleNamespace(ip="127.0.0.23", port=27017, bk_cloud_id=0, set_name="rs0", role="backup"),
+        ]
+        machine_rows = [
+            {
+                "ip": "127.0.0.21",
+                "bk_sub_zone_id": "413",
+                "bk_rack_id": "11",
+                "bk_cloud_id": 0,
+                "bk_city__logical_city__name": "南京",
+            },
+            {
+                "ip": "127.0.0.22",
+                "bk_sub_zone_id": "413",
+                "bk_rack_id": "12",
+                "bk_cloud_id": 0,
+                "bk_city__logical_city__name": "南京",
+            },
+            {
+                "ip": "127.0.0.23",
+                "bk_sub_zone_id": "409",
+                "bk_rack_id": "99",
+                "bk_cloud_id": 0,
+                "bk_city__logical_city__name": "南京",
+            },
+        ]
+        with patch(
+            "backend.db_periodic_task.local_tasks.mongodb_tasks.check_affinity.Machine.objects.filter"
+        ) as machine_filter:
+            machine_filter.return_value.values.return_value = machine_rows
+            ret = check_affinity_module.collect_topology_by_set(nodes)
+
+        collected = ret["rs0"]["nodes"]
+        assert [node["instance_role"] for node in collected] == ["m1", "m2", "backup"]
+        check_ret = check_affinity_module.CheckMongodbAffinityTask().check_affinity_rules(
+            disaster_tolerance_level=AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
+            zone_list={"413"},
+            actual_sub_zone_set={"409", "413"},
+            actual_region_set={"南京"},
+            actual_rack_set={"11", "12", "99"},
+            component_nodes=collected,
+            cluster_region="南京",
+        )
+        assert check_ret["state"] == ReportStateType.NORMAL.value
+        assert check_ret["msg"] == ""
+
     def test_collect_topology_uses_logical_city_only(self, check_affinity_module):
         nodes = [SimpleNamespace(ip="127.0.0.10", port=27017, bk_cloud_id=0, set_name="rs0", instance_role="")]
         machine_rows = [
