@@ -62,6 +62,10 @@ def _domain_ids(request, view):
 
 
 class DnsDomainViewSet(viewsets.SystemViewSet):
+    # 分页参数由 query_serializer 自行声明。保留默认 LimitOffsetPagination 时，
+    # drf_yasg 会把同名 limit/offset 当成冲突，swagger 无法生成。
+    pagination_class = None
+
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
         if not env.DNS_DOMAIN_SERVICE_ENABLED:
