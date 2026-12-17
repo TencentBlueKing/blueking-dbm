@@ -72,6 +72,16 @@ class DBAdministrator(models.Model):
         return DEFAULT_DB_ADMINISTRATORS
 
     @classmethod
+    def get_host_admins(cls, bk_biz_id: int, db_type: str) -> List[str]:
+        """主机负责人：业务未配置或已清空时继承平台 DBA，不使用展示用的默认账号。"""
+        admins = dict(
+            cls.objects.filter(bk_biz_id__in=[bk_biz_id, PLAT_BIZ_ID], db_type=db_type).values_list(
+                "bk_biz_id", "users"
+            )
+        )
+        return admins.get(bk_biz_id) or admins.get(PLAT_BIZ_ID) or []
+
+    @classmethod
     def get_dba_for_db_type(cls, bk_biz_id: int, db_type: str) -> Tuple[List[str], List[str], List[str]]:
         """获取主dba、备dba、二线dba人员"""
         dba_list = cls.list_biz_admins(bk_biz_id)

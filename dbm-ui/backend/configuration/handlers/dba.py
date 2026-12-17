@@ -22,12 +22,11 @@ from backend.components import BKMonitorV3Api, CCApi
 from backend.configuration.constants import PLAT_BIZ_ID, DBType
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.constants import AppManagedStatus, AppOperateType
-from backend.db_meta.enums import ClusterPhase, ClusterType
-from backend.db_meta.models import AppCache, AppOperate, Cluster, Machine
+from backend.db_meta.enums import ClusterPhase
+from backend.db_meta.models import AppCache, AppOperate, Cluster
 from backend.db_monitor.models import DispatchGroup, NoticeGroup
 from backend.dbm_init.constants import CC_APP_ABBR_ATTR
 from backend.exceptions import ApiError
-from backend.flow.utils.cc_manage import CcManage
 from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.handlers.drf_perm.base import get_request_key_id
@@ -71,6 +70,7 @@ class DBAdministratorHandler(object):
         username: str = None,
         operates: Optional[List] = None,
     ):
+        from backend.configuration.tasks.host_operators import sync_host_operators
         from backend.db_monitor.tasks import update_dba_notice_group
         from backend.iam_app.tasks import sync_dba_role
 
@@ -104,31 +104,9 @@ class DBAdministratorHandler(object):
                 }
             )
 
-            if not new_dba:
-                continue
-
-            # 更新主机主备负责人
-            operator = new_dba[0]
-            bk_bak_operator = new_dba[1] if len(new_dba) > 1 else operator
-            cluster_types = ClusterType.db_type_to_cluster_types(db_type)
-            for cluster_type in cluster_types or []:
-                bk_host_ids = [
-                    machine.bk_host_id
-                    for machine in Machine.objects.filter(cluster_type=cluster_type, bk_biz_id=bk_biz_id)
-                ]
-                if not bk_host_ids:
-                    continue
-                CcManage.batch_update_host(
-                    [
-                        {
-                            "bk_host_id": bk_host_id,
-                            "operator": operator,
-                            "bk_bak_operator": bk_bak_operator,
-                        }
-                        for bk_host_id in bk_host_ids
-                    ],
-                    need_monitor=True,
-                )
+            # 仅主备 DBA 变化时同步主机负责人
+            if new_dba[:2] != biz_dba[:2]:
+                sync_host_operators.apply_async(kwargs={"bk_biz_id": bk_biz_id, "db_type": db_type})
 
         if operates:
             DBAdministratorHandler.create_app_operate(username, operates)
