@@ -130,8 +130,8 @@
                   v-for="(inputItem, inputIndex) in dataItem.inputArr"
                   :key="inputIndex"
                   class="table-row-item table-row-input">
-                  <BkInput
-                    v-model="inputItem.value"
+                  <DbInput
+                    v-model.trim="inputItem.value"
                     class="mb10"
                     :disabled="disabled"
                     :placeholder="t('请输入群ID')" />

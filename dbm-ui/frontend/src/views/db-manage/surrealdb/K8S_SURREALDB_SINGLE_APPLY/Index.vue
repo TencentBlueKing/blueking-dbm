@@ -75,7 +75,7 @@
             :apply-mode="formData.details.apply_mode"
             :bk-biz-id="formData.bk_biz_id" />
           <DbFormItem :label="t('备注')">
-            <BkInput
+            <DbInput
               v-model="formData.remark"
               :disabled="modifyState.isAdjustApply"
               :maxlength="500"

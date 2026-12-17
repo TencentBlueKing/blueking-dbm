@@ -33,9 +33,9 @@
             <div
               class="create-validate-select-trigger"
               @click="handleTriggerClick">
-              <BkInput
+              <DbInput
                 ref="inputRef"
-                v-model="inputValue"
+                v-model.trim="inputValue"
                 :disabled="disabled"
                 :maxlength="maxLength"
                 :placeholder="placeholder"
@@ -127,6 +127,7 @@
   import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
 
+  import DbInput from '@components/bkui-vue/input/Index.vue';
   import DbSelect from '@components/bkui-vue/select/Index.vue';
 
   type Emits = (e: 'change', value: T, isNew: boolean) => void;
@@ -150,7 +151,7 @@
 
   const formRef = ref<InstanceType<typeof BkForm>>();
   const selectRef = ref<InstanceType<typeof DbSelect>>();
-  const inputRef = ref<InstanceType<typeof BkInput>>();
+  const inputRef = ref<InstanceType<typeof DbInput>>();
   const inputValue = ref('');
   const localList = ref<SelectOption<T>[]>([]);
   const isExistdInList = ref(true);
@@ -393,7 +394,9 @@
     });
   };
 
-  const handleEnterInput = async (value: T) => {
+  const handleEnterInput = async (rawValue: T) => {
+    // DbInput 不再内置 trim，Enter 时用原始入参前先去掉首尾空白，与旧 BkInput 行为一致
+    const value = (typeof rawValue === 'string' ? rawValue.trim() : rawValue) as T;
     if (isInputOrSelectValueChanged) {
       isInputOrSelectValueChanged = false;
       return;
@@ -451,7 +454,9 @@
     handleHidePopoverAndBlurInput();
   };
 
-  const handleInputValue = (value: T) => {
+  const handleInputValue = (rawValue: T) => {
+    // DbInput 不再内置 trim，@input 入参是原始值，先去掉首尾空白再校验和回写
+    const value = (typeof rawValue === 'string' ? rawValue.trim() : rawValue) as T;
     // isInputOrSelectValueChanged = true;
     modelValue.value = value;
     nextTick(async () => {
@@ -503,6 +508,8 @@
   };
 
   const handleKeyDown = (_value: string, e: KeyboardEvent) => {
+    // 旧 BkInput 默认 stopPropagation，键盘事件不再冒泡到外层下拉/全局监听
+    e.stopPropagation();
     if (e.key === 'ArrowUp') {
       e.preventDefault();
     }
@@ -577,10 +584,10 @@
 
         &.is-error {
           .create-validate-select {
-            .bk-input {
+            .dbm-input {
               border-color: #ea3636 !important;
 
-              .bk-input--max-length {
+              .dbm-input-max-length {
                 display: none;
               }
             }

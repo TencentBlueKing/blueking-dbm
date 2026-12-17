@@ -32,8 +32,8 @@
         :label="t('标识')"
         property="value"
         required>
-        <BkInput
-          v-model="formModel.value"
+        <DbInput
+          v-model.trim="formModel.value"
           :disabled="isEdit"
           :placeholder="t('请输入xx', [t('标识')])" />
         <div
@@ -47,8 +47,8 @@
         :label="t('显示名')"
         property="name"
         required>
-        <BkInput
-          v-model="formModel.name"
+        <DbInput
+          v-model.trim="formModel.name"
           :placeholder="t('请输入xx', [t('显示名')])" />
         <div
           v-if="!hideTipMap.name"

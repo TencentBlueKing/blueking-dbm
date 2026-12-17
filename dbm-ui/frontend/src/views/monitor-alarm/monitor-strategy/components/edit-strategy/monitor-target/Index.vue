@@ -76,9 +76,9 @@
             :value="data.id" />
         </DbSelect>
         <div style="flex: 1">
-          <BkInput
+          <DbInput
             v-if="isFuzzyInput(item.method)"
-            v-model="item.value"
+            v-model.trim="item.value"
             clearable
             :placeholder="t('输入通配符匹配模式（如 *test*），留空表示匹配全部')"
             @change="handleChange" />

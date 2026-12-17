@@ -12,14 +12,14 @@
 -->
 
 <template>
-  <BkInput
-    v-model="modelValue"
+  <DbInput
+    v-model.trim="modelValue"
     class="dns-domain-input"
     :placeholder="t('请输入域名前缀，如 api.game')">
     <template #suffix>
       <span class="dns-domain-input-suffix">{{ DOMAIN_SUFFIX }}</span>
     </template>
-  </BkInput>
+  </DbInput>
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';

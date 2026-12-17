@@ -17,9 +17,10 @@
     class="es-cluster-node-edit-host-instance"
     @mouseenter="handleShowInput"
     @mouseleave="handleHideInput">
-    <BkInput
+    <DbInput
       v-if="isShowInput"
       v-model="localValue"
+      :allow-empty-value="false"
       :min="1"
       type="number" />
     <span v-else>

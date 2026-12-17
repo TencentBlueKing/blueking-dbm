@@ -46,8 +46,8 @@
             <span class="hint-warning">{{ t('创建后不可改') }}</span>
           </template>
           <div class="module-name-row">
-            <BkInput
-              v-model="formData.alias_name"
+            <DbInput
+              v-model.trim="formData.alias_name"
               class="module-name-input"
               :maxlength="63"
               :placeholder="t('由英文字母、数字、连字符组成')"

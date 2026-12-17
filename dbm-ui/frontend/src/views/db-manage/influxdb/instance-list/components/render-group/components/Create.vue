@@ -21,9 +21,9 @@
       property="name"
       required
       :rules="rules">
-      <BkInput
+      <DbInput
         ref="inputRef"
-        v-model="name"
+        v-model.trim="name"
         :placeholder="t('以小写英文字母开头_且只能包含英文字母_数字_连字符')"
         @blur="handleClose"
         @click.stop

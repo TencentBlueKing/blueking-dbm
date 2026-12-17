@@ -20,8 +20,8 @@
     initial-divide="300px">
     <template #aside>
       <div class="dba-manage-menu-side">
-        <BkInput
-          v-model.tirm="serachKey"
+        <DbInput
+          v-model.trim="serachKey"
           class="toolbox-side-search mt-16 mb-12"
           clearable
           :placeholder="t('请输入')"

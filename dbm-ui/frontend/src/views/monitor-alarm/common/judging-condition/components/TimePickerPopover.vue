@@ -50,16 +50,18 @@
         <div class="time-picker-row">
           <span class="picker-label">{{ t('开始时间') }}</span>
           <div class="time-picker-input-group">
-            <BkInput
+            <DbInput
               v-model="localStartHour"
+              :allow-empty-value="false"
               class="time-picker-input"
               :max="23"
               :min="0"
               type="number"
               @change="updateTimeBar" />
             <span class="separator-mark">:</span>
-            <BkInput
+            <DbInput
               v-model="localStartMinute"
+              :allow-empty-value="false"
               class="time-picker-input"
               :max="59"
               :min="0"
@@ -70,16 +72,18 @@
         <div class="time-picker-row">
           <span class="picker-label">{{ t('结束时间') }}</span>
           <div class="time-picker-input-group">
-            <BkInput
+            <DbInput
               v-model="localEndHour"
+              :allow-empty-value="false"
               class="time-picker-input"
               :max="23"
               :min="0"
               type="number"
               @change="updateTimeBar" />
             <span class="separator-mark">:</span>
-            <BkInput
+            <DbInput
               v-model="localEndMinute"
+              :allow-empty-value="false"
               class="time-picker-input"
               :max="59"
               :min="0"

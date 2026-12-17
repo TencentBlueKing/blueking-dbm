@@ -27,7 +27,7 @@
           :label="t('意见')"
           property="remark"
           :required="isRemarkRequired">
-          <BkInput
+          <DbInput
             v-model="formData.remark"
             :maxlength="100"
             :rows="3"

@@ -1,5 +1,5 @@
 <template>
-  <BkInput
+  <DbInput
     ref="textareaRef"
     v-model="modelValue"
     class="batch-edit-column-textarea"
@@ -22,7 +22,7 @@
 </script>
 <style lang="less">
   .batch-edit-column-textarea {
-    .bk-textarea {
+    .dbm-textarea {
       resize: none;
     }
   }
