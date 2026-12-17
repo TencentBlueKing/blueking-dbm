@@ -15,6 +15,7 @@ import pytest
 from rest_framework.test import APIRequestFactory, force_authenticate
 from rest_framework.views import exception_handler
 
+from backend.db_services.taskflow.stuck_doctor_types import SAFE_RECOVERY_KINDS
 from backend.db_services.taskflow.views.doctor import StuckDoctorViewSet
 
 
@@ -59,7 +60,7 @@ def test_recover_defaults_to_preview():
         service.return_value.recover.return_value.to_dict.return_value = {"dry_run": True}
         response = call("recover", {"any_id": "node"})
         assert response.status_code == 200
-        service.return_value.recover.assert_called_once_with("node", True, ("execute", "schedule", "replay_end"))
+        service.return_value.recover.assert_called_once_with("node", True, SAFE_RECOVERY_KINDS)
 
 
 def test_summary_groups_verdicts():
