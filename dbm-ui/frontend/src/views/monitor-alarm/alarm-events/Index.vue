@@ -277,7 +277,15 @@
   // 告警级别只由这个筛选条负责，不放进快捷搜索
   const activeLevel = ref(Number(route.query.severity) || 0);
   // DB 类型由独立的多选框负责，不放进快捷搜索
-  const dbTypes = ref<string[]>([]);
+  // 列表请求成功后会把参数写回 URL，数组会变成重复的 db_types 键，只有一个值时读回来是字符串
+  const initDbTypes = () => {
+    const queryValue = route.query.db_types;
+    if (!queryValue) {
+      return [];
+    }
+    return (Array.isArray(queryValue) ? queryValue : [queryValue]).filter((item): item is string => Boolean(item));
+  };
+  const dbTypes = ref<string[]>(initDbTypes());
   const createShieldAlarmsRef = ref<InstanceType<typeof ShieldAlarms>>();
   const severityList = ref([
     {
@@ -369,6 +377,11 @@
     if (activeLevel.value) {
       Object.assign(searchValue, {
         severity: activeLevel.value,
+      });
+    }
+    if (dbTypes.value.length) {
+      Object.assign(searchValue, {
+        db_types: dbTypes.value,
       });
     }
   };

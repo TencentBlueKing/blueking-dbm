@@ -166,6 +166,9 @@ export default defineConfig(({ mode }) => {
         output: {
           codeSplitting: {
             groups: [
+              // vue 运行时单独分组：分组默认会递归吞并依赖，需排在其它 vendor 分组之前，
+              // 否则会被首个依赖 vue 的分组（如 vendor-wangeditor）卷走，导致所有页面都加载该编辑器 chunk
+              { name: 'vendor-vue', test: /node_modules\/(@vue\/|vue\/)/ },
               { name: 'vendor-monaco', test: /node_modules\/(monaco-editor|monaco-promql)/ },
               { name: 'vendor-echarts', test: /node_modules\/echarts/ },
               { name: 'vendor-antv', test: /node_modules\/@antv/ },
