@@ -24,9 +24,15 @@ specific language governing permissions and limitations under the License.
 
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.base import HostExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_add_slave import MysqlAddSlaveExtractor
+from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_fixpoint_rollback import (
+    MysqlFixpointRollbackExtractor,
+)
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_ha_apply import MysqlHaApplyExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_migrate_cluster import MysqlMigrateClusterExtractor
+from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_migrate_single import MysqlMigrateSingleExtractor
+from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_migrate_upgrade import MysqlMigrateUpgradeExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_proxy_add import MysqlProxyAddExtractor
+from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_proxy_rescue import MysqlProxyRescueExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_proxy_switch import MysqlProxySwitchExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_restore_slave import MysqlRestoreSlaveExtractor
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors.mysql_single_apply import MysqlSingleApplyExtractor
@@ -37,9 +43,13 @@ from backend.flow.engine.bamboo.scene.spider.revoke.extractors.tendb_cluster_app
 __all__: list[str] = [
     "HostExtractor",
     "MysqlAddSlaveExtractor",
+    "MysqlFixpointRollbackExtractor",
     "MysqlHaApplyExtractor",
     "MysqlMigrateClusterExtractor",
+    "MysqlMigrateSingleExtractor",
+    "MysqlMigrateUpgradeExtractor",
     "MysqlProxyAddExtractor",
+    "MysqlProxyRescueExtractor",
     "MysqlProxySwitchExtractor",
     "MysqlRestoreSlaveExtractor",
     "MysqlSingleApplyExtractor",

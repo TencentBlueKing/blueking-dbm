@@ -96,16 +96,18 @@ class MysqlProxyAddExtractor(HostExtractor):
         new_proxies = info.get("new_proxies")
         if not isinstance(new_proxies, list) or not new_proxies:
             raise NormalTenDBFlowException(
-                message="{} infos[{}].new_proxies empty or non-list: {!r}".format(_ERR_PREFIX, info_idx, new_proxies)
+                message="{} infos[{}].new_proxies empty or non-list: {!r}".format(
+                    self._err_prefix, info_idx, new_proxies
+                )
             )
         for proxy_idx, p in enumerate(new_proxies):
             validate_host_dict(
-                host=p, err_prefix=_ERR_PREFIX, info_idx=info_idx, field_name="new_proxies[{}]".format(proxy_idx)
+                host=p, err_prefix=self._err_prefix, info_idx=info_idx, field_name="new_proxies[{}]".format(proxy_idx)
             )
 
         # 反查 DBM 元数据：proxy_port 聚合 + 域名聚合（info 内 N 台机器共享同一组元数据，查一次复用）
         meta: Dict[str, Any] = load_tendbha_cluster_meta(
-            cluster_ids=info.get("cluster_ids"), err_prefix=_ERR_PREFIX, info_idx=info_idx
+            cluster_ids=info.get("cluster_ids"), err_prefix=self._err_prefix, info_idx=info_idx
         )
         expected_ports: Tuple[int, ...] = meta["proxy_expected_ports"]
         cluster_domains: Tuple[str, ...] = meta["cluster_domains"]

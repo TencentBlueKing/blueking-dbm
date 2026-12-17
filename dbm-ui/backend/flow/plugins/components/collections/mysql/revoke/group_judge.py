@@ -20,6 +20,9 @@ specific language governing permissions and limitations under the License.
       5) 调 :class:`GroupDecisionMatrix` 得 :class:`GroupVerdict`
       6) 将 GroupVerdict 序列化为 dict 写入 ``trans_data.group_verdict``，
          组决策字符串写入 ``trans_data.group_verdict_decision``，供下游清理子流程读取
+      7) 输出路由变量 ``group_route``（整组退回 = 1），供紧随其后的条件网关决定是否进入清洗分支
+      8) 按组决策把本组全部机器写入对应的摘要表（退回资源池 / 判定保留 / 未退回且非保留），
+         供用户在单据页面上分辨哪些机器进入了清洗阶段；重试时先删后写，不残留上一次的结果
   - **只判定不清理**：本节点绝不修改任何元数据、不发起变更类 RPC
 
 判据代号 · 业务翻译（首次并列翻译清单，后续直接用代号）：
@@ -34,9 +37,10 @@ specific language governing permissions and limitations under the License.
   - **GROUP_MANUAL**：本组无法自动判断该否清理（同时产出 WARNING 结构化日志供告警平台捕获）
   - **GROUP_SKIP**：本组不属于本单据
   - **GROUP_KEEP**：本组仍在服务，红线保留
-  - **失败语义**：流程的唯一目的是主机退回，非 GROUP_RECYCLE（MANUAL/SKIP/KEEP）均表示
-    本组主机不能自动退回，判定节点一律**显式失败**并输出结论与原因，交由 DBA 确认后
-    "跳过"（SKIP/KEEP 属正常业务结论）或处置后"重试"（MANUAL）；不做静默 no-op
+  - **失败语义**：流程的唯一目的是主机退回，非 GROUP_RECYCLE 均表示本组主机不能自动退回；
+    其中 GROUP_MANUAL / GROUP_SKIP 判定节点**显式失败**并输出结论与原因，交由 DBA 确认后
+    "跳过"（SKIP 属正常业务结论）或处置后"重试"（MANUAL）；GROUP_KEEP 属结论明确的在役保留，
+    节点**正常通过**（仅输出保留说明日志），下游清理段按决策 no-op
 
 下游耦合：下游 :class:`ResourceGroupCleanupService` 依据 ``trans_data.group_verdict_decision`` 分支决定
   是否清理、是否 no-op；本 Service 是清理链路的"唯一决策入口"。
@@ -64,7 +68,11 @@ from typing import Any, Dict, List, Tuple
 from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 
-from backend.flow.engine.bamboo.scene.common.machine_os_init import RecycleOutputContext
+from backend.flow.engine.bamboo.scene.common.machine_os_init import (
+    RecycleOutputContext,
+    RevokeSummaryWriter,
+    RevokeVerdictOutputContext,
+)
 from backend.flow.engine.bamboo.scene.mysql.revoke.base.decision import GroupDecisionMatrix, HostDecisionMatrix
 from backend.flow.engine.bamboo.scene.mysql.revoke.base.group_check import (
     ResourceGroupChecker,
@@ -72,6 +80,7 @@ from backend.flow.engine.bamboo.scene.mysql.revoke.base.group_check import (
 )
 from backend.flow.engine.bamboo.scene.mysql.revoke.base.host_check import HostRevokeChecker
 from backend.flow.engine.bamboo.scene.mysql.revoke.base.log_utils import (
+    describe_f2_hit_sources,
     extract_decision_reason,
     f1_zh,
     f2_title_by_role,
@@ -99,10 +108,18 @@ from backend.flow.engine.bamboo.scene.mysql.revoke.base.models import (
 )
 from backend.flow.engine.bamboo.scene.mysql.revoke.base.role_consts import SPIDER
 from backend.flow.plugins.components.collections.common.base_service import BaseService
-from backend.flow.utils.base.flow_output import FlowOutputHandler
 from backend.ticket.models import Ticket
 
 logger = logging.getLogger("flow")
+
+#: 组级判定节点输出的路由变量名；下游条件网关按 ``${group_route} == 1`` 判断是否进入清洗分支
+GROUP_ROUTE_PARAM: str = "group_route"
+
+#: 路由取值：整组退回，进入清洗分支
+GROUP_ROUTE_RECYCLE: int = 1
+
+#: 路由取值：其他结论（整组保留），走网关默认分支直接结束
+GROUP_ROUTE_DEFAULT: int = 0
 
 
 class ResourceGroupJudgeService(BaseService):
@@ -124,15 +141,20 @@ class ResourceGroupJudgeService(BaseService):
       - ``group_verdict_decision``   :class:`GroupDecision` 的 .value 字符串
         （便于清理子流程分支判断，避免嵌套 dict 取值）
 
-    外部落地（本节点在 GROUP_RECYCLE 判决产出后同步执行）：
-      - 通过 :class:`FlowOutputHandler(RecycleOutputContext.ToResourceSerializer)` 把本组
-        **所有 units**（按 ``gv.verdicts`` 全量）预申报写入 FlowSummary；GROUP_RECYCLE 契约
-        保证组内所有机器均需退回资源池，因此不做任何子状态过滤。
-      - **语义变更**：FlowSummary 记录的含义由"已完成元数据清理的机器"更新为
-        "决策判定需要退回资源池的机器"（预申报语义）。段 3 清理失败挂起时，
-        FlowSummary 记录保持不变，由 DBA 原地重试段 3（``_cleanup_one_host`` 幂等）。
-      - **失败即节点失败**：insert_data 异常仅记 ERROR 日志后节点 return False，
-        交由上层（bamboo / DBA）判断处置；重试时按表主键合并幂等，不会重复写入。
+    外部落地（本节点在写完 trans_data 后执行）：
+      - 通过 :class:`RevokeSummaryWriter` 把本组机器写入与组决策对应的摘要表
+        （按 ``gv.verdicts`` 全量写入，不做子状态过滤）：
+          * GROUP_RECYCLE -> :class:`RecycleOutputContext.ToResourceSerializer`（退回资源池），
+            单据层后置回调据此生成待退回主机清单
+          * GROUP_KEEP    -> :class:`RevokeVerdictOutputContext.KeepSerializer`（判定保留的机器）
+          * GROUP_MANUAL / GROUP_SKIP -> :class:`RevokeVerdictOutputContext.NotRecycledSerializer`
+            （未退回且非保留的机器，带判定说明），在节点返回失败之前写入
+      - **语义**：FlowSummary 记录的含义是"决策判定需要退回资源池的机器"（预申报语义），
+        不是"已完成清理的机器"。
+      - **重试安全**：每次写入前先按本组主机 ID 删除三张表中的旧行，再写入本次结果；
+        同一台机器只会出现在最新结论对应的表里。
+      - **失败即节点失败**：摘要写入异常记 ERROR 日志后节点 return False，交由上层
+        （bamboo / DBA）判断处置。
 
     判定决策逻辑：
       **F1~F4 单机判据**（含义详见模块级 docstring 首部翻译清单）：
@@ -163,19 +185,21 @@ class ResourceGroupJudgeService(BaseService):
     def _execute(self, data, parent_data) -> bool:
         """执行组级判定汇聚（编排骨架）。
 
-        本方法仅承担\"编排\"职责，按顺序调用 7 个私有方法，不含任何业务分支：
+        本方法仅承担\"编排\"职责，按顺序调用私有方法，不含任何业务分支：
           1. :meth:`_parse_kwargs`            参数校验 + group / ticket 反序列化
           2. :meth:`_load_ctx_dict`           读取上游进程扫描 <ctx> dict
           3. :meth:`_classify_hosts`          逐台机器跑 F1/F2/F3/F4 并产出单机结论
-          6+5. :meth:`_classify_group`        G1 组一致性 + 组决策 + 组级日志 + MANUAL warning
+          4+5. :meth:`_classify_group`        G1 组一致性 + 组决策 + 组级日志 + MANUAL warning
           6. :meth:`_write_trans_data`        把 GroupVerdict 写回 trans_data
-          6.5. :meth:`_pre_declare_flow_summary` GROUP_RECYCLE 时写 FlowSummary 预申报（失败则节点失败）
-          7. :meth:`_emit_non_recycle_failure_log` 非 GROUP_RECYCLE 时输出失败引导日志并 return False
+          6.1. :meth:`_write_route_output`    输出路由变量（整组退回 = 1）供条件网关使用
+          6.2. :meth:`_write_flow_summary`    按组决策写入摘要表（失败则节点失败）
+          7. :meth:`_emit_keep_pass_log`      GROUP_KEEP 时输出保留说明并 return True
+          8. :meth:`_emit_non_recycle_failure_log` GROUP_MANUAL / GROUP_SKIP 时输出失败引导日志并 return False
 
         :param data: bamboo 节点数据对象
         :param parent_data: bamboo 父节点数据对象（不使用）
-        :return: True 判定完成且本组可退回（GROUP_RECYCLE）；False 表示节点失败
-            （关键字段缺失 / FlowSummary 写入异常 / 非 GROUP_RECYCLE 主动失败供人工确认）
+        :return: True 判定完成且本组无需人工介入（GROUP_RECYCLE / GROUP_KEEP）；False 表示节点失败
+            （关键字段缺失 / FlowSummary 写入异常 / GROUP_MANUAL、GROUP_SKIP 主动失败供人工确认）
         边界：
           - 任一关键字段缺失 / 反序列化失败 -> 对应子方法 log error 后 return False，节点失败
           - 单机 F 判据 / 组级 G1 判据的所有异常均在下层收敛为 FactState.UNKNOWN，不上抛到本方法
@@ -206,14 +230,20 @@ class ResourceGroupJudgeService(BaseService):
         if not self._write_trans_data(data=data, trans_data=trans_data, gv=gv, node_name=node_name):
             return False
 
-        # ---- 6.5 FlowSummary 预申报写入（仅 GROUP_RECYCLE 触发）----
-        if gv.decision == GroupDecision.GROUP_RECYCLE and not self._pre_declare_flow_summary(
-            data=data, gv=gv, group=group
-        ):
+        # ---- 6.1 输出路由变量，供紧随其后的条件网关判断是否进入清洗分支 ----
+        self._write_route_output(data=data, gv=gv)
+
+        # ---- 6.2 按组决策写入摘要表（先删后写，重试不残留）----
+        if not self._write_flow_summary(data=data, gv=gv, group=group):
             return False
 
-        # ---- 7. 非 GROUP_RECYCLE 一律主动失败，供 DBA 在 pipeline UI 人工确认 ----
-        # 流程唯一目的是主机退回：MANUAL/SKIP/KEEP 均表示本组主机不能自动退回，
+        # ---- 7. GROUP_KEEP：结论明确的在役保留，节点正常通过（下游清理段按决策 no-op）----
+        if gv.decision == GroupDecision.GROUP_KEEP:
+            self._emit_keep_pass_log(gv=gv)
+            return True
+
+        # ---- 8. GROUP_MANUAL / GROUP_SKIP 主动失败，供 DBA 在 pipeline UI 人工确认 ----
+        # 流程唯一目的是主机退回：MANUAL / SKIP 均表示本组主机不能自动退回，
         # 显式失败告知用户结论与原因，避免静默成功让用户对结果产生疑问
         if gv.decision != GroupDecision.GROUP_RECYCLE:
             self._emit_non_recycle_failure_log(gv=gv, ticket=ticket)
@@ -521,60 +551,138 @@ class ResourceGroupJudgeService(BaseService):
             self.log_error(_("[{}] 写入 trans_data 失败: {}").format(node_name, err))
             return False
 
-    def _pre_declare_flow_summary(self, *, data: Any, gv: GroupVerdict, group: ResourceGroup) -> bool:
-        """GROUP_RECYCLE 判决下预申报 FlowSummary（全量写入本组 units）。
+    def _write_route_output(self, *, data: Any, gv: GroupVerdict) -> None:
+        """输出路由变量，供紧随本节点的条件网关决定走哪个分支。
 
-        设计意图：
-          - 把 "决策产出 + 决策副产物（FlowSummary 落地）" 收敛在同一节点，避免散落到段 3；
-          - 按 ``gv.verdicts`` 全量组装 summary_hosts；GROUP_RECYCLE 契约保证组内所有
-            units 均需退回资源池，不做任何子状态过滤（例如不再按 F3 元数据残留筛子集）；
-            语义为 "决策派发" 而非 "清理完成"。
+        :param data: bamboo 节点数据对象
+        :param gv: 组决策结果
+        边界：
+          - 仅 GROUP_RECYCLE 输出 :data:`GROUP_ROUTE_RECYCLE`，其余结论输出 :data:`GROUP_ROUTE_DEFAULT`；
+            需人工处理 / 不属本单的组在本节点就已失败，不会走到网关
+        """
+        is_recycle: bool = gv.decision == GroupDecision.GROUP_RECYCLE
+        data.outputs[GROUP_ROUTE_PARAM] = GROUP_ROUTE_RECYCLE if is_recycle else GROUP_ROUTE_DEFAULT
 
-        失败策略：
-          - insert_data 异常记 ERROR + logger.exception 后 return False，节点失败交给上层
-            （bamboo / DBA）判断处置；重试本节点时 insert_data 按表主键合并（ignore_conflict），
-            天然幂等不会产生重复记录。
+    def _write_flow_summary(self, *, data: Any, gv: GroupVerdict, group: ResourceGroup) -> bool:
+        """按组决策把本组全部机器写入对应的摘要表（先删后写）。
+
+        功能说明 / 怎么做：
+          - GROUP_RECYCLE -> 「退回资源池」表，只带主机信息（单据层后置回调据此取待退回主机）；
+          - GROUP_KEEP / GROUP_MANUAL / GROUP_SKIP -> 对应的判定结论表，带判定说明、关联集群域名和疑似对外的证据；
+          - 写入统一走 :class:`RevokeSummaryWriter.rewrite`：先按本组主机 ID 删除三张表中的旧行，
+            再写入本次结果，节点重试后不会重复或残留上一次的结论。
 
         :param data: bamboo 节点数据对象（用于取 global_data.job_root_id）
-        :param gv: 组决策结果（必须是 GROUP_RECYCLE）
-        :param group: 本组资源组（用于日志 group_id）
-        :return: True 写入成功；False 主机列表为空（与 GROUP_RECYCLE 契约矛盾）或写入异常，节点应失败
+        :param gv: 组决策结果
+        :param group: 本组资源组
+        :return: True 写入成功；False 主机列表为空或写入异常，节点应失败
+        边界：
+          - 主机列表为空 -> log error 返回 False（组内无机器属于数据异常）
+          - 写入异常 -> log error + logger.exception 后返回 False，由上层（bamboo / DBA）处置
         """
-        # GROUP_RECYCLE 契约：verdicts 覆盖本组所有 units，全量写入 FlowSummary
-        summary_hosts: List[Dict[str, Any]] = [
-            {
-                "ip": v.unit.ip,
-                "bk_host_id": v.unit.bk_host_id,
-                "bk_cloud_id": v.unit.bk_cloud_id,
-            }
-            for v in gv.verdicts
-        ]
-        if not summary_hosts:
-            # GROUP_RECYCLE 契约下 verdicts 为空属于数据异常：GroupVerdict.__post_init__
-            # 已校验 verdicts 数量 == group.units 数量，走到这里说明组本身无 units 或数据被篡改
-            self.log_error(
-                _("[FlowSummary] 预申报主机列表为空，与 GROUP_RECYCLE 判决矛盾 · group_id={gid} · 请检查上游数据").format(gid=group.group_id)
-            )
+        # 组内没有机器属于数据异常
+        if not gv.verdicts:
+            self.log_error(_("[FlowSummary] 本组主机列表为空，无法写入摘要 · group_id={gid} · 请检查上游数据").format(gid=group.group_id))
             return False
 
+        # 按 gv.verdicts 全量写入，不做子状态过滤
+        if gv.decision == GroupDecision.GROUP_RECYCLE:
+            serializer = RecycleOutputContext.ToResourceSerializer
+            rows: List[Dict[str, Any]] = [
+                {"ip": v.unit.ip, "bk_host_id": v.unit.bk_host_id, "bk_cloud_id": v.unit.bk_cloud_id}
+                for v in gv.verdicts
+            ]
+        else:
+            serializer = (
+                RevokeVerdictOutputContext.KeepSerializer
+                if gv.decision == GroupDecision.GROUP_KEEP
+                else RevokeVerdictOutputContext.NotRecycledSerializer
+            )
+            rows = self._build_verdict_rows(gv=gv, group=group)
+
         global_data: Dict[str, Any] = data.get_one_of_inputs("global_data") or {}
-        # root_id 优先取 global_data["job_root_id"]（与旧惯例对齐），缺失回退 self.root_id
-        root_id_for_summary: str = global_data.get("job_root_id") or self.root_id
         try:
-            FlowOutputHandler(RecycleOutputContext.ToResourceSerializer).insert_data(
-                root_id_for_summary, summary_hosts
-            )
-            self.log_info(
-                _("[FlowSummary] 预申报本组待退回机器 {n} 台 · group_id={gid}").format(n=len(summary_hosts), gid=group.group_id)
-            )
-            return True
+            # 摘要归属的流程 root_id 统一取 global_data["job_root_id"]（由 Builder 编排时写入）
+            RevokeSummaryWriter(
+                root_id=global_data["job_root_id"], host_ids=[v.unit.bk_host_id for v in gv.verdicts]
+            ).rewrite(serializer=serializer, rows=rows)
         except Exception as err:
-            # 写入异常：节点失败交由上层/DBA 判断处置（重试幂等，不会重复写入）
             self.log_error(
-                _("[FlowSummary] 追加失败：{err} · group_id={gid} · 节点失败，请重试或人工确认摘要表").format(err=err, gid=group.group_id)
+                _("[FlowSummary] 写入失败：{err} · group_id={gid} · 节点失败，请重试或人工确认摘要表").format(err=err, gid=group.group_id)
             )
             logger.exception(err)
             return False
+
+        self.log_info(
+            _("[FlowSummary] 已写入「{table}」{n} 台 · group_id={gid}").format(
+                table=serializer.table_display_name, n=len(rows), gid=group.group_id
+            )
+        )
+        return True
+
+    def _build_verdict_rows(self, *, gv: GroupVerdict, group: ResourceGroup) -> List[Dict[str, Any]]:
+        """在主机信息之上补充单机判定结论、判定说明、关联集群域名和疑似对外的证据。
+
+        :param gv: 组决策结果
+        :param group: 本组资源组（用于取关联的集群域名）
+        :return: 与 ``gv.verdicts`` 顺序一致的摘要行
+
+        边界：
+          - 资源组没有集群域名 -> ``related_cluster_domains`` 为空串
+          - 流量检查未命中（非 YES）或证据不是 dict -> ``external_evidence`` 为空串
+        """
+        cluster_domains: str = "、".join(group.cluster_domains)
+        rows: List[Dict[str, Any]] = []
+        # 主机信息直接取自同一个单机结论，机器与判定结果不会错位
+        for v in gv.verdicts:
+            rows.append(
+                {
+                    "ip": v.unit.ip,
+                    "bk_host_id": v.unit.bk_host_id,
+                    "bk_cloud_id": v.unit.bk_cloud_id,
+                    "decision": host_decision_zh(v.decision.value),
+                    "reason": extract_decision_reason(v.reason),
+                    # 机器在单据中关联的集群域名（整组相同）
+                    "related_cluster_domains": cluster_domains,
+                    # 机器疑似仍对外的证据（DNS / CLB / 中控路由 / proxy 后端）
+                    "external_evidence": self._describe_external_evidence(v.facts.f2_traffic),
+                }
+            )
+        return rows
+
+    @staticmethod
+    def _describe_external_evidence(f2: FactCheckOutcome) -> str:
+        """把流量检查命中的证据整理成一行文字。
+
+        功能说明 / 怎么做：
+          - DNS 命中时带上具体域名（公共函数 :func:`describe_f2_hit_sources` 为日志设计，
+            只报命中面不报域名）；
+          - 其余命中面（CLB / 中控路由 / proxy 后端）沿用 :func:`describe_f2_hit_sources` 的文案。
+
+        :param f2: F2 客户端流量判据结果
+        :return: 形如 ``"DNS 解析到域名: a.db；CLB 后端注册"``；无命中返回空串
+
+        边界 / 异常：
+          - f2 非 YES 或 evidence 非 dict -> 返回空串
+          - 仅 DNS 命中时不调用公共函数，避免其回退成"外部引用（详见 evidence）"占位文案
+        """
+        if f2.state != FactState.YES or not isinstance(f2.evidence, dict):
+            return ""
+
+        parts: List[str] = []
+        dns_evidence: Dict[str, Any] = f2.evidence.get(F2_SUB_KEY_DNS) or {}
+        if dns_evidence.get("state") == "yes":
+            domain_names: List[str] = [str(name) for name in (dns_evidence.get("domain_names") or []) if name]
+            if domain_names:
+                parts.append(_("DNS 解析到域名: {}").format("、".join(domain_names)))
+            else:
+                parts.append(_("DNS 解析记录"))
+
+        other_evidence: Dict[str, Any] = {key: value for key, value in f2.evidence.items() if key != F2_SUB_KEY_DNS}
+        has_other_hit: bool = any(isinstance(ev, dict) and ev.get("state") == "yes" for ev in other_evidence.values())
+        if has_other_hit:
+            parts.append(describe_f2_hit_sources(other_evidence))
+        return "；".join(parts)
 
     def _build_hit_guidance_blocks(self, gv: GroupVerdict, ticket_id: int) -> str:
         """按组内 F2 红线命中的引用面构建场景化处置指引块（A 块）。
@@ -695,13 +803,55 @@ class ResourceGroupJudgeService(BaseService):
             return _("    （本组无红线命中场景块；请查看单机日志块【判定结果】说明排查——\n" "      判据探测失败 / 进程状态未知 / 组内结论不一致等）\n")
         return "".join(blocks)
 
-    def _emit_non_recycle_failure_log(self, gv: GroupVerdict, ticket: Ticket) -> None:
-        """非 GROUP_RECYCLE 判决（MANUAL/SKIP/KEEP）下输出失败引导日志（配合 _execute return False）。
+    def _emit_keep_pass_log(self, gv: GroupVerdict) -> None:
+        """GROUP_KEEP 判决下输出保留说明日志（配合 _execute return True）。
 
         设计意图：
-          - 流程的唯一目的是主机退回；GROUP_MANUAL/GROUP_SKIP/GROUP_KEEP 均意味着
+          - GROUP_KEEP 的成因是"F1=YES + F2=YES + F3=YES + F4=YES"，即引用在、元数据全、
+            进程活，属于结论明确的"在役保留"，不需要人工裁决是否退回
+          - 用 INFO 级（而非 ERROR）说明：节点正常通过，本组机器不退回，下游清理段 no-op
+          - 同步列出命中的引用面，便于 DBA 事后核对为何保留
+
+        :param gv: 组决策结果（必须是 GROUP_KEEP）
+        """
+        self.log_info(
+            _(
+                "\n{sep}\n"
+                "本组判定结果为【{decision}】，机器在役不退回，节点正常通过\n"
+                "  原因：{reason}\n"
+                "  说明：本组机器保持现状（进程、路由、DNS/CLB、DBM 记录均不动），\n"
+                "        后续元数据清理 / 机器脚本清理节点将自动跳过，无需任何操作\n"
+                "  命中引用面：{hits}"
+                "\n{sep}"
+            ).format(
+                sep="━" * 60,
+                decision=group_decision_zh(gv.decision.value),
+                reason=extract_decision_reason(gv.reason),
+                hits=self._describe_group_f2_hits(gv),
+            )
+        )
+
+    def _describe_group_f2_hits(self, gv: GroupVerdict) -> str:
+        """汇总组内各机器 F2 命中的引用面白话摘要（GROUP_KEEP 说明日志用）。
+
+        :param gv: 组决策结果
+        :return: 按机器逐行列出 ``ip: 引用面摘要``；无命中信息时返回占位文案
+        """
+        lines: List[str] = []
+        for v in gv.verdicts:
+            f2 = v.facts.f2_traffic
+            hits: str = describe_f2_hit_sources(f2.evidence) if isinstance(f2.evidence, dict) else ""
+            lines.append("        - {}: {}".format(v.unit.ip, hits or _("详见该机 ② 检测项")))
+        return "\n".join(lines)
+
+    def _emit_non_recycle_failure_log(self, gv: GroupVerdict, ticket: Ticket) -> None:
+        """GROUP_MANUAL / GROUP_SKIP 判决下输出失败引导日志（配合 _execute return False）。
+
+        设计意图：
+          - 流程的唯一目的是主机退回；GROUP_MANUAL / GROUP_SKIP 均意味着
             本组主机**不能自动退回**，若静默成功用户会对"机器为什么没退回"产生疑问，
             因此统一显式失败，把结论与原因完整呈现给用户
+            （GROUP_KEEP 属结论明确的在役保留，走 :meth:`_emit_keep_pass_log` 正常通过）
           - bamboo 尚未接入独立的 Pause 人工确认节点，目前用 return False 代替：
               * DBA 在 pipeline UI 看到判定节点 FAILED，点开可读到完整的单机日志块 + 组级结论
               * DBA 确认后可选：处置完外部问题后 \"重试\" / 直接 \"跳过\" 本节点
@@ -709,7 +859,7 @@ class ResourceGroupJudgeService(BaseService):
           - 处置指引按 F2 红线命中面场景化（A 块由 :meth:`_build_hit_guidance_blocks`
             从判据 evidence 组装：DNS 域名 / CLB / 中控路由行 + DROP 命令 / proxy 命中行），
             并显式说明【跳过】= 不做退回、【重试】的适用条件——避免把"判定结论正常"
-            误读成"无需操作"（三种非 RECYCLE 结论均停住，只有人工放行才能走完）
+            误读成"无需操作"（MANUAL / SKIP 两种结论均停住，只有人工放行才能走完）
 
         :param gv: 组决策结果（非 GROUP_RECYCLE）
         :param ticket: 原（父）单据对象（id 用于指引中定位路由写入来历）
@@ -724,18 +874,18 @@ class ResourceGroupJudgeService(BaseService):
                 "  处置指引（按场景对号入座）：\n"
                 "{guidance}"
                 "\n"
-                "  ◆ 节点为何停住：非【整组回收】结论均需人工放行（机器退回是不可逆动作，\n"
-                "     判定节点不做静默通过；流程引擎无暂停原语，以节点失败代替人工确认门）\n"
+                "  ◆ 节点为何停住：需人工裁决的结论（挂起 / 脱离单据管控范围）均需人工放行\n"
+                "     （机器退回是不可逆动作，判定节点不做静默通过；流程引擎无暂停原语，\n"
+                "     以节点失败代替人工确认门）\n"
                 "  ◆ 各结论的出路：\n"
-                "     - GROUP_SKIP（判定到有机器脱离单据管控范围）：结论明确——不退回。\n"
-                "       确认无误后点击【跳过】本节点\n"
-                "     - GROUP_KEEP（判定疑似已对外提供服务）：结论明确——在役不退回。\n"
+                "     - GROUP_SKIP（判定到有机器脱离单据管控范围）：结论明确——无法直接退回。\n"
                 "       确认无误后点击【跳过】本节点\n"
                 "     - GROUP_MANUAL（无法自动裁决是否退回）：\n"
                 "       a) 按上方 A 块处置外部引用/状态后点击【重试】本节点\n"
                 "          → 重新判定 → 达到【整组回收】即自动退回\n"
                 "       b) 确认放弃退回 → 点击【跳过】本节点\n"
                 "     - 【整组回收 GROUP_RECYCLE】：自动继续，无需任何操作\n"
+                "     - 【整组保留 GROUP_KEEP】：节点正常通过不退回，无需任何操作\n"
                 "  ◆ 按钮后果说明：\n"
                 "     - 【跳过】= 对本组机器本次不做退回处理：机器保持现状（进程、路由、\n"
                 "       DNS/CLB、DBM 记录均不动），流程继续收尾；后续如需退回须另行人工处理\n"

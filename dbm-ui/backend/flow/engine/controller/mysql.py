@@ -79,9 +79,13 @@ from backend.flow.engine.bamboo.scene.mysql.pt_table_sync import PtTableSyncFlow
 from backend.flow.engine.bamboo.scene.mysql.revoke.mysql_dts_migrate_revoke_flow import MysqlDtsMigrateRevokeFlow
 from backend.flow.engine.bamboo.scene.mysql.revoke.mysql_revoke_flows import (
     MysqlAddSlaveRevokeFlow,
+    MysqlFixpointRollbackRevokeFlow,
     MysqlHaApplyRevokeFlow,
     MysqlMigrateClusterRevokeFlow,
+    MysqlMigrateSingleRevokeFlow,
+    MysqlMigrateUpgradeRevokeFlow,
     MysqlProxyAddRevokeFlow,
+    MysqlProxyRescueRevokeFlow,
     MysqlProxySwitchRevokeFlow,
     MysqlRestoreSlaveRevokeFlow,
     MysqlSingleApplyRevokeFlow,
@@ -459,6 +463,7 @@ class MySQLController(BaseController):
         flow = MySQLMigrateClusterRemoteFlow(root_id=self.root_id, ticket_data=self.ticket_data)
         flow.migrate_cluster_flow()
 
+    @revoke_with(MysqlMigrateSingleRevokeFlow)
     @validates_with(TendbSingleMigrateFlowValidator)
     def mysql_migrate_single_scene(self):
         """
@@ -532,6 +537,7 @@ class MySQLController(BaseController):
         flow = MySQLMasterFailOverFlow(root_id=self.root_id, data=self.ticket_data)
         flow.master_fail_over_flow()
 
+    @revoke_with(MysqlFixpointRollbackRevokeFlow)
     @validates_with(TenDbHaRollbackFlowValidator)
     def mysql_rollback_data_cluster_scene(self):
         """
@@ -743,6 +749,7 @@ class MySQLController(BaseController):
         flow = TenDBHAMigrateUpgradeFlow(root_id=self.root_id, ticket_data=self.ticket_data)
         flow.upgrade_ro_slaves()
 
+    @revoke_with(MysqlMigrateUpgradeRevokeFlow)
     @validates_with(TenDBHAUpgradeValidator)
     def tendbha_upgrade_scene(self):
         """
@@ -773,6 +780,7 @@ class MySQLController(BaseController):
         flow = MySQLProxyClusterReduceFlow(root_id=self.root_id, data=self.ticket_data)
         flow.reduce_mysql_proxy_flow()
 
+    @revoke_with(MysqlProxyRescueRevokeFlow)
     @validates_with(MySQLProxyRescueValidator)
     def mysql_proxy_rescue_scene(self):
         """
