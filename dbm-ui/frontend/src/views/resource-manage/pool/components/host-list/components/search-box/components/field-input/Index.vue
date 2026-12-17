@@ -14,8 +14,7 @@
 <template>
   <div
     ref="rootRef"
-    class="resource-pool-search-fields"
-    :class="{ 'resource-pool-search-single': !!onlyField }">
+    class="resource-pool-search-fields">
     <div class="resource-pool-search-grid">
       <div
         v-for="field in basicFields"
@@ -107,7 +106,7 @@
       </div>
     </div>
     <BkButton
-      v-if="!onlyField && !isShowMore"
+      v-if="!isShowMore"
       class="resource-pool-search-more"
       text
       theme="primary"
@@ -116,10 +115,10 @@
       <DbIcon type="down-big" />
     </BkButton>
     <div
-      v-if="isShowMore || (onlyField && moreFields.includes(onlyField))"
+      v-if="isShowMore"
       class="resource-pool-search-grid resource-pool-search-more-fields">
       <div
-        v-for="field in visibleMoreFields"
+        v-for="field in moreFields"
         :key="field"
         class="resource-pool-search-field"
         :data-search-field="field"
@@ -199,7 +198,6 @@
     inventory: DbResourceModel[];
     isBusiness: boolean;
     modelValue: SearchParams;
-    onlyField?: string;
     subzones: ServiceReturnType<typeof getInfrasSubzonesByCity>;
   }
 
@@ -224,20 +222,17 @@
 
   const rangeFields = ['cpu', 'mem', 'disk'];
   const multipleFields = ['status', 'subzone_ids', 'label_names'];
-  const basicFields = computed(() =>
-    [
-      ...(!props.isBusiness ? ['for_biz'] : []),
-      'resource_type',
-      'spec_id',
-      'status',
-      'idle_days',
-      'city',
-      'subzone_ids',
-      'device_class',
-      'label_names',
-    ].filter((field) => !props.onlyField || field === props.onlyField),
-  );
-  const visibleMoreFields = computed(() => moreFields.filter((field) => !props.onlyField || field === props.onlyField));
+  const basicFields = computed(() => [
+    ...(!props.isBusiness ? ['for_biz'] : []),
+    'resource_type',
+    'spec_id',
+    'status',
+    'idle_days',
+    'city',
+    'subzone_ids',
+    'device_class',
+    'label_names',
+  ]);
   const isShowMore = ref(moreFields.some((key) => props.modelValue[key] !== undefined));
   const specDetail = shallowRef<ResourceSpecModel>();
   const inferredDbType = ref('');
@@ -465,18 +460,6 @@
 <style lang="less" scoped>
   .resource-pool-search-fields {
     margin-top: 24px;
-
-    &.resource-pool-search-single {
-      margin-top: 0;
-
-      .resource-pool-search-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .resource-pool-search-more-fields {
-        margin-top: 0;
-      }
-    }
 
     .resource-pool-search-grid {
       display: grid;

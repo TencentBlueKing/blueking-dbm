@@ -10,6 +10,7 @@
 
 ## A 类：命中即修
 
+- [表头筛选优先使用 TableColumn filter](doc/filter-panel-fork.md) —— 新增或修改 `TableColumn` 筛选，却在 `#title` 中自写筛选弹层及「查询 / 清空 / 取消」底栏；统一使用 `filter.component` 和 `showConfirmAndReset: true`，IP、枚举、组合字段与范围输入分别复用面板或薄适配，保留原查询契约，不因复杂字段保留自定义标题槽。
 - [已限定 DB 的单据类型筛选不再级联选择 DB](doc/ticket-type-filter-db-scope.md) —— 新增或修改 `DbTab` / `DbTabForBiz` 页签下或单一 DB 查询范围内的单据类型搜索项，仍使用 `multiple-cascader` / `MultCascader` 展示 DB → 单据类型；跨 DB 搜索保留级联。
 - [model getter 不能调用依赖 Vue setup 上下文的 API](doc/model-getter-no-setup-api.md) —— 新增或修改 `src/services/model/**`、`src/services/source/**` 的 `.ts`，并写 `useI18n` / `inject` / `getCurrentInstance` / `useRouter` / `useRoute` / `useStore`
 - [实例导出使用主机 ID，不是实例 ID](doc/instance-export-host-ids.md) —— 新增或修改 `DropdownExportExcel` 的

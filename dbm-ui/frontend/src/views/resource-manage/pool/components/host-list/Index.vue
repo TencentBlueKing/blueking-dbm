@@ -146,92 +146,50 @@
       class="db-instance-table"
       :container-height="tableContentHeight"
       :data-source="dataSource"
+      :filter-value="tableFilterValue"
       releate-url-query
       row-class-name="my-row-cls"
       row-key="bk_host_id"
       selectable
       :style="isSearchPreparing ? { pointerEvents: 'none' } : undefined"
       @bk-ui-settings-change="updateTableSettings"
+      @filter-change="handleFilterChange"
       @request-success="handleRequestSuccess"
       @selection="handleSelection">
       <TableColumn
         col-key="ip"
+        :filter="columnFilter['ip']"
         fixed="left"
         :min-width="130"
-        title="IP">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['hosts']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            title="IP" />
-        </template>
-      </TableColumn>
+        title="IP" />
       <TableColumn
         col-key="bk_cloud_name"
+        :filter="columnFilter['bk_cloud_name']"
         :title="t('管控区域')"
-        :width="100">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['bk_cloud_ids']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('管控区域')" />
-        </template>
-      </TableColumn>
+        :width="100" />
       <TableColumn
         col-key="agent_status"
+        :filter="columnFilter['agent_status']"
         :title="t('Agent 状态')"
-        :width="100">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['agent_status']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('Agent 状态')" />
-        </template>
+        :width="120">
         <template #default="{ row }: { row: DbResourceModel }">
           <HostAgentStatus :data="row.agent_status" />
         </template>
       </TableColumn>
       <TableColumn
         col-key="status"
+        :filter="columnFilter['status']"
         :title="t('资源状态')"
         :width="100">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['status']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('资源状态')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           {{ row.resourceStatusDisplay }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="resourceOwner"
+        :filter="columnFilter['resourceOwner']"
         :title="t('资源归属')"
         :width="450">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="
-              type === ResourcePool.global ? ['for_biz', 'resource_type', 'label_names'] : ['resource_type', 'label_names']
-            "
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('资源归属')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">
           <BkPopover
             disable-outside-click
@@ -284,32 +242,16 @@
       </TableColumn>
       <TableColumn
         col-key="city"
+        :filter="columnFilter['city']"
         :title="t('地域')"
         :width="80">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['city']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('地域')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.city || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="sub_zone"
+        :filter="columnFilter['sub_zone']"
         :title="t('园区')"
         :width="90">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['subzone_ids']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('园区')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.sub_zone || '--' }}</template>
       </TableColumn>
       <TableColumn
@@ -344,74 +286,32 @@
       </TableColumn> -->
       <TableColumn
         col-key="os_name"
+        :filter="columnFilter['os_name']"
         :title="t('操作系统名称')"
         :width="150">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['os_names']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('操作系统名称')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.os_name || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="device_class"
+        :filter="columnFilter['device_class']"
         :min-width="130"
         :title="t('机型')">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['device_class']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('机型')" />
-        </template>
         <template #default="{ row }: { row: DbResourceModel }">{{ row.device_class || '--' }}</template>
       </TableColumn>
       <TableColumn
         col-key="bk_cpu"
-        :title="t('CPU（核）')">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['cpu']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('CPU（核）')" />
-        </template>
-      </TableColumn>
+        :filter="columnFilter['bk_cpu']"
+        :title="t('CPU（核）')" />
       <TableColumn
         col-key="bkMemText"
+        :filter="columnFilter['bkMemText']"
         :min-width="90"
-        :title="t('内存（G）')">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['mem']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('内存（G）')" />
-        </template>
-      </TableColumn>
+        :title="t('内存（G）')" />
       <TableColumn
         col-key="total_data_storage_cap"
+        :filter="columnFilter['total_data_storage_cap']"
         :title="t('数据盘容量（G）')"
-        :width="120">
-        <template #title>
-          <HeaderFilter
-            :applied="searchParams"
-            :fields="['disk']"
-            :get-context="getHeaderContext"
-            :loading="isSearchPreparing"
-            :search="handleHeaderSearch"
-            :title="t('数据盘容量（G）')" />
-        </template>
+        :width="140">
         <template #default="{ row }: { row: DbResourceModel }">
           <DiskPopInfo
             :data="row.storage_device"
@@ -507,10 +407,10 @@
   import BatchMoveToRecyclePool from './components/batch-move-to-recycle-pool/Index.vue';
   import BatchSetting from './components/batch-setting/Index.vue';
   import BatchUndoImport from './components/batch-undo-import/Index.vue';
-  import HeaderFilter from './components/HeaderFilter.vue';
   import SearchBox from './components/search-box/Index.vue';
   import { normalizeSearch, type SearchParams, toRequestParams } from './components/search-box/search';
   import UpdateAssign from './components/update-assign/Index.vue';
+  import { useColumnFilter } from './hooks/use-column-filter';
 
   interface Props {
     type?: ResourcePool;
@@ -606,6 +506,13 @@
   const curEditData = shallowRef<DbResourceModel>({} as DbResourceModel);
   const searchParams = shallowRef<SearchParams>(normalizeSearch(route.query));
   const isSearchPreparing = ref(false);
+
+  const { columnFilter, handleFilterChange, tableFilterValue } = useColumnFilter({
+    getContext: getHeaderContext,
+    search: handleHeaderSearch,
+    searchParams,
+    type: props.type,
+  });
 
   const selectionHostIdList = computed(() => selectionList.value.map((selectionItem) => selectionItem.bk_host_id));
   const isSelectedSameBiz = computed(
