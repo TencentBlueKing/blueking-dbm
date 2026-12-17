@@ -17,6 +17,11 @@ import type { ExtractedControllerDataKeys } from '@services/model/function-contr
 import { checkDbConsole } from '@utils';
 
 /**
+ * 被摘下的元素 -> 替换它的空节点，用于开关恢复后放回原位、元素卸载时清理空节点
+ */
+const removedElementMap = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
  * 根据 function_controller 配置控制元素的显示与隐藏
  * @param {*} el
  * @returns
@@ -33,10 +38,34 @@ function init(el: HTMLElement, binding: DirectiveBinding<ExtractedControllerData
   const tempParentNode = document.createElement('node');
   el.parentNode?.replaceChild(substitudeElement, el);
   tempParentNode.appendChild(el);
+  removedElementMap.set(el, substitudeElement);
 }
 
 export default {
+  beforeUnmount(el: HTMLElement) {
+    const substitudeElement = removedElementMap.get(el);
+    if (substitudeElement) {
+      substitudeElement.parentNode?.removeChild(substitudeElement);
+      removedElementMap.delete(el);
+    }
+  },
   mounted(el: HTMLElement, binding: DirectiveBinding) {
     init(el, binding);
+  },
+  updated(el: HTMLElement, binding: DirectiveBinding) {
+    const substitudeElement = removedElementMap.get(el);
+
+    // 已摘下的元素：function_controller 配置晚于挂载到达时放回原位，否则它会一直停留在游离节点里
+    if (substitudeElement) {
+      if (!binding.value || checkDbConsole(binding.value)) {
+        substitudeElement.parentNode?.replaceChild(el, substitudeElement);
+        removedElementMap.delete(el);
+      }
+      return;
+    }
+
+    if (binding.value !== binding.oldValue) {
+      init(el, binding);
+    }
   },
 };

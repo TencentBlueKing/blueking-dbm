@@ -19,8 +19,8 @@ import './index.css';
 interface TooltipsOptions {
   /** 是否展示箭头 */
   arrow: boolean;
-  /** 提示内容，\n 会渲染为换行 */
-  content: string;
+  /** 提示内容，\n 会渲染为换行；传函数则在创建实例与每次触发时求值，内容为空时不展示 */
+  content: string | (() => string);
   /** 展示延时，单位 ms */
   delay: number;
   /** 是否禁用 */
@@ -29,6 +29,8 @@ interface TooltipsOptions {
   distance: number;
   /** 追加到弹层根节点的自定义类名 */
   extCls: string;
+  /** 不在挂载时创建实例，首次触发时才创建并立即展示，用于内容需要按需计算的场景 */
+  lazy: boolean;
   onHide: () => void;
   onShow: () => void;
   placement: Placement;
@@ -39,6 +41,15 @@ interface TooltipsOptions {
 }
 
 type TooltipsValue = Partial<TooltipsOptions> | string;
+
+interface ElementState {
+  /** 最近一次写入实例的内容 */
+  content: string;
+  /** 最近一次解析出的入参 */
+  options: TooltipsOptions;
+  triggerHandler: (() => void) | null;
+  triggerType: 'click' | 'mouseenter' | null;
+}
 
 const PLACEMENTS: string[] = [
   'auto',
@@ -65,6 +76,7 @@ const DEFAULT_OPTIONS: TooltipsOptions = {
   disabled: false,
   distance: 8,
   extCls: '',
+  lazy: false,
   onHide: () => {},
   onShow: () => {},
   placement: 'top',
@@ -72,6 +84,8 @@ const DEFAULT_OPTIONS: TooltipsOptions = {
   theme: 'dark',
   trigger: 'hover',
 };
+
+const stateMap = new WeakMap<HTMLElement, ElementState>();
 
 /**
  * 解析指令入参，支持 v-bk-tooltips="'文案'"、v-bk-tooltips="{ ... }" 与 v-bk-tooltips.right 修饰符
@@ -93,13 +107,18 @@ function resolveOptions(binding: DirectiveBinding<TooltipsValue>): TooltipsOptio
   return options;
 }
 
-function toTippyProps(options: TooltipsOptions): Partial<Props> {
+function resolveContent(options: TooltipsOptions): string {
+  const { content } = options;
+  return typeof content === 'function' ? content() : (content ?? '');
+}
+
+function toTippyProps(options: TooltipsOptions, content: string): Partial<Props> {
   return {
     allowHTML: false,
     // 指定 document.body 可避免 tippy 在 interactive 模式下的无障碍告警
     appendTo: () => document.body,
     arrow: options.arrow,
-    content: options.content,
+    content,
     // 移出目标元素后延时隐藏，便于鼠标移入弹层
     delay: [options.delay, 100],
     hideOnClick: options.trigger === 'click',
@@ -151,32 +170,160 @@ function syncExtCls(instance: Instance, extCls: string) {
 // eslint-disable-next-line no-underscore-dangle
 const getInstance = (el: HTMLElement) => (el as ReferenceElement)._tippy;
 
+/** 入参是否变化，disabled 与 content 单独处理 */
+function hasPropsChanged(prev: TooltipsOptions, next: TooltipsOptions) {
+  return (
+    prev.arrow !== next.arrow ||
+    prev.delay !== next.delay ||
+    prev.distance !== next.distance ||
+    prev.extCls !== next.extCls ||
+    prev.lazy !== next.lazy ||
+    prev.onHide !== next.onHide ||
+    prev.onShow !== next.onShow ||
+    prev.placement !== next.placement ||
+    prev.showOnInit !== next.showOnInit ||
+    prev.theme !== next.theme ||
+    prev.trigger !== next.trigger
+  );
+}
+
+/** 禁用或按需创建时不建实例，实例推迟到第一次触发 */
+function shouldCreateInstance(options: TooltipsOptions) {
+  return options.showOnInit || (!options.disabled && !options.lazy);
+}
+
+function createInstance(el: HTMLElement, state: ElementState, showOnCreate: boolean) {
+  const { options } = state;
+  const instance = tippy(el, {
+    ...toTippyProps(options, state.content),
+    showOnCreate,
+  });
+
+  syncExtCls(instance, options.extCls);
+
+  if (options.disabled) {
+    instance.disable();
+  }
+}
+
+/**
+ * 首次触发时才建实例并立即展示，之后每次触发前刷新内容；
+ * 内容为空（如未溢出）时不建实例、不展示，实例已存在则禁用，等内容恢复再启用
+ */
+function handleTrigger(el: HTMLElement) {
+  const state = stateMap.get(el);
+  if (!state) {
+    return;
+  }
+
+  const { options } = state;
+  if (options.disabled) {
+    return;
+  }
+
+  const content = resolveContent(options);
+  const instance = getInstance(el);
+
+  if (!instance) {
+    if (!content) {
+      return;
+    }
+    state.content = content;
+    createInstance(el, state, true);
+    return;
+  }
+
+  if (!content) {
+    instance.hide();
+    instance.disable();
+    return;
+  }
+
+  instance.enable();
+  if (content !== state.content) {
+    state.content = content;
+    instance.setContent(content);
+  }
+}
+
+function syncTriggerListener(el: HTMLElement) {
+  const state = stateMap.get(el);
+  if (!state) {
+    return;
+  }
+
+  const type = state.options.trigger === 'click' ? 'click' : 'mouseenter';
+  if (state.triggerType === type) {
+    return;
+  }
+
+  if (state.triggerHandler && state.triggerType) {
+    el.removeEventListener(state.triggerType, state.triggerHandler);
+  }
+
+  const handler = () => handleTrigger(el);
+  el.addEventListener(type, handler);
+  state.triggerHandler = handler;
+  state.triggerType = type;
+}
+
 export default {
   beforeUnmount(el) {
+    const state = stateMap.get(el);
+    if (state) {
+      if (state.triggerHandler && state.triggerType) {
+        el.removeEventListener(state.triggerType, state.triggerHandler);
+      }
+      stateMap.delete(el);
+    }
+
     getInstance(el)?.destroy();
   },
   mounted(el, binding) {
     const options = resolveOptions(binding);
-    const instance = tippy(el, {
-      ...toTippyProps(options),
-      showOnCreate: options.showOnInit,
-    });
+    const state: ElementState = {
+      content: '',
+      options,
+      triggerHandler: null,
+      triggerType: null,
+    };
+    stateMap.set(el, state);
 
-    syncExtCls(instance, options.extCls);
+    // 监听器先于 tippy 自身注册，保证按需创建时能立刻展示、已存在实例时先刷新内容
+    syncTriggerListener(el);
 
-    if (options.disabled) {
-      instance.disable();
+    if (shouldCreateInstance(options)) {
+      state.content = resolveContent(options);
+      createInstance(el, state, options.showOnInit);
     }
   },
   updated(el, binding) {
-    const instance = getInstance(el);
-    if (!instance) {
+    const state = stateMap.get(el);
+    if (!state) {
       return;
     }
 
+    const prevOptions = state.options;
     const options = resolveOptions(binding);
-    instance.setProps(toTippyProps(options));
-    syncExtCls(instance, options.extCls);
+    state.options = options;
+    syncTriggerListener(el);
+
+    const instance = getInstance(el);
+    if (!instance) {
+      if (shouldCreateInstance(options)) {
+        state.content = resolveContent(options);
+        createInstance(el, state, options.showOnInit);
+      }
+      return;
+    }
+
+    // 函数内容由触发监听器刷新，这里只在静态内容变化时更新
+    const content = typeof options.content === 'function' ? state.content : options.content;
+    if (hasPropsChanged(prevOptions, options) || content !== state.content) {
+      state.content = content;
+      instance.setProps(toTippyProps(options, content));
+      syncExtCls(instance, options.extCls);
+    }
 
     if (options.disabled) {
       instance.disable();
