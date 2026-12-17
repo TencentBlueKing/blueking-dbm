@@ -470,7 +470,7 @@
     subzones: subzones.value ?? [],
   });
 
-  defineExpose({ getHeaderContext, openSearch, query });
+  defineExpose({ getHeaderContext, query });
 </script>
 <style lang="less">
   .resource-pool-search-box {

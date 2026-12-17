@@ -21,7 +21,20 @@
 
 子项可以按 `字段#值` 编码，回显为逗号分隔字符串，提交前解码到实际查询字段。不要仅因复用了多选面板就擅自将单值接口改成多值：资源归属的 `for_biz` 经 `Number(forBiz)` 转换，仍只接受一个业务 ID；不把整个编码串直接传给接口。
 
-已核对的复用入口：`src/views/resource-manage/pool/components/host-list/components/HeaderFilter.vue`；协议位置：`src/views/resource-manage/pool/components/host-list/components/search-box/search.ts`。本次仅核对源码和差异，未进行类型检查、lint 或页面验证。
+已核对的复用入口：`src/views/resource-manage/pool/components/host-list/components/ResourceOwnerFilter.vue`；筛选接入位置：`src/views/resource-manage/pool/components/host-list/hooks/use-column-filter.ts`；协议位置：`src/views/resource-manage/pool/components/host-list/components/search-box/search.ts`。本次仅核对源码和差异，未进行类型检查、lint 或页面验证。
+
+## 普通列筛选走 TableColumn filter
+
+- **命中**：`rg -n -U '<template #title>\s*<HeaderFilter' src/views/resource-manage/pool/components/host-list`；或新增普通枚举列筛选时，在 `TableColumn` 的 `#title` 中自写筛选弹层和「查询 / 清空 / 取消」底栏。
+- **为什么**：项目已有标准多选面板和重置、确认底栏，自定义标题槽会造成外观及交互不一致。
+- **改成**：`<TableColumn col-key="bk_cloud_name" :filter="bkCloudFilter" :title="t('管控区域')" :width="100" />`；配置使用 `component: markRaw(MultipleSelect)`、`props: { list }`、`showConfirmAndReset: true`。表格绑定 `:filter-value` 和 `@filter-change`，将展示列 key 映射为后端查询字段，值保持逗号分隔字符串。候选 label 使用 `名称[ID]`，value 为字符串，并按 ID 去重；复用已有全量候选，不从远程分页的当前页取值。
+- **不要**：仅将自定义按钮改名，或另写 CSS 模仿公共面板。组合字段和区间输入也优先使用 `TableColumn.filter.component`，不是保留自定义标题槽的理由；先核对协议，再用薄适配保留原语义，不统一强改为枚举多选。
+- **存量**：目标页面全部 12 个已有筛选列已接入标准 filter，上述命令无命中。2026-12-17 经用户确认删除无引用的旧 `HeaderFilter.vue`，并清除搜索字段组件仅供旧表头使用的 `onlyField` 分支及样式；后续新增筛选仍按本条检查。
+- **核实**：2026-12-17，逐项核对目标页、集群列表的 `CommonColumn.vue`、`useClusterColumnFilter.ts` 及表格封装；仅源码核对，未执行类型检查、lint 或页面验证。
+
+IP 使用 `MultipleInput`；枚举按原协议选择 `SingleSelect` 或 `MultipleSelect`；资源归属的适配组件复用 `MultCascader`，业务及 DB 类型单选、标签多选；CPU、内存、磁盘用双端区间适配组件，保留 `下限-上限` 和规格互斥。所有组件均不自写弹层或底栏，统一 `showConfirmAndReset: true`。地域变化清空园区，DB 类型变化清空规格及规格类型；确认、重置仍通过同一查询状态更新搜索面板与表头。
+
+该问题需要区分普通枚举与组合字段的业务意图，不能仅按 `#title` 语法形态全局禁止，因此记录为人工检查项。
 
 ## 补充
 
