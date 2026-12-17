@@ -11,7 +11,7 @@ import (
 )
 
 func NewRuntimeConfig(
-	bkBizId, clusterId, port int,
+	bkBizId, clusterId int64, port int,
 	role, schedule, immuteDomain, ip, user, password, apiUrl, logDir string,
 	runtimeHour int,
 	tl *tools.ToolSet) *config.Config {

@@ -1,0 +1,14 @@
+/target
+.idea
+report
+workload
+
+# 构建产物（make dev / make release 的输出）
+/build/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc

@@ -3,9 +3,9 @@ MODULE="dbm-services/mysql/db-tools/mysql-table-checksum"
 VERSION = $(error please set VERSION flag)
 GITHASH=""
 GITDATE=""
-# 注意这里的最终产物是 mysql-checksum.tar.gz，不要修改了
-TAR_PKG="mysql-checksum.tar"
-PKG="mysql-checksum.tar.gz"
+# 注意这里的最终产物是 mysql-checksum-go.tar.gz，不要修改了
+TAR_PKG="mysql-checksum-go.tar"
+PKG="mysql-checksum-go.tar.gz"
 OUTPUT_DIR=build
 RELEASE_BUILD_FLAG="-X ${MODULE}/cmd.version=${VERSION} -X ${MODULE}/cmd.gitHash=${GITHASH} "
 DEV_BUILD_FLAG="-X ${MODULE}/cmd.version="develop" -X ${MODULE}/cmd.gitHash="" "

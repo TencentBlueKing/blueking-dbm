@@ -34,8 +34,8 @@ type PtTableChecksumComp struct {
 
 // PtTableChecksumParam godoc
 type PtTableChecksumParam struct {
-	BkBizId                   int         `json:"bk_biz_id"`                    // 业务 id
-	ClusterId                 int         `json:"cluster_id"`                   // 集群 id
+	BkBizId                   int64       `json:"bk_biz_id"`                    // 业务 id
+	ClusterId                 int64       `json:"cluster_id"`                   // 集群 id
 	ImmuteDomain              string      `json:"immute_domain"`                // 集群域名
 	MasterIp                  string      `json:"master_ip"`                    // 执行校验的 db ip
 	MasterPort                int         `json:"master_port"`                  // 执行校验的 db port

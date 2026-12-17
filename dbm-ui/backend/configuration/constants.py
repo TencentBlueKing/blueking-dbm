@@ -229,6 +229,8 @@ class SystemSettingsEnum(StrStructuredEnum):
     LOG_LINES_CONFIG = EnumField("LOG_LINES_CONFIG", _("节点日志V2预览行数配置"))
     # 集群状态默认展示字段，格式：{cluster_type: [state_key, ...]}，只决定前端默认展示哪些字段
     CLUSTER_STATE_DISPLAY_FIELDS = EnumField("CLUSTER_STATE_DISPLAY_FIELDS", _("集群状态默认展示字段"))
+    # SystemSettingsEnum 中新增
+    MYSQL_CHECKSUM_RS_SCOPES = EnumField("MYSQL_CHECKSUM_RS_SCOPES", _("MySQL 数据校验 RS 版本启用范围"))
 
 
 class DisableDBHAAutofixLevel(StrStructuredEnum):
@@ -475,6 +477,13 @@ DEFAULT_SETTINGS = [
         "dict",
         DEFAULT_CLUSTER_STATE_DISPLAY_FIELDS,
         _("集群状态默认展示字段"),
+    ],
+    # DEFAULT_SETTINGS 末尾新增
+    [
+        SystemSettingsEnum.MYSQL_CHECKSUM_RS_SCOPES.value,
+        "dict",
+        {"biz_ids": [], "cluster_ids": [], "immutable_domains": []},
+        _("MySQL 数据校验 RS 版本启用范围"),
     ],
 ]
 
