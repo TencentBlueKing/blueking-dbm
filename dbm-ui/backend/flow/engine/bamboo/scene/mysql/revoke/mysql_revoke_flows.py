@@ -10,16 +10,20 @@ specific language governing permissions and limitations under the License.
 
 MySQL 侧单据主机退回顶层编排集合。
 
-本模块承载 7 个 :class:`MysqlRevokeFlowBase` 子类，每个对应一类 TERMINATED 单据的 revoke
+本模块承载 11 个 :class:`MysqlRevokeFlowBase` 子类，每个对应一类 TERMINATED 单据的 revoke
 顶层入口；差异化仅通过覆盖 ``EXTRACTOR_CLASS`` + ``_LOG_PREFIX`` 两个类属性表达，编排骨架
 （进程扫描 → 组级判定 → 元数据清理 → 机器脚本清理）完全由基类复用。
 """
 from backend.flow.engine.bamboo.scene.mysql.revoke.base import MysqlRevokeFlowBase
 from backend.flow.engine.bamboo.scene.mysql.revoke.extractors import (
     MysqlAddSlaveExtractor,
+    MysqlFixpointRollbackExtractor,
     MysqlHaApplyExtractor,
     MysqlMigrateClusterExtractor,
+    MysqlMigrateSingleExtractor,
+    MysqlMigrateUpgradeExtractor,
     MysqlProxyAddExtractor,
+    MysqlProxyRescueExtractor,
     MysqlProxySwitchExtractor,
     MysqlRestoreSlaveExtractor,
     MysqlSingleApplyExtractor,
@@ -73,3 +77,31 @@ class MysqlProxySwitchRevokeFlow(MysqlRevokeFlowBase):
 
     EXTRACTOR_CLASS = MysqlProxySwitchExtractor
     _LOG_PREFIX: str = "MysqlProxySwitchRevokeFlow"
+
+
+class MysqlMigrateUpgradeRevokeFlow(MysqlRevokeFlowBase):
+    """TenDBHA 迁移升级单据（MYSQL_MIGRATE_UPGRADE）主机退回编排。"""
+
+    EXTRACTOR_CLASS = MysqlMigrateUpgradeExtractor
+    _LOG_PREFIX: str = "MysqlMigrateUpgradeRevokeFlow"
+
+
+class MysqlMigrateSingleRevokeFlow(MysqlRevokeFlowBase):
+    """TenDBSingle 单节点迁移单据（MYSQL_MIGRATE_SINGLE）主机退回编排。"""
+
+    EXTRACTOR_CLASS = MysqlMigrateSingleExtractor
+    _LOG_PREFIX: str = "MysqlMigrateSingleRevokeFlow"
+
+
+class MysqlFixpointRollbackRevokeFlow(MysqlRevokeFlowBase):
+    """MySQL 定点构造到新集群单据（MYSQL_ROLLBACK_CLUSTER 等）主机退回编排。"""
+
+    EXTRACTOR_CLASS = MysqlFixpointRollbackExtractor
+    _LOG_PREFIX: str = "MysqlFixpointRollbackRevokeFlow"
+
+
+class MysqlProxyRescueRevokeFlow(MysqlRevokeFlowBase):
+    """TenDBHA Proxy 救援单据（MYSQL_PROXY_RESCUE）主机退回编排。"""
+
+    EXTRACTOR_CLASS = MysqlProxyRescueExtractor
+    _LOG_PREFIX: str = "MysqlProxyRescueRevokeFlow"

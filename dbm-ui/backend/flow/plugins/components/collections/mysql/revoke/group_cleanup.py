@@ -72,11 +72,10 @@ class ResourceGroupCleanupService(BaseService):
       - ``bk_biz_id``         (int, 必填)  业务 id
       - ``cluster_domains``   (list[str], 可选)  本组承载的集群主域名列表（仅用于日志展示，
         表明"本组机器归属哪些集群"；**不参与清理动作**，集群元数据由独立 destroy_flow 管理）
-      - ``ips_display``       (str, 可选)  组内 IP 列表字符串（供日志主标识用；
-        由 :func:`format_group_ips` 生成，与 act_name 保持一致）
 
     trans_data 输入（由段 2 :class:`ResourceGroupJudgeService` 写入）：
       - ``group_verdict``            asdict 序列化的 :class:`GroupVerdict` dict
+        （其中 ``group.units`` 提供本组 IP 列表，日志据此标识本组机器）
       - ``group_verdict_decision``   :class:`GroupDecision` 的 .value 字符串
 
     trans_data 输出：
@@ -102,8 +101,6 @@ class ResourceGroupCleanupService(BaseService):
         node_name: str = kwargs.get("node_name") or self.__class__.__name__
         bk_biz_id: Optional[int] = kwargs.get("bk_biz_id")
         cluster_domains: List[str] = kwargs.get("cluster_domains") or []
-        # 组内 IP 列表字符串：与 act_name 一致，仅用于日志主标识（不参与业务逻辑）
-        ips_display: str = kwargs.get("ips_display") or ""
 
         if not isinstance(bk_biz_id, int):
             self.log_error(_("[{}] kwargs 缺失关键字段 bk_biz_id").format(node_name))
@@ -118,6 +115,10 @@ class ResourceGroupCleanupService(BaseService):
         if not isinstance(gv_dict, dict) or not gv_dict:
             self.log_error(_("[{}] trans_data.group_verdict 缺失或非 dict，跳过清理").format(node_name))
             return True
+
+        # 组内 IP 列表字符串：取自组级判定结果，仅用于日志标识本组机器（不参与业务逻辑）
+        group_units: List[Dict[str, Any]] = (gv_dict.get("group") or {}).get("units") or []
+        ips_display: str = ", ".join(str(unit.get("ip")) for unit in group_units)
 
         if decision != _GROUP_RECYCLE_VALUE:
             self.log_info(

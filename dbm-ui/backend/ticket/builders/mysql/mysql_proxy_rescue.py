@@ -50,7 +50,7 @@ class MysqlProxySwitchResourceParamBuilder(BaseOperateResourceParamBuilder):
         self.patch_info_module_os_params(role="new_proxies", access_layer=AccessLayer.PROXY)
 
 
-@builders.BuilderFactory.register(TicketType.MYSQL_PROXY_RESCUE, iam=ActionEnum.MYSQL_MANAGE)
+@builders.BuilderFactory.register(TicketType.MYSQL_PROXY_RESCUE, is_apply=True, iam=ActionEnum.MYSQL_MANAGE)
 class MysqlProxyRescueFlowBuilder(BaseMySQLHATicketFlowBuilder):
     serializer = MysqlProxyRescueDetailSerializer
     inner_flow_builder = MysqlProxyRescueParamBuilder
