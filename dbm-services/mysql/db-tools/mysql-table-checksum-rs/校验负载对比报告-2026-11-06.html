@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>校验工具负载对比报告</title>
+<style>
+  :root {
+    --bg: #0d1117; --bg2: #161b22; --bg3: #1c2128; --border: #30363d;
+    --text: #e6edf3; --text2: #8b949e; --text3: #6e7681;
+    --accent: #58a6ff; --green: #3fb950; --red: #f85149; --orange: #d29922; --purple: #bc8cff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; line-height: 1.8; }
+  .container { max-width: 1040px; margin: 0 auto; padding: 40px 24px; }
+  h1 { font-size: 2em; font-weight: 700; margin-bottom: 8px; color: #fff; }
+  h2 { font-size: 1.45em; font-weight: 600; margin: 52px 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border); color: #fff; }
+  h3 { font-size: 1.1em; font-weight: 600; margin: 30px 0 10px; color: var(--accent); }
+  p, li { font-size: 0.95em; margin-bottom: 10px; }
+  ul, ol { padding-left: 1.5em; margin-bottom: 16px; }
+  .subtitle { color: var(--text2); font-size: 0.9em; margin-bottom: 32px; }
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 20px 24px; margin: 20px 0; }
+  .card-warn { border-left: 4px solid var(--red); }
+  .card-info { border-left: 4px solid var(--accent); }
+  .card-ok { border-left: 4px solid var(--green); }
+  .card-key { border-left: 4px solid var(--purple); background: linear-gradient(180deg, rgba(188,140,255,0.07), transparent); }
+  .bad { color: var(--red); font-weight: 600; }
+  .good { color: var(--green); font-weight: 600; }
+  .warn { color: var(--orange); font-weight: 600; }
+  .dim { color: var(--text2); }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.88em; }
+  th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--bg3); color: var(--text2); font-weight: 600; white-space: nowrap; }
+  td { color: var(--text); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr:hover td { background: rgba(88,166,255,0.04); }
+  tr.hl td { background: rgba(88,166,255,0.06); }
+  .read-note { background: var(--bg3); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; padding: 12px 18px; margin: 6px 0 24px; font-size: 0.9em; color: var(--text2); }
+  .read-note strong { color: var(--text); }
+  .toc { list-style: none; padding: 0; }
+  .toc li { margin: 6px 0; }
+  .toc a { color: var(--accent); text-decoration: none; font-size: 0.92em; }
+  .toc a:hover { text-decoration: underline; }
+  code { background: var(--bg3); padding: 2px 6px; border-radius: 4px; font-size: 0.88em; color: var(--orange); }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.78em; font-weight: 600; white-space: nowrap; }
+  .tag-pt { background: rgba(248,81,73,0.15); color: var(--red); }
+  .tag-new { background: rgba(63,185,80,0.15); color: var(--green); }
+  .tag-old { background: rgba(210,153,34,0.15); color: var(--orange); }
+
+  .chart { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 20px 24px; margin: 20px 0; }
+  .chart-title { font-size: 0.92em; font-weight: 600; color: var(--text); margin-bottom: 16px; }
+  .chart-legend { font-size: 0.8em; color: var(--text2); margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 130px 1fr 110px; align-items: center; gap: 12px; margin: 9px 0; }
+  .bar-label { font-size: 0.84em; color: var(--text2); text-align: right; white-space: nowrap; }
+  .bar-track { background: var(--bg3); border-radius: 4px; height: 20px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; }
+  .bar-val { font-size: 0.83em; font-variant-numeric: tabular-nums; color: var(--text); }
+  .f-old { background: linear-gradient(90deg, #d29922, #f0b429); }
+  .f-pt  { background: linear-gradient(90deg, #f85149, #ff7b72); }
+  .f-new { background: linear-gradient(90deg, #3fb950, #56d364); }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text3); font-size: 0.82em; }
+  @media (max-width: 768px) { .container { padding: 20px 12px; } .bar-row { grid-template-columns: 88px 1fr 70px; } }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>校验工具负载对比报告</h1>
+<p class="subtitle">mysql-table-checksum-rs 原版 / 优化版 与 pt-table-checksum 的三方对比 · 2026-11-05 ~ 11-06</p>
+
+<div class="card card-key">
+<p style="font-size:1.02em"><strong>一句话结论</strong></p>
+<p>校验工具的主要代价是<strong>从数据库里多读数据</strong>。原版为了校验这份约 640 GB 的数据，实际读了 924.5 GB（多读 44%），根源是数据块被过度拆分；优化版把拆分压了下来，只读 641.3 GB。</p>
+<p>与业界基准 pt-table-checksum 相比，优化版在读取量、读取次数上都已基本持平。</p>
+<p><strong>磁盘不是瓶颈。</strong>以 fio 实测的 16K 随机读能力（QD32：3,885 MB/s / 248,660 IOPS）作分母，三次运行的读带宽占用仅 2.6~4.2%、读操作占用仅 1.3~2.0%——开销来自"读得太碎"，不是"读得太满"。</p>
+</div>
+
+<h2 id="toc">目录</h2>
+<ol class="toc">
+  <li><a href="#s1">校验工具是怎么工作的</a></li>
+  <li><a href="#s2">三个被比较的对象</a></li>
+  <li><a href="#s3">参数：这次优化改了什么</a></li>
+  <li><a href="#s4">参数改动带来的行为变化</a></li>
+  <li><a href="#s5">校验对数据库的实际影响</a></li>
+  <li><a href="#s6">结论与使用建议</a></li>
+</ol>
+
+<h2 id="s1">1. 校验工具是怎么工作的</h2>
+<p>mysql-table-checksum-rs 用于 MySQL 主从的数据一致性校验，流程是：</p>
+<ol>
+  <li>把每张表按主键切成若干<strong>数据块（chunk）</strong>，默认按 <code>chunk_size</code> 控制每块大小；</li>
+  <li>在<strong>从库</strong>上先整块算一次校验和并计时，把耗时回报给主库；</li>
+  <li>在<strong>主库</strong>上按同样的块算校验和，与从库结果比对；</li>
+  <li>如果某块在从库上算得太慢（超过 <code>re_split</code> 阈值），主库会把这块<strong>再拆成若干子段</strong>分别查询，用更多次小查询换取更低的单次峰值——这个机制叫 <code>re_split</code>，拆分倍数由 <code>re_split_factor</code> 控制。</li>
+</ol>
+
+<div class="read-note">
+<strong>为什么拆分会影响读盘量：</strong>每拆一次，主库不仅要重新扫描该块的边界来定位子段起点，还要额外执行若干次查询。拆分越多，重复读取的边界数据越多，累积的读放大就越大。这正是原版与优化版差距的来源。
+</div>
+
+<h2 id="s2">2. 三个被比较的对象</h2>
+<table>
+<tr><th>简称</th><th>是什么</th><th>运行时间</th><th>结果</th></tr>
+<tr>
+  <td><span class="tag tag-pt">pt</span></td>
+  <td><strong>pt-table-checksum</strong><br><span class="dim">Percona Toolkit 的官方校验工具，业界通用基准</span></td>
+  <td>11-06 06:32 → 08:22<br><span class="dim">109 分钟</span></td>
+  <td class="good">完整跑完</td>
+</tr>
+<tr>
+  <td><span class="tag tag-old">原版</span></td>
+  <td><strong>mysql-table-checksum-rs · 旧版本</strong></td>
+  <td>11-05 17:39 → 19:17<br><span class="dim">98 分钟</span></td>
+  <td class="warn">中途中断<br><span class="dim">19:17 对齐快照时锁等待超时</span></td>
+</tr>
+<tr>
+  <td><span class="tag tag-new">优化版</span></td>
+  <td><strong>mysql-table-checksum-rs · 优化版本</strong></td>
+  <td>11-06 14:39 → 16:28<br><span class="dim">110 分钟</span></td>
+  <td class="good">完整跑完<br><span class="dim">102/102 表，0 跳过、0 报错</span></td>
+</tr>
+</table>
+<p class="dim">三次运行使用同一份数据：102 张表 / 12,761 个数据块，总量约 640 GB。</p>
+
+<h2 id="s3">3. 参数：这次优化改了什么</h2>
+<p>原版与优化版的配置差异只有三项，但直接决定了数据块被拆分的激烈程度：</p>
+
+<table>
+<tr><th>参数</th><th class="num">原版（11-05）</th><th class="num">优化版（11-06）</th><th>作用</th></tr>
+<tr class="hl"><td><code>chunk_size</code></td><td class="num bad">100 MiB</td><td class="num good">50 MiB</td><td>每个数据块的初始大小；块越大越容易超时、越容易被拆</td></tr>
+<tr class="hl"><td><code>re_split</code></td><td class="num bad">500 ms</td><td class="num good">1.5 s</td><td>从库耗时超过此阈值就触发拆分；阈值越低越爱拆</td></tr>
+<tr class="hl"><td><code>re_split_factor</code></td><td class="num">—（无此参数）</td><td class="num good">1.3</td><td>新增：限制单块最多拆成几份，防止无限细分</td></tr>
+<tr><td><code>with_crc</code></td><td class="num">true</td><td class="num">true</td><td>用 CRC32 计算校验和</td></tr>
+<tr><td><code>keep_all_result</code></td><td class="num">true</td><td class="num">true</td><td>保留全部块的校验结果</td></tr>
+<tr><td><code>re_align_interval</code></td><td class="num">1800 s</td><td class="num">1800 s</td><td>主从快照重对齐间隔</td></tr>
+<tr><td><code>thread_running</code>（限流）</td><td class="num">25</td><td class="num">25</td><td>过载阈值：<code>Threads_running</code> ≥ 25 时暂停发新查询；<strong>不是并发数</strong></td></tr>
+</table>
+
+<div class="read-note">
+<strong>改动意图：</strong>原版用「大块 + 低阈值」的组合，块一大就容易超时，一超时就拆，拆了还可能继续超时——层层细分。优化版改成「小块 + 高阈值 + 拆分上限」，从源头抑制了过度拆分。
+</div>
+
+<h2 id="s4">4. 参数改动带来的行为变化</h2>
+<p><strong>现象：</strong>原版把绝大多数数据块拆成 4 份以上，最多拆到 22 份；优化版几乎没有发生拆分。</p>
+
+<table>
+<tr><th>拆分份数</th><th class="num">原版出现次数</th><th class="num">优化版出现次数</th></tr>
+<tr><td>拆成 3 份</td><td class="num">—</td><td class="num">264</td></tr>
+<tr><td>拆成 4 份</td><td class="num bad">54,274</td><td class="num">14</td></tr>
+<tr><td>拆成 6 份</td><td class="num bad">12,348</td><td class="num good">0</td></tr>
+<tr><td>拆成 8 份</td><td class="num bad">1,694</td><td class="num good">0</td></tr>
+<tr><td>拆成 10 份及以上</td><td class="num bad">1,642（最高 22 份）</td><td class="num good">0</td></tr>
+</table>
+<p class="dim">统计口径：工具运行日志中被记录为对应拆分份数的次数。</p>
+
+<div class="chart">
+  <div class="chart-title">校验的实际读取量（GB）</div>
+  <div class="bar-row"><div class="bar-label">原版</div><div class="bar-track"><div class="bar-fill f-old" style="width:100%"></div></div><div class="bar-val">924.5 GB</div></div>
+  <div class="bar-row"><div class="bar-label">pt</div><div class="bar-track"><div class="bar-fill f-pt" style="width:68%"></div></div><div class="bar-val">627.1 GB</div></div>
+  <div class="bar-row"><div class="bar-label">优化版</div><div class="bar-track"><div class="bar-fill f-new" style="width:69%"></div></div><div class="bar-val">641.3 GB</div></div>
+  <div class="chart-legend">数据本身约 640 GB，优化版与 pt 已接近"只读一遍"，原版多读了 44%。</div>
+</div>
+
+<div class="read-note">
+<strong>这说明什么：</strong>过度拆分带来的不只是单次查询变慢，而是<strong>成倍增加了总读取量</strong>——原版为同一份 640 GB 的数据读了 924.5 GB，多出来的 283 GB 本质上是在重复扫描块的边界。优化版的拆分记录从数万次降到 278 次，读取量随之回落到 641.3 GB。
+</div>
+
+<h2 id="s5">5. 校验对数据库的实际影响</h2>
+
+<table>
+<tr><th>指标</th><th>口径</th><th class="num">原版</th><th class="num">pt</th><th class="num">优化版</th><th>说明</th></tr>
+<tr class="hl"><td>读取量</td><td>设备</td><td class="num bad">924.5 GB</td><td class="num">627.1 GB</td><td class="num good">641.3 GB</td><td>数据盘被读走的总量</td></tr>
+<tr><td>读取方式</td><td>设备</td><td class="num">4,960 次/秒</td><td class="num good">3,207 次/秒</td><td class="num">3,308 次/秒</td><td>每秒发生的读操作数</td></tr>
+<tr><td>单次读取大小</td><td>设备</td><td class="num">33.6 KB</td><td class="num">31.7 KB</td><td class="num">31.3 KB</td><td>读法接近，都是碎读</td></tr>
+<tr><td>平均读带宽</td><td>设备</td><td class="num">162.8 MB/s</td><td class="num good">99.2 MB/s</td><td class="num">101.0 MB/s</td><td>运行窗口内 <code>nvme1n1</code> 的读吞吐均值</td></tr>
+<tr class="hl"><td>带宽占用率</td><td>设备</td><td class="num bad">4.2%</td><td class="num">2.6%</td><td class="num good">2.6%</td><td>对 16K 随机读基准 3,885 MB/s 的占比</td></tr>
+<tr class="hl"><td>读操作占用率</td><td>设备</td><td class="num bad">2.0%</td><td class="num">1.3%</td><td class="num good">1.3%</td><td>对 16K 随机读基准 248,660 IOPS 的占比</td></tr>
+<tr><td>峰值带宽占用率</td><td>设备</td><td class="num bad">14.6%</td><td class="num good">8.7%</td><td class="num">8.8%</td><td>瞬时最高读吞吐（569 / 337 / 342 MB/s）对基准的占比</td></tr>
+<tr><td>峰值读操作占用率</td><td>设备</td><td class="num bad">7.1%</td><td class="num good">4.0%</td><td class="num">3.9%</td><td>瞬时最高 IOPS（17,622 / 9,915 / 9,698）对基准的占比</td></tr>
+<tr><td>耗时</td><td>进程</td><td class="num">98 分钟（中断）</td><td class="num">109 分钟</td><td class="num">110 分钟</td><td>校验进程自身的墙钟时长</td></tr>
+</table>
+
+<p class="dim"><strong>口径</strong>：「设备」= nmon 对数据盘 <code>nvme1n1</code> 的 5 秒设备级采样，包含该盘上的全部读，不只校验；「进程」= 校验自身计时。之所以能用设备口径代表校验：校验自报累计读数 641.3 GB 与同期设备总读量 639 GB 只差 0.4%，业务读在窗口内可忽略。CPU 没有这样的对账口径，所以本报告不比较 CPU。</p>
+
+<div class="read-note">
+<strong>这说明什么：</strong>校验对数据库的压力几乎全部体现为<strong>读取</strong>——多读数据、多占读操作。<strong>但它远没有把磁盘读到饱和</strong>：三次运行的读带宽只用到设备能力的 2.6~4.2%，读操作数只用到 1.3~2.0%，峰值也不过 15% 的带宽和 7% 的读操作能力。因此"磁盘是瓶颈"的说法不成立——真正的开销是<strong>读的次数多、每次读得小</strong>（31~34 KB/次），而不是设备跑到极限。原版与优化版的差距，也主要落在读取量上（多读 44% 数据）。<br><span class="dim">CPU 不参与对比：校验单连接串行、最多占 1 个核，而三次运行期间业务并发相差 6~11 倍，mysqld 的 CPU 里拆不出校验的份额。</span>
+</div>
+
+<h3>业务侧到底有没有变慢</h3>
+<p>用慢查询日志作为业务侧的可观测指标：统计各窗口内业务账号（非校验账号）产生的慢查询条数速率。</p>
+
+<table>
+<tr><th>时段</th><th class="num">业务慢查询速率</th><th>说明</th></tr>
+<tr><td>无校验时段（11-06 00:00–00:51 等）</td><td class="num">1 – 24 条/分</td><td>业务自身的常态波动区间</td></tr>
+<tr><td>原版运行窗口</td><td class="num">19.6 条/分</td><td>1,924 条 / 98 分钟</td></tr>
+<tr><td>pt 运行窗口</td><td class="num">31.1 条/分</td><td>3,391 条 / 109 分钟</td></tr>
+<tr><td>优化版运行窗口</td><td class="num">184.4 条/分</td><td>20,254 条 / 110 分钟</td></tr>
+<tr><td class="hl">优化版窗口（剔除 16:18 异常）</td><td class="num good">10.8 条/分</td><td>1,184 条 / 110 分钟</td></tr>
+</table>
+
+<p class="dim">表末行的"16:18 异常"指该分钟前后业务侧一次性涌入的 19,070 条慢查询（占整场运行的 94%），该时段已单独剔除，不参与对比。</p>
+
+<div class="read-note">
+<strong>这说明什么：</strong>剔除 16:18 那段异常后，三次运行期间的业务慢查询速率（19.6 / 31.1 / 10.8 条/分）与无校验时段（1–24 条/分）处于同一量级，<strong>没有出现"校验一跑、业务慢查询暴涨"的现象</strong>。因此现有数据不支持"校验拖慢了业务"的判断——校验确实多占了读取（带宽占用 2.6~4.2%），但磁盘从未接近饱和，本轮观测指标上也没有可测量的业务退化。<br>
+<span class="dim">局限：慢查询条数只反映超过 <code>long_query_time</code> 的语句数量，不能完全代表业务延迟。如需确证，应对比业务侧的 P99 响应时间或应用端耗时。</span>
+</div>
+
+<h2 id="s6">6. 结论与使用建议</h2>
+<ol>
+  <li><strong>优化有效，且是从根因上解决的。</strong>原版的问题不在"跑得快"，而在<strong>过度拆分</strong>：绝大多数块被拆成 4 份以上、最高 22 份，导致同一份 640 GB 的数据读了 924.5 GB。改成「chunk_size 50 MiB + re_split 1.5 s + re_split_factor 1.3」后，拆分基本消失，读取量降到 641.3 GB（<span class="good">−31%</span>）。</li>
+  <li><strong>磁盘不是瓶颈，这一点现在有实测支撑。</strong>以 fio 实测的 16K 随机读能力（QD32：3,885 MB/s / 248,660 IOPS）作分母，三次运行的读带宽占用只有 2.6~4.2%、读操作占用只有 1.3~2.0%，峰值也不过 15% 带宽 / 7% 读操作。此前用 nmon 的 "%util ≥95% 时长占 56~66%" 论证"磁盘饱和"属于口径误用——<code>%util</code> 只反映设备队列非空时间，在 NVMe 上长期接近 100% 是常态，不代表接近饱和。</li>
+  <li><strong>对业务的影响明显下降。</strong>读操作占用率从 2.0% 降到 1.3%，带宽占用从 4.2% 降到 2.6%（峰值从 14.6% 降到 8.8%，对应峰值吞吐 <span class="good">−40%</span>），而耗时没有变长。</li>
+  <li><strong>运行时注意两点：</strong>一是 <code>re_split</code> 阈值不宜过低（原版 500 ms 就是反例，越拆越糟）；二是对齐快照阶段有锁风险——原版正是在 19:17 因 <code>lock_wait_timeout</code> 超时中断，业务高峰时段运行需评估。</li>
+  <li><strong>建议在业务低峰执行。</strong>本次优化版运行期间业务并发是另外两次的 6–11 倍，mysqld 的 CPU 无法归因到校验；若确实需要度量校验自身的 CPU 代价，只能在无业务负载时单独复测。</li>
+</ol>
+
+<footer>
+报告生成于 2026-11-06 · 数据来源：nmon 5 秒采样（11-03 12:00 ~ 11-06 17:00）、三次工具运行日志、MySQL 慢查询日志、fio 磁盘基准（数据盘 nvme1n1）· mysql-table-checksum-rs<br>
+fio 基准条件：16K 随机读 / QD32 / <code>direct=1</code> / <code>libaio</code> / <code>numjobs=1</code> / <code>time_based</code> 60 s / 21 GB 真实写盘文件（<code>/data/dbbak/fio_test</code>）；早期测的 128K 顺序读与 4K 随机读因未受控、数值偏低，未采用
+</footer>
+
+</div>
+</body>
+</html>

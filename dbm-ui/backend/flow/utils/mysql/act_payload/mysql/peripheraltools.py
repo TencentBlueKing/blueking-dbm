@@ -12,9 +12,12 @@ import copy
 import pathlib
 from typing import List
 
+from backend.configuration.constants import DBType
+from backend.configuration.helpers import mysql_checksum_serial
 from backend.db_meta.enums import AccessLayer, MachineType, TenDBClusterSpiderRole
+from backend.db_meta.enums.version_phase import PkgSeries
 from backend.db_meta.models import Cluster, Machine, ProxyInstance
-from backend.db_package.models import Package
+from backend.db_package.models import Package, VersionSeries
 from backend.db_proxy.reverse_api.common.impl import list_nginx_addrs
 from backend.flow.consts import DBActuatorActionEnum, DBActuatorTypeEnum, MediumEnum, MysqlVersionToDBBackupForMap
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import (
@@ -87,7 +90,6 @@ class PeripheralToolsPayload(PayloadBase, MySQLAccountMixed, ProxyAccountMixed):
     def deploy_binary(self, **kwargs):
         departs = self.cluster["departs"]
         ip = kwargs["ip"]
-        # departs = self.__filter_departs(ip, departs)
 
         m = Machine.objects.get(ip=ip, bk_cloud_id=self.bk_cloud_id)
         depart_pkgs = {}
@@ -116,6 +118,49 @@ class PeripheralToolsPayload(PayloadBase, MySQLAccountMixed, ProxyAccountMixed):
                     "pkg": pathlib.Path(db_backup_pkg.path).name,  # dbbackup_pkg.name,
                     "pkg_md5": db_backup_pkg.md5,
                 }
+
+        # 处理 mysql 数据校验组件介质包选择：按集群/业务灰度决定用 checksum-rs 还是 checksum-go
+        if DeployPeripheralToolsDepart.MySQLTableChecksum in departs:
+            departs = remove_departs(departs, DeployPeripheralToolsDepart.MySQLTableChecksum)
+
+            # 默认使用 checksum-go
+            checksum_serial = "checksum-go"
+            # 查找当前 IP 关联的 MySQL 集群，用于判断该集群命中的校验版本
+            clusters = Cluster.objects.filter(
+                storageinstance__machine__ip=ip, storageinstance__machine__bk_cloud_id=self.bk_cloud_id
+            ).distinct()
+
+            # 任一关联集群命中 checksum-rs 则优先使用 checksum-rs
+            for cluster_obj in clusters:
+                serial = mysql_checksum_serial(
+                    bk_biz_id=cluster_obj.bk_biz_id, cluster_id=cluster_obj.pk, immute_domain=cluster_obj.immute_domain
+                )
+                if serial == "checksum-rs":
+                    checksum_serial = serial
+                    break
+
+            # 兼容存量：介质版本管理里还没同时维护 checksum-go/checksum-rs 两个系列时，回退到 latest 系列
+            if (
+                VersionSeries.objects.filter(
+                    distribution__pkg_type=MediumEnum.MySQLChecksum,
+                    distribution__db_type=DBType.MySQL,
+                    name__in=["checksum-go", "checksum-rs"],
+                )
+                .distinct()
+                .count()
+                < 2
+            ):
+                checksum_serial = PkgSeries.LATEST
+
+            # 按对应版本系列取最新 release 介质包
+            checksum_pkg = Package.get_latest_package_v2_release(
+                pkg_type=MediumEnum.MySQLChecksum, series=checksum_serial, db_type=DBType.MySQL
+            )
+            # 下发到目标机器的包名和 md5
+            depart_pkgs[DeployPeripheralToolsDepart.MySQLTableChecksum] = {
+                "pkg": pathlib.Path(checksum_pkg.path).name,
+                "pkg_md5": checksum_pkg.md5,
+            }
 
         for depart in departs:
             pkg = Package.get_latest_package(version=MediumEnum.Latest, pkg_type=depart)
