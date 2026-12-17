@@ -15,6 +15,7 @@ from backend.flow.engine.bamboo.scene.k8s_vm.k8s_vm_base_flow import K8sVmBaseFl
 from backend.flow.plugins.components.collections.k8s_vm.expose_k8s_vm_vmstorage_service import (
     ExposeK8sVmVmstorageServiceComponent,
 )
+from backend.flow.plugins.components.collections.k8s_vm.k8s_vm_restart import K8sVmRestartComponent
 from backend.flow.plugins.components.collections.k8s_vm.k8s_vm_sync_ticket_id import K8sVmSyncTicketIdComponent
 from backend.flow.plugins.components.collections.k8s_vm.k8s_vmstorage_scale_out import K8sVmStorageScaleOutComponent
 from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_scale_out import (
@@ -44,26 +45,57 @@ class K8sVmStorageScaleOutFlow(K8sVmBaseFlow):
             act_name=_("等待 vmstorage 扩容及实例就绪"),
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "scale_out"},
-            skippable=False,
+            retryable=True,
+            skippable=True,
         )
         if self.data.get("uid"):
             pipeline.add_act(
                 act_name=_("同步扩容单据ID到DBS"),
                 act_component_code=K8sVmSyncTicketIdComponent.code,
                 kwargs={"set_trans_data_dataclass": K8sVmStorageScaleOutContext.__name__},
+                retryable=True,
                 skippable=False,
             )
         pipeline.add_act(
             act_name=_("重新暴露全部 vmstorage 实例"),
             act_component_code=ExposeK8sVmVmstorageServiceComponent.code,
-            kwargs={"single_submit": True},
-            retryable=False,
+            kwargs={},
+            retryable=True,
             skippable=False,
         )
         pipeline.add_act(
             act_name=_("等待 vmstorage 实例暴露完成"),
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "expose"},
+            retryable=True,
+            skippable=True,
+        )
+        pipeline.add_act(
+            act_name=_("开始重启 vmselect 组件实例"),
+            act_component_code=K8sVmRestartComponent.code,
+            kwargs={"component_name": "vmselect"},
+            retryable=True,
             skippable=False,
+        )
+        pipeline.add_act(
+            act_name=_("等待 vmselect 实例重启完成"),
+            act_component_code=WaitK8sVmStorageOpsComponent.code,
+            kwargs={"stage": "restart_vmselect"},
+            retryable=True,
+            skippable=True,
+        )
+        pipeline.add_act(
+            act_name=_("开始重启 vminsert 组件实例"),
+            act_component_code=K8sVmRestartComponent.code,
+            kwargs={"component_name": "vminsert"},
+            retryable=True,
+            skippable=False,
+        )
+        pipeline.add_act(
+            act_name=_("等待 vminsert 实例重启完成"),
+            act_component_code=WaitK8sVmStorageOpsComponent.code,
+            kwargs={"stage": "restart_vminsert"},
+            retryable=True,
+            skippable=True,
         )
         pipeline.run_pipeline(init_trans_data_class=K8sVmStorageScaleOutContext())
