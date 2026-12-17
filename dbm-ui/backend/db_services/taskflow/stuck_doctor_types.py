@@ -18,7 +18,21 @@ Output = Callable[..., None]
 # execute/replay_end 的附加参数是所属流程 ID，schedule 的附加参数是调度对象 ID。
 RecoveryAction = tuple[str, int, str, Any]
 # 允许自动补发的动作集合。属于执行边界，不作为可由请求或环境任意扩大的配置。
-SAFE_RECOVERY_KINDS = ("execute", "schedule", "replay_end")
+SAFE_RECOVERY_KINDS = (
+    "execute",
+    "schedule",
+    "replay_end",
+    "replay_running",
+    "wake_converge",
+    "resume_fork",
+    "repair_ack",
+    "deduplicate_stack",
+    "start_root",
+    "advance_subprocess",
+    "finish_control",
+    "finish_service",
+    "clear_finished_lock",
+)
 
 
 class RecoveryStatus(str, Enum):
@@ -28,15 +42,21 @@ class RecoveryStatus(str, Enum):
     PREVIEW = "preview"
     # 引擎发送调用已正常返回，后续由 worker 异步推进。
     SENT = "sent"
+    REPAIRED = "repaired"  # 终态记录已修复，无消息派发。
     # 发送前复查发现现场变化，放弃该条旧建议。
     SKIPPED_CHANGED = "skipped_changed"
 
 
 class DiagnosticRow(TypedDict):
-    """单个存活进程的诊断快照，字段名同时用于 Shell 和接口返回。"""
+    """进程诊断快照，包含仍关联运行中活动的异常死亡进程。"""
+
+    subprocess: dict[str, Any] | None
 
     # 进程及父进程标识，asleep 表示引擎进程是否休眠。
     pid: int
+    case: str | None  # 新增扫描场景的稳定标识，普通诊断为空。
+    dead: bool
+    version: str | None
     parent: int
     asleep: bool
     ack: str  # 已收到/需要的子进程汇聚确认数，例如 "1/2"。
