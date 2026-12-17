@@ -621,16 +621,20 @@ class RedisChangeBizFlow(object):
                 clusters = [Cluster.objects.get(id=cid) for cid in cluster_ids]
                 if clusters:
                     logger.info(_("开始构建 dbmon 重装任务，涉及 {} 个集群，统一处理机器上的所有实例").format(len(clusters)))
-                    sub_process.add_parallel_sub_pipeline(
-                        sub_flow_list=[
-                            SingleClusterDbmonInstallAtomJob(
-                                self.root_id,
-                                self.data,
-                                act_kwargs,
-                                clusters,
-                                {"is_stop": False},
-                            )
-                        ]
+                    # 外层包一层子流程，保证 dbmon 重装串行跟在变更子流程之后执行
+                    wrapper_sub_pipeline = SubBuilder(root_id=self.root_id, data=self.data)
+                    wrapper_sub_pipeline.add_sub_pipeline(sub_process)
+                    wrapper_sub_pipeline.add_sub_pipeline(
+                        SingleClusterDbmonInstallAtomJob(
+                            self.root_id,
+                            self.data,
+                            act_kwargs,
+                            clusters,
+                            {"is_stop": False},
+                        )
+                    )
+                    sub_process = wrapper_sub_pipeline.build_sub_process(
+                        sub_name=_("Redis单实例变更业务-{}-含dbmon重装").format(cluster.immute_domain)
                     )
 
             sub_pipelines.append(sub_process)

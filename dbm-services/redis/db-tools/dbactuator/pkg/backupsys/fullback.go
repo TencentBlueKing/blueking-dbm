@@ -1648,20 +1648,10 @@ func (full *TplusFullBackPull) WaitForStartRedis(dstTplusIP string, dstTplusPort
 // startBkDbmon start bk-dbmon
 func (full *TplusFullBackPull) startBkDbmon() (err error) {
 	mylog.Logger.Info("start dbmon ...")
-	startScript := filepath.Join(consts.BkDbmonPath, "start.sh")
-	if !util.FileExists(startScript) {
-		err = fmt.Errorf("%sstart.sh not exists", consts.BkDbmonPath)
+	if err = util.StartBkDbmon(); err != nil {
+		err = fmt.Errorf("执行启动dbmon命令失败:%v", err)
 		mylog.Logger.Error(err.Error())
 		return
-	}
-
-	startCmd := fmt.Sprintf("su %s -c 'nohup %s &'", consts.MysqlAaccount, "sh "+startScript)
-	mylog.Logger.Info(startCmd)
-	_, err = util.RunLocalCmd("su", []string{consts.MysqlAaccount, "-c", "nohup sh " + startScript + " &"},
-		"", nil, 1*time.Minute)
-	if err != nil {
-		err = fmt.Errorf("执行启动dbmon命令:%s失败:%v", startCmd, err)
-		mylog.Logger.Error(err.Error())
 	}
 	mylog.Logger.Info("start dbmon success")
 
@@ -1672,20 +1662,8 @@ func (full *TplusFullBackPull) startBkDbmon() (err error) {
 func (full *TplusFullBackPull) stopBkDbmon() (err error) {
 
 	mylog.Logger.Info("stop dbmon start")
-	stopScript := filepath.Join(consts.BkDbmonPath, "stop.sh")
-	if !util.FileExists(stopScript) {
-		err = fmt.Errorf("%s stop.sh not exists", consts.BkDbmonPath)
-		mylog.Logger.Error(err.Error())
-		return
-
-	}
-
-	stopCmd := fmt.Sprintf("su %s -c '%s'", consts.MysqlAaccount, "sh "+stopScript)
-	mylog.Logger.Info(stopCmd)
-	_, err = util.RunLocalCmd("su", []string{consts.MysqlAaccount, "-c", "sh " + stopScript},
-		"", nil, 1*time.Minute)
-	if err != nil {
-		err = fmt.Errorf("执行关闭dbmon命令:%s失败:%v", stopCmd, err)
+	if err = util.StopBkDbmon(); err != nil {
+		err = fmt.Errorf("执行关闭dbmon命令失败:%v", err)
 		mylog.Logger.Error(err.Error())
 		return
 	}
