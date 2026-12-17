@@ -25,13 +25,14 @@
         class="mr-4"
         style="font-size: 14px"
         type="attention" /> -->
-      <BkInput
+      <DbInput
         v-model="step"
+        :allow-empty-value="false"
         :min="1"
         style="width: 100px"
         type="number"
         @change="handleChange">
-      </BkInput>
+      </DbInput>
       <span class="ml-4">{{ t('秒') }}</span>
     </div>
   </div>

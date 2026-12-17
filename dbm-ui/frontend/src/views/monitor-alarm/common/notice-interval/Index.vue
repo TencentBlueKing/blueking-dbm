@@ -17,8 +17,9 @@
           value="increasing" />
       </DbSelect>
       <span class="interval-text">{{ t('间隔') }}</span>
-      <BkInput
+      <DbInput
         v-model="interval"
+        :allow-empty-value="false"
         behavior="simplicity"
         class="interval-input"
         :min="1"

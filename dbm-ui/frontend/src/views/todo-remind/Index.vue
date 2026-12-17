@@ -117,8 +117,8 @@
                     error-display-type="tooltips"
                     :property="`rules.${rowIndex}.chat_id`"
                     :rules="chatIdRules">
-                    <BkInput
-                      v-model="row.chat_id"
+                    <DbInput
+                      v-model.trim="row.chat_id"
                       clearable
                       :disabled="!formData.isEnable"
                       :placeholder="t('请输入企微群 ID')" />
@@ -568,7 +568,7 @@
         }
       }
 
-      .bk-form-item.is-error .bk-input {
+      .bk-form-item.is-error .dbm-input {
         border-color: #c4c6cc;
       }
 

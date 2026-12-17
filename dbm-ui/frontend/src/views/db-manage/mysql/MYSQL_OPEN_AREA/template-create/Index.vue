@@ -15,8 +15,8 @@
             :label="t('模块名称')"
             property="config_name"
             required>
-            <BkInput
-              v-model="formData.config_name"
+            <DbInput
+              v-model.trim="formData.config_name"
               :maxlength="32"
               :placeholder="t('请输入模板名称')"
               show-word-limit

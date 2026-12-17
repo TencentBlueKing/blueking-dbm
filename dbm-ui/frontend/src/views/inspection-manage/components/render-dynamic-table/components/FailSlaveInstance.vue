@@ -8,7 +8,7 @@
     <BkLoading :loading="isLoading">
       <div class="inspection-instance-detail">
         <div class="wrapper-left">
-          <BkInput v-model="searchKey" />
+          <DbInput v-model.trim="searchKey" />
           <div class="instance-list">
             <div
               v-for="item in renderList"

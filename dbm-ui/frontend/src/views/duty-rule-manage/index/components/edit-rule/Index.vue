@@ -37,7 +37,7 @@
           :label="t('规则名称')"
           property="ruleName"
           required>
-          <BkInput v-model="formModel.ruleName" />
+          <DbInput v-model.trim="formModel.ruleName" />
         </BkFormItem>
       </BkForm>
       <div class="name-tip">

@@ -41,9 +41,9 @@
           <BkFormItem
             :label="t('策略名称')"
             required>
-            <BkInput
+            <DbInput
               disabled
-              :value="data.name" />
+              :model-value="data.name" />
           </BkFormItem>
           <BkFormItem
             :label="t('是否启用')"

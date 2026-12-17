@@ -27,8 +27,9 @@
       <DbFormItem
         :label="t('目标集群容量需求')"
         required>
-        <BkInput
+        <DbInput
           v-model="localCapacity"
+          :allow-empty-value="false"
           style="width: 314px"
           type="number" />
         <span class="input-desc">G</span>
@@ -36,8 +37,9 @@
       <DbFormItem
         :label="t('未来集群容量需求')"
         required>
-        <BkInput
+        <DbInput
           v-model="localFutureCapacity"
+          :allow-empty-value="false"
           style="width: 314px"
           type="number" />
         <span class="input-desc">G</span>
@@ -91,8 +93,9 @@
         property="count"
         required
         :rules="countRules">
-        <BkInput
+        <DbInput
           v-model="customSpecInfo.count"
+          :allow-empty-value="false"
           clearable
           :max="clusterShardNum"
           :min="1"
@@ -104,8 +107,9 @@
       <BkFormItem
         :label="t('单机分片数')"
         required>
-        <BkInput
+        <DbInput
           v-model="localRemoteShardNum"
+          :allow-empty-value="false"
           disabled
           style="width: 314px"
           type="number" />
@@ -113,8 +117,9 @@
       <BkFormItem
         :label="t('集群分片数')"
         required>
-        <BkInput
+        <DbInput
           v-model="localClusterShardNum"
+          :allow-empty-value="false"
           disabled
           style="width: 314px"
           type="number" />
@@ -122,8 +127,9 @@
       <BkFormItem
         :label="t('总容量')"
         :required="false">
-        <BkInput
+        <DbInput
           v-model="specInfo.totalCapcity"
+          :allow-empty-value="false"
           disabled
           :placeholder="t('自动生成')"
           style="width: 314px"
@@ -133,8 +139,9 @@
       <BkFormItem
         label="QPS"
         :required="false">
-        <BkInput
+        <DbInput
           v-model="specInfo.qps"
+          :allow-empty-value="false"
           disabled
           :placeholder="t('自动生成')"
           style="width: 314px"

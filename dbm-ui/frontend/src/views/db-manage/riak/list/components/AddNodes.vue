@@ -55,8 +55,9 @@
             :label="t('节点数量')"
             property="count"
             required>
-            <BkInput
+            <DbInput
               v-model="formData.count"
+              :allow-empty-value="false"
               class="mb10"
               clearable
               :max="100"

@@ -35,9 +35,9 @@
           <slot name="desc" />
         </span>
       </div>
-      <BkInput
+      <DbInput
         v-if="showPreview"
-        v-model="selectorState.search"
+        v-model.trim="selectorState.search"
         class="db-ip-selector-search"
         :placeholder="searchPlaceholder || t('请输入IP')"
         type="search" />

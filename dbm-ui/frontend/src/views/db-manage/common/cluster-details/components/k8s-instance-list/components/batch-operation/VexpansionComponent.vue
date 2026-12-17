@@ -37,8 +37,9 @@
             <div class="box-arrow mr-24">
               <DbIcon type="arrow-right" />
             </div>
-            <BkInput
+            <DbInput
               v-model="formData.storage"
+              :allow-empty-value="false"
               :min="min"
               style="width: 200px"
               suffix="Gi"

@@ -43,8 +43,8 @@
             <span class="hint-warning"> {{ t('创建后不可改') }}</span>
           </template>
           <div class="module-name-row">
-            <BkInput
-              v-model="formData.alias_name"
+            <DbInput
+              v-model.trim="formData.alias_name"
               class="module-name-input"
               :maxlength="63"
               :placeholder="t('请输入模块名')"
@@ -68,7 +68,7 @@
                 :db-type="DBTypes.SQLSERVER"
                 @change="handleValidate" />
             </FormItemWithHint>
-            <BkInput
+            <DbInput
               class="ha-mode-input"
               disabled
               :model-value="haModeDisplay"
@@ -122,8 +122,9 @@
               property="memoryAllocationRatio"
               required
               :show-label="false">
-              <BkInput
+              <DbInput
                 v-model="formData.memoryAllocationRatio"
+                :allow-empty-value="false"
                 :max="80"
                 :min="50"
                 :prefix="t('内存分配比率')"
@@ -135,8 +136,9 @@
               property="maxSystemReservedMemory"
               required
               :show-label="false">
-              <BkInput
+              <DbInput
                 v-model="formData.maxSystemReservedMemory"
+                :allow-empty-value="false"
                 disabled
                 :min="1"
                 :prefix="t('最大 OS 保留内存')"

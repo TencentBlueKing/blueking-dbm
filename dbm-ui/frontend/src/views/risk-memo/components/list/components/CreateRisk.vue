@@ -18,8 +18,8 @@
         :label="isSpecial ? t('标题') : t('风险名称')"
         property="name"
         required>
-        <BkInput
-          v-model="formData.name"
+        <DbInput
+          v-model.trim="formData.name"
           clearable
           :placeholder="isSpecial ? t('请输入标题') : t('请输入风险名称')" />
       </BkFormItem>

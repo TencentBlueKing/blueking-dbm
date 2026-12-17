@@ -15,11 +15,11 @@
           <span class="metric-label-text">{{
             isMultiple ? t('指标 n', { n: numberToLetter(index) }) : t('指标')
           }}</span>
-          <BkInput
+          <DbInput
             behavior="simplicity"
+            :model-value="metricMap[item.metric_id] || item.metric_field || item.metric_id"
             readonly
-            style="width: 320px; flex-shrink: 0"
-            :value="metricMap[item.metric_id] || item.metric_field || item.metric_id" />
+            style="width: 320px; flex-shrink: 0" />
           <span class="metric-label-text">{{ t('汇聚方法') }}</span>
           <DbSelect
             v-model="item.agg_method"
@@ -61,7 +61,7 @@
       class="metric-express mt-16">
       <!-- <span class="expr-icon">↳</span> -->
       <span class="expr-label">{{ t('表达式') }}</span>
-      <BkInput
+      <DbInput
         class="expr-input"
         :model-value="expression"
         placeholder=""

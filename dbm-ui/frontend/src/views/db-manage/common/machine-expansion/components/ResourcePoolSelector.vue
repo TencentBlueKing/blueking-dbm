@@ -46,7 +46,8 @@
             </I18nT>
             <span class="required-flag">*</span>
           </div>
-          <BkInput
+          <DbInput
+            :allow-empty-value="false"
             :min="0"
             :model-value="machinePairCnt"
             type="number"

@@ -13,7 +13,7 @@
 
 <template>
   <div class="search-item-disk">
-    <BkInput
+    <DbInput
       v-model="min"
       allow-empty-value
       :disabled="Boolean(model.spec_id)"
@@ -21,7 +21,7 @@
       type="number"
       @change="handleChange" />
     <div class="ml-12 mr-12">{{ t('至') }}</div>
-    <BkInput
+    <DbInput
       v-model="max"
       allow-empty-value
       :disabled="Boolean(model.spec_id)"
