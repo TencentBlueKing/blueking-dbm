@@ -22,7 +22,8 @@ from backend.db_periodic_task.constants import FailoverDrillVersion
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
 from backend.flow.consts import TDBCTL_USER, PrivRole
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
-from backend.flow.engine.bamboo.scene.common.failover_drill_flow import append_dbha_trigger_acts
+from backend.flow.engine.bamboo.scene.common.clean_residual_exporter import add_clean_residual_exporter_acts
+from backend.flow.engine.bamboo.scene.common.failover_drill_flow import append_dbha_trigger_acts, append_v2_dbha_wait
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mysql.common.common_sub_flow import (
     build_repl_by_manual_input_sub_flow,
@@ -30,6 +31,7 @@ from backend.flow.engine.bamboo.scene.mysql.common.common_sub_flow import (
 )
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import standardize_mysql_cluster_subflow
 from backend.flow.plugins.components.collections.common.external_service import ExternalServiceComponent
+from backend.flow.plugins.components.collections.common.sleep_time_service import SleepTimerComponent
 from backend.flow.plugins.components.collections.common.transfer_host_service import TransferHostServiceComponent
 from backend.flow.plugins.components.collections.mysql.clear_machine import SpiderRemoteClearMachineComponent
 from backend.flow.plugins.components.collections.mysql.dns_manage import MySQLDnsManageComponent
@@ -69,7 +71,7 @@ class TendbClusterFailoverDrillV1Flow(object):
     TenDBCluster 容灾演练独立流程。
 
     上架节点从 TenDBClusterApplyFlow.deploy_cluster 抄过来，不申请 CLB，不写交付摘要。
-    不跑禁用。DBHA 是否切换成功都不影响后面的下架、清元数据、带标签退回资源池。
+    不跑禁用。DBHA 是否切换成功都不影响后面的下架、清元数据、清理 exporter、带标签退回资源池。
     """
 
     def __init__(self, root_id: str, data: Optional[Dict]):
@@ -88,9 +90,11 @@ class TendbClusterFailoverDrillV1Flow(object):
         city_data["ticket_type"] = TicketType.MYSQL_FAILOVER_DRILL.value
         sub_pipeline = SubBuilder(root_id=self.root_id, data=city_data)
         sub_pipeline.add_sub_pipeline(self._build_apply_subflow(city_data))
+        append_v2_dbha_wait(sub_pipeline, city_data)
         for drill_flow in self._build_drill_subflows(city_data):
             sub_pipeline.add_sub_pipeline(drill_flow)
         self._add_teardown(sub_pipeline, city_data)
+        self._add_clean_exporter(sub_pipeline, city_data)
         self._add_return_resource(sub_pipeline, city_data)
         return sub_pipeline.build_sub_process(sub_name=_("容灾演练 {} {}").format(city["city"], city["main_task_id"]))
 
@@ -475,6 +479,17 @@ class TendbClusterFailoverDrillV1Flow(object):
             error_ignorable=True,
         )
 
+    def _add_clean_exporter(self, sub_pipeline: SubBuilder, city_data: Dict):
+        """退回资源池前清掉这批机器上的 exporter 残留。"""
+        iplist = [host["ip"] for host in city_data.get("hosts") or [] if host.get("ip")]
+        add_clean_residual_exporter_acts(
+            p=sub_pipeline,
+            db_type=DBType.TenDBCluster.value,
+            bk_cloud_id=int(city_data["bk_cloud_id"]),
+            bk_biz_id=int(city_data["bk_biz_id"]),
+            iplist=iplist,
+        )
+
     def _add_return_resource(self, sub_pipeline: SubBuilder, city_data: Dict):
         labels = city_data.get("labels") or []
         hosts = city_data["hosts"]
@@ -489,6 +504,12 @@ class TendbClusterFailoverDrillV1Flow(object):
             "bill_type": "RESOURCE_IMPORT",
             "operator": "dba",
         }
+        # 下架会把主机转到资源池业务，CC 生效前按该业务查会漏 IP。
+        sub_pipeline.add_act(
+            act_name=_("等待CC主机归属生效"),
+            act_component_code=SleepTimerComponent.code,
+            kwargs={"timing": "60", "force_check_timing": False},
+        )
         sub_pipeline.add_act(
             act_name=_("机器归还资源池并打标签 {}").format(",".join(labels)),
             act_component_code=ExternalServiceComponent.code,

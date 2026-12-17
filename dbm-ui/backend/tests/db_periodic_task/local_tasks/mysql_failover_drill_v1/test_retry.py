@@ -118,9 +118,12 @@ def test_alert_body_summarizes_latest_results(drill_alert):
             },
         ]
     )
-    assert "启用 2，完成 1，失败 1，进行中 0，未发起 0，开关关闭 0" in body
-    assert "上海 tendbha v1 完成 成功 已切换 1" in body
-    assert "上海 tendbcluster v2 申请资源 失败 未知 2" in body
+    assert "DBHA v1\n启用 1，完成 1，失败 0，进行中 0，未发起 0，开关关闭 0\nTenDBHA\n" in body
+    assert "城市 阶段 流程结果 DBHA 说明\n上海 完成 成功 已切换 完成" in body
+    assert "DBHA v2\n启用 1，完成 0，失败 1，进行中 0，未发起 0，开关关闭 0\nTenDBCluster\n" in body
+    assert "上海 申请资源 失败 未知 执行失败 资源不足" in body
+    assert "启用 2，完成 1，失败 1" not in body
+    assert "次数" not in body
     assert "资源不足" in body
 
 

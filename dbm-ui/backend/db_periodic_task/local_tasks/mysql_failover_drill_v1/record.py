@@ -13,6 +13,7 @@ import json
 import logging
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from backend.db_periodic_task.constants import (
@@ -500,13 +501,42 @@ def sync_run_by_main_task(main_task_id):
 
 
 def sync_running_runs():
-    """只扫还在跑、并且已经有 root_id 的演练行。"""
-    runs = MysqlFailoverDrillV1Run.objects.filter(flow_result=RESULT_RUNNING).exclude(root_id="")
+    """回写还在跑的演练，以及失败后机器还没退回的演练。手动跑完流程后这里会改掉结果。"""
+    runs = MysqlFailoverDrillV1Run.objects.filter(
+        Q(flow_result=RESULT_RUNNING) | Q(flow_result=RESULT_FAILED, resource_returned=False)
+    ).exclude(root_id="")
     for run in runs:
         try:
             sync_run(run)
         except Exception:
             logger.exception("sync failover drill v1 run failed: root_id=%s", run.root_id)
+
+
+def mark_held_hosts_released(run, returned, error_message=""):
+    """旧失败单确认没人再跑之后退回机器。成功才解开占机，原失败原因保留。"""
+    note = "失败单未再处理，已退回资源池" if returned else "机器退回资源池失败"
+    message = "\n".join(part for part in (run.error_message, note, _clip(error_message).strip()) if part)
+    run.resource_returned = returned
+    run.labels_applied = returned
+    if returned:
+        run.phase = PHASE_RETURN_RESOURCE
+    run.flow_result = RESULT_FAILED
+    run.error_message = _clip(message)
+    run.finished_at = run.finished_at or timezone.now()
+    run.save(
+        update_fields=[
+            "resource_returned",
+            "labels_applied",
+            "phase",
+            "flow_result",
+            "error_message",
+            "finished_at",
+            "update_at",
+            "updater",
+        ]
+    )
+    status = STATUS_SUCCEEDED if returned else STATUS_FAILED
+    _append_stage(run, "release_held_hosts", status, PHASE_RETURN_RESOURCE, error_message=message)
 
 
 # v1：9:00 发起，10:30 补一次。v2：11:30 发起，14:00 补一次。次数到了就停，15:00 用当天最新结果做总结。
