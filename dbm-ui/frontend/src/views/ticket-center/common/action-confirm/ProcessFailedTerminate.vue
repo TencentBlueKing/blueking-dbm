@@ -27,9 +27,9 @@
             :label="t('备注')"
             property="remark"
             required>
-            <BkInput
+            <DbInput
+              ref="remarkInputRef"
               v-model="terminateFormMode.remark"
-              autofocus
               :maxlength="100"
               :rows="3"
               type="textarea" />
@@ -62,11 +62,18 @@
   const eventBus = useEventBus();
 
   const terminateForm = useTemplateRef('terminateForm');
+  const remarkInputRef = useTemplateRef<{ focus: () => void }>('remarkInputRef');
 
   const terminateFormMode = reactive({
     remark: '',
   });
   const isSubmitting = ref(false);
+
+  onMounted(() => {
+    nextTick(() => {
+      remarkInputRef.value?.focus();
+    });
+  });
 
   const handleTerminate = () => {
     isSubmitting.value = true;

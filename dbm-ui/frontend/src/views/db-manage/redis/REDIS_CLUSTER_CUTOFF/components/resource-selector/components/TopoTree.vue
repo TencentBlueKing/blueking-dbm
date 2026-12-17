@@ -15,8 +15,8 @@
   <BkLoading
     class="resource-selector-topo-tree"
     :loading="loading">
-    <BkInput
-      v-model="treeSearch"
+    <DbInput
+      v-model.trim="treeSearch"
       clearable
       :placeholder="t('搜索拓扑节点')" />
     <div class="topo-tree-box">

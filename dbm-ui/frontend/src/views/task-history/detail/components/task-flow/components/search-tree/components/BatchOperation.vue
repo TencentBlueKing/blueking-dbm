@@ -153,12 +153,13 @@
   import BkAlert from 'bkui-vue/lib/alert';
   import BkForm, { BkFormItem } from 'bkui-vue/lib/form';
   import InfoBox from 'bkui-vue/lib/info-box';
-  import BkInput from 'bkui-vue/lib/input';
   import { useI18n } from 'vue-i18n';
   import { useRequest } from 'vue-request';
 
   import { batchForceFailTaskflowNode, batchRetryNodes, batchSkipTaskflowNode } from '@services/source/taskflow';
   import { batchProcessTodo } from '@services/source/ticketFlow';
+
+  import DbInput from '@components/bkui-vue/input/Index.vue';
 
   import {
     fetchTicketVersion,
@@ -329,7 +330,7 @@
               label={t('操作原因')}
               property='remark'
               required>
-              <BkInput
+              <DbInput
                 v-model={formData.remark}
                 class='mt-6'
                 placeholder={t('请输入操作原因')}

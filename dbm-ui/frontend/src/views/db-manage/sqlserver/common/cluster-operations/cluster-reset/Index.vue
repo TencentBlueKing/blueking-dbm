@@ -28,8 +28,8 @@
           :rules="domainRule">
           <div class="new-cluster-name">
             <span class="domain-text mr-4">{{ domainInfo.prefix }}</span>
-            <BkInput
-              v-model="formData.newClusterName"
+            <DbInput
+              v-model.trim="formData.newClusterName"
               v-bk-tooltips="{
                 trigger: 'click',
                 theme: 'light',

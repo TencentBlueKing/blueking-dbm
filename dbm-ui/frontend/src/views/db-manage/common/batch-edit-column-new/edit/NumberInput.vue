@@ -1,7 +1,8 @@
 <template>
-  <BkInput
+  <DbInput
     v-bind="attrs"
     v-model="modelValue"
+    :allow-empty-value="false"
     type="number" />
 </template>
 

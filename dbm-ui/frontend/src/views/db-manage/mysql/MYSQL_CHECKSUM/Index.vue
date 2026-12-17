@@ -133,8 +133,9 @@
         :label="t('全局超时时间')"
         property="runtime_hour"
         required>
-        <BkInput
+        <DbInput
           v-model="formData.runtime_hour"
+          :allow-empty-value="false"
           :max="168"
           :min="24"
           style="width: 200px"

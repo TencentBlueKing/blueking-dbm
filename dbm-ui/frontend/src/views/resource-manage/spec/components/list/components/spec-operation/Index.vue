@@ -23,8 +23,8 @@
         property="spec_name"
         required
         :rules="nameRules">
-        <BkInput
-          v-model="formdata.spec_name"
+        <DbInput
+          v-model.trim="formdata.spec_name"
           :maxlength="128"
           :placeholder="t('请输入')"
           show-word-limit
@@ -56,8 +56,9 @@
         :label="t('每台主机实例数量')"
         property="instance_num"
         required>
-        <BkInput
+        <DbInput
           v-model="formdata.instance_num"
+          :allow-empty-value="false"
           :min="1"
           type="number" />
       </BkFormItem>
@@ -70,7 +71,7 @@
         :data="formdata.biz_scope"
         @change="bizScopeChange" />
       <BkFormItem :label="t('描述')">
-        <BkInput
+        <DbInput
           v-model="formdata.desc"
           :maxlength="100"
           :placeholder="t('请输入xx', [t('描述')])"
@@ -119,8 +120,8 @@
       <BkFormItem
         v-if="isShowReplenish && needReplenish"
         :label="t('参考水位')">
-        <BkInput
-          v-model="ratioValue"
+        <DbInput
+          v-model.trim="ratioValue"
           style="width: 200px"
           suffix="%" />
       </BkFormItem>

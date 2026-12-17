@@ -1,6 +1,6 @@
 <template>
   <div class="text-mode-main">
-    <BkInput
+    <DbInput
       ref="inputRef"
       v-model="localValue"
       :autosize="{ minRows: 8, maxRows: 20 }"

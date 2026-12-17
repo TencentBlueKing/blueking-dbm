@@ -12,9 +12,9 @@
 -->
 
 <template>
-  <BkInput
+  <DbInput
     ref="inputRef"
-    v-model="name"
+    v-model.trim="name"
     @blur="handleClose"
     @click.stop
     @enter="handleSubmit" />

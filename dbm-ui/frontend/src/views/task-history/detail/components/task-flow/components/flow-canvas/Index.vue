@@ -37,7 +37,6 @@
   import BkAlert from 'bkui-vue/lib/alert';
   import BkForm, { BkFormItem } from 'bkui-vue/lib/form';
   import InfoBox from 'bkui-vue/lib/info-box';
-  import BkInput from 'bkui-vue/lib/input';
   import _ from 'lodash';
   import type { Instance } from 'tippy.js';
   import { useI18n } from 'vue-i18n';
@@ -45,6 +44,8 @@
   import { FlowTypes, retryTaskflowNode, skipTaskflowNode } from '@services/source/taskflow';
 
   import { dbTippy } from '@common/tippy';
+
+  import DbInput from '@components/bkui-vue/input/Index.vue';
 
   import {
     type FlowModel,
@@ -304,7 +305,7 @@
               label={t('操作原因')}
               property='remark'
               required>
-              <BkInput
+              <DbInput
                 v-model={formData.remark}
                 class='mt-6'
                 placeholder={t('请输入操作原因')}

@@ -21,9 +21,9 @@
               {{ item.label }}
             </div>
           </BkCheckbox>
-          <BkInput
+          <DbInput
             v-if="InputMessageTypes.includes(item.type) && item.checked"
-            v-model="item.inputValue"
+            v-model.trim="item.inputValue"
             class="ml-16"
             clearable
             :placeholder="t('请输入群 ID')"

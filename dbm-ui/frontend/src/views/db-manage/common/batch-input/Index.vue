@@ -53,7 +53,7 @@
             type="copy"
             @click="handleCopy" />
         </div>
-        <BkInput
+        <DbInput
           v-model="inputValue"
           class="batch-input-textarea"
           :placeholder="
