@@ -12,8 +12,8 @@
 -->
 
 <template>
-  <BkInput
-    v-model="modelValue"
+  <DbInput
+    v-model.trim="modelValue"
     :placeholder="t('请输入机架')" />
 </template>
 

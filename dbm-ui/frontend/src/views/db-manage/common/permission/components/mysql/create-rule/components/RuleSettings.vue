@@ -48,7 +48,7 @@
       property="access_db"
       required
       :rules="rules.access_db">
-      <BkInput
+      <DbInput
         v-model="formData.access_db"
         :maxlength="100"
         :placeholder="t('请输入访问DB名_支持 % 通配符_多个使用英文逗号_分号或换行分隔')"

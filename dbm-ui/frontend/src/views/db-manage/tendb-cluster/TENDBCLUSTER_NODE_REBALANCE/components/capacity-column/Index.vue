@@ -79,7 +79,7 @@
                 :label="t('机器组数')"
                 property="count"
                 required>
-                <BkInput
+                <DbInput
                   v-model="batchFormData.count"
                   allow-empty-value
                   clearable
@@ -87,7 +87,7 @@
                   style="width: 100%"
                   :suffix="t('组')"
                   type="number">
-                </BkInput>
+                </DbInput>
               </BkFormItem>
             </BkForm>
             <BkAlert

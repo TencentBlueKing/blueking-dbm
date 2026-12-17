@@ -30,7 +30,7 @@
         property="instance"
         required>
         <div class="query-instance-main">
-          <BkInput
+          <DbInput
             v-model="formData.instance"
             :autosize="autoSizeConf"
             clearable

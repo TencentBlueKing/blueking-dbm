@@ -63,8 +63,8 @@
             property="details.storage_nodes"
             required
             :rules="storageNodesRules">
-            <BkInput
-              v-model="formData.details.storage_nodes"
+            <DbInput
+              v-model.trim="formData.details.storage_nodes"
               class="item-input"
               clearable
               :placeholder="t('多个节点请用逗号,分隔')" />
@@ -73,7 +73,7 @@
             </template>
           </FormItemWithHint>
           <DbFormItem :label="t('备注')">
-            <BkInput
+            <DbInput
               v-model="formData.remark"
               :maxlength="100"
               :placeholder="t('请提供更多有用信息申请信息_以获得更快审批')"

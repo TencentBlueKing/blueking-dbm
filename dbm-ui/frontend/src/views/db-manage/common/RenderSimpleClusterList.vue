@@ -14,8 +14,8 @@
 <template>
   <div class="render-simple-cluster-list">
     <div class="search-box">
-      <BkInput
-        v-model="searchKey"
+      <DbInput
+        v-model.trim="searchKey"
         :placeholder="t('集群名称')" />
     </div>
     <BkLoading :loading="isLoading">

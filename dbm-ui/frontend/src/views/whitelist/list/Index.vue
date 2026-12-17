@@ -40,8 +40,8 @@
           {{ t('批量删除') }}
         </AuthButton>
       </span>
-      <BkInput
-        v-model="keyword"
+      <DbInput
+        v-model.trim="keyword"
         clearable
         :placeholder="t('请输入IP')"
         style="width: 500px"

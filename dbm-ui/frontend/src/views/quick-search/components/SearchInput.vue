@@ -23,7 +23,7 @@
     <div
       ref="rootRef"
       class="input-box">
-      <BkInput
+      <DbInput
         v-model="keyword"
         autosize
         class="search-input-textarea"
@@ -268,7 +268,7 @@
         border-radius: 0;
       }
 
-      :deep(.bk-textarea) {
+      :deep(.dbm-textarea) {
         position: absolute;
         z-index: 10;
 
@@ -285,7 +285,7 @@
           }
         }
 
-        .bk-textarea--clear-icon {
+        .dbm-textarea-clear-icon {
           position: absolute;
           top: 12px;
           right: 0;

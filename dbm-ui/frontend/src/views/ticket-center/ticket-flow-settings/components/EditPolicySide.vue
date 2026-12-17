@@ -17,7 +17,7 @@
       <DbFormItem
         :label="t('单据类型')"
         required>
-        <BkInput
+        <DbInput
           disabled
           :model-value="data.ticket_type_display" />
       </DbFormItem>
@@ -25,7 +25,7 @@
         :label="t('生效范围')"
         required>
         <template v-if="showBusinessPolicyReadOnly">
-          <BkInput
+          <DbInput
             disabled
             :model-value="t('业务下全部集群')" />
         </template>
@@ -94,7 +94,7 @@
       <DbFormItem
         :label="t('备注')"
         property="remark">
-        <BkInput
+        <DbInput
           v-model="formData.remark"
           :autosize="{ minRows: 3, maxRows: 10 }"
           :maxlength="500"

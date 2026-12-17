@@ -110,7 +110,7 @@
       :model="formData.where"
       property="where"
       required>
-      <BkInput
+      <DbInput
         v-model="formData.where"
         :placeholder="t('请输入条件，例如 id between 1 and 10000')"
         :rows="3"
@@ -307,8 +307,8 @@
 
     :deep(.bk-form-item) {
       .dbm-select,
-      .bk-input,
-      .bk-textarea {
+      .dbm-input,
+      .dbm-textarea {
         max-width: 560px;
       }
     }

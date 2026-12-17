@@ -53,8 +53,9 @@
             error-display-type="tooltips"
             :property="`details.vmselect.${rowIndex}.request_cpu`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_cpu"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -69,8 +70,9 @@
             error-display-type="tooltips"
             :property="`details.vmselect.${rowIndex}.request_memory`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_memory"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -85,8 +87,9 @@
             error-display-type="tooltips"
             :property="`details.vmselect.${rowIndex}.replicas`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.replicas"
+              :allow-empty-value="false"
               :disabled="disabled"
               :max="100"
               :min="2"

@@ -3,7 +3,7 @@
     v-bk-loading="{ loading: isSessionListLoading }"
     class="ai-chat-history-box">
     <div class="session-search-box">
-      <BkInput
+      <DbInput
         class="session-search-input"
         :model-value="searchKeyword"
         :placeholder="t('搜索会话')"
@@ -178,13 +178,15 @@
   };
 
   const handleSearch = _.throttle((value: string) => {
-    searchKeyword.value = value;
-    if (!value) {
+    // DbInput 不再内置 trim，@input 事件入参是原始值，先去掉首尾空白再回写和过滤
+    const keyword = value.trim();
+    searchKeyword.value = keyword;
+    if (!keyword) {
       sessionList.value = [...wholeSessionList.value];
       return;
     }
     sessionList.value = _.filter(wholeSessionList.value, (item) =>
-      item.sessionName.toLowerCase().includes(value.toLowerCase()),
+      item.sessionName.toLowerCase().includes(keyword.toLowerCase()),
     );
   }, 300);
 

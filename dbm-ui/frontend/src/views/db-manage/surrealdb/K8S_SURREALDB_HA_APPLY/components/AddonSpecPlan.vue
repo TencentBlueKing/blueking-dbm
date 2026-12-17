@@ -53,8 +53,9 @@
             error-display-type="tooltips"
             :property="`details.surreal.${rowIndex}.request_cpu`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_cpu"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -69,8 +70,9 @@
             error-display-type="tooltips"
             :property="`details.surreal.${rowIndex}.request_memory`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_memory"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -85,8 +87,9 @@
             error-display-type="tooltips"
             :property="`details.surreal.${rowIndex}.replicas`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.replicas"
+              :allow-empty-value="false"
               :disabled="disabled"
               :max="100"
               :min="2"
@@ -112,8 +115,9 @@
             error-display-type="tooltips"
             :property="`details.tikv.${rowIndex}.request_cpu`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_cpu"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -128,8 +132,9 @@
             error-display-type="tooltips"
             :property="`details.tikv.${rowIndex}.request_memory`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_memory"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -144,8 +149,9 @@
             error-display-type="tooltips"
             :property="`details.tikv.${rowIndex}.storage`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.storage"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -160,8 +166,9 @@
             error-display-type="tooltips"
             :property="`details.tikv.${rowIndex}.replicas`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.replicas"
+              :allow-empty-value="false"
               :disabled="disabled"
               :max="100"
               :min="3"
@@ -187,8 +194,9 @@
             error-display-type="tooltips"
             :property="`details.pd.${rowIndex}.request_cpu`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_cpu"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -203,8 +211,9 @@
             error-display-type="tooltips"
             :property="`details.pd.${rowIndex}.request_memory`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.request_memory"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -219,8 +228,9 @@
             error-display-type="tooltips"
             :property="`details.pd.${rowIndex}.storage`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.storage"
+              :allow-empty-value="false"
               :disabled="disabled"
               type="number"
               @change="handleSettingChange" />
@@ -235,8 +245,9 @@
             error-display-type="tooltips"
             :property="`details.pd.${rowIndex}.replicas`"
             required>
-            <BkInput
+            <DbInput
               v-model="row.replicas"
+              :allow-empty-value="false"
               :disabled="disabled"
               :min="3"
               type="number" />

@@ -18,8 +18,8 @@
     <div
       v-if="searchable"
       class="search-box">
-      <BkInput
-        v-model="searchKey"
+      <DbInput
+        v-model.trim="searchKey"
         :placeholder="t('请输入IP')"
         style="width: 320px; margin-left: auto" />
     </div>
@@ -101,8 +101,9 @@
                       <div style="font-size: 16px; line-height: 24px; color: #313238">
                         {{ t('批量设置每台主机节点数') }}
                       </div>
-                      <BkInput
+                      <DbInput
                         v-model="batchEditValue"
+                        :allow-empty-value="false"
                         :min="1"
                         style="margin: 19px 0 17px"
                         type="number" />

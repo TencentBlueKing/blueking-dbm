@@ -67,8 +67,8 @@
               :key="item"
               :name="item" />
           </DbSelect>
-          <BkInput
-            v-model="serachKey"
+          <DbInput
+            v-model.trim="serachKey"
             class="ml-8"
             clearable
             :placeholder="t('请输入 Key 进行搜索')"

@@ -88,22 +88,23 @@
         <BkFormItem
           :label="t('迁移目标位置')"
           required>
-          <BkInput
+          <DbInput
             disabled
-            :value="targetPos" />
+            :model-value="targetPos" />
         </BkFormItem>
         <BkFormItem
           label="binlog file"
           property="binlog_file"
           required>
-          <BkInput v-model="formModel.binlog_file" />
+          <DbInput v-model.trim="formModel.binlog_file" />
         </BkFormItem>
         <BkFormItem
           label="binlog pos"
           property="binlog_pos"
           required>
-          <BkInput
+          <DbInput
             v-model="formModel.binlog_pos"
+            :allow-empty-value="false"
             :min="1"
             type="number" />
         </BkFormItem>

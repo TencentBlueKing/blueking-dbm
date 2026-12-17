@@ -32,8 +32,8 @@
             @click="handleCreate">
             {{ t('新增') }}
           </AuthButton>
-          <BkInput
-            v-model="state.search"
+          <DbInput
+            v-model.trim="state.search"
             clearable
             :placeholder="t('请输入名称关键字')"
             style="width: 500px"
@@ -212,8 +212,8 @@
         property="version"
         required>
         <template v-if="isInputType">
-          <BkInput
-            v-model="createFileState.formdata.version"
+          <DbInput
+            v-model.trim="createFileState.formdata.version"
             :placeholder="t('请输入')" />
         </template>
         <template v-else>

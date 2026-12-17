@@ -1,6 +1,6 @@
 <template>
   <div class="password-form-item">
-    <BkInput
+    <DbInput
       ref="passwordInputRef"
       v-model="modelValue"
       class="password-input"

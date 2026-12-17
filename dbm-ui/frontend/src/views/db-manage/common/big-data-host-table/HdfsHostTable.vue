@@ -16,8 +16,8 @@
     v-if="props.data.length > 0"
     class="big-data-hdfs-host-table">
     <div class="search-box">
-      <BkInput
-        v-model="searchKey"
+      <DbInput
+        v-model.trim="searchKey"
         clearable
         :placeholder="t('请输入IP')"
         style="width: 320px; margin-left: auto" />

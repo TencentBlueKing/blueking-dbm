@@ -25,7 +25,7 @@
         <BkFormItem
           :label="t('备注')"
           property="remark">
-          <BkInput
+          <DbInput
             v-model="approveFormMode.remark"
             :maxlength="100"
             :rows="3"

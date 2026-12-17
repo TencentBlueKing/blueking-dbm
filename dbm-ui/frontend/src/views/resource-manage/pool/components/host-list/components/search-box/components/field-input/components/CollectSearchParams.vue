@@ -33,7 +33,7 @@
                 :label="t('条件名称')"
                 property="name"
                 required>
-                <BkInput
+                <DbInput
                   v-model.trim="formData.name"
                   @keyup="(value: string, event: Event) => handleKeyup(value, event as KeyboardEvent)" />
               </DbFormItem>

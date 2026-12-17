@@ -28,8 +28,9 @@
       property="count"
       required
       :rules="countRules">
-      <BkInput
+      <DbInput
         v-model="modelValue.count"
+        :allow-empty-value="false"
         clearable
         :min="countMin"
         show-clear-only-hover
@@ -42,8 +43,9 @@
       property="shardNum"
       required
       :rules="shardNumRules">
-      <BkInput
+      <DbInput
         v-model="modelValue.shardNum"
+        :allow-empty-value="false"
         clearable
         :disabled="shardNumDisabled"
         :min="1"
@@ -54,8 +56,9 @@
     <DbFormItem
       :label="t('集群分片数')"
       :required="false">
-      <BkInput
+      <DbInput
         v-model="modelValue.clusterShardNum"
+        :allow-empty-value="false"
         disabled
         :placeholder="t('自动生成')"
         style="width: 314px"
@@ -64,8 +67,9 @@
     <DbFormItem
       :label="t('总容量')"
       :required="false">
-      <BkInput
+      <DbInput
         v-model="modelValue.totalCapcity"
+        :allow-empty-value="false"
         disabled
         :placeholder="t('自动生成')"
         style="width: 314px"

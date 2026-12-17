@@ -3,8 +3,8 @@
     <div
       class="input-main"
       :class="{ 'is-no-input': !searchValue }">
-      <BkInput
-        v-model="searchValue"
+      <DbInput
+        v-model.trim="searchValue"
         clearable
         @clear="handleSearch"
         @enter="handleSearch" />
@@ -99,7 +99,7 @@
     background-color: #282829;
     flex-direction: column;
 
-    :deep(.bk-input--default) {
+    :deep(.dbm-input) {
       border-color: #63656e;
 
       &.is-focused {
@@ -109,19 +109,19 @@
 
     .input-main {
       &.is-no-input {
-        :deep(.bk-input--text) {
+        :deep(.dbm-input-text) {
           &::placeholder {
             color: #63656e;
           }
         }
       }
 
-      :deep(.bk-input--text) {
+      :deep(.dbm-input-text) {
         color: #c4c6cc;
         background-color: #232324;
       }
 
-      :deep(.bk-input--suffix-icon) {
+      :deep(.dbm-input-suffix-icon) {
         background-color: #232324;
       }
     }

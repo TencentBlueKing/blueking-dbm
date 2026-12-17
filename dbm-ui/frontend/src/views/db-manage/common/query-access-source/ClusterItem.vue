@@ -5,7 +5,7 @@
     required
     :rules="rules">
     <div class="query-access-source-cluster-item">
-      <BkInput
+      <DbInput
         v-model="modleValue"
         :autosize="{
           maxRows: 22,
@@ -137,10 +137,10 @@
     position: relative;
     display: flex;
 
-    .bk-textarea {
+    .dbm-textarea {
       flex-direction: row;
 
-      .bk-textarea--clear-icon {
+      .dbm-textarea-clear-icon {
         margin: 0;
       }
     }

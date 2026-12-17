@@ -257,7 +257,12 @@
   const tableData = ref<IDataRow[]>([]);
   const isShowClusterSelector = ref(false);
   const receiverType = ref('KAFKA');
-  const batchDialogConfig = ref({
+  const batchDialogConfig = ref<{
+    key: string;
+    placeholder: string;
+    title: string;
+    type: 'text' | 'number' | 'password' | 'textarea';
+  }>({
     key: '',
     placeholder: '',
     title: '',
@@ -341,7 +346,7 @@
     {
       placeholder: string;
       title: string;
-      type: string;
+      type: 'text' | 'number' | 'password' | 'textarea';
     }
   >;
 

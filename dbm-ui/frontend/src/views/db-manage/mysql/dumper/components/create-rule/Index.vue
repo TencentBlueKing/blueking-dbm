@@ -47,9 +47,9 @@
           :label="t('名称')"
           property="name"
           required>
-          <BkInput
+          <DbInput
             v-if="!isUseExistedSubscribe"
-            v-model="formModel.name" />
+            v-model.trim="formModel.name" />
           <DbSelect
             v-else
             v-model="formModel.name"

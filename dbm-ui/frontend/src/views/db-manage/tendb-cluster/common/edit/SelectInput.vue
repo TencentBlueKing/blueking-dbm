@@ -65,8 +65,8 @@
         <div
           v-if="inputSearch && (searchKey || renderList.length > 0)"
           class="search-input-box">
-          <BkInput
-            v-model="searchKey"
+          <DbInput
+            v-model.trim="searchKey"
             behavior="simplicity"
             :placeholder="t('请输入字段名搜索')">
             <template #prefix>
@@ -74,7 +74,7 @@
                 <DbIcon type="search" />
               </span>
             </template>
-          </BkInput>
+          </DbInput>
         </div>
         <div class="options-list">
           <div
@@ -600,7 +600,7 @@
       .search-input-box {
         padding: 0 12px;
 
-        .bk-input--text {
+        .dbm-input-text {
           background-color: #fff;
         }
       }

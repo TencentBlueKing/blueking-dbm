@@ -19,9 +19,9 @@
       <div
         class="edit-input-main"
         :class="{ 'is-error': errorMessage, 'is-empty': !newVersionName }">
-        <BkInput
+        <DbInput
           ref="editInputRef"
-          v-model="newVersionName"
+          v-model.trim="newVersionName"
           class="edit-input"
           :placeholder="t('请输入xx', [t('系列名')])"
           @click.stop
@@ -219,7 +219,7 @@
           .edit-input {
             border-color: #ea3636;
 
-            .bk-input--text {
+            .dbm-input-text {
               padding-right: 28px;
             }
           }

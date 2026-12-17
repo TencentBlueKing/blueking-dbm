@@ -33,7 +33,7 @@
         property="access_db"
         required
         :rules="rules.access_db">
-        <BkInput
+        <DbInput
           v-model="formData.access_db"
           :maxlength="100"
           :placeholder="

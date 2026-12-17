@@ -23,15 +23,17 @@
         <BkFormItem
           :label="t('密码长度')"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.min_length"
+            :allow-empty-value="false"
             class="password-policy-number mr-6"
             :max="formData.max_length"
             :min="6"
             type="number" />
           <span class="password-policy-text">{{ t('至') }}</span>
-          <BkInput
+          <DbInput
             v-model="formData.max_length"
+            :allow-empty-value="false"
             class="password-policy-number ml-6"
             :max="48"
             :min="formData.min_length"
@@ -74,8 +76,8 @@
             <BkFormItem
               class="symbols-input"
               property="symbols_allowed">
-              <BkInput
-                v-model="formData.symbols_allowed"
+              <DbInput
+                v-model.trim="formData.symbols_allowed"
                 :placeholder="t('请输入英文半角字符，重复字符将去重')" />
             </BkFormItem>
           </div>
@@ -85,8 +87,9 @@
           property="number_of_types"
           required>
           {{ t('包含上述任意') }}
-          <BkInput
+          <DbInput
             v-model="formData.number_of_types"
+            :allow-empty-value="false"
             class="password-policy-number ml-6 mr-6"
             :max="typeMaxCount"
             :min="1"

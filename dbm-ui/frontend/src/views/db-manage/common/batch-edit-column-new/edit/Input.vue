@@ -1,8 +1,8 @@
 <template>
-  <BkInput
+  <DbInput
     v-bind="attrs"
     ref="inputRef"
-    v-model="modelValue"
+    v-model.trim="modelValue"
     clearable />
 </template>
 <script setup lang="ts">

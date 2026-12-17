@@ -74,8 +74,8 @@
           :label="t('分区字段')"
           property="partition_column"
           required>
-          <BkInput
-            v-model="formData.partition_column"
+          <DbInput
+            v-model.trim="formData.partition_column"
             :placeholder="
               t('请输入分区字段，分区字段的字段类型必须是 int、bigint、date、datetime、timestamp 其中一个')
             " />
@@ -99,8 +99,9 @@
           :label="t('分区间隔')"
           property="partition_time_interval"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.partition_time_interval"
+            :allow-empty-value="false"
             :min="1"
             :suffix="t('天')"
             type="number" />
@@ -110,8 +111,9 @@
           :label="t('数据过期时间')"
           property="expire_time"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.expire_time"
+            :allow-empty-value="false"
             :min="1"
             :suffix="t('天')"
             type="number" />

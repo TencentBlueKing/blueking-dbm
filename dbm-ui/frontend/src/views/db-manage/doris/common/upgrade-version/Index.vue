@@ -30,7 +30,7 @@
         <BkFormItem
           :label="t('当前版本')"
           property="currentVersion">
-          <BkInput
+          <DbInput
             v-model="formData.currentVersion"
             disabled />
         </BkFormItem>

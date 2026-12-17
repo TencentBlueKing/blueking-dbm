@@ -13,8 +13,8 @@
 
 <template>
   <div class="db-manage-toolbox-navigation">
-    <BkInput
-      v-model.tirm="serachKey"
+    <DbInput
+      v-model.trim="serachKey"
       class="tool-search"
       clearable
       :placeholder="t('请输入')"

@@ -57,7 +57,7 @@
       <BkFormItem
         :label="t('备注')"
         property="remark">
-        <BkInput
+        <DbInput
           v-model="formData.remark"
           :maxlength="500"
           :rows="4"

@@ -16,8 +16,8 @@
         {{ t('修改参考水位') }}
       </BkButton>
       <template #content>
-        <BkInput
-          v-model="ratioValue"
+        <DbInput
+          v-model.trim="ratioValue"
           style="width: 200px"
           suffix="%" />
       </template>

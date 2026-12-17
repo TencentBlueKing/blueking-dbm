@@ -31,7 +31,7 @@
         property="ips"
         required
         :rules="ipRules">
-        <BkInput
+        <DbInput
           v-model="formdata.ips"
           :placeholder="placeholder"
           :rows="8"
@@ -42,7 +42,7 @@
         :label="t('备注')"
         property="remark"
         required>
-        <BkInput
+        <DbInput
           v-model="formdata.remark"
           :placeholder="t('请添加IP的简要说明_如IP用途等')"
           style="height: 114px"

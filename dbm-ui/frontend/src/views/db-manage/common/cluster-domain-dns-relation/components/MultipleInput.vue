@@ -2,7 +2,7 @@
   <div
     class="entry-config-multi"
     :class="{ 'is-error': isError }">
-    <BkInput
+    <DbInput
       v-model="modelValue"
       :disabled="disabled"
       placeholder=" "
@@ -81,7 +81,7 @@
   .entry-config-multi {
     position: relative;
 
-    .bk-textarea {
+    .dbm-textarea {
       border-color: transparent;
       border-radius: 0;
     }

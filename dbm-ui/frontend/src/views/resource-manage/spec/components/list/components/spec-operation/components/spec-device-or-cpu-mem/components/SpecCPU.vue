@@ -23,8 +23,9 @@
             disabled: editable,
           }"
           class="inline-block">
-          <BkInput
+          <DbInput
             v-model="modelValue.min"
+            :allow-empty-value="false"
             :disabled="!editable"
             :max="256"
             :min="1"
@@ -44,8 +45,9 @@
             disabled: editable,
           }"
           class="inline-block">
-          <BkInput
+          <DbInput
             v-model="modelValue.max"
+            :allow-empty-value="false"
             :disabled="!editable"
             :max="256"
             :min="1"

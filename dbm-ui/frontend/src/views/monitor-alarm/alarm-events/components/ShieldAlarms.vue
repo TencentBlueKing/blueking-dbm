@@ -82,7 +82,7 @@
     <BkFormItem
       :label="t('屏蔽原因')"
       property="reason">
-      <BkInput
+      <DbInput
         v-model="formModel.reason"
         autosize
         :disabled="isDisabled"

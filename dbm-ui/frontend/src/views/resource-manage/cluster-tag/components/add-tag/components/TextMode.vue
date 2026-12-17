@@ -12,7 +12,7 @@
           <div>{{ exampleTip3 }}</div>
         </div>
       </template>
-      <BkInput
+      <DbInput
         v-model="localValue"
         :placeholder="placeholder"
         :resize="false"

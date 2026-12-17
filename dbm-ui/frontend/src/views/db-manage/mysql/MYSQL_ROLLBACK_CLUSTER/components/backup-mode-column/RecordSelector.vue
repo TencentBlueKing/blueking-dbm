@@ -71,8 +71,8 @@
 
         <div v-if="recordType === OperateType.MANUAL">
           <div class="search-input-box">
-            <BkInput
-              v-model="searchKey"
+            <DbInput
+              v-model.trim="searchKey"
               behavior="simplicity"
               :placeholder="t('请输入关键字')">
               <template #prefix>
@@ -80,7 +80,7 @@
                   <DbIcon type="search" />
                 </span>
               </template>
-            </BkInput>
+            </DbInput>
           </div>
           <div
             v-if="renderList.length < 1"
@@ -523,7 +523,7 @@
       .search-input-box {
         padding: 0 12px;
 
-        .bk-input--text {
+        .dbm-input-text {
           background-color: #fff;
         }
       }

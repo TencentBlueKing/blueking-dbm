@@ -13,7 +13,7 @@
 
 <template>
   <div class="t-input__wrap">
-    <BkInput
+    <DbInput
       ref="input"
       v-model="localValue"
       :autosize="{

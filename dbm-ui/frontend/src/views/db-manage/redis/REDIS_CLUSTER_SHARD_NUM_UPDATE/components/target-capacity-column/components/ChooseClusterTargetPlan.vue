@@ -339,8 +339,9 @@
         :label="t('数量')"
         property="proxy.count"
         required>
-        <BkInput
+        <DbInput
           v-model="specInfo.proxy.count"
+          :allow-empty-value="false"
           :min="2"
           style="width: 314px"
           type="number" />
@@ -353,7 +354,8 @@
           :label="targetCapacityTitle"
           required>
           <div class="input-box">
-            <BkInput
+            <DbInput
+              :allow-empty-value="false"
               class="mb10 num-input"
               :min="0"
               :model-value="specInfo.capacityNeed"
@@ -369,7 +371,8 @@
           required
           :rules="futrueCapacityRule">
           <div class="input-box">
-            <BkInput
+            <DbInput
+              :allow-empty-value="false"
               class="mb10 num-input"
               :min="0"
               :model-value="specInfo.capacityFutureNeed"

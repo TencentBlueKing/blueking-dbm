@@ -2,7 +2,7 @@
   <div
     class="entry-config-multi"
     :class="{ 'is-error': isError }">
-    <BkInput
+    <DbInput
       ref="inputRef"
       v-model.trim="localValue"
       class="input-box"

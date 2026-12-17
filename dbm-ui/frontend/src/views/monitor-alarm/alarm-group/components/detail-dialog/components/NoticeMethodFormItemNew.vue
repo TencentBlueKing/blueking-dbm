@@ -69,9 +69,9 @@
               v-model="formDataItem.checked"
               :disabled="disabled"
               @change="(value: boolean) => handleCheckChange(value, index, dataIndex, formDataIndex)" />
-            <BkInput
+            <DbInput
               v-if="formDataItem.type === MessageTypes.WXWORK_BOT"
-              v-model="formDataItem.input"
+              v-model.trim="formDataItem.input"
               class="ml-8"
               :class="{ 'cell-input-error': formDataItem.checked && !formDataItem.input }"
               :disabled="disabled || !formDataItem.checked"
@@ -408,7 +408,7 @@
 </script>
 
 <style lang="less" scoped>
-  .bk-form-item.is-error .bk-input {
+  .bk-form-item.is-error .dbm-input {
     border-color: #c4c6cc;
 
     &.cell-input-error {

@@ -23,7 +23,7 @@
     v-else
     class="entry-config-multi"
     :class="{ 'is-error': isError }">
-    <BkInput
+    <DbInput
       ref="inputRef"
       v-model="localValue"
       :disabled="saveLoading"
@@ -201,7 +201,7 @@
   .entry-config-multi {
     position: relative;
 
-    .bk-textarea {
+    .dbm-textarea {
       border-color: transparent;
       border-radius: 0;
     }

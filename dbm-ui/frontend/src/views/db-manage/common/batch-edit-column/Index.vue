@@ -57,7 +57,7 @@
                   :value="item.value" />
               </template>
             </DbSelect>
-            <BkInput
+            <DbInput
               v-else-if="type === 'textarea'"
               v-bind="{ ...attrs, ...props }"
               ref="inputRef"
@@ -66,14 +66,16 @@
               :rows="5"
               type="textarea"
               @change="handleChange" />
-            <BkInput
+            <DbInput
               v-else-if="type === 'input'"
               v-bind="{ ...attrs, ...props }"
               :model-value="localValue"
+              type="text"
               @change="handleChange" />
-            <BkInput
+            <DbInput
               v-else-if="type === 'number-input'"
               v-bind="{ ...attrs, ...props }"
+              :allow-empty-value="false"
               :model-value="localValue"
               type="number"
               @change="handleChange" />
@@ -173,7 +175,9 @@
   );
 
   const handleChange = (value: UnwrapRef<typeof localValue>) => {
-    localValue.value = value;
+    // DbInput 不再内置 trim：单行输入框的 @change 入参是原始值，这里还原旧 BkInput 的首尾空白处理；
+    // 多行文本不能 trim，否则结尾换行会在失焦时被吞掉
+    localValue.value = props.type === 'input' && typeof value === 'string' ? value.trim() : value;
   };
 
   const handleConfirm = async () => {
@@ -230,7 +234,7 @@
       height: 32px;
     }
 
-    .bk-textarea {
+    .dbm-textarea {
       resize: none;
     }
   }

@@ -14,7 +14,7 @@
 <template>
   <div class="permission-retrieve-input">
     <div class="input-box">
-      <BkInput
+      <DbInput
         v-model="modelValue"
         autosize
         clearable
@@ -24,7 +24,7 @@
         @blur="handleBlur"
         @change="handleChange"
         @focus="handleFocus">
-      </BkInput>
+      </DbInput>
     </div>
     <BkButton
       v-bk-tooltips="t('批量选择')"
@@ -94,7 +94,7 @@
       height: 32px;
       flex: 1;
 
-      :deep(.bk-textarea) {
+      :deep(.dbm-textarea) {
         position: absolute;
         z-index: 10;
         border-radius: 2px 0 0 2px;
@@ -111,7 +111,7 @@
           }
         }
 
-        .bk-textarea--clear-icon {
+        .dbm-textarea-clear-icon {
           position: absolute;
           top: 8px;
           right: 2px;

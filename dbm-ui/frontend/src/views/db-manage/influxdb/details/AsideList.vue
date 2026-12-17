@@ -13,8 +13,8 @@
 
 <template>
   <div class="influxdb-details-aside">
-    <BkInput
-      v-model="searchKey"
+    <DbInput
+      v-model.trim="searchKey"
       class="aside-search"
       clearable
       :placeholder="t('实例')"

@@ -37,8 +37,9 @@
           :label="t('集群容量需求')"
           property="capacity"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.capacity"
+            :allow-empty-value="false"
             :min="0"
             style="width: 314px"
             type="number"
@@ -174,8 +175,9 @@
           :label="t('每个 Shard 节点数')"
           property="shard_node_count"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.shard_node_count"
+            :allow-empty-value="false"
             :disabled="replicaSetInputDisabled || shardClusterInputDisabled"
             :min="0"
             style="width: 314px"
@@ -185,8 +187,9 @@
           :label="t('集群 Shard 数')"
           property="shards_num"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.shards_num"
+            :allow-empty-value="false"
             :disabled="replicaSetInputDisabled || shardClusterInputDisabled"
             :min="0"
             style="width: 314px"
@@ -196,8 +199,9 @@
           :label="t('机器组数')"
           property="shard_machine_group"
           required>
-          <BkInput
+          <DbInput
             v-model="formData.shard_machine_group"
+            :allow-empty-value="false"
             :disabled="replicaSetInputDisabled"
             :min="0"
             style="width: 314px"
@@ -207,30 +211,34 @@
         <BkFormItem
           :label="t('每组机器 Shard 数')"
           property="machine_group_shard_num">
-          <BkInput
+          <DbInput
             v-if="formData.machine_group_shard_num === 0"
+            :allow-empty-value="false"
             disabled
             :placeholder="t('自动生成')"
             style="width: 314px"
             type="number" />
-          <BkInput
+          <DbInput
             v-else
             v-model="formData.machine_group_shard_num"
+            :allow-empty-value="false"
             disabled
             :placeholder="t('自动生成')"
             style="width: 314px"
             type="number" />
         </BkFormItem>
         <BkFormItem :label="t('总机器数')">
-          <BkInput
+          <DbInput
             v-if="formData.count === 0"
+            :allow-empty-value="false"
             disabled
             :placeholder="t('自动生成')"
             style="width: 314px"
             type="number" />
-          <BkInput
+          <DbInput
             v-else
             v-model="formData.count"
+            :allow-empty-value="false"
             disabled
             :placeholder="t('自动生成')"
             style="width: 314px"

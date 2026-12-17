@@ -297,7 +297,7 @@
           :label="t('意见')"
           property="remark"
           required>
-          <BkInput
+          <DbInput
             v-model="terminateForm.remark"
             :maxlength="100"
             :placeholder="t('请输入')"

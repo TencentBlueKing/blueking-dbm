@@ -4,8 +4,9 @@
     property="validDuration"
     required>
     <div class="valid-duration">
-      <BkInput
+      <DbInput
         v-model="modelValue"
+        :allow-empty-value="false"
         class="valid-duration-input"
         :clearable="false"
         :min="1"

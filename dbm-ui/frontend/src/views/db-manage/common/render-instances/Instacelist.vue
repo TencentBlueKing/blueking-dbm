@@ -16,8 +16,8 @@
         @click="handleCopyAll">
         {{ t('复制所有实例') }}({{ totalCount }})
       </BkButton>
-      <BkInput
-        v-model="searchKey"
+      <DbInput
+        v-model.trim="searchKey"
         clearable
         :placeholder="t('搜索实例')"
         type="search" />

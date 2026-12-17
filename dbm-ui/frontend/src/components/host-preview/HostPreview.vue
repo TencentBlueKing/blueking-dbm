@@ -30,8 +30,8 @@
           @click="handleCopyIps">
           {{ t('复制所有IP') }}
         </BkButton>
-        <BkInput
-          v-model="state.keyword"
+        <DbInput
+          v-model.trim="state.keyword"
           clearable
           :placeholder="t('IP_主机名关键字')"
           type="search"

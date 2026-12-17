@@ -4,8 +4,8 @@
       closable
       theme="info"
       :title="t('数据迁移：数据同步复制到新集群')" />
-    <BkInput
-      v-model="searchKeyword"
+    <DbInput
+      v-model.trim="searchKeyword"
       :placeholder="t('请输入集群名称')"
       style="width: 500px; margin-top: 16px"
       @change="handelChange" />
@@ -214,7 +214,8 @@
   const handelChange = (value: string) => {
     pagination.value.current = 1;
     fetchList({
-      cluster_name: value,
+      // DbInput 不再内置 trim，@change 事件入参是原始值
+      cluster_name: value.trim(),
     });
   };
 

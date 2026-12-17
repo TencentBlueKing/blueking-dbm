@@ -39,8 +39,8 @@
             :title="t('移除指定标签，不存在的标签直接忽略')" />
           <div class="search-main">
             <div class="search-title">{{ t('请选择要移除的标签') }}</div>
-            <BkInput
-              v-model="searchValue"
+            <DbInput
+              v-model.trim="searchValue"
               class="search-input"
               clearable
               type="search"

@@ -1,7 +1,7 @@
 <template>
-  <BkInput
+  <DbInput
     ref="inputRef"
-    v-model="modelValue" />
+    v-model.trim="modelValue" />
 </template>
 <script setup lang="ts">
   const modelValue = defineModel<string>({

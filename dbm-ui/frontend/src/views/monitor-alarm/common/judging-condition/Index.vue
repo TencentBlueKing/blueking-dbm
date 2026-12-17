@@ -22,16 +22,18 @@
           class="judging-condition-content"
           keypath="在{0}个周期内累计满足{1}次检测算法，触发告警通知"
           tag="div">
-          <BkInput
+          <DbInput
             v-model="modelValue.detectsConfig.trigger_config.check_window"
+            :allow-empty-value="false"
             behavior="simplicity"
             class="small-input"
             :disabled="disabled"
             :show-control="false"
             size="small"
             type="number" />
-          <BkInput
+          <DbInput
             v-model="modelValue.detectsConfig.trigger_config.count"
+            :allow-empty-value="false"
             behavior="simplicity"
             class="small-input"
             :disabled="disabled"
@@ -49,8 +51,9 @@
           class="judging-condition-content"
           keypath="连续{0}个周期内不满足触发条件{1}"
           tag="div">
-          <BkInput
+          <DbInput
             v-model="modelValue.detectsConfig.recovery_config.check_window"
+            :allow-empty-value="false"
             behavior="simplicity"
             class="small-input"
             :disabled="disabled"
@@ -93,13 +96,14 @@
             :disabled="nodataConfigDisabled"
             size="small"
             theme="primary" />
-          <BkInput
+          <DbInput
             v-model="modelValue.noDataConfig.continuous"
             v-bk-tooltips="{
               content: t('先打开无数据功能'),
               placement: 'top',
               disabled: nodataConfigItemTooltipsDisabled,
             }"
+            :allow-empty-value="false"
             behavior="simplicity"
             class="small-input"
             :disabled="nodataConfigItemDisabled"

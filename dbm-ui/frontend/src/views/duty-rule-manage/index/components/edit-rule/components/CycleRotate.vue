@@ -32,28 +32,30 @@
         :label="t('单次值班人数')"
         property="singleDutyPeoples"
         required>
-        <BkInput
+        <DbInput
           v-model="formModel.singleDutyPeoples"
+          :allow-empty-value="false"
           class="input-item"
           :max="formModel.peopleList.length"
           type="number">
           <template #suffix>
             <span class="suffix-slot">{{ t('人') }}</span>
           </template>
-        </BkInput>
+        </DbInput>
       </BkFormItem>
       <BkFormItem
         :label="t('单班轮值天数')"
         property="sinlgeDutyDays"
         required>
-        <BkInput
+        <DbInput
           v-model="formModel.sinlgeDutyDays"
+          :allow-empty-value="false"
           class="input-item"
           type="number">
           <template #suffix>
             <span class="suffix-slot">{{ t('天') }}</span>
           </template>
-        </BkInput>
+        </DbInput>
       </BkFormItem>
     </div>
   </DbForm>
@@ -451,7 +453,7 @@
       .input-item {
         height: 32px;
 
-        :deep(.bk-input--number-control) {
+        :deep(.dbm-input-number-control) {
           display: none;
         }
       }

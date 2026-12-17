@@ -51,8 +51,8 @@
         </template>
       </DbSelect>
     </div>
-    <BkInput
-      v-model="treeSearch"
+    <DbInput
+      v-model.trim="treeSearch"
       class="search-input"
       clearable
       :placeholder="t('请输入节点名称')"

@@ -24,8 +24,8 @@
         tag="p">
         <strong>{{ domain }}</strong>
       </I18nT>
-      <BkInput
-        v-model="confirmDomain"
+      <DbInput
+        v-model.trim="confirmDomain"
         class="mt-8" />
     </div>
     <template #footer>

@@ -43,8 +43,8 @@
         property="name"
         required
         :rules="nameRules">
-        <BkInput
-          v-model="formData.name"
+        <DbInput
+          v-model.trim="formData.name"
           :disabled="editDisabled"
           :maxlength="50"
           :placeholder="t('请输入告警组名称')"

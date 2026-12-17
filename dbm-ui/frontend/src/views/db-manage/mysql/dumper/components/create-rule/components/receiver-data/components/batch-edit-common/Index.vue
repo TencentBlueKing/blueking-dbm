@@ -15,10 +15,11 @@
           style="font-weight: normal">
           {{ config.title }} <span class="required" />
         </div>
-        <BkInput
+        <DbInput
           v-if="isShowInput"
           ref="inputRef"
-          v-model="localValue"
+          v-model.trim="localValue"
+          :allow-empty-value="false"
           class="input-box"
           :min="1"
           :placeholder="config.placeholder"
@@ -40,7 +41,7 @@
     config: {
       placeholder: string;
       title: string;
-      type: 'text' | 'number' | 'password' | 'textarea' | string;
+      type: 'text' | 'number' | 'password' | 'textarea';
     };
   }
 

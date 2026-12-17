@@ -40,17 +40,18 @@
       :style="{ height: clustersPanelHeight }">
       <div class="title">{{ t('连接的集群') }}</div>
       <div class="clusters-select">
-        <BkInput
-          v-model="searchValue"
+        <DbInput
+          v-model.trim="searchValue"
           behavior="simplicity"
           class="cluster-select-search"
-          :placeholder="t('请输入关键字')">
+          :placeholder="t('请输入关键字')"
+          @keydown="handleSearchKeydown">
           <template #prefix>
             <DbIcon
               class="input-icon"
               type="search" />
           </template>
-        </BkInput>
+        </DbInput>
         <ul class="cluster-select-warpper">
           <li
             v-for="item in renderOptions"
@@ -150,6 +151,11 @@
       }
     },
   });
+
+  // DbInput 不再内置 stopPropagation，控制台全局 keydown 会抢走搜索框的 Tab / Home / Enter，这里阻断冒泡
+  const handleSearchKeydown = (_value: string, event: KeyboardEvent) => {
+    event.stopPropagation();
+  };
 
   const handleClusterSelectChange = (ids: number[]) => {
     if (ids.length === 0) {

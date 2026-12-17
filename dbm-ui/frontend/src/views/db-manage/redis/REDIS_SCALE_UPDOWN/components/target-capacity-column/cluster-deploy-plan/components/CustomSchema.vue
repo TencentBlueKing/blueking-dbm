@@ -29,8 +29,9 @@
     property="groupNum"
     required
     :rules="groupNumRules">
-    <BkInput
+    <DbInput
       v-model="groupNum"
+      :allow-empty-value="false"
       clearable
       :min="minGroupNum"
       show-clear-only-hover
@@ -43,8 +44,9 @@
     :label="t('单机分片数')"
     property="shardNum"
     required>
-    <BkInput
+    <DbInput
       v-model="targetInfo.shardNum"
+      :allow-empty-value="false"
       clearable
       :disabled="!isTendisplus"
       :min="1"
@@ -55,8 +57,9 @@
   <DbFormItem
     :label="t('集群分片数')"
     :required="false">
-    <BkInput
+    <DbInput
       v-model="targetInfo.clusterShardNum"
+      :allow-empty-value="false"
       disabled
       :placeholder="t('自动生成')"
       style="width: 314px"
@@ -65,8 +68,9 @@
   <DbFormItem
     :label="t('总容量')"
     :required="false">
-    <BkInput
+    <DbInput
       v-model="targetInfo.capacity"
+      :allow-empty-value="false"
       disabled
       :placeholder="t('自动生成')"
       style="width: 314px"

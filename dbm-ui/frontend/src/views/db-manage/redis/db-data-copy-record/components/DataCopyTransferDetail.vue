@@ -167,8 +167,8 @@
                   @click="handleClickFailRetry">
                   {{ t('失败重试') }}
                 </BkButton>
-                <BkInput
-                  v-model="searchValue"
+                <DbInput
+                  v-model.trim="searchValue"
                   clearable
                   :placeholder="t('请选择条件进行搜索')"
                   style="width: 565px"

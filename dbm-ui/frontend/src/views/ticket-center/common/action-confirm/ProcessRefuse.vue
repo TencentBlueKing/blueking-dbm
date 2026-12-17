@@ -27,7 +27,7 @@
             :label="t('备注')"
             property="remark"
             required>
-            <BkInput
+            <DbInput
               v-model="terminateFormMode.remark"
               :maxlength="100"
               :rows="3"

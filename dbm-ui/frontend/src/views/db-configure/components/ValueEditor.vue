@@ -46,15 +46,16 @@
   </DbSelect>
 
   <!-- 数字输入框 (RANGE) -->
-  <BkInput
+  <DbInput
     v-else-if="typeSub === ConstraintType.RANGE"
     ref="numberInputRef"
     v-model="modelValue"
+    :allow-empty-value="false"
     :disabled="props.disabled"
     type="number" />
 
   <!-- 多行文本框 (JSON / MAP / LIST) -->
-  <BkInput
+  <DbInput
     v-else-if="isMultiLineType(typeSub)"
     ref="textareaRef"
     v-model="modelValue"

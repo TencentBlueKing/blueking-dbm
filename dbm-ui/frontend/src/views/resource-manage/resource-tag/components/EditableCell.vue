@@ -13,11 +13,11 @@
 
 <template>
   <div class="tag-box">
-    <BkInput
+    <DbInput
       v-if="editId === data.id"
       ref="inputRef"
       v-bind="$attrs"
-      v-model="editVal"
+      v-model.trim="editVal"
       :clearable="false"
       @blur="handleBlur(data)" />
     <span

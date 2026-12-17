@@ -25,9 +25,10 @@
             label=""
             property="tag"
             required>
-            <BkInput
-              v-model="formData.tag"
-              :readonly="inputLoading" />
+            <DbInput
+              v-model.trim="formData.tag"
+              :readonly="inputLoading"
+              @keydown="handleTagKeydown" />
           </BkFormItem>
           <BkButton
             :loading="inputLoading"
@@ -227,6 +228,11 @@
   const handleClose = () => {
     formData.tag = '';
     isEdit.value = false;
+  };
+
+  // DbInput 不再内置 stopPropagation，DbSelect 挂在 document 上的方向键 / Enter / Backspace 监听会抢走新建标签输入
+  const handleTagKeydown = (_value: string, event: KeyboardEvent) => {
+    event.stopPropagation();
   };
 
   const handleCreate = () => {
