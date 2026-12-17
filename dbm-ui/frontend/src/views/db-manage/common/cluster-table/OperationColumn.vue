@@ -8,7 +8,6 @@
     :width="30">
     <template #default="{ row, rowIndex }: { row: IRowData; rowIndex: number }">
       <OperationMenu
-        ref="operationMenuRef"
         :style="{
           display: !currentClusterId ? (rowIndex === 0 ? 'flex' : '') : currentClusterId === row.id ? 'flex' : '',
         }"
@@ -21,7 +20,7 @@
 <script setup lang="ts" generic="T extends ISupportClusterType">
   import { useRoute } from 'vue-router';
 
-  import OperationMenu from './components/OperationMenu.vue';
+  import OperationMenu, { hideAllOperationMenus } from './components/OperationMenu.vue';
   import type { ClusterModel, ISupportClusterType } from './types';
 
   export interface Props<T extends ISupportClusterType> {
@@ -45,11 +44,10 @@
 
   const route = useRoute();
 
-  const operationMenuRef = ref<InstanceType<typeof OperationMenu>>();
   const currentClusterId = ref(0);
 
   watch(
-    route,
+    () => route.params.clusterId,
     () => {
       const currentClusterIdFromRoute = Number(route.params.clusterId);
 
@@ -72,7 +70,8 @@
 
   defineExpose<Exposes>({
     hide() {
-      operationMenuRef.value?.hide();
+      // 收起所有行的菜单：模板 ref 只能拿到最后一行，展开的菜单不一定是那一行
+      hideAllOperationMenus();
     },
   });
 </script>

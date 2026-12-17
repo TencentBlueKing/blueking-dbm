@@ -38,11 +38,17 @@
   const emits = defineEmits<Emits>();
 
   let tippyIns: Instance;
+  let triggerEl: HTMLElement | null = null;
   const isActive = ref(false);
   const copyRootRef = ref();
   const popRef = ref();
 
-  onMounted(() => {
+  // 首次触发时才创建实例并立即展示：表格里每个单元格都有一份，避免挂载时为几百个图标各建一个 tippy 实例
+  const createTippyIns = () => {
+    if (tippyIns) {
+      return;
+    }
+
     tippyIns = tippy(copyRootRef.value.$el as SingleTarget, {
       allowHTML: true,
       appendTo: () => document.body,
@@ -60,13 +66,25 @@
         emits('toogle-show', true);
       },
       placement: 'top',
+      showOnCreate: true,
       theme: 'light',
       trigger: 'mouseenter click',
       zIndex: 999,
     });
+  };
+
+  onMounted(() => {
+    // 监听器先于 tippy 自身的监听器注册，创建出的实例不会重复响应这一次事件
+    triggerEl = copyRootRef.value.$el as HTMLElement;
+    triggerEl.addEventListener('mouseenter', createTippyIns);
+    triggerEl.addEventListener('click', createTippyIns);
   });
 
   onBeforeUnmount(() => {
+    triggerEl?.removeEventListener('mouseenter', createTippyIns);
+    triggerEl?.removeEventListener('click', createTippyIns);
+    triggerEl = null;
+
     if (tippyIns) {
       tippyIns.hide();
       tippyIns.unmount();

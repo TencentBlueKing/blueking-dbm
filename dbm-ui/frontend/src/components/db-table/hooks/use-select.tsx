@@ -20,7 +20,7 @@ import {
   type Reactive,
   type Ref,
   ref,
-  shallowRef,
+  shallowReactive,
   type UnwrapRef,
   useSlots,
 } from 'vue';
@@ -45,8 +45,30 @@ export const useSelect = (
   const currentInstance = getCurrentInstance();
   const slots = useSlots();
 
-  const selectedRowMap = shallowRef<Record<string | number, Record<any, any>>>({});
+  // 按 key 追踪：勾选单元格只读自己那一行的 key，勾选一行只让该行重渲染
+  // 用 shallowReactive：行对象按原样存取（代理仍是代理、原始对象仍是原始对象），selection emit 出去的行与整体替换时一致
+  const selectedRowMap = shallowReactive<Record<string | number, Record<any, any>>>({});
   const isWholeChecked = ref(false);
+
+  // 按 key 同步已选集合：只有读到这个 key 的行会失效，取值语义与整体替换一致
+  const syncSelectedRowMap = (next: Record<string | number, Record<any, any>>) => {
+    Object.keys(selectedRowMap).forEach((key) => {
+      if (!(key in next)) {
+        delete selectedRowMap[key];
+      }
+    });
+    Object.keys(next).forEach((key) => {
+      selectedRowMap[key] = next[key];
+    });
+  };
+
+  // 整表重建的入口（页内全选、默认选中同步）：先清空再写入，保持 key 顺序与整体替换一致
+  const rebuildSelectedRowMap = (next: Record<string | number, Record<any, any>>) => {
+    Object.keys(selectedRowMap).forEach((key) => {
+      delete selectedRowMap[key];
+    });
+    syncSelectedRowMap(next);
+  };
 
   const isOnlyOnePage = computed(() => Math.ceil(pagination.count / pagination.limit) < 2);
 
@@ -58,7 +80,7 @@ export const useSelect = (
     if (tableData.value.results.length < 1) {
       return false;
     }
-    const selectedMap = { ...selectedRowMap.value };
+    const selectedMap = { ...selectedRowMap };
     // 整页都不可选时没有可勾选的行，不能视为全选
     let hasSelectableRow = false;
     // eslint-disable-next-line @typescript-eslint/prefer-for-of
@@ -86,7 +108,7 @@ export const useSelect = (
       }
     });
     isWholeChecked.value = false;
-    selectedRowMap.value = selectedMap;
+    rebuildSelectedRowMap(selectedMap);
     options?.callback();
   };
 
@@ -97,14 +119,14 @@ export const useSelect = (
       return;
     }
     (currentInstance!.exposeProxy as Exposes).fetchAllData().then((results) => {
-      const selectedMap = { ...selectedRowMap.value };
+      const selectedMap = { ...selectedRowMap };
       results.forEach((dataItem: any) => {
         if (props.disableSelectMethod?.(dataItem)) {
           return;
         }
         selectedMap[_.get(dataItem, props.rowKey)] = dataItem;
       });
-      selectedRowMap.value = selectedMap;
+      syncSelectedRowMap(selectedMap);
       isWholeChecked.value = true;
       options?.callback();
     });
@@ -112,21 +134,21 @@ export const useSelect = (
 
   const handleSelect = (rowData: Record<string, any>) => {
     if (props.selectSingle) {
-      selectedRowMap.value = {};
+      syncSelectedRowMap({});
     }
-    const selectedMap = { ...selectedRowMap.value };
+    const selectedMap = { ...selectedRowMap };
     if (selectedMap[_.get(rowData, props.rowKey)]) {
       delete selectedMap[_.get(rowData, props.rowKey)];
     } else {
       selectedMap[_.get(rowData, props.rowKey)] = rowData;
     }
     isWholeChecked.value = false;
-    selectedRowMap.value = selectedMap;
+    syncSelectedRowMap(selectedMap);
     options?.callback();
   };
 
   const handleClearWholeSelect = () => {
-    selectedRowMap.value = {};
+    syncSelectedRowMap({});
     isWholeChecked.value = false;
     options?.callback();
   };
@@ -155,14 +177,14 @@ export const useSelect = (
                 <Radio
                   disabled={Boolean(selectDisabled)}
                   label={() => true}
-                  modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
+                  modelValue={Boolean(selectedRowMap[_.get(row, props.rowKey)])}
                   style='width: 16px; height: 16px;line-height: 0;display: block;'
                   onChange={() => handleSelect(row)}
                 />
               ) : (
                 <Checkbox
                   disabled={Boolean(selectDisabled)}
-                  modelValue={Boolean(selectedRowMap.value[_.get(row, props.rowKey)])}
+                  modelValue={Boolean(selectedRowMap[_.get(row, props.rowKey)])}
                   style='width: 16px; height: 16px;'
                   onChange={() => handleSelect(row)}
                 />
@@ -264,6 +286,7 @@ export const useSelect = (
     handleClearWholeSelect,
     handleSelect,
     isWholeChecked,
+    rebuildSelectedRowMap,
     selectColumn,
     selectedRowMap,
   };
