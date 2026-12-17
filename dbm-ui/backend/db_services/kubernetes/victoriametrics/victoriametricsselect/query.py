@@ -18,6 +18,7 @@ from backend.db_services.dbbase.resources.query import ResourceList
 from backend.db_services.dbbase.resources.register import register_resource_decorator
 from backend.db_services.kubernetes.victoriametrics.query import VictoriaMetricsBaseListRetrieveResource
 from backend.db_services.kubernetes.victoriametrics.storage import (
+    MAX_COMPONENT_REPLICAS,
     get_bound_storages,
     get_query_cluster_detail,
     get_storage_summaries,
@@ -58,7 +59,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         if query_params.get("enabled_only"):
             candidates = list(
                 clusters.filter(phase=ClusterPhase.ONLINE)
-                .only("id", "name", "alias", "immute_domain", "phase")
+                .only("id", "name", "alias", "immute_domain", "phase", "status")
                 .order_by("id")
             )
             summaries = get_storage_summaries(bk_biz_id, [cluster.id for cluster in candidates])
@@ -70,7 +71,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         if offset >= count:
             return ResourceList(count=count, data=[])
         end = count if limit == -1 else offset + limit
-        page = clusters.only("id", "name", "alias", "immute_domain", "phase").order_by("id")[offset:end]
+        page = clusters.only("id", "name", "alias", "immute_domain", "phase", "status").order_by("id")[offset:end]
         summaries = get_storage_summaries(bk_biz_id, [cluster.id for cluster in page])
         return ResourceList(
             count=count,
@@ -88,7 +89,8 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         mode, accessible = "", False
         if source and target:
             if source == target:
-                mode, accessible = "in_cluster", bool(summary.get("namespace"))
+                mode = "in_cluster"
+                accessible = type(replicas) is int and 0 < replicas <= MAX_COMPONENT_REPLICAS
             else:
                 mode, accessible = "clb_vip", enabled
         return {
@@ -101,7 +103,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
             "vmstorage_replicas": replicas,
             "is_storage_entry_enabled": enabled,
             "access_mode": mode,
-            "selectable": cluster.phase == ClusterPhase.ONLINE and enabled and accessible,
+            "selectable": cluster.can_access()[0] and bool(summary.get("namespace")) and accessible,
         }
 
     @staticmethod

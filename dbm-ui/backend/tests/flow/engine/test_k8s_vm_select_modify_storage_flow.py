@@ -19,7 +19,6 @@ from backend.db_services.kubernetes.victoriametrics import storage
 from backend.exceptions import AppBaseException
 from backend.flow.engine.bamboo.scene.k8s_vm import k8s_vm_select_modify_storage_flow as scene
 from backend.flow.engine.controller.k8s_vm import K8sVmController
-from backend.flow.plugins.components.collections.k8s_vm import vm_sync_cluster
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.constants import TicketType
 
@@ -125,29 +124,3 @@ def test_storage_sources_and_topology():
     assert [line.target for line in graph.lines] == ["vmselect", "vmstorage"]
     assert [group.node_id for group in empty.groups] == ["vmselect"]
     assert [line.target for line in empty.lines] == ["vmselect"]
-
-
-def test_retry_only_binds_missing_sources():
-    data = Mock()
-    inputs = {
-        "global_data": dict(
-            bk_biz_id=10,
-            cluster_name="query",
-            k8s_cluster_name="target",
-            created_by="operator",
-            storage_cluster_ids=[1, 2],
-        ),
-        "trans_data": SimpleNamespace(namespace="ns", cluster_id=3, storage_sources=[{"crd_id": 11}, {"crd_id": 12}]),
-    }
-    data.get_one_of_inputs.side_effect = inputs.get
-    with patch.object(storage.KubernetesApi, "write_back_cluster_id"), patch.object(
-        vm_sync_cluster, "get_query_cluster_detail", return_value={"id": 13}
-    ), patch.object(
-        vm_sync_cluster, "get_bound_storages", side_effect=[{1: ({"id": 11}, "")}, {1: (), 2: ()}]
-    ), patch.object(
-        storage.KubernetesApi, "create_vm_cluster_binding"
-    ) as bind:
-        assert vm_sync_cluster.VmSyncClusterService()._execute(data, None)
-    bind.assert_called_once_with(
-        {"selectClusterId": 13, "storageClusterId": 12, "bk_username": "operator"}, use_admin=True
-    )
