@@ -15,7 +15,7 @@ from backend.db_meta.enums import ClusterType
 from backend.db_services.kubernetes.victoriametrics.storage import resolve_storage_sources
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
-from backend.ticket.builders.victoriametrics.base import StorageClusterIdsField
+from backend.ticket.builders.victoriametrics.base import StorageClusterIdsField, storage_cluster_names
 from backend.ticket.builders.victoriametrics.k8s_victoriametrics_cluster_apply import (
     BaseK8sVictoriaMetricsApplyFlowBuilder,
     K8sVictoriaMetricsApplyDetailSerializer,
@@ -25,6 +25,16 @@ from backend.ticket.constants import TicketType
 
 class K8sVictoriaMetricsSelectApplyDetailSerializer(K8sVictoriaMetricsApplyDetailSerializer):
     storage_cluster_ids = StorageClusterIdsField()
+
+    def to_representation(self, instance):
+        # 历史申请单仅保存手填的 storageNode，读取时补空列表，新提单仍需校验来源 ID。
+        if "storage_cluster_ids" not in instance:
+            instance = {**instance, "storage_cluster_ids": []}
+        data = super().to_representation(instance)
+        data["storage_clusters"] = storage_cluster_names(
+            self.context.get("ticket_bk_biz_id"), data["storage_cluster_ids"]
+        )
+        return data
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
