@@ -55,8 +55,9 @@
             <DomainPreview :module-name="formData.alias_name" />
           </div>
         </FormItemWithHint>
-        <BkFormItem
+        <DbFormItem
           :label="t('字符集')"
+          property="charset"
           required>
           <DbSelect
             v-model="formData.charset"
@@ -72,7 +73,7 @@
               :label="item"
               :value="item" />
           </DbSelect>
-        </BkFormItem>
+        </DbFormItem>
 
         <!-- 存储层：三级版本选型 + OS 约束（仅启用版本可选） -->
         <div class="layer-config-card">
