@@ -307,13 +307,21 @@ class Builder(object):
         cg = ConvergeGateway()
         self.pipe = self.pipe.extend(pg).connect(*sub_flow_list).to(pg).converge(cg)
 
-    def add_conditional_subs(self, source_act, conditions: List[Conditions], name: str, conditions_param: str):
+    def add_conditional_subs(
+        self,
+        source_act,
+        conditions: List[Conditions],
+        name: str,
+        conditions_param: str,
+        default_node_name: str = "default_node",
+    ):
         """
         add_conditional_subs：给流程添加条件分支节点，控制执行节点或者子流程
         @param source_act: 控制添加源节点
         @param conditions: 表达式
         @param name: 表达式名称
         @param conditions_param: 表达式变量名称
+        @param default_node_name: 默认分支节点名称，缺省为 default_node
         """
         real_conditions = {}
         connect_list = []
@@ -323,7 +331,9 @@ class Builder(object):
 
         # 添你默认节点
         connect_list.append(
-            self.add_act(act_name="default_node", act_component_code=EmptyNodeComponent.code, kwargs={}, extend=False)
+            self.add_act(
+                act_name=default_node_name, act_component_code=EmptyNodeComponent.code, kwargs={}, extend=False
+            )
         )
         real_conditions[len(connect_list) - 1] = "1==1"
 

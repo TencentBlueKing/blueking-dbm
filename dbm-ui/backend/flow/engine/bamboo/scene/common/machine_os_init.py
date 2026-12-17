@@ -11,8 +11,9 @@ specific language governing permissions and limitations under the License.
 
 import logging
 from dataclasses import asdict
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple, Type
 
+from django.db import transaction
 from django.utils.translation import gettext as _
 from pipeline.exceptions import InvalidOperationException
 from rest_framework import serializers
@@ -112,6 +113,107 @@ class RecycleOutputContext:
     class ToRecycledSerializer(HostOutputSerializer):
         table_name = IpDest.Recycled.value
         table_display_name = _("退回CC待回收")
+
+
+class RevokeVerdictOutputSerializer(BaseFlowOutputSerializer):
+    """主机退回判定摘要表的基础字段：主机 ID / IP / 云区域 + 单机判定结论、说明、关联集群域名、疑似对外的证据。
+
+    不继承 :class:`HostOutputSerializer`：那张表表达主机的完整信息，这里只需要定位到主机即可。
+    """
+
+    ip = serializers.CharField(help_text=_("IP"))
+    bk_cloud_id = serializers.IntegerField(help_text=_("管控区域"))
+    bk_host_id = serializers.IntegerField(help_text=_("主机ID"))
+    decision = serializers.CharField(help_text=_("判定结论"))
+    reason = serializers.CharField(help_text=_("判定说明"), allow_blank=True, default="")
+    related_cluster_domains = serializers.CharField(help_text=_("关联集群域名"), allow_blank=True, default="")
+    external_evidence = serializers.CharField(help_text=_("疑似对外的证据"), allow_blank=True, default="")
+
+
+#: 摘要表名：判定为保留的机器
+_REVOKE_KEEP_TABLE_NAME: str = "revoke_keep_hosts"
+
+#: 摘要表名：判定为需人工处理 / 不属本单的机器
+_REVOKE_NOT_RECYCLED_TABLE_NAME: str = "revoke_not_recycled_hosts"
+
+#: 两张判定摘要表共用的主键字段：按主机 ID 合并，同一台机器只保留一行；
+#: 重试清理旧行时也按该字段匹配
+_REVOKE_TABLE_PRIMARY_KEY: str = "bk_host_id"
+
+
+class RevokeVerdictOutputContext:
+    """主机退回判定结论摘要表。
+
+    与 :class:`RecycleOutputContext` 的区别：那边的表表示主机最终去向（资源池 / 故障池等），
+    这边的表表示组级判定节点对每台机器的结论，用于让用户分辨哪些机器进入了清洗阶段。
+    表名不使用 ``IpDest``，避免被按主机去向遍历的逻辑误读。
+    """
+
+    class KeepSerializer(RevokeVerdictOutputSerializer):
+        """判定为保留的机器：机器在役（仍被 DNS / CLB / 中控等引用），不退回。"""
+
+        table_name = _REVOKE_KEEP_TABLE_NAME
+        table_display_name = _("判定不能回退的机器")
+        table_primary_key = _REVOKE_TABLE_PRIMARY_KEY
+
+    class NotRecycledSerializer(RevokeVerdictOutputSerializer):
+        """判定为需人工处理 / 不属本单的机器：本次不退回，需人工确认。"""
+
+        table_name = _REVOKE_NOT_RECYCLED_TABLE_NAME
+        table_display_name = _("需要人为介入判断的机器")
+        table_primary_key = _REVOKE_TABLE_PRIMARY_KEY
+
+
+class RevokeSummaryWriter:
+    """主机退回判定节点的摘要写入器：同一事务内"先删后写"。
+
+    功能说明 / 怎么做：
+      - 每次写入前，先按本组主机 ID 从 :attr:`TABLE_SERIALIZERS` 列出的三张表中删除上一次写入的行，
+        再用 :class:`FlowOutputHandler` 写入本次结果；
+      - 删除与写入在同一个事务内完成，不会出现"删掉了但没写进去"的中间状态。
+
+    使用方式：
+        writer = RevokeSummaryWriter(root_id=root_id, host_ids=[u.bk_host_id for u in group.units])
+        writer.rewrite(serializer=RevokeVerdictOutputContext.KeepSerializer, rows=rows)
+
+    线程安全：依赖 FlowSummary 行锁，多个并行子流程写入互不覆盖
+    边界：
+      - ``host_ids`` 为空 -> 不删除任何旧行，只追加写入
+      - Flow 不存在 / 序列化校验失败 -> 抛出对应异常，由调用方决定节点成败
+    """
+
+    #: 本流程会写入的三张摘要表；重试时这三张表中本组主机的旧行都要先清掉
+    TABLE_SERIALIZERS: Tuple[Type[BaseFlowOutputSerializer], ...] = (
+        RecycleOutputContext.ToResourceSerializer,
+        RevokeVerdictOutputContext.KeepSerializer,
+        RevokeVerdictOutputContext.NotRecycledSerializer,
+    )
+
+    def __init__(self, root_id: str, host_ids: List[int]) -> None:
+        """:param root_id: 流程 root_id，摘要所属 Flow 的标识
+        :param host_ids: 本组主机 ID 列表，决定重试时清理旧行的范围
+        """
+        self.root_id: str = root_id
+        self.host_ids: List[int] = host_ids
+
+    def rewrite(self, serializer: Type[BaseFlowOutputSerializer], rows: List[Dict]) -> None:
+        """先删除本组主机的旧行，再写入本次判定结果。
+
+        :param serializer: 目标表的序列化器类，需在 :attr:`TABLE_SERIALIZERS` 之内
+        :param rows: 待写入的行，每行至少包含 ``bk_host_id``
+
+        边界 / 异常：
+          - 序列化校验失败 -> 抛 DRF ``ValidationError``，事务回滚，旧行保持不变
+        """
+        table_names: List[str] = [slz.table_name for slz in self.TABLE_SERIALIZERS]
+        with transaction.atomic():
+            FlowOutputHandler(serializer).remove_data(
+                root_id=self.root_id,
+                table_names=table_names,
+                field=_REVOKE_TABLE_PRIMARY_KEY,
+                values=self.host_ids,
+            )
+            FlowOutputHandler(serializer).insert_data(self.root_id, rows)
 
 
 class ResourceReplenishOutputSerializer(HostOutputSerializer):

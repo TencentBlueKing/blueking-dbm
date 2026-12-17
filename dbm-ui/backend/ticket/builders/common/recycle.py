@@ -19,6 +19,7 @@ from backend.configuration.constants import DBType
 from backend.configuration.models import BizSettings
 from backend.db_dirty.constants import MachineEventType
 from backend.db_dirty.models import MachineEvent
+from backend.db_services.dbbase.constants import IpDest
 from backend.db_services.dbresource.handlers import ResourceHandler
 from backend.exceptions import AppBaseException
 from backend.flow.engine.controller.base import BaseController
@@ -163,9 +164,14 @@ class CalcRecycleApplyHostParamBuilder(FlowParamBuilder):
 
         # 需要根据确定的回收主机，修改数据清理和分池处理的参数
         try:
-            # 空 output_data == revoke_flow 判定无机器需要回收，等价于空清单
-            output_data = current_flow.output_data
-            recycle_hosts = output_data[0]["values"] if output_data else []
+            # 取「退回资源池」表（table_name == IpDest.Resource.value）的主机清单；
+            # 存在多张同名表时合并，不依赖表在 summary 中的先后顺序
+            recycle_hosts = [
+                host
+                for table in current_flow.output_data
+                if table.get("table_name") == IpDest.Resource.value
+                for host in table.get("values") or []
+            ]
             if recycle_hosts:
                 recycle_hosts = self.__standardized(recycle_hosts)
             ticket_flows = self.ticket.ordered_flows()

@@ -9,6 +9,7 @@ specific language governing permissions and limitations under the License.
 """
 import re
 from collections.abc import Hashable
+from typing import Any, List
 
 from django.db import transaction
 from django.utils.translation import gettext as _
@@ -139,3 +140,44 @@ class FlowOutputHandler:
 
         flow_summary.summary = output_data
         flow_summary.save(update_fields=["summary"])
+
+    @transaction.atomic
+    def remove_data(self, root_id: str, table_names: List[str], field: str, values: List[Any]) -> int:
+        """从指定摘要表中删除指定字段取值命中 values 的行（不能清空整张表）。
+
+        使用场景：流程节点重试时先清掉本批记录上一次写入的旧行，再调用 :meth:`insert_data`
+        写入本次结果，避免同一条记录重复出现或同时留在多张表里。
+        与 :meth:`insert_data` 一样先对 FlowSummary 记录加行锁，多个并行子流程同时写同一条
+        摘要时串行执行。
+
+        :param root_id: 流程 root_id，用于定位 FlowSummary 所属的 Flow
+        :param table_names: 允许删除的表名列表；不在其中的表不处理
+        :param field: 用于匹配的字段名，例如 ``"bk_host_id"``；由调用方保证取值能唯一标识一行
+        :param values: 待删除记录在 ``field`` 上的取值列表
+        :return: 实际删除的行数
+
+        边界 / 异常：
+          - ``values`` 为空 -> 不删除任何数据，直接返回 0
+          - FlowSummary 记录不存在 -> 创建一条空记录后返回 0
+          - Flow 不存在 -> 抛 ``Flow.DoesNotExist``，由调用方处理
+        """
+        if not values:
+            return 0
+
+        flow_id = Flow.objects.get(flow_obj_id=root_id).id
+        flow_summary, __ = FlowSummary.objects.select_for_update().get_or_create(flow_id=flow_id)
+
+        target_tables = set(table_names)
+        target_values = set(values)
+        removed_count = 0
+        for table_data in flow_summary.summary or []:
+            if table_data.get("table_name") not in target_tables:
+                continue
+            origin_values = table_data.get("values") or []
+            # 只保留 field 取值不在本次删除范围内的行
+            table_data["values"] = [row for row in origin_values if row.get(field) not in target_values]
+            removed_count += len(origin_values) - len(table_data["values"])
+
+        if removed_count:
+            flow_summary.save(update_fields=["summary"])
+        return removed_count

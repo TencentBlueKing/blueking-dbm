@@ -95,6 +95,27 @@ def format_group_ips(group: "ResourceGroup") -> str:
     return ",\n ".join(u.ip for u in group.units)
 
 
+def format_group_clusters(group: "ResourceGroup") -> str:
+    """将组承载的集群主域名列表格式化为 ``,\\n `` 分隔的字符串（供子流程节点名展示）。
+
+    功能说明：
+      - 读取 `group.cluster_domains`（由 Extractor 装配），表示本组资源分配到哪些集群
+      - 域名去重并保持装配顺序；分隔符与 :func:`format_group_ips` 一致（``,\\n ``），长列表天然换行
+      - `cluster_domains` 为空时回退为组内 IP 列表，保证节点名始终可定位到机器
+
+    :param group: 资源组
+    :return: 以 ``,\\n `` 分隔的集群主域名字符串；无域名时返回 IP 列表字符串
+
+    边界：
+      - `cluster_domains` 为空（Extractor 未装配 / 集群未登记域名）-> 回退 IP 列表
+      - 域名 / units 均为空 -> 空串（不 raise，交由上层判断）
+    """
+    domains = [d for d in dict.fromkeys(group.cluster_domains) if d]
+    if not domains:
+        return format_group_ips(group)
+    return ",\n ".join(domains)
+
+
 def host_decision_zh(decision_value: str) -> str:
     """把单机决策代号（:class:`HostDecision` 的 .value）转成中文短语；未知代号回退原文。"""
     return HOST_DECISION_ZH.get(decision_value, decision_value)
