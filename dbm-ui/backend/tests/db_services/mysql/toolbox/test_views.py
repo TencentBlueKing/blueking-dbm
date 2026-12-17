@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.urls import Resolver404, resolve
 from rest_framework.test import APIRequestFactory
 
 from backend.db_services.mysql.toolbox.views import TendbHaSlaveInstanceAddDomainSet, ToolboxViewSet
@@ -19,6 +20,11 @@ from backend.iam_app.dataclass.resources import ResourceEnum
 from backend.iam_app.exceptions import PermissionDeniedError
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 from backend.iam_app.handlers.drf_perm.cluster import ClusterEditPermission
+
+
+def test_rollback_exercise_route_is_not_registered():
+    with pytest.raises(Resolver404):
+        resolve("/toolbox/rollback_exercise_by_cluster/", urlconf="backend.db_services.mysql.toolbox.urls")
 
 
 def _build_post_request(payload, username="test_user"):
