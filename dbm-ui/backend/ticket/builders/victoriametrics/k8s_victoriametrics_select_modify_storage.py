@@ -13,12 +13,20 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend.db_meta.enums import ClusterPhase, ClusterType
-from backend.db_services.kubernetes.victoriametrics.storage import get_query_cluster_detail, resolve_storage_sources
+from backend.db_services.kubernetes.victoriametrics.storage import (
+    get_display_storage,
+    get_query_cluster_detail,
+    resolve_storage_sources,
+)
 from backend.flow.engine.controller.k8s_vm import K8sVmController
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
 from backend.ticket.builders.common.base import TicketBaseValidateSerializerMixin
-from backend.ticket.builders.victoriametrics.base import BaseK8sVmTicketFlowBuilder, StorageClusterIdsField
+from backend.ticket.builders.victoriametrics.base import (
+    BaseK8sVmTicketFlowBuilder,
+    StorageClusterIdsField,
+    storage_cluster_names,
+)
 from backend.ticket.builders.victoriametrics.enums import VictoriaMetricsOperationType
 from backend.ticket.constants import TicketType
 
@@ -27,6 +35,18 @@ class K8sVmSelectModifyStorageDetailSerializer(TicketBaseValidateSerializerMixin
     cluster_id = serializers.IntegerField(min_value=1, help_text=_("查询集群 ID"))
     storage_cluster_ids = StorageClusterIdsField()
     clusters = serializers.DictField(read_only=True, help_text=_("集群信息"))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # 历史单据无法从当前绑定还原变更前的来源。null 表示未知，空数组表示提单时未识别到来源。
+        data["before_storage_clusters"] = instance.get("before_storage_clusters")
+        if "after_storage_clusters" in instance:
+            data["after_storage_clusters"] = instance["after_storage_clusters"]
+        else:
+            data["after_storage_clusters"] = storage_cluster_names(
+                self.context.get("ticket_bk_biz_id"), data["storage_cluster_ids"]
+            )
+        return data
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -56,3 +76,14 @@ class K8sVmSelectModifyStorageFlowBuilder(BaseK8sVmTicketFlowBuilder):
     inner_flow_builder = K8sVmSelectModifyStorageFlowParamBuilder
     inner_flow_name = _("VictoriaMetrics 修改存储来源集群")
     operation_type = VictoriaMetricsOperationType.UpdateCluster
+
+    def patch_ticket_detail(self):
+        # 在流程执行前保存来源快照，避免后续解绑、重命名或删除影响历史单据展示。
+        details = self.ticket.details
+        biz = self.ticket.bk_biz_id
+        sources, _unmatched = get_display_storage(biz, details["cluster_id"])
+        details["before_storage_clusters"] = [
+            {"id": source["id"], "cluster_name": source["cluster_name"]} for source in sources
+        ]
+        details["after_storage_clusters"] = storage_cluster_names(biz, details["storage_cluster_ids"])
+        super().patch_ticket_detail()

@@ -61,6 +61,7 @@ class PaginatedResourceSLZ(serializers.Serializer):
 
 retrieve_resource_example = {
     **paginated_resource_example["results"][0],
+    "storage_nodes": [],
     "storage_clusters": [
         {"id": 102, "cluster_name": "vm-standard", "storage_nodes": ["victoriametrics.bk-dbm.4.db:8000"]}
     ],

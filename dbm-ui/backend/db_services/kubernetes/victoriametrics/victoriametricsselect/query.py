@@ -19,7 +19,8 @@ from backend.db_services.dbbase.resources.register import register_resource_deco
 from backend.db_services.kubernetes.victoriametrics.query import VictoriaMetricsBaseListRetrieveResource
 from backend.db_services.kubernetes.victoriametrics.storage import (
     MAX_COMPONENT_REPLICAS,
-    get_bound_storages,
+    get_bound_storage_sources,
+    get_display_storage,
     get_query_cluster_detail,
     get_storage_summaries,
     is_storage_entry_enabled,
@@ -145,7 +146,10 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
     @classmethod
     def _retrieve_cluster(cls, cluster_details: dict, cluster_id: int) -> dict:
         cluster_details = super()._retrieve_cluster(cluster_details, cluster_id)
-        cluster_details["storage_clusters"] = cls.list_bound_storage_clusters(cluster_details["bk_biz_id"], cluster_id)
+        biz = cluster_details["bk_biz_id"]
+        sources, unmatched = get_display_storage(biz, cluster_id, cluster_details.get("phase"))
+        cluster_details["storage_clusters"] = sources
+        cluster_details["storage_nodes"] = unmatched
         return cluster_details
 
     @classmethod
@@ -153,42 +157,13 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         cls, bk_biz_id: int, cluster_id: int, bcs_cluster_name: str = None, namespace: str = None
     ) -> dict:
         cluster = Cluster.objects.get(bk_biz_id=bk_biz_id, id=cluster_id)
-        sources = cls.list_bound_storage_clusters(bk_biz_id, cluster_id)
+        sources, legacy_nodes = get_display_storage(bk_biz_id, cluster_id, cluster.phase, match_legacy=False)
+        if legacy_nodes:
+            # 拓扑只需要原始地址，无需反查标准集群，也不能丢掉无法匹配的节点。
+            sources = [{"storage_nodes": legacy_nodes}]
         return scan_cluster(cluster, bcs_cluster_name, namespace, sources).to_dict()
 
     @staticmethod
     def list_bound_storage_clusters(bk_biz_id: int, query_cluster_id: int) -> list:
-        """批量回查 DBM 标准集群，按绑定顺序返回查询集群的存储地址。"""
-        detail = get_query_cluster_detail(bk_biz_id, query_cluster_id)
-        target = (detail.get("k8sClusterConfig") or {}).get("clusterName")
-        if not target:
-            raise AppBaseException(_("VM 查询集群 BCS 信息缺失"))
-        bindings = get_bound_storages(bk_biz_id, detail["id"])
-        if not bindings:
-            return []
-
-        clusters = (
-            Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsCluster)
-            .only("name", "alias", "immute_domain")
-            .in_bulk(bindings.keys())
-        )
-        results = []
-        for cluster_id, (storage, bound_at) in bindings.items():
-            cluster = clusters.get(cluster_id)
-            if not cluster or storage.get("clusterName") != cluster.name:
-                raise AppBaseException(_("当前业务下已绑定的 VM 标准集群不存在或元数据不一致"))
-            mode, nodes = resolve_storage_nodes(storage, cluster.immute_domain, target)
-            results.append(
-                {
-                    "id": cluster.id,
-                    "cluster_name": cluster.name,
-                    "cluster_alias": cluster.alias,
-                    "immute_domain": cluster.immute_domain,
-                    "k8s_cluster_name": storage["k8sClusterName"],
-                    "vmstorage_replicas": storage["vmstorageReplicas"],
-                    "access_mode": mode,
-                    "storage_nodes": nodes,
-                    "bound_at": bound_at,
-                }
-            )
-        return results
+        """仅返回真实绑定，避免修改来源时将推断的地址当作已绑定集群。"""
+        return get_bound_storage_sources(bk_biz_id, get_query_cluster_detail(bk_biz_id, query_cluster_id))

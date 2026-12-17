@@ -21,6 +21,7 @@ from backend.flow.engine.bamboo.scene.k8s_vm import k8s_vm_select_modify_storage
 from backend.flow.engine.controller.k8s_vm import K8sVmController
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.constants import TicketType
+from backend.ticket.serializers import TicketSerializer
 
 
 def test_controller_uses_flat_ticket_details():
@@ -69,6 +70,42 @@ def test_storage_sources_required(ticket_type, payload):
     serializer = BuilderFactory.registry[ticket_type].serializer(data=payload)
     assert not serializer.is_valid()
     assert "storage_cluster_ids" in serializer.errors
+
+
+@pytest.mark.parametrize("sources", [None, [102, 103]])
+def test_select_apply_ticket_detail(sources):
+    details = {
+        "db_app_abbr": "demo",
+        "bk_biz_name": "demo",
+        "bk_cloud_id": 0,
+        "bk_cloud_region": "",
+        "city_code": "sh",
+        "k8s_cluster_name": "BCS-A",
+        "major_version": "2.0.0",
+        "db_version": "1.115.0",
+        "cluster_type": "k8s_victoriametrics_select",
+        "cluster_name": "query",
+        "cluster_alias": "query",
+        "component_list": [{"component_name": "vmselect", "env": {"EXTRA_ARGS": {"storageNode": "vm.db:8000"}}}],
+    }
+    if sources is not None:
+        details["storage_cluster_ids"] = sources
+    ticket = SimpleNamespace(ticket_type=TicketType.K8S_VICTORIAMETRICS_SELECT_APPLY, bk_biz_id=10)
+    serializer = TicketSerializer(instance=ticket, context={"request": SimpleNamespace(data={"bk_biz_id": 11})})
+    with patch.object(storage.Cluster.objects, "filter") as query:
+        query.return_value.values_list.return_value = [(103, "vm-b")]
+        result = serializer.fields["details"].to_representation(details)
+        if sources:
+            query.assert_called_once_with(
+                bk_biz_id=10, cluster_type=storage.ClusterType.K8sVictoriametricsCluster, id__in=sources
+            )
+            assert result["storage_clusters"] == [{"id": 102, "cluster_name": ""}, {"id": 103, "cluster_name": "vm-b"}]
+        else:
+            query.assert_not_called()
+            assert result["storage_clusters"] == []
+    assert result["storage_cluster_ids"] == (sources or [])
+    assert result["component_list"] == details["component_list"]
+    assert ("storage_cluster_ids" in details) == (sources is not None)
 
 
 def test_storage_ticket_permission_and_log():
