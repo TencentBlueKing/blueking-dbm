@@ -8,6 +8,11 @@ export default defineComponent({
       required: true,
       type: Object as PropType<ContextProps['data'][number]>,
     },
+    // 当前编辑的拆分标签所含的取值，供面板定位标签对应的分组；新建条件时为空
+    groupValues: {
+      default: undefined,
+      type: Array as PropType<IValue['values']>,
+    },
     // 值面板传入的是已选值列表；新建条件时为空
     modelValue: {
       default: undefined,
@@ -23,6 +28,7 @@ export default defineComponent({
   setup(props, context) {
     return () => {
       return h(props.config.component!, {
+        groupValues: props.groupValues,
         onChange: (value: unknown) => {
           context.emit('change', value);
         },
