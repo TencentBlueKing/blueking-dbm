@@ -8,9 +8,9 @@
     <div
       ref="contentRef"
       v-bk-tooltips="{
-        content: overflowTips,
-        disabled: !overflowTips,
+        content: getOverflowTips,
         extCls: 'text-overflow-layout-tooltips',
+        lazy: true,
       }"
       class="layout-content">
       <div>
@@ -25,8 +25,6 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { useResizeObserver } from '@vueuse/core';
-
   const slots = defineSlots<
     Partial<{
       append(): any;
@@ -37,9 +35,7 @@
 
   const contentRef = ref<HTMLElement>();
 
-  const overflowTips = ref('');
-
-  // 直接读取文本节点已渲染的矩形判断溢出，不插入临时 DOM，避免在 ResizeObserver 回调里触发强制同步布局
+  // 直接读取文本节点已渲染的矩形判断溢出，不插入临时 DOM
   const checkContentOverflow = (contentEl: HTMLElement, boxWidth: number) => {
     const walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT);
     let minLeft = Infinity;
@@ -67,15 +63,17 @@
     return maxRight - minLeft > boxWidth + 0.5;
   };
 
-  useResizeObserver(contentRef, ([entry]) => {
+  // 溢出判断与文案都在鼠标移入时求值：列表每行每个单元格都不再常驻 ResizeObserver 与 tippy 实例，宽度变化后也不会残留过期的提示文案
+  const getOverflowTips = () => {
     const contentEl = contentRef.value;
-    if (!contentEl || !entry) {
-      return;
+    if (!contentEl) {
+      return '';
     }
-    // 宽度只从同一个 entry 取，不再读几何属性；contentRect 是 content-box，.layout-content 无 padding / border 时与 borderBoxSize 等价
-    const boxWidth = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
-    overflowTips.value = checkContentOverflow(contentEl, boxWidth) ? contentEl.innerText : '';
-  });
+
+    // .layout-content 无 padding / border，border-box 宽度即内容可用宽度
+    const boxWidth = contentEl.getBoundingClientRect().width;
+    return checkContentOverflow(contentEl, boxWidth) ? contentEl.innerText : '';
+  };
 </script>
 
 <style lang="less">

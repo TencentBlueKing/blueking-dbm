@@ -17,9 +17,7 @@
       @filter-change="handleFilterChange"
       @request-success="handleRequestSuceess"
       @selection="handleSelection">
-      <slot
-        :key="tableRef?.loading"
-        name="operation" />
+      <slot name="operation" />
       <slot name="masterDomain" />
       <slot name="queryDomain" />
       <slot name="storageEntry" />

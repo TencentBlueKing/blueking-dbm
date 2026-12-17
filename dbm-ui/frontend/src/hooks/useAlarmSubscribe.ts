@@ -35,12 +35,16 @@ const subscribedDomainInfo = ref<{
   dataSet: new Set(),
 });
 
+// 在途请求，settle 后释放
+let metricsMapRequest: Promise<void> | null = null;
+let subscribedDomainRequest: Promise<void> | null = null;
+
 export const useAlarmSubscribe = (clusterTypes: ClusterTypes[] = []) => {
   const isClusterTypeAlarmSupported = computed(() =>
     clusterTypes.some((type) => metricsMap.value[type]?.list?.length > 0),
   );
 
-  const initMetricsMap = async () => {
+  const loadMetricsMap = async () => {
     const clusterTypeNameMap = Object.values(clusterTypeInfos).reduce<Record<string, string>>(
       (dataMap, item) =>
         Object.assign(dataMap, {
@@ -49,26 +53,55 @@ export const useAlarmSubscribe = (clusterTypes: ClusterTypes[] = []) => {
       {},
     );
     const dataMap = await getSubscribeMetrics();
-    Object.keys(clusterTypeNameMap).forEach((key) => {
-      metricsMap.value[key] = {
-        displayName: clusterTypeNameMap[key],
-        list: dataMap[key]?.map((item) => item.name) || [],
-      };
-    });
+    metricsMap.value = Object.keys(clusterTypeNameMap).reduce<Record<string, { displayName: string; list: string[] }>>(
+      (nextMap, key) =>
+        Object.assign(nextMap, {
+          [key]: {
+            displayName: clusterTypeNameMap[key],
+            list: dataMap[key]?.map((item) => item.name) || [],
+          },
+        }),
+      {},
+    );
   };
 
-  const initSubscribedDomainInfo = async () => {
+  const initMetricsMap = () => loadMetricsMap();
+
+  // onMounted 专用：列表页每个单元格都会调用 useAlarmSubscribe，同一时刻只发一次请求
+  const ensureMetricsMap = () => {
+    if (!metricsMapRequest) {
+      metricsMapRequest = loadMetricsMap().finally(() => {
+        metricsMapRequest = null;
+      });
+    }
+    return metricsMapRequest;
+  };
+
+  const loadSubscribedDomainInfo = async () => {
     const { results } = await getSubscribeList();
-    subscribedDomainInfo.value.dataList = results;
-    subscribedDomainInfo.value.dataSet.clear();
-    results.forEach((item) => {
-      subscribedDomainInfo.value.dataSet.add(item.master_domain);
-    });
+    // 整体替换而不是逐条写入 dataSet：订阅可能上千条，逐条 add 会触发上千次依赖更新
+    subscribedDomainInfo.value = {
+      dataList: results,
+      dataSet: new Set(results.map((item) => item.master_domain)),
+    };
+  };
+
+  // 外部显式刷新（新增、编辑、删除订阅后）每次都重新拉取，不复用进行中的请求
+  const initSubscribedDomainInfo = () => loadSubscribedDomainInfo();
+
+  // onMounted 专用：同一时刻只发一次请求
+  const ensureSubscribedDomainInfo = () => {
+    if (!subscribedDomainRequest) {
+      subscribedDomainRequest = loadSubscribedDomainInfo().finally(() => {
+        subscribedDomainRequest = null;
+      });
+    }
+    return subscribedDomainRequest;
   };
 
   onMounted(() => {
-    initMetricsMap();
-    initSubscribedDomainInfo();
+    ensureMetricsMap();
+    ensureSubscribedDomainInfo();
   });
 
   return {
