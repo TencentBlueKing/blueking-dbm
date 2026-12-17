@@ -84,12 +84,15 @@
 
   interface Props {
     config?: ContextProps['data'][number];
+    // 当前编辑的拆分标签所含的取值，供自定义面板打开时定位到标签对应的分组；新建条件时为空
+    groupValues?: IValue['values'];
   }
 
   type Emits = (e: 'change', value: IValue['values']) => void;
 
   const props = withDefaults(defineProps<Props>(), {
     config: undefined,
+    groupValues: undefined,
   });
   const emits = defineEmits<Emits>();
 
@@ -134,6 +137,8 @@
     return {
       list: props.config.list || [],
       ...Object.assign({}, props.config.props || {}),
+      // 自定义面板需要按分组标签定位当前字段，内置面板按已选值自行定位，不传这个参数
+      ...(props.config.component ? { groupValues: props.groupValues } : {}),
     };
   });
 
