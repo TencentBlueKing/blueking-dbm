@@ -57,6 +57,12 @@ class K8sVmStorageScaleOutContext(K8sVmApplyContext):
     expose_succeeded: bool = False
     scale_out_verified: bool = False
     expose_verified: bool = False
+    restart_vmselect_ops_request_name: Optional[str] = None
+    restart_vmselect_succeeded: bool = False
+    restart_vmselect_verified: bool = False
+    restart_vminsert_ops_request_name: Optional[str] = None
+    restart_vminsert_succeeded: bool = False
+    restart_vminsert_verified: bool = False
     target_pod_names: list = field(default_factory=list)
     target_ordinals: list = field(default_factory=list)
 

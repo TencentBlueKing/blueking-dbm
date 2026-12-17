@@ -44,61 +44,40 @@ class ExposeK8sVmVmstorageServiceService(BaseService):
         kwargs = data.get_one_of_inputs("kwargs")
         if trans_data is None or trans_data == "${trans_data}":
             trans_data = getattr(flow_context, kwargs["set_trans_data_dataclass"])()
+            data.inputs.trans_data = trans_data
         data.outputs["attempt"] = 0
         data.outputs["max_retries"] = SCHEDULE_MAX_RETRIES
         data.outputs["trans_data"] = trans_data
-        if kwargs.get("single_submit"):
-            kwargs["expose_context"] = trans_data
-            data.inputs.kwargs = kwargs
-            if not trans_data.scale_out_verified:
-                raise ValueError(_("扩容及 Pod 就绪验证尚未完成，禁止暴露实例"))
-            username = data.get_one_of_inputs("global_data")["created_by"]
-            if not trans_data.expose_submitted:
-                if storage_replicas(trans_data, username) != trans_data.target_replicas:
-                    raise ValueError(_("暴露前 vmstorage 规格发生变化，请检查并发操作"))
-                names = storage_pod_names(trans_data, username, trans_data.target_replicas)
-                if names != trans_data.target_pod_names:
-                    raise ValueError(_("暴露前 vmstorage Pod 集合发生变化"))
-            return submit_once(
-                self,
-                data,
-                trans_data,
-                "expose",
-                KubernetesApi.expose_instance_once,
-                {
-                    **cluster_params(trans_data, username),
-                    "dbmClusterId": trans_data.cluster_id,
-                    "enable": True,
-                    "loadBalancerId": trans_data.clb_id,
-                    "async_to_dbm": False,
-                },
-            )
         return True
 
     def _schedule(self, data, parent_data, callback_data=None) -> bool:
-        kwargs = data.get_one_of_inputs("kwargs")
-        if kwargs.get("single_submit"):
-            trans_data = kwargs["expose_context"]
-            data.outputs["trans_data"] = trans_data
-            self.finish_schedule()
-            return bool(trans_data.expose_ops_request_name)
-        trans_data = data.outputs["trans_data"]
+        trans_data = data.get_one_of_inputs("trans_data")
         global_data = data.get_one_of_inputs("global_data")
+        username = global_data["created_by"]
+        clb_id = trans_data.clb_id
+        params = {
+            "dbmClusterId": trans_data.cluster_id,
+            "enable": True,
+            "loadBalancerId": clb_id,
+            **cluster_params(trans_data, username),
+        }
+        if isinstance(trans_data, flow_context.K8sVmStorageScaleOutContext):
+            if not trans_data.scale_out_verified:
+                raise ValueError(_("扩容及 Pod 就绪验证尚未完成，禁止暴露实例"))
+            if not trans_data.expose_submitted:
+                if storage_replicas(trans_data, username) != trans_data.target_replicas:
+                    raise ValueError(_("暴露前 vmstorage 规格发生变化，请检查并发操作"))
+                if storage_pod_names(trans_data, username, trans_data.target_replicas) != trans_data.target_pod_names:
+                    raise ValueError(_("暴露前 vmstorage Pod 集合发生变化"))
+            params["async_to_dbm"] = False
+            result = submit_once(self, data, trans_data, "expose", KubernetesApi.expose_instance, params)
+            self.finish_schedule()
+            return result
+
+        params.update(k8sClusterName=global_data["k8s_cluster_name"], clusterName=global_data["cluster_name"])
         attempt = data.outputs["attempt"] + 1
         data.outputs["attempt"] = attempt
         max_retries = data.outputs["max_retries"]
-        clb_id = trans_data.clb_id
-
-        params = {
-            "dbmClusterId": trans_data.cluster_id,
-            "k8sClusterName": global_data["k8s_cluster_name"],
-            "namespace": trans_data.namespace,
-            "clusterName": global_data["cluster_name"],
-            "enable": True,
-            "loadBalancerId": clb_id,
-            "bk_username": global_data["created_by"],
-        }
-
         try:
             resp = KubernetesApi.expose_instance(params)
         except ApiResultError as e:

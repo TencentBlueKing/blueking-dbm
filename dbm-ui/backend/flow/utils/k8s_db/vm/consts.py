@@ -24,6 +24,7 @@ HA_TAGS = ["dbm", "victoriametrics"]
 COMPONENT_VMINSERT = "vminsert"
 COMPONENT_VMSELECT = "vmselect"
 COMPONENT_VMSTORAGE = "vmstorage"
+RESTART_TARGETS = {"restart_vmselect": COMPONENT_VMSELECT, "restart_vminsert": COMPONENT_VMINSERT}
 
 # 各组件默认启动参数（写入容器 EXTRA_ARGS），参考 dbs dataweb 的 VMClusterConfigBuilder.buildComponentEnv
 VM_DEFAULT_EXTRA_ARGS = {
