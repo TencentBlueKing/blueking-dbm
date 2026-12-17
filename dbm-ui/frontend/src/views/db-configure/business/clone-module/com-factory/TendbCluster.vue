@@ -57,6 +57,7 @@
         </FormItemWithHint>
         <DbFormItem
           :label="t('字符集')"
+          property="charset"
           required>
           <DbSelect
             v-model="formData.charset"
