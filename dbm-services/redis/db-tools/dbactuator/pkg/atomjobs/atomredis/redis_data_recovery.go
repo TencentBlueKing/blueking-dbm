@@ -272,21 +272,8 @@ func (task *RedisDataRecover) CheckRecoverDir() (err error) {
 func (task *RedisDataRecover) stopBkDbmon() (err error) {
 
 	task.runtime.Logger.Info("stop dbmon start")
-	// 调用脚本，路径是固定的
-	stopScript := filepath.Join(consts.BkDbmonPath, "stop.sh")
-	if !util.FileExists(stopScript) {
-		err = fmt.Errorf("%s stop.sh not exists", consts.BkDbmonPath)
-		task.runtime.Logger.Error(err.Error())
-		return err
-
-	}
-
-	stopCmd := fmt.Sprintf("su %s -c '%s'", consts.MysqlAaccount, "sh "+stopScript)
-	task.runtime.Logger.Info(stopCmd)
-	_, err = util.RunLocalCmd("su", []string{consts.MysqlAaccount, "-c", "sh " + stopScript},
-		"", nil, 1*time.Minute)
-	if err != nil {
-		err = fmt.Errorf("执行关闭dbmon命令:%s失败:%v", stopCmd, err)
+	if err = util.StopBkDbmon(); err != nil {
+		err = fmt.Errorf("执行关闭dbmon命令失败:%v", err)
 		task.runtime.Logger.Error(err.Error())
 		return err
 	}
@@ -297,19 +284,8 @@ func (task *RedisDataRecover) stopBkDbmon() (err error) {
 // startBkDbmon 拉起 bk-dbmon
 func (task *RedisDataRecover) startBkDbmon() (err error) {
 	task.runtime.Logger.Info("start dbmon ...")
-	startScript := filepath.Join(consts.BkDbmonPath, "start.sh")
-	if !util.FileExists(startScript) {
-		err = fmt.Errorf("%s start.sh not exists", consts.BkDbmonPath)
-		task.runtime.Logger.Error(err.Error())
-		return err
-	}
-	// 用mysql权限
-	startCmd := fmt.Sprintf("su %s -c 'nohup %s &'", consts.MysqlAaccount, "sh "+startScript)
-	task.runtime.Logger.Info(startCmd)
-	_, err = util.RunLocalCmd("su", []string{consts.MysqlAaccount, "-c", "nohup sh " + startScript + " &"},
-		"", nil, 1*time.Minute)
-	if err != nil {
-		err = fmt.Errorf("执行启动dbmon命令:%s失败:%v", startCmd, err)
+	if err = util.StartBkDbmon(); err != nil {
+		err = fmt.Errorf("执行启动dbmon命令失败:%v", err)
 		task.runtime.Logger.Error(err.Error())
 		return err
 	}
