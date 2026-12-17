@@ -42,8 +42,8 @@
             :label="t('策略名称')"
             property="strategyName"
             required>
-            <BkInput
-              v-model="formModel.strategyName"
+            <DbInput
+              v-model.trim="formModel.strategyName"
               :disabled="isNameDisabled" />
           </DbFormItem>
           <DbFormItem

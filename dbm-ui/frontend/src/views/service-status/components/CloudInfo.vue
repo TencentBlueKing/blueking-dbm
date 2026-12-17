@@ -16,7 +16,7 @@
     v-bk-loading="{ loading: fetchCloudLoading }"
     class="service-status-cloud-info">
     <div class="ml-12 mr-12 mb-12">
-      <BkInput
+      <DbInput
         v-model.trim="serachKey"
         clearable
         :placeholder="t('请输入云区域ID/名称')"

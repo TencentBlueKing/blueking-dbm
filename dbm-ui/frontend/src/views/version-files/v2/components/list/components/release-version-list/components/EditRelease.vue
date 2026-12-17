@@ -38,8 +38,8 @@
           :label="t('发行版名称')"
           property="name"
           required>
-          <BkInput
-            v-model="formModel.name"
+          <DbInput
+            v-model.trim="formModel.name"
             clearable
             :disabled="!!data?.version_series_count"
             :maxlength="50"

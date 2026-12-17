@@ -1,8 +1,8 @@
 <template>
   <div class="key-value-pair-main">
     <div class="key-input-wraper">
-      <BkInput
-        v-model="pairInfo.key"
+      <DbInput
+        v-model.trim="pairInfo.key"
         class="key-input"
         :class="{ 'is-not-valid': !isKeyVerifyPass }"
         @change="checkInputKey" />
@@ -78,7 +78,9 @@
     isKeyVerifyPass.value = !keyVerifyTip.value;
   });
 
-  const checkInputKey = (key: string) => {
+  const checkInputKey = (rawKey: string) => {
+    // DbInput 不再内置 trim，@change 事件入参是原始值，先去掉首尾空白再校验
+    const key = rawKey.trim();
     if (!key) {
       keyVerifyTip.value = t('必填');
       return;

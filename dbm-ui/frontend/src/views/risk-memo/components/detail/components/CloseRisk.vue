@@ -22,7 +22,7 @@
             : t('结项后将无法添加跟进，如仍需添加，后续可以重启风险')
         }}
       </div>
-      <BkInput
+      <DbInput
         v-model="finalContent"
         :maxlength="100"
         :placeholder="isSpecial ? t('请输入失效原因') : t('请输入结项信息')"

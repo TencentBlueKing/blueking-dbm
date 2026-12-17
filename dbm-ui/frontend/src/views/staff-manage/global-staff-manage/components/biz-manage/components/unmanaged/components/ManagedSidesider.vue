@@ -29,8 +29,8 @@
             required
             :rules="bizCodeRules">
             <div class="biz-code-item">
-              <BkInput
-                v-model="formData.bizCode"
+              <DbInput
+                v-model.trim="formData.bizCode"
                 :disabled="bizCodeDisabled"
                 :placeholder="t('以小写字母开头，仅包含小写字母、数字、连字符（-），长度 2~32')" />
               <!-- <div

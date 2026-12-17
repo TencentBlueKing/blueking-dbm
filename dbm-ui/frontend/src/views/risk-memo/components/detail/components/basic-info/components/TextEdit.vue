@@ -19,10 +19,10 @@
           @click="handleClickEdit" />
       </AuthTemplate>
     </div>
-    <BkInput
+    <DbInput
       v-else
       ref="editValueRef"
-      v-model="localValue"
+      v-model.trim="localValue"
       :autosize="{
         minRows: 3,
         maxRows: 22,
@@ -30,7 +30,7 @@
       class="value-edit-main"
       :maxlength="500"
       :resize="false"
-      :type="textArea ? 'textarea' : 'input'"
+      :type="textArea ? 'textarea' : 'text'"
       @blur="handleBlur"
       @enter="handleEnter"
       @input="handleInput" />

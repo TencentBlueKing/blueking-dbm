@@ -37,8 +37,9 @@
             <div class="box-arrow mr-24">
               <DbIcon type="arrow-right" />
             </div>
-            <BkInput
+            <DbInput
               v-model="formData.cpu"
+              :allow-empty-value="false"
               :min="1"
               style="width: 200px"
               suffix="Core"
@@ -54,8 +55,9 @@
             <div class="box-arrow mr-24">
               <DbIcon type="arrow-right" />
             </div>
-            <BkInput
+            <DbInput
               v-model="formData.memory"
+              :allow-empty-value="false"
               :min="1"
               style="width: 200px"
               suffix="Gi"

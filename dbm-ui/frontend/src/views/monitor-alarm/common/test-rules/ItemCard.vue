@@ -96,8 +96,9 @@
                 :label="op.label"
                 :value="op.value" />
             </DbSelect>
-            <BkInput
+            <DbInput
               v-model="condition.value"
+              :allow-empty-value="false"
               behavior="simplicity"
               class="value-input"
               :placeholder="t('阈值')"

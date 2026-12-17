@@ -32,8 +32,8 @@
         :label="t('账户名')"
         property="user"
         required>
-        <BkInput
-          v-model="state.formdata.user"
+        <DbInput
+          v-model.trim="state.formdata.user"
           v-bk-tooltips="{
             trigger: 'click',
             placement: 'top-start',

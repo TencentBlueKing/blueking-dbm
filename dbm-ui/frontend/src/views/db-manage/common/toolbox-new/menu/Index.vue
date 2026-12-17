@@ -13,7 +13,7 @@
 
 <template>
   <div class="db-manage-toolbox-menu">
-    <BkInput
+    <DbInput
       v-model.trim="searchKey"
       class="db-manage-toolbox-menu-search mb-16"
       clearable

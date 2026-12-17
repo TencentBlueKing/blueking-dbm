@@ -3,8 +3,8 @@
     v-bk-loading="{ loading }"
     class="ai-agent-list-box">
     <div class="agent-search-box">
-      <BkInput
-        v-model="searchKeyword"
+      <DbInput
+        v-model.trim="searchKeyword"
         :placeholder="t('搜索智能体...')"
         type="search" />
     </div>
