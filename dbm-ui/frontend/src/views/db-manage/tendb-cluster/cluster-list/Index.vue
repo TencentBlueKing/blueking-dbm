@@ -209,6 +209,7 @@
             </template>
             <div
               v-if="data.isOnline"
+              key="disable"
               v-db-console="'tendbCluster.clusterManage.disable'">
               <OperationBtnStatusTips :data="data">
                 <AuthButton
@@ -224,6 +225,7 @@
             </div>
             <div
               v-else
+              key="enable"
               v-db-console="'tendbCluster.clusterManage.enable'">
               <OperationBtnStatusTips :data="data">
                 <AuthButton
@@ -485,7 +487,7 @@
     manual: true,
     onSuccess(data) {
       if (data.length > 0) {
-        clusterPrimaryMap.value = data.reduce<Record<string, boolean>>((acc, cur) => {
+        const nextMap = data.reduce<Record<string, boolean>>((acc, cur) => {
           const ip = cur.primary.split(':')[0];
           if (ip) {
             Object.assign(acc, {
@@ -494,6 +496,15 @@
           }
           return acc;
         }, {});
+
+        // 主节点集合没变就不替换，避免每轮列表刷新都让所有 Spider Master 单元格重渲染一次
+        const prevMap = clusterPrimaryMap.value;
+        const isSameMap =
+          Object.keys(nextMap).length === Object.keys(prevMap).length &&
+          Object.keys(nextMap).every((ip) => prevMap[ip] === nextMap[ip]);
+        if (!isSameMap) {
+          clusterPrimaryMap.value = nextMap;
+        }
       }
     },
   });
