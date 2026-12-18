@@ -159,6 +159,17 @@ export class FlowGraph {
     }
   }
 
+  /**
+   * 把节点移到可视区域正中。
+   * leftOffset 是左侧浮动面板的宽度，面板盖住的那一段不算可见区域，正中也要按扣掉之后的区域算
+   */
+  centerNode(nodeId: string, leftOffset = 0) {
+    const [centerX, centerY] = this.getElementPosition(nodeId);
+    const [viewX, viewY] = this.graph!.getViewportByCanvas([centerX, centerY]);
+    const [viewWidth, viewHeight] = this.getSize();
+    this.animateTranslate((leftOffset + viewWidth) / 2 - viewX, viewHeight / 2 - viewY);
+  }
+
   destroy() {
     clearTimeout(this.focusRetryTimer);
     cancelAnimationFrame(this.moveFrameId);
@@ -520,6 +531,9 @@ export class FlowGraph {
       const eased = 1 - (1 - progress) ** 3;
       this.graph.translateBy([(eased - applied) * dx, (eased - applied) * dy]);
       applied = eased;
+      // 每帧记一次视口中心：动画中途落地的 render 只按容器尺寸的变化做补偿，
+      // 不会拿动画开始前的基准，把已经平移的那段当成位移抵消掉
+      this.updateCanvasState();
       if (progress < 1) {
         this.moveFrameId = requestAnimationFrame(step);
       }
