@@ -2,8 +2,8 @@
   <TableColumn
     col-key="id"
     :filter="columnFilter?.['id']"
-    title="ID"
-    :width="80">
+    :min-width="80"
+    title="ID">
     <template #default="{ row }: { row: IColumnData }">
       {{ row.id }}
     </template>
@@ -30,8 +30,8 @@
     v-if="[ClusterTypes.MONGO_REPLICA_SET, ClusterTypes.MONGO_SHARED_CLUSTER].includes(clusterType)"
     col-key="mongodb_state"
     :filter="columnFilter?.['mongodb_state']"
-    :title="t('副本集状态')"
-    :width="150">
+    :min-width="150"
+    :title="t('副本集状态')">
     <template #default="{ row }: { row: MongodbInstanceModel }">
       {{ row.mongodb_state || '--' }}
     </template>

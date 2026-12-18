@@ -121,8 +121,8 @@
       <TableColumn
         col-key="id"
         fixed="left"
-        title="ID"
-        :width="100">
+        :min-width="100"
+        title="ID">
         <template #default="{ row }: { row: PartitionModel }">
           <AuthButton
             action-id="mysql_partition_manage"
@@ -150,16 +150,16 @@
       </TableColumn>
       <TableColumn
         col-key="immute_domain"
-        :title="t('集群')"
-        :width="240">
+        :min-width="240"
+        :title="t('集群')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ row.immute_domain || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="dblike"
-        :title="t('DB 名')"
-        :width="120">
+        :min-width="120"
+        :title="t('DB 名')">
         <template #default="{ row }: { row: PartitionModel }">
           <span v-if="!row.dblike">--</span>
           <DbTag>{{ row.dblike }}</DbTag>
@@ -167,8 +167,8 @@
       </TableColumn>
       <TableColumn
         col-key="tblike"
-        :title="t('表名')"
-        :width="160">
+        :min-width="160"
+        :title="t('表名')">
         <template #default="{ row }: { row: PartitionModel }">
           <span v-if="!row.tblike">--</span>
           <DbTag>{{ row.tblike }}</DbTag>
@@ -176,40 +176,40 @@
       </TableColumn>
       <TableColumn
         col-key="partition_column"
-        :title="t('分区字段')"
-        :width="140">
+        :min-width="140"
+        :title="t('分区字段')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ row.partition_column || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="partition_column_type"
-        :title="t('字段类型')"
-        :width="140">
+        :min-width="140"
+        :title="t('字段类型')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ row.partition_column_type || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="partition_time_interval"
-        :title="t('分区间隔（天）')"
-        :width="140">
+        :min-width="140"
+        :title="t('分区间隔（天）')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ row.partition_time_interval || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="expire_time"
-        :title="t('数据过期时间（天）')"
-        :width="140">
+        :min-width="140"
+        :title="t('数据过期时间（天）')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ row.expire_time || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="status"
-        :title="t('最近执行状态')"
-        :width="180">
+        :min-width="180"
+        :title="t('最近执行状态')">
         <template #default="{ row }: { row: PartitionModel }">
           <DbIcon
             style="vertical-align: middle"
@@ -227,8 +227,8 @@
       </TableColumn>
       <TableColumn
         col-key="execute_time"
-        :title="t('最近执行时间')"
-        :width="240">
+        :min-width="240"
+        :title="t('最近执行时间')">
         <template #default="{ row }: { row: PartitionModel }">
           {{ utcDisplayTime(row.execute_time) || '--' }}
         </template>

@@ -172,8 +172,8 @@
       <template #syncMode>
         <TableColumn
           col-key="sync_mode"
-          :title="t('同步模式')"
-          :width="120">
+          :min-width="120"
+          :title="t('同步模式')">
           <template #default="{ row }: { row: SqlServerHaModel }">
             {{ row.sync_mode || '--' }}
           </template>
