@@ -43,14 +43,16 @@ class SqlserverSingleClusterHandler(ClusterHandler):
         time_zone: str,
         bk_cloud_id: int,
         resource_spec: dict,
-        region: str,
-        zone_list: list,
+        bk_cloud_region: str,
+        cloud_zone_list: List,
         is_increment: bool = False,
     ):
         """
         1: 录入机器信息
         2：录入相关实例信息
         3：录入集群信息
+        :param bk_cloud_region: 必填，云地域，地域随机时为 default
+        :param cloud_zone_list: 必填，云可用区列表，空列表代表随机
         """
         api.machine.create(
             machines=[
@@ -97,8 +99,8 @@ class SqlserverSingleClusterHandler(ClusterHandler):
                     storage=storage,
                     creator=creator,
                     bk_cloud_id=bk_cloud_id,
-                    region=region,
-                    zone_list=zone_list,
+                    bk_cloud_region=bk_cloud_region,
+                    cloud_zone_list=cloud_zone_list,
                 )
             )
 

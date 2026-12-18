@@ -48,16 +48,18 @@ class SqlserverHAClusterHandler(ClusterHandler):
         time_zone: str,
         bk_cloud_id: int,
         resource_spec: dict,
-        region: str,
         sync_type: str,
         disaster_tolerance_level: str,
-        zone_list: list,
+        bk_cloud_region: str,
+        cloud_zone_list: List,
         is_increment: bool = False,
     ):
         """
         1: 录入机器信息
         2：录入相关实例信息
         3：录入集群信息
+        :param bk_cloud_region: 必填，云地域，地域随机时为 default
+        :param cloud_zone_list: 必填，云可用区列表，空列表代表随机
         """
 
         # 录入机器
@@ -118,10 +120,10 @@ class SqlserverHAClusterHandler(ClusterHandler):
                     creator=creator,
                     bk_cloud_id=bk_cloud_id,
                     major_version=major_version,
-                    region=region,
                     sync_type=sync_type,
                     disaster_tolerance_level=disaster_tolerance_level,
-                    zone_list=zone_list,
+                    bk_cloud_region=bk_cloud_region,
+                    cloud_zone_list=cloud_zone_list,
                 )
             )
 
