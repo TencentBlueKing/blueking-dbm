@@ -22,6 +22,7 @@ class TestAssertTicketTypeAllowed:
     def test_whitelist_ok(self):
         mod.assert_ticket_type_allowed(TicketType.REDIS_CLUSTER_APPLY.value)
         mod.assert_ticket_type_allowed(TicketType.REDIS_SCALE_UPDOWN.value)
+        mod.assert_ticket_type_allowed(TicketType.REDIS_KEYSTAT.value)
 
     def test_non_whitelist_raises(self):
         with pytest.raises(DBMMcpTicketTypeNotAllowedException):

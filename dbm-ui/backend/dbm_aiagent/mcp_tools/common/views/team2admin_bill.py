@@ -36,7 +36,7 @@ class Team2AdminBillMcpToolsViewSet(McpToolsViewSet):
         description=str(
             _(
                 "查询 team2admin-mcp 白名单单据的 details 字段结构。"
-                "当前仅支持 REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN。"
+                "当前仅支持 REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN、REDIS_KEYSTAT。"
                 "先调用本工具再 submit_bill，勿把全部单据字段写进常驻说明。"
             )
         ),
@@ -57,7 +57,7 @@ class Team2AdminBillMcpToolsViewSet(McpToolsViewSet):
             _(
                 "提交 team2admin-mcp 白名单单据。入参为 ticket_type、bk_biz_id、remark、details；"
                 "details 原样交给 Ticket.create_ticket，由官方单据 Serializer 校验，无额外阉割。"
-                "当前仅支持 REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN。"
+                "当前仅支持 REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN、REDIS_KEYSTAT。"
                 "提交前请先调用 describe_bill_schema。"
             )
         ),
