@@ -15,11 +15,18 @@ import (
 // gorm 只在 logMode 为 detailed 时回调 Print，所以 InitDnsDB 中固定开启 LogMode，
 // 是否输出由本实现决定（见 InitDnsDB 注释）
 type sqlLogger struct {
+	traceID string
 }
 
 // NewSQLLogger 构造 gorm 的 SQL 日志输出实现
 func NewSQLLogger() *sqlLogger {
 	return &sqlLogger{}
+}
+
+// NewSQLLoggerWithTrace 构造带 trace id 的 SQL 日志输出实现，日志中会带上 trace_id，
+// 便于按一次接口调用追踪所有 SQL
+func NewSQLLoggerWithTrace(traceID string) *sqlLogger {
+	return &sqlLogger{traceID: traceID}
 }
 
 // Print 实现 gorm 的 logger 接口。values 由 gorm 传入：
@@ -32,7 +39,7 @@ func (l *sqlLogger) Print(values ...interface{}) {
 	level, _ := values[0].(string)
 	source, _ := values[1].(string)
 	if level != "sql" {
-		logger.Error("gorm %s. source[%s], error[%v]", level, source, values[2:])
+		logger.Error("gorm %s. source[%s], trace_id[%s], error[%v]", level, source, l.traceID, values[2:])
 		return
 	}
 	if len(values) < 6 {
@@ -42,8 +49,8 @@ func (l *sqlLogger) Print(values ...interface{}) {
 	vars, _ := values[4].([]interface{})
 	cost, _ := values[2].(time.Duration)
 	rows, _ := values[5].(int64)
-	logger.Info("gorm sql. sql[%s], rows[%d], cost[%s], source[%s]",
-		formatSQL(query, vars), rows, cost, source)
+	logger.Info("gorm sql. sql[%s], rows[%d], cost[%s], trace_id[%s], source[%s]",
+		formatSQL(query, vars), rows, cost, l.traceID, source)
 }
 
 // formatSQL 把占位符替换成实际参数，得到可直接执行的 SQL 文本。

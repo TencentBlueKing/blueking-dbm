@@ -41,7 +41,7 @@ type DnsBaseBatchPostReqParam struct {
 func (h *Handler) UpdateDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -94,8 +94,8 @@ func (h *Handler) UpdateDns(c *gin.Context) {
 	}{App: updateParam.App, DomainName: updateParam.DomainName, OIp: ip,
 		OPort: port, NIp: newIp, NPort: newPort, BkCloudId: updateParam.BkCloudId})
 
-	rowsAffected, err := domain.DnsDomainResource().UpdateDomainBatch(batchDnsBases)
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	rowsAffected, err := domain.DnsDomainResource().UpdateDomainBatch(c.Request.Context(), batchDnsBases)
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, err, Data{
 		Detail:  nil,
 		RowsNum: rowsAffected,
@@ -106,7 +106,7 @@ func (h *Handler) UpdateDns(c *gin.Context) {
 func (h *Handler) UpdateBatchDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -153,8 +153,8 @@ func (h *Handler) UpdateBatchDns(c *gin.Context) {
 		return
 	}
 
-	rowsAffected, err := domain.DnsDomainResource().UpdateDomainBatch(batchDnsBases)
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	rowsAffected, err := domain.DnsDomainResource().UpdateDomainBatch(c.Request.Context(), batchDnsBases)
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 
 	SendResponse(c, err, Data{
 		Detail:  nil,
@@ -172,7 +172,7 @@ type DnsConfigPostReqParam struct {
 func (h *Handler) UpdateConfig(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -186,9 +186,10 @@ func (h *Handler) UpdateConfig(c *gin.Context) {
 		return
 	}
 
-	rowsAffected, err := domain.DnsConfigResource().Update(updateParam.Paraname, map[string]interface{}{
-		"paravalue":  updateParam.Paravalue,
-		"pararemark": updateParam.Pararemark})
+	rowsAffected, err := domain.DnsConfigResource().Update(c.Request.Context(), updateParam.Paraname,
+		map[string]interface{}{
+			"paravalue":  updateParam.Paravalue,
+			"pararemark": updateParam.Pararemark})
 	SendResponse(c, err, Data{
 		Detail:  nil,
 		RowsNum: rowsAffected,
@@ -206,7 +207,7 @@ type DnsBaseUpdateAppParam struct {
 func (h *Handler) UpdateDomainApp(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -229,8 +230,8 @@ func (h *Handler) UpdateDomainApp(c *gin.Context) {
 		"app":         updateParam.App,
 		"bk_cloud_id": updateParam.BkCloudId,
 	}
-	logger.Info(fmt.Sprintf("update before query once. params[%+v]", queryParams))
-	rs, err := domain.DnsDomainResource().Get(queryParams, new(entity.TbDnsBase).Columns())
+	logger.InfoCtx(c.Request.Context(), "update before query once. params[%+v]", queryParams)
+	rs, err := domain.DnsDomainResource().Get(c.Request.Context(), queryParams, new(entity.TbDnsBase).Columns())
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return
@@ -241,8 +242,9 @@ func (h *Handler) UpdateDomainApp(c *gin.Context) {
 	}
 
 	// 更新
-	logger.Info(fmt.Sprintf("update will exec. params[%+v]", updateParam))
-	rowsAffected, err := domain.DnsDomainResource().UpdateFieldsByDomain(updateParam.DomainName, updateParam.BkCloudId,
+	logger.InfoCtx(c.Request.Context(), "update will exec. params[%+v]", updateParam)
+	rowsAffected, err := domain.DnsDomainResource().UpdateFieldsByDomain(c.Request.Context(),
+		updateParam.DomainName, updateParam.BkCloudId,
 		map[string]interface{}{"app": updateParam.NewApp})
 	SendResponse(c, err, Data{
 		Detail:  nil,
