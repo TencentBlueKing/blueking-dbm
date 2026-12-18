@@ -207,6 +207,7 @@
   import ParamConfig from './components/ParamConfig.vue';
   import TicketRecord from './components/TicketRecord.vue';
   import {
+    NO_MONITOR_VIEW_CLUSTER_TYPES,
     URL_CLUSTER_DETAIL_MEMO_KEY,
     URL_HEALTH_REPORT_DATE_KEY,
     URL_HOST_MEMO_KEY,
@@ -369,11 +370,7 @@
           cluster_domain: props.clusterData.master_domain,
         });
       }
-      // 部分仪表盘暂时没数据，若请求会报错
-      if (
-        props.clusterData.id &&
-        ![ClusterTypes.ORACLE_PRIMARY_STANDBY, ClusterTypes.ORACLE_SINGLE_NONE].includes(props.clusterData.cluster_type)
-      ) {
+      if (props.clusterData.id && !NO_MONITOR_VIEW_CLUSTER_TYPES.includes(props.clusterData.cluster_type)) {
         fetchMonitorUrls({
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
           cluster_id: props.clusterData.id,

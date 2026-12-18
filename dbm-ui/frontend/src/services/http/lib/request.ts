@@ -36,7 +36,8 @@ export interface Config {
     // 文件下载时沿用后端返回的文件名（支持 filename*=UTF-8'' 编码），不追加时间戳
     keepFileName?: boolean;
     onUploadProgress?: (params: CancelTokenSource) => void;
-    permission?: 'page' | 'dialog' | 'catch';
+    // silent：后台探测类请求，鉴权失败不弹框、不发事件，由调用方自行降级
+    permission?: 'page' | 'dialog' | 'catch' | 'silent';
     timeout?: number;
   } & AxiosRequestConfig;
   url: string;
