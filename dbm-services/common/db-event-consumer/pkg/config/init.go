@@ -234,9 +234,6 @@ func loadSinkerFile(file string) ([]*SinkerConfig, error) {
 func finalizeSinkers(sinkers []*SinkerConfig) error {
 	checkDup := make(map[string]struct{})
 	for _, s := range sinkers {
-		if s.StrictSchema == nil {
-			s.StrictSchema = &cst.PtrTrue
-		}
 		// 使用 topic/bk_collector_name/bk_data_id/group_id_suffix 组合生成唯一名称
 		name := fmt.Sprintf("%s-%s-%d-%s", s.Topic, s.BkCollectorName, s.BkDataId, s.GroupIdSuffix)
 		if _, ok := checkDup[name]; ok {

@@ -8,6 +8,12 @@
 
 package config
 
+import (
+	"strings"
+
+	"github.com/pkg/errors"
+)
+
 // SinkerConfig 一个入库项的配置。
 // 默认值全部内置在代码里(builtin_sinkers.go)，启动时用 --enable-defaults 生成 data.defaults.yaml。
 // yaml tag 上的 omitempty 只影响生成 data.defaults.yaml 时的输出(零值字段不输出，便于人工复制修改)，
@@ -18,15 +24,13 @@ type SinkerConfig struct {
 	// BkCollectorName collector_config_name_en
 	BkCollectorName string `yaml:"bk_collector_name,omitempty"`
 
+	// ModelTable 对应的 model 已注册时，按 model 的 StrictSchema() 决定用 struct 还是 map 反序列化 kafka msg；
+	// 未注册时用 map[string]interface{} 反序列化后直接入库，model_table 作为 table_name，表需要提前创建好
 	ModelTable string `yaml:"model_table" validate:"required"`
-	// StrictSchema default strict_schema=true, use defined model struct to unmarshal kafka msg
-	// strict_schema=false: use map[string]interface{} to unmarshal kafka msg, and save to db.
-	//    model_table is used as table_name, and need to be created manually
-	StrictSchema *bool `yaml:"strict_schema,omitempty"`
-	// SkipMigrateSchema do not run model_table migration change, only works when strict_schema=true
+	// SkipMigrateSchema do not run model_table migration change, only works for registered model
 	SkipMigrateSchema bool `yaml:"skip_migrate_schema"`
 	// OmitFields is used to omit fields when save to db
-	//  only works when StrictSchema=false
+	//  only works for unregistered model_table
 	OmitFields *[]string `yaml:"omit_fields,omitempty"`
 	// ClientIdSuffix is used to generate client_id: topic + client_id_suffix
 	ClientIdSuffix string `yaml:"client_id_suffix,omitempty"`
@@ -81,6 +85,22 @@ type KafkaMeta struct {
 		// SecurityProtocol like SASL_PLAINTEXT
 		SecurityProtocol string `json:"security_protocol" yaml:"security_protocol"`
 	} `json:"auth_info" yaml:"auth_info"`
+}
+
+// Validate 校验 kafka 连接信息是否完整。
+// 只配置了 topic 的入库项直接使用配置文件里的 kafka_info，不会请求接口获取，连接信息缺失时在启动阶段报错，
+// 避免创建消费者时空指针。认证信息可以为空(不启用 SASL 的集群)，这里不做强制要求。
+func (k *KafkaMeta) Validate() error {
+	if k == nil {
+		return errors.New("kafka_info is not configured: it is required by sinkers configured with topic only")
+	}
+	if strings.TrimSpace(k.ClusterConfig.Brokers) == "" {
+		return errors.New("kafka_info.cluster_config.brokers is empty")
+	}
+	if k.ClusterConfig.Port <= 0 || k.ClusterConfig.Port > 65535 {
+		return errors.Errorf("kafka_info.cluster_config.port %d is invalid", k.ClusterConfig.Port)
+	}
+	return nil
 }
 
 type BkmApiInfo struct {
