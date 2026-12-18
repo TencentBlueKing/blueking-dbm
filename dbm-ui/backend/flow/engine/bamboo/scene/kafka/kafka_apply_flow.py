@@ -350,7 +350,7 @@ class KafkaApplyFlow(object):
             kafka_pipeline=kafka_pipeline,
             bk_biz_id=self.data["bk_biz_id"],
             domain_name=self.data["domain"],
-            region=self.data.get("city_code", ""),
+            region=self.data.get("bk_cloud_region") or self.data.get("city_code", ""),
             version=self.data["db_version"],
             port=self.data["port"],
         )
