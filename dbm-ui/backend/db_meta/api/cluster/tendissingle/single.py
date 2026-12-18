@@ -18,6 +18,7 @@ from django.db import IntegrityError, transaction
 from backend.constants import DEFAULT_BK_CLOUD_ID
 from backend.db_meta import request_validator
 from backend.db_meta.api.cluster.nosqlcomm.create_cluster import update_storage_cluster_type
+from backend.db_meta.api.cluster.nosqlcomm.location import build_cluster_location
 from backend.db_meta.api.cluster.nosqlcomm.precheck import create_domain_precheck, create_storage_precheck
 from backend.db_meta.enums import (
     ClusterEntryRole,
@@ -50,6 +51,8 @@ def pkg_create_single(
     region: str = "",
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     cluster_type=ClusterType.TendisRedisInstance.value,
 ):
     """一主一丛模式, Slave域名可选"""
@@ -85,9 +88,15 @@ def pkg_create_single(
             status=ClusterStatus.NORMAL.value,
             updater=creator,
             bk_cloud_id=bk_cloud_id,
-            region=region,
             disaster_tolerance_level=disaster_tolerance_level,
-            zone_list=zone_list,
+            **build_cluster_location(
+                bk_cloud_id,
+                storages,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
+                region=region,
+                zone_list=zone_list,
+            ),
         )
         cluster.storageinstance_set.add(master_obj)
         cluster.storageinstance_set.add(slave_obj)
