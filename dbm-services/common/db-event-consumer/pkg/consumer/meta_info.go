@@ -20,7 +20,44 @@ import (
 	"golang.org/x/exp/slog"
 
 	"dbm-services/common/db-event-consumer/pkg/config"
+	"dbm-services/common/go-pubpkg/bkuser"
 )
+
+// bkTenantIdEnv 租户 ID 环境变量，为空表示无租户模式
+const bkTenantIdEnv = "BK_TENANT_ID"
+
+// bkApiAuthorization 构造访问蓝鲸网关所需的鉴权信息。
+// 无租户模式(BK_TENANT_ID 为空)直接使用配置的 bk_username，为空兜底 admin，不请求用户管理接口；
+// 租户模式下先把管理员登录名解析为真实用户名，解析结果由 bkuser 包在进程内缓存。
+// 注意不能把解析结果回写到 bkdata.BkUsername，否则下次调用会把真实用户名当作登录名去查询。
+func bkApiAuthorization(bkdata *config.BkmApiInfo) (authorization string, bkTenantId string, err error) {
+	bkTenantId = os.Getenv(bkTenantIdEnv)
+	bkUsername, err := bkuser.ResolveBkUsername(bkuser.ResolveConfig{
+		TenantID:         bkTenantId,
+		UserManageApiURL: bkdata.BkUserManageApiUrl,
+		BkAppCode:        bkdata.BkAppCode,
+		BkAppSecret:      bkdata.BkAppSecret,
+		LoginName:        bkdata.BkUsername,
+	})
+	if err != nil {
+		slog.Error("resolve bk_username failed", slog.String("error", err.Error()))
+		return "", "", errors.Wrap(err, "resolve bk_username failed")
+	}
+	content, err := json.Marshal(struct {
+		BkAppCode   string `json:"bk_app_code"`
+		BkAppSecret string `json:"bk_app_secret"`
+		BkUsername  string `json:"bk_username"`
+	}{
+		BkAppCode:   bkdata.BkAppCode,
+		BkAppSecret: bkdata.BkAppSecret,
+		BkUsername:  bkUsername,
+	})
+	if err != nil {
+		slog.Error("pack header", err.Error())
+		return "", "", err
+	}
+	return string(content), bkTenantId, nil
+}
 
 // QueryKafkaMetaWithBkDataId query data_id from bklog api metadata_get_data_id
 func QueryKafkaMetaWithBkDataId(sinker *Sinker, bkdata *config.BkmApiInfo) error {
@@ -51,26 +88,14 @@ func QueryKafkaMetaWithBkDataId(sinker *Sinker, bkdata *config.BkmApiInfo) error
 		slog.Error("new request", err)
 		return err
 	}
-	if bkdata.BkUsername == "" {
-		bkdata.BkUsername = "admin"
-	}
-	content, err := json.Marshal(struct {
-		BkAppCode   string `json:"bk_app_code"`
-		BkAppSecret string `json:"bk_app_secret"`
-		BkUsername  string `json:"bk_username"`
-	}{
-		BkAppCode:   bkdata.BkAppCode,
-		BkAppSecret: bkdata.BkAppSecret,
-		BkUsername:  bkdata.BkUsername,
-	})
+	authorization, bkTenantId, err := bkApiAuthorization(bkdata)
 	if err != nil {
-		slog.Error("pack header", err.Error())
 		return err
 	}
-	// slog.Info("pack header", slog.String("header", string(content)))  // 可能包含密钥
+	// slog.Info("pack header", slog.String("header", authorization))  // 可能包含密钥
 
-	req.Header.Set("X-Bkapi-Authorization", string(content))
-	if bkTenantId := os.Getenv("BK_TENANT_ID"); bkTenantId != "" {
+	req.Header.Set("X-Bkapi-Authorization", authorization)
+	if bkTenantId != "" {
 		req.Header.Set("X-Bk-Tenant-Id", bkTenantId)
 	}
 	// 不打印整个 request，header 中包含 bk_app_secret
@@ -161,25 +186,13 @@ func ListBkDataId(bkdata *config.BkmApiInfo) (map[string]*config.BkDataConfig, e
 		slog.Error("new request", err)
 		return nil, err
 	}
-	if bkdata.BkUsername == "" {
-		bkdata.BkUsername = "admin"
-	}
-	content, err := json.Marshal(struct {
-		BkAppCode   string `json:"bk_app_code"`
-		BkAppSecret string `json:"bk_app_secret"`
-		BkUsername  string `json:"bk_username"`
-	}{
-		BkAppCode:   bkdata.BkAppCode,
-		BkAppSecret: bkdata.BkAppSecret,
-		BkUsername:  bkdata.BkUsername,
-	})
+	authorization, bkTenantId, err := bkApiAuthorization(bkdata)
 	if err != nil {
-		slog.Error("pack header", err.Error())
 		return nil, err
 	}
 
-	req.Header.Set("X-Bkapi-Authorization", string(content))
-	if bkTenantId := os.Getenv("BK_TENANT_ID"); bkTenantId != "" {
+	req.Header.Set("X-Bkapi-Authorization", authorization)
+	if bkTenantId != "" {
 		req.Header.Set("X-Bk-Tenant-Id", bkTenantId)
 	}
 	slog.Info("ListBkDataId request", slog.String("url", endpoint.String()))
