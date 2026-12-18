@@ -1,8 +1,8 @@
 <template>
   <TableColumn
     col-key="db_module_name"
-    :title="t('模块')"
-    :width="150">
+    :min-width="150"
+    :title="t('模块')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.db_module_name || '--' }}
     </template>

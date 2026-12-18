@@ -56,8 +56,8 @@
         </TableColumn>
         <TableColumn
           col-key="sql_files"
-          :title="t('执行的 SQL')"
-          width="300">
+          min-width="300"
+          :title="t('执行的 SQL')">
           <template #default="{ row: data, rowIndex }: {row: ExcuteObject, rowIndex: number}">
             <BkButton
               v-if="data.sql_files"

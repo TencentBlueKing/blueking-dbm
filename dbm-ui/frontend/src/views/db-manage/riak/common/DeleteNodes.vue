@@ -33,8 +33,8 @@
       </TableColumn>
       <TableColumn
         col-key="status"
-        :title="t('Agent状态')"
-        :width="100">
+        :min-width="100"
+        :title="t('Agent状态')">
         <template #default="{ row }">
           <RenderHostStatus :data="row.status" />
         </template>

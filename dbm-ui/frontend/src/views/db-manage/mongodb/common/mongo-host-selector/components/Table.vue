@@ -54,8 +54,8 @@
       </TableColumn>
       <TableColumn
         col-key="host_info.alive"
-        :title="t('Agent状态')"
-        width="96">
+        min-width="96"
+        :title="t('Agent状态')">
         <template #default="{ row }: { row: IRowData }">
           <DbStatus :theme="row.host_info?.alive === 1 ? 'success' : 'danger'">
             {{ row.host_info?.alive === 1 ? t('正常') : t('异常') }}
@@ -64,8 +64,8 @@
       </TableColumn>
       <TableColumn
         col-key="host_info.alive"
-        :title="t('Agent状态')"
-        width="96">
+        min-width="96"
+        :title="t('Agent状态')">
         <template #default="{ row }: { row: IRowData }">
           <DbStatus :theme="row.host_info?.alive === 1 ? 'success' : 'danger'">
             {{ row.host_info?.alive === 1 ? t('正常') : t('异常') }}
@@ -101,40 +101,40 @@
       </TableColumn>
       <TableColumn
         col-key="bk_cloud_id"
-        :title="t('管控区域')"
-        :width="120">
+        :min-width="120"
+        :title="t('管控区域')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.bk_cloud_name || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="bk_sub_zone"
-        :title="t('园区')"
-        :width="120">
+        :min-width="120"
+        :title="t('园区')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.bk_sub_zone || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="bk_rack_id"
-        :title="t('机架ID')"
-        :width="100">
+        :min-width="100"
+        :title="t('机架ID')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.bk_rack_id || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="host_info.host_name"
-        :title="t('主机名称')"
-        :width="150">
+        :min-width="150"
+        :title="t('主机名称')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.host_info?.host_name || '--' }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="host_info.os_name"
-        :title="t('操作系统')"
-        :width="150">
+        :min-width="150"
+        :title="t('操作系统')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.host_info?.os_name || '--' }}
         </template>
@@ -142,8 +142,8 @@
 
       <TableColumn
         col-key="bk_svr_device_cls_name"
-        :title="t('机型')"
-        :width="120">
+        :min-width="120"
+        :title="t('机型')">
         <template #default="{ row }: { row: IRowData }">
           {{ row.bk_svr_device_cls_name || '--' }}
         </template>
