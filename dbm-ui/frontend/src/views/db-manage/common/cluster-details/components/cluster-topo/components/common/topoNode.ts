@@ -3,9 +3,14 @@ import { type ResourceTopo } from '@services/types';
 import { type Group, Rect as GRect, Text as GText, type TextStyleProps } from '@antv/g';
 import { type BaseNodeStyleProps, type BaseStyleProps, Rect } from '@antv/g6';
 
-import { TEXT_LEFT_OFFSET, TEXT_LINE_HEIGHT, TEXT_MAX_LINES, TEXT_RIGHT_PADDING } from './graphData';
+import { TEXT_LEFT_OFFSET, TEXT_LINE_HEIGHT, TEXT_RIGHT_PADDING } from './graphData';
 
-type Node = { id: string; name: string; type: string } & ResourceTopo['groups'][number];
+type Node = {
+  id: string;
+  name: string;
+  style?: { maxLines?: number };
+  type: string;
+} & ResourceTopo['groups'][number];
 type AttributesType = Required<BaseNodeStyleProps>;
 
 function getTextWidth(text: string, fontStyle = '12px Arial') {
@@ -22,20 +27,21 @@ export class TopoNode extends Rect {
 
   drawContentShape(attributes: AttributesType, container: Group) {
     const [width, height] = this.getSize(attributes);
-    // 实例名过长时折行展示，行高由 graphData 按行数计算；超出上限走省略号
+    // 实例名按实际折行数展示，行高由 graphData 按行数计算
     const style: TextStyleProps = {
       cursor: 'pointer' as BaseStyleProps['cursor'],
       fill: '#63656e',
       fontFamily: 'Arial',
       fontSize: 12,
       lineHeight: TEXT_LINE_HEIGHT,
-      maxLines: TEXT_MAX_LINES,
+      maxLines: this.data.style?.maxLines ?? 1,
       text: this.data.name,
+      textBaseline: 'top',
       textOverflow: 'ellipsis',
       wordWrap: true,
       wordWrapWidth: width - TEXT_LEFT_OFFSET - TEXT_RIGHT_PADDING,
       x: -width / 2 + TEXT_LEFT_OFFSET,
-      y: -height / 2 + 23,
+      y: -height / 2 + 5,
     };
 
     this.upsert('content', GText, style, container);
