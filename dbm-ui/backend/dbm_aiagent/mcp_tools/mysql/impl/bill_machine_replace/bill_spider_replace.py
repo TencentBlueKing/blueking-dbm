@@ -10,12 +10,15 @@ specific language governing permissions and limitations under the License.
 """
 from typing import List
 
+from django.utils.translation import gettext_lazy as _
+
 from backend.configuration.constants import DBType
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType, TenDBClusterSpiderRole
 from backend.db_meta.models import ProxyInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.dbm_aiagent.mcp_tools.decorators import bill_response_wrapper
+from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpBaseException
 from backend.dbm_aiagent.mcp_tools.mysql.constants import MYSQL_MCP_DB_READ
 from backend.dbm_aiagent.mcp_tools.mysql.impl.bill_machine_replace.helper import (
     check_clusters_consistency,
@@ -62,7 +65,11 @@ def bill_spider_replace(cluster_domain: str, ips: List[str]):
             spec_ids.add(si.machine.spec_id)
 
         if len(spec_ids) > 1:
-            raise
+            raise DBMMcpBaseException(
+                msg=_("spider 角色 {role} 内待替换实例规格不一致，请按规格拆分后重新提交，当前规格: {spec_ids}").format(
+                    role=spider_role, spec_ids=sorted(spec_ids)
+                )
+            )
 
         info = {
             "cluster_id": cluster_objs[0].pk,
