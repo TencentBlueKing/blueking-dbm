@@ -311,7 +311,7 @@ class RedisApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.REDIS_CLUSTER_APPLY, is_apply=True)
+@builders.BuilderFactory.register(TicketType.REDIS_CLUSTER_APPLY, is_apply=True, resource_apply_v2=True)
 class RedisClusterApplyFlowBuilder(BaseRedisTicketFlowBuilder):
     serializer = RedisClusterApplyDetailSerializer
     inner_flow_builder = RedisClusterApplyFlowParamBuilder

@@ -503,9 +503,9 @@ class RedisDBMeta(object):
                 "immute_domain": self.cluster["immute_domain"],
                 "slave_domain": slave_domain,
                 "creator": self.cluster["created_by"],
-                "region": self.cluster.get("region", ""),
+                "bk_cloud_region": self.cluster.get("bk_cloud_region", ""),
                 "disaster_tolerance_level": self.cluster.get("disaster_tolerance_level", ""),
-                "zone_list": self.cluster.get("zone_list", []),
+                "cloud_zone_list": self.cluster.get("cloud_zone_list", []),
             }
         )
         return True
@@ -555,9 +555,9 @@ class RedisDBMeta(object):
             "proxies": proxies,
             "storages": storages,
             "creator": self.cluster["created_by"],
-            "region": self.cluster.get("region", ""),
+            "bk_cloud_region": self.cluster.get("bk_cloud_region", ""),
             "disaster_tolerance_level": self.cluster.get("disaster_tolerance_level", ""),
-            "zone_list": self.cluster.get("zone_list", []),
+            "cloud_zone_list": self.cluster.get("cloud_zone_list", []),
         }
         if self.cluster["cluster_type"] == ClusterType.TendisPredixyTendisplusInstance.value:
             create_params["ip_port_storages"] = ip_port_storages
@@ -592,9 +592,9 @@ class RedisDBMeta(object):
                 "proxies": proxies,
                 "storages": storages,
                 "creator": self.cluster["created_by"],
-                "region": self.cluster.get("region", ""),
+                "bk_cloud_region": self.cluster.get("bk_cloud_region", ""),
                 "disaster_tolerance_level": self.cluster.get("disaster_tolerance_level", ""),
-                "zone_list": self.cluster.get("zone_list", []),
+                "cloud_zone_list": self.cluster.get("cloud_zone_list", []),
             }
         )
         return True

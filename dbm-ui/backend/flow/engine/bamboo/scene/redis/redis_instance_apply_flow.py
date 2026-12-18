@@ -418,10 +418,10 @@ class RedisInstanceApplyFlow(object):
                     "slave_ip": slave_ip,
                     "port": rule["port"],
                     "created_by": self.data["created_by"],
-                    "region": rule.get("city_code", ""),
+                    "bk_cloud_region": rule.get("bk_cloud_region") or self.data.get("bk_cloud_region", ""),
                     "meta_func_name": RedisDBMeta.redis_instance.__name__,
                     "disaster_tolerance_level": rule.get("disaster_tolerance_level", AffinityEnum.CROS_SUBZONE),
-                    "zone_list": rule.get("zone_list", []),
+                    "cloud_zone_list": rule.get("bk_cloud_zone_list", self.data.get("bk_cloud_zone_list", [])),
                 }
                 acts_list.append(
                     {

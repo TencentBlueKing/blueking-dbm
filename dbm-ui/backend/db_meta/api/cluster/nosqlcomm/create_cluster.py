@@ -30,6 +30,7 @@ from ....exceptions import (
     ProxyBackendNotEmptyException,
 )
 from .create_instances import create_proxies, create_tendis_instances
+from .location import build_cluster_location
 from .precheck import before_create_domain_precheck, before_create_proxy_precheck, before_create_storage_precheck
 
 logger = logging.getLogger("flow")
@@ -51,6 +52,8 @@ def create_twemproxy_cluster(
     cluster_type: str = ClusterType.TendisTwemproxyRedisInstance.value,
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
 ):
     """
     兼容 TendisCache/TendisSSD 集群
@@ -86,9 +89,15 @@ def create_twemproxy_cluster(
             status=ClusterStatus.NORMAL.value,
             updater=creator,
             bk_cloud_id=bk_cloud_id,
-            region=region,
             disaster_tolerance_level=disaster_tolerance_level,
-            zone_list=zone_list,
+            **build_cluster_location(
+                bk_cloud_id,
+                storages,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
+                region=region,
+                zone_list=zone_list,
+            ),
         )
         logger.info("cluster created {}".format(cluster))
         cluster.proxyinstance_set.add(*proxy_objs)
