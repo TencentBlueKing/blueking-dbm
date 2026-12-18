@@ -317,8 +317,22 @@ class SubmitBillKafkaApplyInputSerializer(serializers.Serializer):
     )
     db_app_abbr = serializers.CharField(help_text=_("业务缩写，用于生成域名前缀"))
     timezone = serializers.CharField(help_text=_("时区，默认 Asia/Shanghai"), required=False, default="Asia/Shanghai")
-    city_code = serializers.CharField(help_text=_("城市代码"))
-    region = serializers.CharField(help_text=_("区域，默认 default"), required=False, default="default")
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-guangzhou；用户说随机或不指定时用 default"),
+        required=False,
+        allow_blank=True,
+        default="default",
+    )
+    bk_cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_("云可用区列表，如 ['ap-guangzhou-3']；空列表表示随机"),
+        required=False,
+        default=list,
+    )
+    city_code = serializers.CharField(help_text=_("城市代码（已废弃，兼容保留）"), required=False, allow_blank=True, default="")
+    region = serializers.CharField(
+        help_text=_("区域（已废弃，兼容保留），默认 default"), required=False, allow_blank=True, default="default"
+    )
     disaster_tolerance_level = serializers.CharField(
         help_text=_("容灾级别，默认 MAX_EACH_ZONE_EQUAL(各机房均衡)"), required=False, default="MAX_EACH_ZONE_EQUAL"
     )
@@ -365,7 +379,34 @@ class SubmitBillKafkaApplyInputSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
+        city_code = (attrs.get("city_code") or "").strip()
+        if city_code and city_code != "default":
+            raise serializers.ValidationError(_("city_code参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+        region = (attrs.get("region") or "").strip()
+        if region and region != "default":
+            raise serializers.ValidationError(_("region参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+        bk_cloud_region = (attrs.get("bk_cloud_region") or "default").strip() or "default"
+        bk_cloud_zone_list = [
+            zone.strip() for zone in (attrs.get("bk_cloud_zone_list") or []) if zone and zone.strip()
+        ]
+        if bk_cloud_zone_list and bk_cloud_region == "default":
+            raise serializers.ValidationError(_("指定bk_cloud_zone_list时必须同时指定非default的bk_cloud_region"))
+        attrs["bk_cloud_region"] = bk_cloud_region
+        attrs["bk_cloud_zone_list"] = bk_cloud_zone_list
+
         ip_source = attrs.get("ip_source")
+        spec = attrs.get("resource_spec")
+        if spec is not None and not isinstance(spec, dict):
+            raise serializers.ValidationError(_("resource_spec必须是一个字典"))
+
+        has_manual_hosts = ip_source == IpSource.MANUAL_INPUT.value or (
+            isinstance(spec, dict)
+            and any(isinstance(role_spec, dict) and role_spec.get("hosts") for role_spec in spec.values())
+        )
+        if has_manual_hosts and (bk_cloud_region != "default" or bk_cloud_zone_list):
+            raise serializers.ValidationError(_("手工指定主机时不支持指定bk_cloud_region或bk_cloud_zone_list，请留空或设为default"))
         if ip_source == IpSource.RESOURCE_POOL.value:
             if not attrs.get("resource_spec"):
                 raise serializers.ValidationError(_("当主机来源为资源池时，resource_spec字段必填"))

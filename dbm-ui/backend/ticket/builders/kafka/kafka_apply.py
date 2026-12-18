@@ -20,6 +20,7 @@ from backend.db_services.dbbase.constants import KAFKA_DEFAULT_PORT
 from backend.flow.engine.controller.kafka import KafkaController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
+from backend.ticket.builders.common.base import set_cloud_zone_list
 from backend.ticket.builders.common.bigdata import BaseKafkaTicketFlowBuilder, BigDataApplyDetailsSerializer
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
@@ -118,6 +119,8 @@ class KafkaApplyFlowParamBuilder(builders.FlowParamBuilder):
     controller = KafkaController.kafka_apply_scene
 
     def format_ticket_data(self):
+        # 补充云可用区数据
+        set_cloud_zone_list(self.ticket_data, role=BigDataRole.Kafka.BROKER.value, ticket_type=self.ticket.ticket_type)
         self.ticket_data.update(
             {
                 "username": get_random_string(8),
@@ -131,7 +134,9 @@ class KafkaApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
     pass
 
 
-@builders.BuilderFactory.register(TicketType.KAFKA_APPLY, is_apply=True, cluster_type=ClusterType.Kafka)
+@builders.BuilderFactory.register(
+    TicketType.KAFKA_APPLY, is_apply=True, cluster_type=ClusterType.Kafka, resource_apply_v2=True
+)
 class KafkaApplyFlowBuilder(BaseKafkaTicketFlowBuilder):
     serializer = KafkaApplyDetailSerializer
     inner_flow_builder = KafkaApplyFlowParamBuilder
