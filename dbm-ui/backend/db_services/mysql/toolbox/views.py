@@ -10,18 +10,17 @@ specific language governing permissions and limitations under the License.
 """
 import logging
 import traceback
-from typing import Any
 
+from django.http import HttpResponse
 from django.utils.translation import gettext_lazy as _
 from rest_framework.decorators import action
+from rest_framework.renderers import BaseRenderer
 from rest_framework.response import Response
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
-from backend.components import DBConfigApi
-from backend.components.dbconfig.constants import FormatType, LevelName
-from backend.db_meta.enums import ClusterEntryRole, ClusterEntryType, ClusterType, InstanceInnerRole
-from backend.db_meta.models import Cluster, ClusterEntry, DBModule
+from backend.db_meta.enums import ClusterEntryRole, ClusterEntryType, InstanceInnerRole
+from backend.db_meta.models import Cluster, ClusterEntry
 from backend.db_services.mysql.toolbox.handlers import ToolboxHandler
 from backend.db_services.mysql.toolbox.serializers import GetSpiderVersionModulesSerializer  # 新增
 from backend.db_services.mysql.toolbox.serializers import (
@@ -40,6 +39,7 @@ from backend.db_services.mysql.toolbox.storage_upgrade_tool import get_storage_v
 from backend.db_services.mysql.toolbox.tdbctl_upgrade_handler import TdbctlUpgradeHandler
 from backend.db_services.mysql.toolbox.tdbctl_upgrade_scheduler import TdbctlUpgradeScheduler
 from backend.db_services.mysql.toolbox.upgrade_tool import get_spider_version_modules_api
+from backend.flow.engine.bamboo.scene.common.transfer_cluster_to_other_biz import format_transfer_plan_text
 from backend.flow.engine.bamboo.scene.mysql.mysql_data_merge_disk_space import mysql_data_merge_disk_space
 from backend.flow.utils.dns_manage import DnsManage
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
@@ -281,84 +281,81 @@ class TendbHaSlaveInstanceAddDomainSet(viewsets.SystemViewSet):
         return Response({"result": True, "message": _("success")})
 
 
+class PlainTextRenderer(BaseRenderer):
+    """纯文本响应渲染器，允许 ?format=text 通过 DRF 内容协商而不触发 404。"""
+
+    media_type = "text/plain"
+    format = "text"
+    charset = "utf-8"
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return data if isinstance(data, (bytes, str)) else str(data)
+
+
 class TendbhaTransferToOtherBizViewSet(viewsets.SystemViewSet):
     """
-    转移tendbha 集群到其他业务
+    转移 MySQL（TenDBHA / TenDBSingle / TenDBCluster）集群到其他业务
     """
 
     action_permission_map = {}
     default_permission_class = [DBManagePermission()]
+    # 在 ViewSet 类级注册 PlainTextRenderer，确保无论经 Router 还是直接 as_view() 调用，?format=text 都能通过内容协商
+    renderer_classes = [*viewsets.SystemViewSet.renderer_classes, PlainTextRenderer]
 
     @common_swagger_auto_schema(
-        operation_summary=_("TenDBHA 集群转移到其他业务"),
+        operation_summary=_("MySQL 集群跨业务迁移预检计划（只读）"),
+        request_body=TendbhaTransferToOtherBizSerializer(),
+        tags=[SWAGGER_TAG],
+    )
+    @action(methods=["POST"], detail=False, serializer_class=TendbhaTransferToOtherBizSerializer)
+    def transfer_tendbha_to_other_biz_plan(self, request, **kwargs):
+        """只读预检接口：返回分组方案、权限/分区计划、阻断项及可直接提单的 submit_payload（支持 ?format=text / ?output_format=text 纯文本输出）。"""
+        serializer = TendbhaTransferToOtherBizSerializer(
+            data=request.data, context={"request": request, "is_plan": True}
+        )
+        serializer.is_valid(raise_exception=True)
+        plan = serializer._transfer_plan
+        fmt = (
+            request.query_params.get("format")
+            or request.query_params.get("output_format")
+            or serializer.validated_data.get("output_format", "json")
+        )
+        if fmt == "text":
+            return HttpResponse(format_transfer_plan_text(plan), content_type="text/plain; charset=utf-8")
+        return Response(plan)
+
+    @common_swagger_auto_schema(
+        operation_summary=_("MySQL 集群转移到其他业务"),
         request_body=TendbhaTransferToOtherBizSerializer(),
         tags=[SWAGGER_TAG],
     )
     @action(methods=["POST"], detail=False, serializer_class=TendbhaTransferToOtherBizSerializer)
     def transfer_tendbha_to_other_biz(self, request, **kwargs):
-        data = self.params_validate(self.get_serializer_class())
-        logger.info(_("请求数据: {}").format(data))
-        db_module_id = data["db_module_id"]
-        target_biz_id = data["target_biz_id"]
-        bk_biz_id = data["bk_biz_id"]
-        cluster_domain_list = data["cluster_domain_list"]
-
-        result = DBModule.objects.filter(db_module_id=db_module_id, bk_biz_id=target_biz_id)
-        if not result.exists():
-            return Response({"result": False, "message": _("目标业务的db模块不存在")})
-        if target_biz_id == bk_biz_id:
-            return Response({"result": False, "message": _("目标业务不能是自己")})
-
-        clusters = Cluster.objects.filter(bk_biz_id=bk_biz_id, immute_domain__in=cluster_domain_list).all()
-        source_db_module_ids = []
-        cluster_types = []
-        for cluster in clusters:
-            source_db_module_ids.append(cluster.db_module_id)
-            cluster_types.append(cluster.cluster_type)
-
-        uniq_cluster_types = list(set(cluster_types))
-        if len(uniq_cluster_types) != 1:
-            return Response({"result": False, "message": _("迁移的集群必须在同一个类型")})
-
-        cluster_type = uniq_cluster_types[0]
-        if cluster_type not in [ClusterType.TenDBHA.value, ClusterType.TenDBSingle.value]:
-            return Response({"result": False, "message": _("目前只能转移 TenDBHA 和 TenDBSingle 集群")})
-
-        target_module_db_version, target_module_charset = self.__get_version_and_charset(
-            target_biz_id, db_module_id, cluster_type
+        """校验双业务 DBA 权限与迁移计划后创建 MYSQL_HA_TRANSFER_TO_OTHER_BIZ 单据，返回 ticket_id 及迁移计划摘要。"""
+        serializer = TendbhaTransferToOtherBizSerializer(
+            data=request.data, context={"request": request, "is_plan": False}
         )
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        plan = serializer._transfer_plan
+        logger.info(_("请求数据: {}").format(data))
 
-        for src_db_module_id in list(set(source_db_module_ids)):
-            src_module_db_version, src_module_charset = self.__get_version_and_charset(
-                bk_biz_id, src_db_module_id, cluster_type
-            )
-            if src_module_db_version != target_module_db_version or src_module_charset != target_module_charset:
-                return Response({"result": False, "message": _("源模块和目标模块的版本或字符集不一致,请检查一下")})
-
-        TendbhaTransferToOtherBizSerializer(data=data).is_valid(raise_exception=True)
-        Ticket.create_ticket(
+        ticket = Ticket.create_ticket(
             ticket_type=TicketType.MYSQL_HA_TRANSFER_TO_OTHER_BIZ,
             creator=request.user.username,
             bk_biz_id=data["bk_biz_id"],
             remark=self.transfer_tendbha_to_other_biz.__name__,
             details=data,
         )
-        return Response(data)
-
-    def __get_version_and_charset(self, bk_biz_id, db_module_id, cluster_type) -> Any:
-        """获取版本号和字符集信息"""
-        data = DBConfigApi.query_conf_item(
+        return Response(
             {
-                "bk_biz_id": str(bk_biz_id),
-                "level_name": LevelName.MODULE,
-                "level_value": str(db_module_id),
-                "conf_file": "deploy_info",
-                "conf_type": "deploy",
-                "namespace": cluster_type,
-                "format": FormatType.MAP,
+                **data,
+                "ticket_id": ticket.id,
+                "summary": plan["summary"],
+                "groups": plan["groups"],
+                "priv_clone_plan": plan["priv_clone_plan"],
             }
-        )["content"]
-        return data["charset"], data["db_version"]
+        )
 
 
 class TdbctlUpgradeViewSet(viewsets.SystemViewSet):
