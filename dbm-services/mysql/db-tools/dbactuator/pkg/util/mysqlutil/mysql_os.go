@@ -3,6 +3,7 @@ package mysqlutil
 import (
 	"fmt"
 	"math/rand"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -109,47 +110,56 @@ func GetMajorVersion(versionNu uint64) (majorVersion string) {
 	return fmt.Sprintf("%d.%d", first, second)
 }
 
-// GenMysqlServerId  生成my.cnf 里面的server_id
-//
-//	@receiver ip
-//	@receiver port
-//	@return uint64
-//	@return error
+const (
+	// serverIDPortBits 分给端口的位数。1024 个连续端口在同一台机器上互不相同。
+	serverIDPortBits = 10
+	serverIDPortSpan = 1 << serverIDPortBits
+	// serverIDIPMask 剩余 22 位留给 IPv4 摘要。
+	serverIDIPMask = (1 << (32 - serverIDPortBits)) - 1
+	// mysqlServerIDMax MySQL server_id 是无符号 32 位。
+	mysqlServerIDMax uint64 = 1<<32 - 1
+)
+
+// CheckMysqlServerIDCapacity 单机实例数超过 server_id 能区分的端口槽时返回错误。
+func CheckMysqlServerIDCapacity(instanceCount int) error {
+	if instanceCount > serverIDPortSpan {
+		return fmt.Errorf("单机部署实例数不能超过%d，当前为%d", serverIDPortSpan, instanceCount)
+	}
+	return nil
+}
+
+// mixIPv4ServerID 把 IPv4 四段混成 22 位摘要。同一地址每次结果相同。
+func mixIPv4ServerID(ip net.IP) uint32 {
+	x := uint32(ip[0])<<24 | uint32(ip[1])<<16 | uint32(ip[2])<<8 | uint32(ip[3])
+	x ^= x >> 16
+	x *= 0x7feb352d
+	x ^= x >> 15
+	x *= 0x846ca68b
+	x ^= x >> 16
+	return x & serverIDIPMask
+}
+
+// GenMysqlServerId 生成 my.cnf 里面的 server_id。
+// 高 22 位是 IPv4 摘要，低 10 位是 port%1024。结果落在 1 到 4294967295。
 func GenMysqlServerId(ip string, port int) (uint64, error) {
-	var (
-		ips   = strings.Split(ip, ".")
-		err   error
-		first int
-	)
-	if len(ips) != 4 {
-		err = fmt.Errorf("len(ips) is not 4. ips:%+v", ips)
-		return 0, err
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.To4() == nil {
+		return 0, fmt.Errorf("invalid ipv4: %s", ip)
 	}
-	firstcol, err := strconv.Atoi(ips[0])
-	if err != nil {
-		return 0, err
+	if port < 0 || port > 65535 {
+		return 0, fmt.Errorf("invalid port: %d", port)
 	}
-	first = (firstcol % 9) + 1
-	first += (port % 10000 % 64) * 4
-	two, err := strconv.ParseInt(ips[1], 10, 64)
-	if err != nil {
-		return 0, err
+	ipPart := mixIPv4ServerID(parsed.To4())
+	portPart := uint32(port % serverIDPortSpan)
+	serverID := (uint64(ipPart) << serverIDPortBits) | uint64(portPart)
+	if serverID == 0 {
+		serverID = serverIDPortSpan
 	}
-
-	three, err := strconv.ParseInt(ips[2], 10, 64)
-	if err != nil {
-		return 0, err
+	if serverID > mysqlServerIDMax {
+		return 0, fmt.Errorf("server_id %d exceeds uint32", serverID)
 	}
-	four, err := strconv.ParseInt(ips[3], 10, 64)
-	if err != nil {
-		return 0, err
-	}
-
-	logger.Info("one:%d,two:%d,three:%d,four:%d", first, two, three, four)
-
-	serverId := fmt.Sprintf("%08b%08b%08b%08b", first, two, three, four)
-	logger.Info("serverID:%s\n", serverId)
-	return strconv.ParseUint(serverId, 2, 64)
+	logger.Info("serverID:%d ip:%s port:%d", serverID, ip, port)
+	return serverID, nil
 }
 
 // GenMysqlServerIdByRandom 根据随机数+时间戳，生产 server_id
