@@ -13,7 +13,7 @@
 
 import type { ClusterTypes, DBTypes } from '@common/const';
 
-import http from '../http';
+import http, { type IRequestPayload } from '../http';
 
 const path = '/apis/monitor/grafana';
 
@@ -26,6 +26,7 @@ export function getMonitorUrls(
     cluster_type: ClusterTypes;
     instance_id?: number;
   } & Record<string, any>,
+  payload = {} as IRequestPayload,
 ) {
   return http.get<{
     urls: {
@@ -33,7 +34,7 @@ export function getMonitorUrls(
       url: string;
       view: string;
     }[];
-  }>(`${path}/get_dashboard/`, params);
+  }>(`${path}/get_dashboard/`, params, payload);
 }
 
 /**

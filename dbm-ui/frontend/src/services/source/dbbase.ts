@@ -143,16 +143,20 @@ export function checkInstance<T extends InstanceInfos>(params: {
 }
 
 // 查询全集群信息
-export function queryAllTypeCluster(params: {
-  bk_biz_id: number;
-  cluster_types?: ClusterTypes[];
-  immute_domain?: string;
-  limit?: number;
-  offset?: number;
-  phase?: string;
-}) {
+export function queryAllTypeCluster(
+  params: {
+    bk_biz_id: number;
+    cluster_types?: ClusterTypes[];
+    immute_domain?: string;
+    limit?: number;
+    offset?: number;
+    phase?: string;
+  },
+  payload = {} as IRequestPayload,
+) {
   return http.get<
     {
+      bk_biz_id: number;
       bk_cloud_id: number;
       cluster_type: ClusterTypes;
       id: number;
@@ -161,10 +165,14 @@ export function queryAllTypeCluster(params: {
       name: string;
       region: string;
     }[]
-  >(`${path}/simple_query_cluster/`, {
-    ...params,
-    cluster_types: joinClusterType(params.cluster_types),
-  });
+  >(
+    `${path}/simple_query_cluster/`,
+    {
+      ...params,
+      cluster_types: joinClusterType(params.cluster_types),
+    },
+    payload,
+  );
 }
 
 // 查询集群实例数量
