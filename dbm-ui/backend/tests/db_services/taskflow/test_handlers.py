@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import logging
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ from backend.flow.models import FlowNode, FlowNodeOperateRecord, FlowTree
 from backend.tests.mock_data import constant
 from backend.tests.mock_data.db_services import taskflow
 from backend.ticket.constants import TicketType
+from backend.utils.log import JsonLineFormatter
 
 pytestmark = pytest.mark.django_db
 
@@ -467,6 +469,32 @@ class TestTaskFlowHandler:
         """测试格式化日志 - 无效JSON"""
         log_str = "invalid json string"
         result = TaskFlowHandler._format_log(log_str, "127.0.0.1", "test_index")
+
+        assert result is None
+
+    @pytest.mark.parametrize("level", [logging.INFO, logging.ERROR])
+    def test_format_log_json_line_without_msg_ignored(self, level):
+        """测试格式化日志 - root 的 JsonLineFormatter 输出（message 键而非 msg）应被过滤"""
+        formatter = JsonLineFormatter(datefmt="%Y-%m-%d %H:%M:%S")
+        record = logging.LogRecord(
+            name="root",
+            level=level,
+            pathname="/app/backend/db_services/taskflow/handlers.py",
+            lineno=409,
+            msg='BKLog DBM_LOG 查询DSL: ("root_id" AND "node_id" AND version_id)',
+            args=(),
+            exc_info=None,
+            func="_collectors_version_logs",
+        )
+        log_str = formatter.format(record)
+        result = TaskFlowHandler._format_log(log_str, "127.0.0.1", "2005000002_bklog_dbm_log")
+
+        assert result is None
+
+    @pytest.mark.parametrize("log_str", ["123", "[1, 2]", "null", '"plain string"'])
+    def test_format_log_non_dict_json(self, log_str):
+        """测试格式化日志 - 非 dict 合法 JSON 应被安全过滤"""
+        result = TaskFlowHandler._format_log(log_str, "127.0.0.1", "2005000002_bklog_dbm_log")
 
         assert result is None
 

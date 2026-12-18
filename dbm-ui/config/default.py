@@ -622,9 +622,8 @@ def get_logging_config(log_dir: str, log_level: str = "ERROR") -> Dict:
         "disable_existing_loggers": False,
         "formatters": {
             "verbose": {
-                "format": "%(levelname)s [%(asctime)s] [%(request_id)s] %(name)s %(pathname)s %(lineno)d %(funcName)s "
-                          "%(process)d %(thread)d \n \t %(message)s \n",
-                # noqa
+                # 单行 JSON：换行留在字段值里，按行采集进 ES 后仍能关联 request_id / 行号
+                "()": "backend.utils.log.JsonLineFormatter",
                 "datefmt": "%Y-%m-%d %H:%M:%S",
             },
             "simple": {"format": "%(levelname)s [%(asctime)s] [%(filename)s:%(lineno)d] %(message)s"},

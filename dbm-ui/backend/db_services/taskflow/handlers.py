@@ -675,6 +675,8 @@ class TaskFlowHandler:
         except JSONDecodeError:
             # TODO 日志清洗后则无需json反序列化
             return
+        if not isinstance(log, dict) or "msg" not in log:
+            return
         levelname = log.get("levelname", LogLevelName.INFO.value)
         if levelname == LogLevelName.DEBUG.value:
             # 不暴露debug日志给用户
