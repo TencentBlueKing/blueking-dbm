@@ -11,6 +11,7 @@ import (
 
 	"bk-dnsapi/internal/dao"
 	"bk-dnsapi/internal/handler"
+	"bk-dnsapi/internal/middleware"
 
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
@@ -27,6 +28,9 @@ func main() {
 	engine.Use(otelgin.Middleware("db_resource"))
 	// apm: add prom metrics middleware
 	metric.NewPrometheus("").Use(engine)
+
+	// trace id 透传/生成 + 每个接口的请求耗时日志
+	engine.Use(middleware.RequestLogger())
 
 	RouterGroup(engine)
 	InitConfig("config")

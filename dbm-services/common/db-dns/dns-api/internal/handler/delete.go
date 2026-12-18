@@ -27,7 +27,7 @@ type DnsBaseDelReqParam struct {
 func (h *Handler) DelDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -91,11 +91,11 @@ func (h *Handler) DelDns(c *gin.Context) {
 	}
 
 	for i := 0; i < len(domainList); i++ {
-		rowsNum, _ := domain.DnsDomainResource().Delete(dnsBase.TableName(), delParam.App,
+		rowsNum, _ := domain.DnsDomainResource().Delete(c.Request.Context(), dnsBase.TableName(), delParam.App,
 			domainList[i], delParam.BkCloudId, ipsList[i])
 		rowsAffected += rowsNum
 	}
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 
 	SendResponse(c, nil, Data{
 		Detail:  nil,

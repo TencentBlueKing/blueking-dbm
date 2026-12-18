@@ -47,7 +47,7 @@ type DnsBasePutReqParam struct {
 func (h *Handler) AddDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -61,7 +61,7 @@ func (h *Handler) AddDns(c *gin.Context) {
 		return
 	}
 
-	logger.Info(fmt.Sprintf("add dns begin, param [%+v]", addParam))
+	logger.InfoCtx(c.Request.Context(), "add dns begin, param [%+v]", addParam)
 
 	// TODO check
 	// check app exists
@@ -113,9 +113,9 @@ func (h *Handler) AddDns(c *gin.Context) {
 		return
 	}
 	info, _ := json.Marshal(dnsBaseList)
-	logger.Info(fmt.Sprintf("add insert begin exec, param [%+v]", string(info)))
+	logger.InfoCtx(c.Request.Context(), "add insert begin exec, param [%+v]", string(info))
 
-	rowsAffected, err := domain.DnsDomainResource().Insert(dnsBaseList)
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	rowsAffected, err := domain.DnsDomainResource().Insert(c.Request.Context(), dnsBaseList)
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, err, Data{RowsNum: rowsAffected})
 }
