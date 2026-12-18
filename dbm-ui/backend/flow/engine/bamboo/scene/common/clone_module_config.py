@@ -9,7 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-from typing import List, Union
+from typing import List, Optional, Union
 
 from django.utils.translation import gettext as _
 
@@ -179,44 +179,112 @@ def add_clone_spider_module_config_act(
 def add_clone_cluster_storage_config_act(
     sub_pipeline: Union[Builder, SubBuilder],
     source_module_id: int,
-    target_module_id: int,
+    target_module_id: Optional[int],
     cluster_domains: List[str],
     source_bk_biz_id: int = None,
     target_bk_biz_id: int = None,
     cluster_type: str = None,
+    target_module_name: str = "",
+    target_module_key: str = "",
+    source_conf_file: str = None,
+    target_conf_file: str = None,
 ) -> None:
     """
-    添加克隆集群存储配置活动
+    添加克隆集群存储配置活动。
 
-    用于在存储模块升级场景中，将源模块的集群级别配置克隆到目标模块。
-    此函数会自动从模块ID获取配置文件名称（db_version），无需手动传入。
-    与克隆模块配置的区别在于，此函数还会克隆集群级别的配置项。
+    用于在存储模块升级或跨业务迁移场景中，将源模块的模块级与集群级存储配置克隆到目标模块。
+    当 target_module_id 为 None（自动克隆新模块）时，运行时从 trans_data[target_module_key] 或
+    目标业务 DBModule(target_module_name) 解析 target_module_id，且 target_conf_file 默认沿用 source_conf_file。
 
     Args:
         sub_pipeline: 流程构建器（Builder 或 SubBuilder）
-        cluster: 集群对象（用于获取业务ID和集群类型）
-        source_module_id: 源模块ID（旧模块）
-        target_module_id: 目标模块ID（新模块）
-        cluster_domains: 集群域名列表，用于指定需要克隆配置的集群
-        source_bk_biz_id: 源业务ID（可选，用于跨业务场景，默认使用 cluster.bk_biz_id）
-        target_bk_biz_id: 目标业务ID（可选，用于跨业务场景，默认使用 cluster.bk_biz_id）
+        source_module_id: 源模块ID
+        target_module_id: 目标模块ID（自动新建模块模式下传 None）
+        cluster_domains: 待克隆配置的集群域名列表
+        source_bk_biz_id: 源业务ID
+        target_bk_biz_id: 目标业务ID
+        cluster_type: 集群类型（作为 DBConfig namespace）
+        target_module_name: 目标模块名（动态解析兜底用）
+        target_module_key: trans_data 中目标模块ID的键名
+        source_conf_file: 源配置文件名（默认按源模块 db_version 查询）
+        target_conf_file: 目标配置文件名（默认按目标模块 db_version 查询或沿用 source_conf_file）
     """
-    # 自动获取源模块和目标模块的 conf_file（db_version）
-    charset, source_conf_file = get_version_and_charset(source_bk_biz_id, source_module_id, cluster_type)
-    charset, target_conf_file = get_version_and_charset(target_bk_biz_id, target_module_id, cluster_type)
+    if not source_conf_file:
+        charset, source_conf_file = get_version_and_charset(source_bk_biz_id, source_module_id, cluster_type)
+    if not target_conf_file:
+        if target_module_id:
+            charset, target_conf_file = get_version_and_charset(target_bk_biz_id, target_module_id, cluster_type)
+        else:
+            target_conf_file = source_conf_file
+
+    act_kwargs = {
+        "source_module_id": source_module_id,
+        "target_module_id": target_module_id,
+        "source_bk_biz_id": source_bk_biz_id,
+        "target_bk_biz_id": target_bk_biz_id,
+        "source_conf_file": source_conf_file,
+        "target_conf_file": target_conf_file,
+        "conf_type": "dbconf",
+        "namespace": cluster_type,
+        "cluster_domains": cluster_domains,
+    }
+    if target_module_name:
+        act_kwargs["target_module_name"] = target_module_name
+    if target_module_key:
+        act_kwargs["target_module_key"] = target_module_key
 
     sub_pipeline.add_act(
-        act_name=_("克隆集群配置"),
+        act_name=_("克隆集群存储配置"),
         act_component_code=CloneClusterConfigComponent.code,
-        kwargs={
-            "source_module_id": source_module_id,
-            "target_module_id": target_module_id,
-            "source_bk_biz_id": source_bk_biz_id,
-            "target_bk_biz_id": target_bk_biz_id,
-            "source_conf_file": source_conf_file,
-            "target_conf_file": target_conf_file,
-            "conf_type": "dbconf",
-            "namespace": cluster_type,
-            "cluster_domains": cluster_domains,
-        },
+        kwargs=act_kwargs,
+    )
+
+
+def add_clone_cluster_spider_config_act(
+    sub_pipeline: Union[Builder, SubBuilder],
+    source_module_id: int,
+    target_module_id: Optional[int],
+    cluster_domains: List[str],
+    source_bk_biz_id: int,
+    target_bk_biz_id: int,
+    cluster_type: str,
+    target_module_name: str = "",
+    target_module_key: str = "",
+    source_conf_file: str = None,
+    target_conf_file: str = None,
+) -> None:
+    """
+    添加克隆 TenDBCluster 集群 Spider 层配置活动。
+
+    与存储层配置克隆的区别在于 conf_file 使用 spider_version 而非 db_version；
+    同样支持 target_module_id 为 None 时在运行时动态解析目标模块ID。
+    """
+    if not source_conf_file:
+        source_conf_file = get_spider_module_version(source_bk_biz_id, source_module_id)
+    if not target_conf_file:
+        if target_module_id:
+            target_conf_file = get_spider_module_version(target_bk_biz_id, target_module_id)
+        else:
+            target_conf_file = source_conf_file
+
+    act_kwargs = {
+        "source_module_id": source_module_id,
+        "target_module_id": target_module_id,
+        "source_bk_biz_id": source_bk_biz_id,
+        "target_bk_biz_id": target_bk_biz_id,
+        "source_conf_file": source_conf_file,
+        "target_conf_file": target_conf_file,
+        "conf_type": "dbconf",
+        "namespace": cluster_type,
+        "cluster_domains": cluster_domains,
+    }
+    if target_module_name:
+        act_kwargs["target_module_name"] = target_module_name
+    if target_module_key:
+        act_kwargs["target_module_key"] = target_module_key
+
+    sub_pipeline.add_act(
+        act_name=_("克隆集群Spider配置"),
+        act_component_code=CloneClusterConfigComponent.code,
+        kwargs=act_kwargs,
     )

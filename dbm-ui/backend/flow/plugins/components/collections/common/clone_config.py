@@ -15,6 +15,7 @@ from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 
 from backend.components import DBConfigApi
+from backend.db_meta.models import DBModule
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 
 logger = logging.getLogger("flow")
@@ -117,13 +118,15 @@ class CloneClusterConfigService(BaseService):
 
     参数说明：
     - source_module_id: 源模块ID（旧模块）
-    - target_module_id: 目标模块ID（新模块）
+    - target_module_id: 目标模块ID（新模块，自动克隆新模块模式下可为空，运行时按 target_module_key / target_module_name 解析）
+    - target_module_key: trans_data 中存储新建目标模块ID的键名（可选，默认 target_db_module_id）
+    - target_module_name: 目标模块名称（可选，用于从 DBModule 反查兜底）
     - source_bk_biz_id: 源业务ID
     - target_bk_biz_id: 目标业务ID
-    - source_conf_file: 源配置文件名称（如 "MySQL-5.7"）
-    - target_conf_file: 目标配置文件名称（如 "MySQL-5.8"）
+    - source_conf_file: 源配置文件名称（如 "MySQL-5.7" 或 "Spider-3.x"）
+    - target_conf_file: 目标配置文件名称（如 "MySQL-5.8" 或 "Spider-3.x"）
     - conf_type: 配置类型，默认为 "dbconf"
-    - namespace: 命名空间，通常为集群类型（如 "tendbcluster"）
+    - namespace: 命名空间，通常为集群类型（如 "tendbha" / "tendbcluster"）
     - cluster_domains: 集群域名列表，用于指定需要克隆配置的集群
     """
 
@@ -139,6 +142,7 @@ class CloneClusterConfigService(BaseService):
             bool: 执行结果，True表示成功，False表示失败
         """
         kwargs = data.get_one_of_inputs("kwargs")
+        trans_data = data.get_one_of_inputs("trans_data")
 
         # 获取参数
         source_module_id = kwargs.get("source_module_id")
@@ -151,8 +155,26 @@ class CloneClusterConfigService(BaseService):
         namespace = kwargs.get("namespace")
         cluster_domains = kwargs.get("cluster_domains", [])
 
+        if not target_module_id and isinstance(trans_data, dict):
+            target_module_key = kwargs.get("target_module_key") or "target_db_module_id"
+            if trans_data.get(target_module_key):
+                target_module_id = trans_data[target_module_key]
+
+        if not target_module_id and kwargs.get("target_module_name"):
+            db_module = DBModule.objects.filter(
+                bk_biz_id=target_bk_biz_id,
+                cluster_type=namespace,
+                db_module_name=kwargs["target_module_name"],
+            ).first()
+            if db_module:
+                target_module_id = db_module.db_module_id
+
+        if not target_module_id:
+            self.log_error(_("克隆集群配置失败: 未获取到目标模块ID"))
+            return False
+
         try:
-            # 调用克隆集群配置API
+            # 调用克隆集群配置API（异步节点批量克隆，增大超时避免 30s 误超时重试）
             # 将源模块的模块级配置和集群级配置都复制到目标模块
             result = DBConfigApi.clone_cluster_config(
                 {
@@ -165,7 +187,8 @@ class CloneClusterConfigService(BaseService):
                     "conf_type": conf_type,
                     "namespace": namespace,
                     "cluster_domains": cluster_domains,
-                }
+                },
+                timeout=180,
             )
 
             self.log_info(_("克隆集群配置成功: {}").format(result))

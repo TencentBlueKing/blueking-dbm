@@ -10,7 +10,13 @@ specific language governing permissions and limitations under the License.
 """
 from django.utils.translation import gettext as _
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
+from backend.db_meta.models import Cluster
+from backend.flow.engine.bamboo.scene.common.transfer_cluster_to_other_biz import (
+    build_transfer_plan,
+    validate_transfer_dba_permission,
+)
 from backend.flow.engine.controller.mysql import MySQLController
 from backend.flow.engine.controller.spider import SpiderController
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -37,21 +43,138 @@ class QueryPkgListByCompareVersionSerializer(serializers.Serializer):
         swagger_schema_fields = {"cluster_id": 123, "higher_major_version": False, "higher_all_version": False}
 
 
+class TransferGroupItemSerializer(serializers.Serializer):
+    """自定义迁移分组项：指定一组集群迁移到目标已有模块（target_module_id）或新建模块（target_module_name）。"""
+
+    cluster_domain_list = serializers.ListField(
+        child=serializers.CharField(), allow_empty=False, help_text=_("该分组待迁移的集群域名列表")
+    )
+    target_module_id = serializers.IntegerField(
+        required=False, allow_null=True, default=None, help_text=_("目标业务已有模块ID")
+    )
+    target_module_name = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None, help_text=_("目标业务新建模块名称")
+    )
+    target_alias_name = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, default=None, help_text=_("新建模块别名，默认沿用源模块或 game")
+    )
+
+
 class TendbhaTransferToOtherBizSerializer(serializers.Serializer):
+    """
+    MySQL（TenDBHA / TenDBSingle / TenDBCluster）集群跨业务迁移入参校验器。
+
+    支持 3 种传参模式：
+    1. 自动按模块分组：仅传 cluster_domain_list（不传 db_module_id 和 transfer_groups）；
+    2. 单一手动模块（兼容老调用）：cluster_domain_list + db_module_id；
+    3. 自定义分组：传 transfer_groups 指定每个集群子集的目标模块。
+    """
+
     bk_biz_id = serializers.IntegerField(help_text=_("源业务ID"))
     target_biz_id = serializers.IntegerField(help_text=_("目标业务ID"))
-    cluster_domain_list = serializers.ListField(child=serializers.CharField())
-    db_module_id = serializers.IntegerField()
-    need_clone_priv_rules = serializers.BooleanField(default=False)
+    cluster_domain_list = serializers.ListField(
+        child=serializers.CharField(), required=False, allow_null=True, default=None, help_text=_("待迁移集群域名列表")
+    )
+    db_module_id = serializers.IntegerField(
+        required=False, allow_null=True, default=None, help_text=_("目标业务单一模块ID（可选，不传则按源模块自动分组克隆）")
+    )
+    transfer_groups = serializers.ListField(
+        child=TransferGroupItemSerializer(),
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=_("自定义分组映射（与 cluster_domain_list 二选一）"),
+    )
+    need_clone_priv_rules = serializers.BooleanField(default=False, help_text=_("是否克隆权限规则"))
+    clone_priv_users = serializers.JSONField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text=_("指定克隆的权限账号（list[str] 或按 mysql/tendbcluster 分组的 dict[str, list[str]]，传入后跳过单据扫描）"),
+    )
+    output_format = serializers.ChoiceField(
+        choices=["json", "text"], required=False, default="json", help_text=_("输出格式（仅 plan 接口生效）")
+    )
 
     class Meta:
         swagger_schema_fields = {
             "bk_biz_id": 11,
             "target_biz_id": 123,
             "cluster_domain_list": [],
-            "db_module_id": 123,
+            "db_module_id": None,
+            "transfer_groups": None,
             "need_clone_priv_rules": False,
+            "clone_priv_users": None,
         }
+
+    def validate_clone_priv_users(self, value):
+        """校验 clone_priv_users 格式：允许 None、字符串列表或按引擎分组的字典。"""
+        if value is None:
+            return None
+        allowed_keys = {"mysql", "tendbha", "tendbsingle", "tendbcluster"}
+        if isinstance(value, list):
+            if not all(isinstance(u, str) for u in value):
+                raise serializers.ValidationError(_("clone_priv_users 列表元素必须为字符串"))
+            return value
+        if isinstance(value, dict):
+            for k, users in value.items():
+                if k not in allowed_keys:
+                    raise serializers.ValidationError(
+                        _("clone_priv_users 的键仅支持: {}").format(", ".join(sorted(allowed_keys)))
+                    )
+                if not isinstance(users, list) or not all(isinstance(u, str) for u in users):
+                    raise serializers.ValidationError(_("clone_priv_users[{}] 必须为字符串列表").format(k))
+            return value
+        raise serializers.ValidationError(_("clone_priv_users 必须为字符串列表或按引擎分组的字典"))
+
+    def validate(self, attrs):
+        """先校验源/目标双业务 DBA 权限，再调用 build_transfer_plan 校验迁移参数（is_plan=True 时保留 blockers 供展示）。"""
+        is_plan = bool(self.context.get("is_plan", False))
+        request = self.context.get("request")
+
+        # 先做 DBA 鉴权，防止非 DBA 在被 403 拦截前探测集群信息或触发下游重查询
+        if request is not None:
+            raw_domains = list(attrs.get("cluster_domain_list") or [])
+            for grp in attrs.get("transfer_groups") or []:
+                raw_domains.extend(grp.get("cluster_domain_list") or [])
+            cluster_types = (
+                list(
+                    Cluster.objects.filter(bk_biz_id=attrs["bk_biz_id"], immute_domain__in=raw_domains).values_list(
+                        "cluster_type", flat=True
+                    )
+                )
+                if raw_domains
+                else []
+            )
+            try:
+                validate_transfer_dba_permission(
+                    user=request.user,
+                    bk_biz_id=attrs["bk_biz_id"],
+                    target_biz_id=attrs["target_biz_id"],
+                    cluster_types=cluster_types,
+                )
+            except PermissionError as e:
+                raise PermissionDenied(str(e))
+
+        try:
+            plan = build_transfer_plan(
+                bk_biz_id=attrs["bk_biz_id"],
+                target_biz_id=attrs["target_biz_id"],
+                cluster_domain_list=attrs.get("cluster_domain_list"),
+                db_module_id=attrs.get("db_module_id"),
+                transfer_groups=attrs.get("transfer_groups"),
+                need_clone_priv_rules=attrs.get("need_clone_priv_rules", False),
+                clone_priv_users=attrs.get("clone_priv_users"),
+                strict=not is_plan,
+            )
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))
+
+        if not is_plan:
+            attrs.pop("output_format", None)
+
+        self._transfer_plan = plan
+        return attrs
 
 
 class TendbhaTransferToOtherBizFlowParamBuilder(builders.FlowParamBuilder):
@@ -62,7 +185,7 @@ class TendbhaTransferToOtherBizFlowParamBuilder(builders.FlowParamBuilder):
 class TendbhaTransferToOtherBizFlowBuilder(BaseTendbTicketFlowBuilder):
     serializer = TendbhaTransferToOtherBizSerializer
     inner_flow_builder = TendbhaTransferToOtherBizFlowParamBuilder
-    inner_flow_name = _("TenDBHa集群迁移到其他业务")
+    inner_flow_name = _("MySQL集群迁移到其他业务")
     retry_type = FlowRetryType.MANUAL_RETRY
 
 
