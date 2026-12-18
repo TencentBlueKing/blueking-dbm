@@ -193,7 +193,15 @@
     // 建图时这个页签还没显示，画布尺寸取的是 0，切过来后要等它渲染出来再同步
     await nextTick();
     isInitCanvas = true;
-    taskFlowRef.value?.checkAndInitCanvas();
+    await taskFlowRef.value?.checkAndInitCanvas();
+    // 等待执行时定位第一个待执行节点，执行中时定位第一个执行中的节点。
+    // 初始化会把视口重置回起点，定位必须排在它后面
+    const taskStatus = baseInfo.value.status;
+    if (taskStatus === 'CREATED' || taskStatus === 'READY') {
+      taskFlowRef.value?.focusFirstNode('CREATED');
+    } else if (taskStatus === 'RUNNING') {
+      taskFlowRef.value?.focusFirstNode('RUNNING');
+    }
   });
 
   // 交付结果页签消失时如果正停在它上面，页签栏会剩一片空白，要主动切走

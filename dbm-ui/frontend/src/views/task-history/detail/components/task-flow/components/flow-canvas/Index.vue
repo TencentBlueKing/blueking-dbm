@@ -83,8 +83,8 @@
   }
 
   interface Exposes {
-    checkContainerInitCanvas: () => void;
-    focusNode: (nodeId: string) => void;
+    checkContainerInitCanvas: () => Promise<void>;
+    focusNode: (nodeId: string, isCenter?: boolean) => void;
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -342,16 +342,21 @@
   /**
    * 定位到节点并高亮。
    * 调用方可能刚改了展开状态，先让 watch 把这一轮布局排上队，再等它落地，
-   * 否则会在节点还没进画布时去取它的位置
+   * 否则会在节点还没进画布时去取它的位置。
+   * isCenter 为 true 时把节点移到可视区域正中，否则只把被挡住的节点挪进可视区域
    */
-  const focusNode = async (nodeId: string) => {
+  const focusNode = async (nodeId: string, isCenter = false) => {
     await nextTick();
     await syncTask;
     const graph = flowGraphInstance;
     if (!graph || !graph.getNodeData().some((item) => item.id === nodeId)) {
       return;
     }
-    graph.moveNodeIntoView(nodeId, canvasLeftOffset.value);
+    if (isCenter) {
+      graph.centerNode(nodeId, canvasLeftOffset.value);
+    } else {
+      graph.moveNodeIntoView(nodeId, canvasLeftOffset.value);
+    }
     graph.updateFocusNode(nodeId);
     graph.updateCanvasState();
   };
@@ -632,9 +637,7 @@
   });
 
   defineExpose<Exposes>({
-    checkContainerInitCanvas: () => {
-      checkContainerCanvas();
-    },
+    checkContainerInitCanvas: () => checkContainerCanvas(),
     focusNode,
   });
 </script>
