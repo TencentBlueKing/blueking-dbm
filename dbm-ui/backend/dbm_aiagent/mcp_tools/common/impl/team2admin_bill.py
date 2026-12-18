@@ -24,6 +24,7 @@ TEAM2ADMIN_ALLOWED_TICKET_TYPES = frozenset(
     {
         TicketType.REDIS_CLUSTER_APPLY.value,
         TicketType.REDIS_SCALE_UPDOWN.value,
+        TicketType.REDIS_KEYSTAT.value,
     }
 )
 
