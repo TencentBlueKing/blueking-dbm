@@ -87,6 +87,16 @@
         col-key="cluster"
         :title="t('所属集群')"
         :width="220">
+        <template #default="{ row }: { row: RowData }">
+          <BkButton
+            v-if="clusterLinkMap.get(getClusterLinkKey(row))"
+            text
+            theme="primary"
+            @click="() => handleToClusterMonitorView(row)">
+            {{ row.cluster }}
+          </BkButton>
+          <span v-else>{{ row.cluster }}</span>
+        </template>
       </TableColumn>
       <TableColumn
         col-key="instance"
@@ -244,13 +254,23 @@
   import BkButton from 'bkui-vue/lib/button';
   import { useI18n } from 'vue-i18n';
 
+  import { queryAllTypeCluster } from '@services/source/dbbase';
   import { getAlarmEventsList } from '@services/source/monitor';
+  import { getMonitorUrls } from '@services/source/monitorGrafana';
 
   import { useBeforeClose } from '@hooks';
 
   import { useGlobalBizs, useSystemEnviron } from '@stores';
 
+  import { ClusterTypes } from '@common/const';
+
   import DbTable from '@components/db-table/IndexNew.vue';
+
+  import {
+    NO_MONITOR_VIEW_CLUSTER_TYPES,
+    URL_CLUSTER_DETAIL_MEMO_KEY,
+  } from '@views/db-manage/common/cluster-details/constants';
+  import { clusterTypeListPageMap } from '@views/db-manage/const/clusterTypeListPageMap';
 
   import { exportExcelFile, getBusinessHref } from '@utils';
 
@@ -263,6 +283,12 @@
   interface Exposes {
     customUpdate: (param: Record<string, any>) => void;
     getSearchValue: () => Record<string, any>;
+  }
+
+  interface ClusterLinkInfo {
+    bkBizId: number;
+    clusterId: number;
+    clusterType: ClusterTypes;
   }
 
   const { t } = useI18n();
@@ -388,7 +414,104 @@
 
   initURLParmasToSearchValue();
 
+  const getClusterLinkKey = (row: RowData) => `${row.alarmBizId}|${row.cluster}`;
+
+  // 可链接的集群写入 clusterLinkMap，解析失败（含无权限）不写入，列降级为纯文本
+  const clusterLinkMap = reactive(new Map<string, ClusterLinkInfo>());
+  // 接口异常不缓存，下次列表刷新时重试
+  const clusterLinkPromises = new Map<string, Promise<ClusterLinkInfo | null>>();
+
+  // 后台探测请求，鉴权失败与接口报错都静默降级
+  const silentPayload = { catchError: true, permission: 'silent' } as const;
+
+  // 探测请求限制并发，避免一页 500 行时占满同源连接池，拖慢用户自己的筛选和翻页
+  const probeConcurrency = 5;
+  let runningProbeCount = 0;
+  const pendingProbes: Array<() => void> = [];
+  const runProbeWithLimit = (task: () => Promise<ClusterLinkInfo | null>) =>
+    new Promise<ClusterLinkInfo | null>((resolve, reject) => {
+      const start = async () => {
+        runningProbeCount += 1;
+        try {
+          resolve(await task());
+        } catch (error) {
+          reject(error);
+        } finally {
+          runningProbeCount -= 1;
+          pendingProbes.shift()?.();
+        }
+      };
+      if (runningProbeCount < probeConcurrency) {
+        start();
+      } else {
+        pendingProbes.push(start);
+      }
+    });
+
+  // 查不到集群 / 未登记类型 / 没有监控视图返回 null；接口异常向上抛，由调用方决定是否重试
+  const resolveClusterLink = async (bizId: number, domain: string) => {
+    const clusters = await queryAllTypeCluster({ bk_biz_id: bizId, immute_domain: domain }, silentPayload);
+    // 后端按 immute_domain__icontains 模糊匹配，必须精确命中且唯一才算能定位到集群
+    const matched = clusters.filter((item) => item.immute_domain === domain);
+    if (matched.length !== 1) {
+      return null;
+    }
+
+    const cluster = matched[0];
+    // 未登记的集群类型没有以 clusterId 为参数的独立详情页
+    if (!clusterTypeListPageMap[cluster.cluster_type] || NO_MONITOR_VIEW_CLUSTER_TYPES.includes(cluster.cluster_type)) {
+      return null;
+    }
+
+    const { urls } = await getMonitorUrls(
+      { bk_biz_id: bizId, cluster_id: cluster.id, cluster_type: cluster.cluster_type },
+      silentPayload,
+    );
+    if (!urls.some((item) => item.id === 'clusterMonitoringView')) {
+      return null;
+    }
+
+    return { bkBizId: cluster.bk_biz_id, clusterId: cluster.id, clusterType: cluster.cluster_type };
+  };
+
+  const resolveClusterLinks = (rows: RowData[]) => {
+    rows.forEach((row) => {
+      const bizId = row.alarmBizId;
+      const domain = row.cluster;
+      // 模型 getter 在没有集群域名维度时返回 '--'
+      if (!bizId || domain === '--') {
+        return;
+      }
+
+      // 同一页告警常集中在少数集群上，同一个 key 只解析一次
+      const key = getClusterLinkKey(row);
+      if (clusterLinkPromises.has(key)) {
+        return;
+      }
+
+      clusterLinkPromises.set(
+        key,
+        runProbeWithLimit(() => resolveClusterLink(bizId, domain)).then(
+          (info) => {
+            if (info) {
+              clusterLinkMap.set(key, info);
+            }
+            return info;
+          },
+          () => {
+            // 网络抖动 / 5xx / 超时等接口异常不缓存，下次列表刷新时重试
+            clusterLinkPromises.delete(key);
+            return null;
+          },
+        ),
+      );
+    });
+  };
+
   const handleRequestSuccess = (data: ServiceReturnType<typeof getAlarmEventsList>) => {
+    // 解析必须放在 severity 聚合的提前 return 之前
+    resolveClusterLinks(data.results);
+
     const severityInfo = data.aggs.find((item) => item.id === 'severity');
     if (!severityInfo) {
       return;
@@ -433,6 +556,24 @@
     // 告警 ID 是接口返回的字符串，编码后再拼进 hash 路径，避免含特殊字符时破坏 hash 结构
     const url = `${urls.BKMONITOR_URL}/?bizId=${urls.DBA_APP_BK_BIZ_ID}#/event-center/detail/${encodeURIComponent(data.id)}`;
     window.open(url, '_blank');
+  };
+
+  const handleToClusterMonitorView = (row: RowData) => {
+    const linkInfo = clusterLinkMap.get(getClusterLinkKey(row));
+    if (!linkInfo) {
+      return;
+    }
+
+    const { href } = router.resolve({
+      name: clusterTypeListPageMap[linkInfo.clusterType],
+      params: {
+        clusterId: linkInfo.clusterId,
+      },
+      query: {
+        [URL_CLUSTER_DETAIL_MEMO_KEY]: 'clusterMonitoringView',
+      },
+    });
+    window.open(getBusinessHref(href, linkInfo.bkBizId), '_blank');
   };
 
   // 空状态的「清空筛选」要把独立的 DB 类型一起清掉，
