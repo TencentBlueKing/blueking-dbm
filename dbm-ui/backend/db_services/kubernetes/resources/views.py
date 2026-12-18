@@ -9,16 +9,24 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from functools import cached_property
+
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
-from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from backend.bk_web.swagger import common_swagger_auto_schema
+from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.resources.views import BaseListResourceViewSet
 from backend.db_services.dbbase.resources.viewsets import ResourceViewSet
+from backend.db_services.kubernetes.permissions import (
+    K8sInstancePermission,
+    matches_operate_cluster,
+    resolve_operate_cluster,
+)
 from backend.db_services.kubernetes.resources import constants
 from backend.db_services.kubernetes.resources.query import KubernetesBaseListRetrieveResource
 from backend.db_services.kubernetes.resources.serializers import (
@@ -43,6 +51,15 @@ class KubernetesResourceViewSet(ResourceViewSet):
     query_class = KubernetesBaseListRetrieveResource
     retrieve_instances_slz = KubernetesRetrieveInstancesSerializer
 
+    def _get_custom_permissions(self):
+        if self.action == "retrieve_instance":
+            return [K8sInstancePermission()]
+        return super()._get_custom_permissions()
+
+    @cached_property
+    def instance_params(self):
+        return self.params_validate(self.retrieve_instances_slz)
+
     @Permission.decorator_permission_field(
         id_field=lambda d: d["id"],
         data_field=lambda d: d["results"],
@@ -58,8 +75,7 @@ class KubernetesResourceViewSet(ResourceViewSet):
     @action(methods=["GET"], detail=False, url_path="retrieve_instance")
     def retrieve_instance(self, request, bk_biz_id: int):
         """查询实例详情"""
-        query_params = self.params_validate(self.retrieve_instances_slz)
-        return Response(self.query_class.retrieve_ins(query_params))
+        return Response(self.query_class.retrieve_ins(self.instance_params))
 
     @common_swagger_auto_schema(
         operation_summary=_("获取集群操作记录"),
@@ -80,8 +96,7 @@ class KubernetesResourceViewSet(ResourceViewSet):
         data = serializer.validated_data
         # 业务以鉴权使用的路由参数为准，且只允许查询当前业务下的集群
         bk_biz_id = data["bk_biz_id"] = kwargs["bk_biz_id"]
-        if not Cluster.objects.filter(bk_biz_id=bk_biz_id, name=data["clusterName"]).exists():
-            raise serializers.ValidationError(_("集群{}不属于业务{}").format(data["clusterName"], bk_biz_id))
+        resolve_operate_cluster({**data, "namespace": data["nameSpace"]}, bk_biz_id)
 
         data = self.paginator.paginate_list(request, bk_biz_id, self.query_class.get_operation_log, data)
         return self.get_paginated_response(data)
@@ -94,6 +109,11 @@ class KubernetesResourceViewSet(ResourceViewSet):
     def get_topo_graph(self, request, bk_biz_id: int, cluster_id: int):
         """获取拓扑图"""
         data = self.params_validate(self.get_serializer_class())
+        cluster = Cluster.objects.filter(
+            id=cluster_id, bk_biz_id=bk_biz_id, cluster_type__in=ClusterType.k8s_container_cluster_type_values()
+        ).first()
+        if not cluster or not matches_operate_cluster(cluster, {**data, "clusterName": cluster.name}):
+            raise PermissionDenied(_("拓扑目标与集群不一致"))
         return Response(
             self.query_class.get_topo_graph(bk_biz_id, cluster_id, data["k8sClusterName"], data["namespace"])
         )
@@ -108,7 +128,9 @@ class KubernetesResourceViewSet(ResourceViewSet):
 
         isPublic=true(默认) 返回共享集群的可用区域；isPublic=false 时按 bkBizId 返回独占集群的可用区域
         """
-        return Response(self.query_class.get_regions(request.query_params.dict(), kwargs.get("bk_biz_id")))
+        params = request.query_params.dict()
+        params.pop("bkBizId", None)
+        return Response(self.query_class.get_regions(params, kwargs["bk_biz_id"]))
 
     @common_swagger_auto_schema(
         operation_summary=_("获取集群组件规格"),
@@ -123,6 +145,7 @@ class KubernetesResourceViewSet(ResourceViewSet):
     def get_component_spec(self, request, *args, **kwargs):
         """获取集群组件规格"""
         data = self.params_validate(self.get_serializer_class())
+        resolve_operate_cluster(data, kwargs["bk_biz_id"])
         data["bk_username"] = request.user.username
         return Response(self.query_class.get_component_spec(data))
 

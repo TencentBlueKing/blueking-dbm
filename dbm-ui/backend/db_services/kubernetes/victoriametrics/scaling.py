@@ -15,9 +15,6 @@ from rest_framework.exceptions import ValidationError
 from backend.components.kubernetes.client import KubernetesApi
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models.cluster import Cluster
-from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query import (
-    VictoriaMetricsClusterListRetrieveResource,
-)
 from backend.flow.views.k8s_vmstorage_scale_out import K8sVmStorageScaleOutSerializer
 from backend.ticket.constants import TICKET_FINISHED_STATUS_SET, TicketType
 from backend.ticket.exceptions import TicketDuplicationException
@@ -25,7 +22,7 @@ from backend.ticket.flow_manager.manager import TicketFlowManager
 from backend.ticket.models import Ticket
 
 
-def scale_out_vmstorage(validated_data, username, ignore_duplication=False):
+def scale_out_vmstorage(cluster, validated_data, username, ignore_duplication=False):
     """按目标总副本数启动 vmstorage 扩容及实例服务暴露流程。"""
     scaling = validated_data["horizontalScaling"]
     if len(scaling) != 1:
@@ -33,24 +30,12 @@ def scale_out_vmstorage(validated_data, username, ignore_duplication=False):
     changes = (scaling[0].get("scaleOut") or {}).get("replicaChanges")
     if type(changes) is not int or changes <= 0:
         raise ValidationError(_("vmstorage 仅支持水平扩容"))
-    resource = VictoriaMetricsClusterListRetrieveResource
-    matches = []
-    for cluster in Cluster.objects.filter(
-        name=validated_data["clusterName"], cluster_type=ClusterType.K8sVictoriametricsCluster.value
-    ):
-        identity = resource.get_cluster_context(cluster)
-        if (
-            identity["k8s_cluster_name"] == validated_data["k8sClusterName"]
-            and identity["namespace"] == validated_data["namespace"]
-        ):
-            matches.append(cluster)
-    if len(matches) != 1:
-        raise ValidationError(_("无法唯一定位 VM 集群"))
+    if cluster.cluster_type != ClusterType.K8sVictoriametricsCluster.value:
+        raise ValidationError(_("vmstorage 扩容仅支持 VM 标准集群"))
     detail = KubernetesApi.cluster_describe(validated_data, use_admin=True)
     components = [item for item in detail["spec"]["componentList"] if item.get("componentName") == "vmstorage"]
     if len(components) != 1 or type(components[0].get("replicas")) is not int:
         raise ValidationError(_("vmstorage 副本数无效"))
-    cluster = matches[0]
     current_replicas = components[0]["replicas"]
     serializer = K8sVmStorageScaleOutSerializer(
         data={
