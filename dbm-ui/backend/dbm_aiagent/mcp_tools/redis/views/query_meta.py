@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 import logging.config
 
 from django.utils.translation import gettext_lazy as _
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import (
@@ -42,11 +43,11 @@ from backend.dbm_aiagent.mcp_tools.redis.serializers.cluster_meta import (
     RedisClusterDomainsInputSerializer,
     RedisClustersOutputSerializer,
     RedisClusterStorageDepOutputSerializer,
-    RedisEmptyInputSerializer,
     RedisHostClusterOutputSerializer,
     RedisHostInputSerializer,
     RedisInstancesInputSerializer,
     RedisInstancesTopoSerializer,
+    RedisListBizsInputSerializer,
     RedisListInstsTopoInputSerializer,
     RedisListStorageInstsInputSerializer,
     RedisProxiesSummarySerializer,
@@ -67,8 +68,14 @@ class RedisQueryMetaMcpToolsViewSet(McpToolsViewSet):
     default_permission_class = [DBManagePermission()]
 
     @mcp_tools_api_decorator(
-        description=str(_("查询当前用户负责管理的所有 Redis 业务列表，当用户未提供 bk_biz_id 时，应先调用此接口获取可用业务列表。")),
-        request_slz=RedisEmptyInputSerializer,
+        description=str(
+            _(
+                "查询 Redis 业务列表。默认查询当前用户负责管理的业务；"
+                "当用户未提供 bk_biz_id 时，应先调用此接口获取可用业务列表。"
+                "支持传入 dba_name 定向查询指定 DBA 负责的业务，该场景要求调用方为超级 DBA。"
+            )
+        ),
+        request_slz=RedisListBizsInputSerializer,
         response_slz=RedisBizsListSerializer,
         permission_classes=[],
         mcp_auth_parser=None,
@@ -77,7 +84,10 @@ class RedisQueryMetaMcpToolsViewSet(McpToolsViewSet):
         name_prefix="redis_query_meta",
     )
     def list_my_bizs(self, request, *args, **kwargs):
-        return Response(list_my_redis_bizs(username=request.user.username))
+        dba_name = (self.get_param("dba_name") or "").strip()
+        if dba_name and dba_name != request.user.username and not request.user.is_superuser:
+            raise PermissionDenied(detail=_("仅超级 DBA 可定向查询指定 DBA 的业务"))
+        return Response(list_my_redis_bizs(username=dba_name or request.user.username))
 
     @mcp_tools_api_decorator(
         description=str(_("通过业务英文名（模糊匹配）查询业务信息，当用户提供了业务名称但未提供 bk_biz_id 时，应先调用此接口将名称转换为 bk_biz_id")),
