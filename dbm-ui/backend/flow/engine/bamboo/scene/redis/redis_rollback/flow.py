@@ -16,20 +16,24 @@ from typing import Dict, List, Optional, Tuple
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import DataStructureStatus, InstanceRole
 from backend.db_meta.models import AppCache, Cluster
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.db_services.redis.rollback.backup_presence import confirm_backup_tasks
 from backend.db_services.redis.rollback.constants import (
     ROLLBACK_CC_MODULE_NAME,
     ROLLBACK_CC_SET_NAME,
     ROLLBACK_VERSION,
 )
+from backend.db_services.redis.rollback.credentials import rollback_temp_password
 from backend.db_services.redis.rollback.exceptions import RollbackPlanError
 from backend.db_services.redis.util import is_have_proxy, is_predixy_proxy_type, is_twemproxy_proxy_type
 from backend.flow.consts import DEFAULT_REDIS_START_PORT, DEPENDENCIES_PLUGINS, WriteContextOpType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.redis_rollback.plan import RollbackPlan
 from backend.flow.engine.bamboo.scene.redis.redis_rollback.planner import RollbackPlanner
@@ -54,6 +58,11 @@ from backend.flow.utils.common_act_dataclass import DownloadBackupClientKwargs, 
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, RedisRollbackContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import (
+    build_proxy_metadata,
+    build_storage_metadata,
+    collect_ip_metadata_map,
+)
 
 logger = logging.getLogger("flow")
 
@@ -351,6 +360,9 @@ class RedisRollbackFlow:
             self._install_dbmon(plan, act_kwargs, redis_pipeline)
 
         self._deploy_proxy(plan, plan_id, act_kwargs, dest_ips, redis_pipeline)
+        if not is_drill:
+            # 回档临时实例与 proxy 均为内联安装，未经过安装原子任务，安装完成后补齐探针部署
+            self._deploy_probe(plan, plan_id, dest_ips, redis_pipeline)
 
         prod_instance_range, prod_temp_pairs = self._construction_source_meta(plan.items)
         recover_at = plan.recover_at
@@ -491,6 +503,72 @@ class RedisRollbackFlow:
                 }
             )
         pipeline.add_parallel_acts(acts_list=acts)
+
+    def _deploy_probe(self, plan, plan_id: int, dest_ips, pipeline):
+        """
+        回档临时实例（含 proxy）安装完成后部署探针。
+        临时实例和 proxy 不在 db_meta 集群元数据中，需按回档计划的临时密码显式构造探针元数据，
+        并与机器上存量实例合并后一次性下发，避免覆盖同机其它集群/实例的探针配置。
+        """
+        if not env.ENABLE_DBHA_V2 or not is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
+            return
+        try:
+            passwd_ret = PayloadHandler.redis_get_password_by_cluster_meta(
+                cluster_id=plan.cluster_id,
+                bk_cloud_id=plan.bk_cloud_id,
+                bk_biz_id=plan.bk_biz_id,
+                immute_domain=plan.immute_domain,
+                cluster_type=plan.cluster_type,
+                major_version=plan.db_version,
+            )
+        except Exception as e:  # noqa
+            logger.warning(
+                "skip probe deploy for rollback temp cluster, get cluster password failed, domain: %s, err: %s",
+                plan.immute_domain,
+                e,
+            )
+            return
+        redis_pwd = rollback_temp_password(passwd_ret.get("redis_password"), plan_id)
+        proxy_pwd = rollback_temp_password(passwd_ret.get("redis_proxy_password"), plan_id)
+        new_metadata = []
+        for dest_host in plan.dest_hosts:
+            new_metadata.extend(
+                build_storage_metadata(
+                    cloud_id=int(plan.bk_cloud_id),
+                    biz_id=int(plan.bk_biz_id),
+                    cluster_type=plan.cluster_type,
+                    ip=dest_host.ip,
+                    ports=dest_host.ports,
+                    instance_role=InstanceRole.REDIS_MASTER.value,
+                    passwd=redis_pwd,
+                )
+            )
+        if is_have_proxy(plan.cluster_type):
+            new_metadata.extend(
+                build_proxy_metadata(
+                    cloud_id=int(plan.bk_cloud_id),
+                    biz_id=int(plan.bk_biz_id),
+                    cluster_type=plan.cluster_type,
+                    ip=dest_ips[0],
+                    port=int(plan.proxy_port),
+                    machine_type="",
+                    passwd=proxy_pwd,
+                )
+            )
+        ip_metadata_map = collect_ip_metadata_map(dest_ips, new_metadata)
+        if not ip_metadata_map:
+            logger.warning(
+                "skip probe deploy for rollback temp cluster, probe metadata is incomplete, ips: %s", dest_ips
+            )
+            return
+        pipeline.add_sub_pipeline(
+            sub_flow=deploy_probe_with_metadata_sub_flow(
+                root_id=self.root_id,
+                data=self.data,
+                bk_cloud_id=int(plan.bk_cloud_id),
+                ip_metadata_map=ip_metadata_map,
+            )
+        )
 
     @staticmethod
     def _construction_source_meta(items) -> Tuple[List[str], List[List[str]]]:

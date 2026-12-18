@@ -14,11 +14,13 @@ from typing import Dict, Optional
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Machine, ProxyInstance, StorageInstance
 from backend.db_services.ipchooser.constants import BkOsTypeCode
 from backend.flow.engine.bamboo.scene.common.builder import Builder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import probe_clean_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import DirtyProxyMachineClear, DirtyRedisMachineClear
 from backend.flow.plugins.components.collections.common.exec_clear_machine import ClearMachineScriptComponent
@@ -143,6 +145,17 @@ class DirtyMachineClearFlow(object):
         if not self.data.get("only_clear_dbmeta", False):
             clear_ips = self.get_clean_targets()
             if clear_ips:
+                # 清机脚本不会清理探针进程和 /home/mysql/dbha-v2 目录，物理清理前先停止并清理探针
+                if env.ENABLE_DBHA_V2:
+                    probe_ips = list(dict.fromkeys(item["ip"] for item in clear_ips))
+                    redis_pipeline.add_sub_pipeline(
+                        sub_flow=probe_clean_sub_flow(
+                            root_id=self.root_id,
+                            data=self.data,
+                            bk_cloud_id=self.data["bk_cloud_id"],
+                            ips=probe_ips,
+                        )
+                    )
                 redis_pipeline.add_act(
                     act_name=_("清理机器"),
                     act_component_code=ClearMachineScriptComponent.code,

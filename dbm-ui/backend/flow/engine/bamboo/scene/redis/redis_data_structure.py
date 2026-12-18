@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.components import DBConfigApi
 from backend.components.dbconfig.constants import FormatType, LevelName
 from backend.configuration.constants import DBType
@@ -26,6 +27,7 @@ from backend.db_meta import api
 from backend.db_meta.enums import DataStructureStatus, InstanceRole
 from backend.db_meta.enums.cluster_type import ClusterType
 from backend.db_meta.models import Cluster
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.db_services.redis.rollback.handlers import DataStructureHandler
 from backend.db_services.redis.util import (
     is_have_proxy,
@@ -47,6 +49,7 @@ from backend.flow.consts import (
     WriteContextOpType,
 )
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import RedisBatchInstallAtomJob
 from backend.flow.engine.bamboo.scene.redis.common.exceptions import TendisGetBinlogFailedException
@@ -69,11 +72,17 @@ from backend.flow.plugins.components.collections.redis.psuh_data_structure_json_
 )
 from backend.flow.plugins.components.collections.redis.redis_db_meta import RedisDBMetaComponent
 from backend.flow.plugins.components.collections.redis.trans_flies import TransFileComponent
+from backend.flow.utils.base.payload_handler import PayloadHandler
 from backend.flow.utils.common_act_dataclass import DownloadBackupClientKwargs
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_cluster_nodes import convert_slot_to_str
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, RedisDataStructureContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import (
+    build_proxy_metadata,
+    build_storage_metadata,
+    collect_ip_metadata_map,
+)
 from backend.utils.string import format_size
 from backend.utils.time import str2datetime
 
@@ -400,6 +409,7 @@ class RedisDataStructureFlow(object):
             node_pairs,
             cluster_dst_instance,
             install_setup_pipeline,
+            is_drill=is_drill,
         )
         if acts_list_push_json:
             install_setup_pipeline.add_parallel_acts(acts_list=acts_list_push_json)
@@ -799,8 +809,75 @@ class RedisDataStructureFlow(object):
             kwargs=asdict(act_kwargs),
         )
 
+    def _add_temp_probe_deploy(self, cluster_type, act_kwargs, cluster_dst_instance, redis_pipeline, is_drill):
+        """
+        数据构造临时集群的 proxy 是内联安装的，没有经过 ProxyBatchInstallAtomJob，需要补齐探针部署。
+        临时 storage 的探针已由 RedisBatchInstallAtomJob 部署，但探针配置是整机整体替换语义，
+        且临时实例在下架前不在 db_meta 集群元数据中，这里需把 proxy 所在机器的临时 storage + proxy
+        元数据合并后一并下发，避免只下发 proxy 导致同机临时 storage 掉出探针监控。
+        """
+        if is_drill or not env.ENABLE_DBHA_V2 or not is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
+            return
+        if not is_have_proxy(cluster_type):
+            return
+        proxy_ip = act_kwargs.new_install_proxy_exec_ip
+        domain = act_kwargs.cluster.get("domain_name") or act_kwargs.cluster.get("immute_domain")
+        try:
+            passwd_ret = PayloadHandler.redis_get_password_by_domain(domain)
+        except Exception as e:  # noqa
+            logger.warning(
+                "skip probe deploy for temp proxy, get cluster password failed, domain: %s, err: %s", domain, e
+            )
+            return
+
+        storage_ports = sorted(
+            int(instance.rsplit(IP_PORT_DIVIDER, 1)[1])
+            for instance in cluster_dst_instance
+            if instance.rsplit(IP_PORT_DIVIDER, 1)[0] == proxy_ip
+        )
+        new_metadata = build_storage_metadata(
+            cloud_id=int(act_kwargs.cluster["bk_cloud_id"]),
+            biz_id=int(act_kwargs.cluster["bk_biz_id"]),
+            cluster_type=cluster_type,
+            ip=proxy_ip,
+            ports=storage_ports,
+            instance_role=InstanceRole.REDIS_MASTER.value,
+            passwd=passwd_ret.get("redis_password", ""),
+        )
+        new_metadata.extend(
+            build_proxy_metadata(
+                cloud_id=int(act_kwargs.cluster["bk_cloud_id"]),
+                biz_id=int(act_kwargs.cluster["bk_biz_id"]),
+                cluster_type=cluster_type,
+                ip=proxy_ip,
+                port=int(act_kwargs.cluster["proxy_port"]),
+                machine_type="",
+                passwd=passwd_ret.get("redis_proxy_password", ""),
+            )
+        )
+        ip_metadata_map = collect_ip_metadata_map([proxy_ip], new_metadata)
+        if not ip_metadata_map:
+            logger.warning("skip probe deploy for temp proxy, probe metadata is incomplete, ip: %s", proxy_ip)
+            return
+        redis_pipeline.add_sub_pipeline(
+            sub_flow=deploy_probe_with_metadata_sub_flow(
+                root_id=self.root_id,
+                data=self.data,
+                bk_cloud_id=int(act_kwargs.cluster["bk_cloud_id"]),
+                ip_metadata_map=ip_metadata_map,
+            )
+        )
+
     def _deploy_proxy_instance(
-        self, cluster_type, act_kwargs, info, redis_instance_set, node_pairs, cluster_dst_instance, redis_pipeline
+        self,
+        cluster_type,
+        act_kwargs,
+        info,
+        redis_instance_set,
+        node_pairs,
+        cluster_dst_instance,
+        redis_pipeline,
+        is_drill=False,
     ):
         """Deploy proxy instance"""
         act_kwargs.new_install_proxy_exec_ip = info["redis"][0]["ip"]
@@ -843,6 +920,7 @@ class RedisDataStructureFlow(object):
                 act_component_code=ExecuteDBActuatorScriptComponent.code,
                 kwargs=asdict(act_kwargs),
             )
+            self._add_temp_probe_deploy(cluster_type, act_kwargs, cluster_dst_instance, redis_pipeline, is_drill)
 
     def _check_cluster_meet(self, cluster_type, act_kwargs, cluster_dst_instance, info, redis_pipeline):
         """Check cluster meet relationship for tendisplus"""

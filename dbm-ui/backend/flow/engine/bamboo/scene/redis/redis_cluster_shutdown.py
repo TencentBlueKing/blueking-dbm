@@ -15,9 +15,11 @@ from typing import Dict, Optional
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterEntryRole, InstanceRole
 from backend.db_meta.models import AppCache, Cluster
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.flow.consts import (
     DEFAULT_MONITOR_TIME,
     DEFAULT_REDIS_SYSTEM_CMDS,
@@ -27,6 +29,10 @@ from backend.flow.consts import (
     RedisBackupEnum,
 )
 from backend.flow.engine.bamboo.scene.common.builder import Builder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import (
+    probe_start_with_metadata_sub_flow,
+    probe_stop_sub_flow,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import AccessManagerAtomJob
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -39,6 +45,7 @@ from backend.flow.plugins.components.collections.redis.trans_flies import TransF
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 
 logger = logging.getLogger("flow")
 
@@ -254,5 +261,38 @@ class RedisClusterShutdownFlow(object):
         redis_pipeline.add_act(
             act_name=_("删除集群元数据"), act_component_code=RedisDBMetaComponent.code, kwargs=asdict(act_kwargs)
         )
+
+        # 探针处理：
+        # 1. 机器上仍有其它集群/实例存活：按「本机剩余实例」刷新探针配置，避免同机其它实例掉出监控
+        # 2. 机器上已无任何 Redis 实例：停止探针进程（探针目录由主机回收流程 probe_clean_sub_flow 清理）
+        # 当 env.ENABLE_DBHA_V2 = False 或业务不在 probe_deploy_bizs 白名单内时跳过
+        probe_ips = list(dict.fromkeys(all_ips))
+        if env.ENABLE_DBHA_V2 and is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")) and probe_ips:
+            # 编排期元数据尚未删除，需显式排除本次下架的 ip:port（含 proxy 与 storage）
+            exclude_ip_ports = {ip: [port] for ip, port in cluster_info["proxy_map"].items()}
+            for ip, ports in cluster_info["redis_map"].items():
+                exclude_ip_ports.setdefault(ip, []).extend(ports)
+            remaining_metadata = collect_ip_metadata_map(probe_ips, exclude=exclude_ip_ports)
+            if remaining_metadata:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=probe_start_with_metadata_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=cluster_info["bk_cloud_id"],
+                        ip_metadata_map=remaining_metadata,
+                        # 探针可能未接入，刷新失败不阻断下架单据
+                        error_ignorable=True,
+                    )
+                )
+            stop_probe_ips = [ip for ip in probe_ips if ip not in remaining_metadata]
+            if stop_probe_ips:
+                redis_pipeline.add_sub_pipeline(
+                    sub_flow=probe_stop_sub_flow(
+                        root_id=self.root_id,
+                        data=self.data,
+                        bk_cloud_id=cluster_info["bk_cloud_id"],
+                        ips=stop_probe_ips,
+                    )
+                )
 
         redis_pipeline.run_pipeline()
