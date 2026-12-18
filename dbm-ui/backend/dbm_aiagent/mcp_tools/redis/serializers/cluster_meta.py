@@ -223,8 +223,14 @@ class RedisBizNameInputSerializer(serializers.Serializer):
     biz_name = serializers.CharField(help_text=_("业务英文名"))
 
 
-class RedisEmptyInputSerializer(serializers.Serializer):
-    userid = serializers.CharField(help_text=_("占位符"))
+class RedisListBizsInputSerializer(serializers.Serializer):
+    dba_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default="",
+        help_text=_("DBA 用户名，不传默认查询当前用户负责的业务；指定时仅超级 DBA 可定向查询"),
+    )
 
 
 class RedisSingleClusterSerializer(serializers.Serializer):
