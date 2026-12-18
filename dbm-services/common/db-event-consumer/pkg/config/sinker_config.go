@@ -107,7 +107,14 @@ type BkmApiInfo struct {
 	BkAppCode   string `yaml:"bk_app_code" json:"bk_app_code"`
 	BkAppSecret string `yaml:"bk_app_secret" json:"bk_app_secret"`
 	BkBizId     int    `yaml:"bk_biz_id" json:"bk_biz_id"`
-	BkUsername  string `yaml:"bk_username" json:"bk_username"`
+	// BkUsername ->bkAdminUsername
+	// 无租户环境:  BK_TENANT_ID 为空, 即真实用户名（默认 admin）
+	//    直接使用，不请求用户管理接口
+	// 开启租户环境: BK_TENANT_ID 非空,仅为登录名 login_name（如 bk_admin_xxxxx），不是真实 user_id
+	//    调用 bk第三方系统 api, 需要将 login_name 翻译为真实 user_id 后使用
+	BkUsername string `yaml:"bk_username" json:"bk_username"`
+	// BkUserManageApiUrl 用户管理网关地址，仅租户模式下用于把管理员登录名解析为真实用户名
+	BkUserManageApiUrl string `yaml:"bk_user_manage_api_url" json:"bk_user_manage_api_url"`
 	// BkTicket    string `yaml:"bk_ticket" json:"bk_ticket"`
 	// BkToken     string `yaml:"bk_token" json:"bk_token"`
 	// BkmonitorApiUrl https://bk-monitor.xxx.com/prod/

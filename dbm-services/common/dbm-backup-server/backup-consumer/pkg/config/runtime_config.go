@@ -26,6 +26,8 @@ type BkmApiInfo struct {
 	BkAppSecret string `yaml:"bk_app_secret" json:"bk_app_secret"`
 	BkBizId     int    `yaml:"bk_biz_id" json:"bk_biz_id"`
 	BkUsername  string `yaml:"bk_username" json:"bk_username"`
+	// BkUserManageApiUrl 用户管理网关地址，仅租户模式下用于把管理员登录名解析为真实用户名
+	BkUserManageApiUrl string `yaml:"bk_user_manage_api_url" json:"bk_user_manage_api_url"`
 	// BkTicket    string `yaml:"bk_ticket" json:"bk_ticket"`
 	// BkToken     string `yaml:"bk_token" json:"bk_token"`
 	// BkmonitorApiUrl https://bk-monitor.xxx.com/prod/
