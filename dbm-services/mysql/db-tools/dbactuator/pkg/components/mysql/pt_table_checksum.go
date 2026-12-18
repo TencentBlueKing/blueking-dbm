@@ -34,25 +34,23 @@ type PtTableChecksumComp struct {
 
 // PtTableChecksumParam godoc
 type PtTableChecksumParam struct {
-	BkBizId                   int64       `json:"bk_biz_id"`                    // 业务 id
-	ClusterId                 int64       `json:"cluster_id"`                   // 集群 id
-	ImmuteDomain              string      `json:"immute_domain"`                // 集群域名
-	MasterIp                  string      `json:"master_ip"`                    // 执行校验的 db ip
-	MasterPort                int         `json:"master_port"`                  // 执行校验的 db port
-	InnerRole                 string      `json:"inner_role"`                   // 执行校验的 db inner role, 应该是[master, repeater]
-	MasterAccessSlaveUser     string      `json:"master_access_slave_user"`     // 从 db 访问 slave 的用户名
-	MasterAccessSlavePassword string      `json:"master_access_slave_password"` // 从 db 访问 slave 的密码
-	DbPatterns                []string    `json:"db_patterns"`                  // 库表过滤选项
-	IgnoreDbs                 []string    `json:"ignore_dbs"`                   // 库表过滤选项
-	TablePatterns             []string    `json:"table_patterns"`               // 库表过滤选项
-	IgnoreTables              []string    `json:"ignore_tables"`                // 库表过滤选项
-	RuntimeHour               int         `json:"runtime_hour"`                 // 校验运行时长
-	ReplicateTable            string      `json:"replicate_table"`              // 结果表, 带库前缀
-	Slaves                    []SlaveInfo `json:"slaves"`                       // slave 列表
-	SystemDbs                 []string    `json:"system_dbs"`                   // 系统表
-	StageDBHeader             string      `json:"stage_db_header"`
-	RollbackDBTail            string      `json:"rollback_db_tail"`
-	DtsMode                   bool        `json:"dts_mode"`
+	BkBizId        int64       `json:"bk_biz_id"`       // 业务 id
+	ClusterId      int64       `json:"cluster_id"`      // 集群 id
+	ImmuteDomain   string      `json:"immute_domain"`   // 集群域名
+	MasterIp       string      `json:"master_ip"`       // 执行校验的 db ip
+	MasterPort     int         `json:"master_port"`     // 执行校验的 db port
+	InnerRole      string      `json:"inner_role"`      // 执行校验的 db inner role, 应该是[master, repeater]
+	DbPatterns     []string    `json:"db_patterns"`     // 库表过滤选项
+	IgnoreDbs      []string    `json:"ignore_dbs"`      // 库表过滤选项
+	TablePatterns  []string    `json:"table_patterns"`  // 库表过滤选项
+	IgnoreTables   []string    `json:"ignore_tables"`   // 库表过滤选项
+	RuntimeHour    int         `json:"runtime_hour"`    // 校验运行时长
+	ReplicateTable string      `json:"replicate_table"` // 结果表, 带库前缀
+	Slaves         []SlaveInfo `json:"slaves"`          // slave 列表
+	SystemDbs      []string    `json:"system_dbs"`      // 系统表
+	StageDBHeader  string      `json:"stage_db_header"`
+	RollbackDBTail string      `json:"rollback_db_tail"`
+	DtsMode        bool        `json:"dts_mode"`
 }
 
 // SlaveInfo slave 描述
@@ -120,8 +118,8 @@ func (c *PtTableChecksumComp) Precheck() (err error) {
 			_, err = native.InsObject{
 				Host: slave.Ip,
 				Port: slave.Port,
-				User: c.Params.MasterAccessSlaveUser,
-				Pwd:  c.Params.MasterAccessSlavePassword,
+				User: c.GeneralParam.RuntimeAccountParam.ChecksumUser,
+				Pwd:  c.GeneralParam.RuntimeAccountParam.ChecksumPwd,
 			}.Conn()
 			if err != nil {
 				logger.Error("connect slave %s:%d failed:%s", slave.Ip, slave.Port, err.Error())
@@ -172,7 +170,7 @@ func (c *PtTableChecksumComp) GenerateConfigFile() (err error) {
 	cfg := checksum.NewRuntimeConfig(
 		c.Params.BkBizId, c.Params.ClusterId, c.Params.MasterPort,
 		c.Params.InnerRole, "", c.Params.ImmuteDomain, c.Params.MasterIp,
-		c.GeneralParam.RuntimeAccountParam.MonitorUser, c.GeneralParam.RuntimeAccountParam.MonitorPwd,
+		c.GeneralParam.RuntimeAccountParam.ChecksumUser, c.GeneralParam.RuntimeAccountParam.ChecksumPwd,
 		"http://127.0.0.1:9999", logDir, c.Params.RuntimeHour, c.tools,
 	)
 
@@ -193,8 +191,8 @@ func (c *PtTableChecksumComp) GenerateConfigFile() (err error) {
 	for _, slave := range c.Params.Slaves {
 		cfg.Slaves = append(
 			cfg.Slaves, config.Host{
-				User:     c.Params.MasterAccessSlaveUser,
-				Password: c.Params.MasterAccessSlavePassword,
+				User:     c.GeneralParam.RuntimeAccountParam.ChecksumUser,
+				Password: c.GeneralParam.RuntimeAccountParam.ChecksumPwd,
 				Ip:       slave.Ip,
 				Port:     slave.Port,
 			},
@@ -216,66 +214,6 @@ func (c *PtTableChecksumComp) GenerateConfigFile() (err error) {
 
 	logger.Info("mysql-table-checksum config: %s", cfg)
 	return nil
-}
-
-func (c *PtTableChecksumComp) DoChecksumOld() (err error) {
-	errCh1 := make(chan error)
-	errCh2 := make(chan error)
-	doneCh := make(chan bool)
-
-	if !c.Params.DtsMode {
-		go func() {
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-doneCh:
-					return
-				case <-ticker.C:
-					err := c.checkSlaveStatus()
-					if err != nil {
-						errCh1 <- err
-					}
-				}
-			}
-		}()
-	}
-
-	time.Sleep(6 * time.Second) // 稍微暂停下, 确保检查循环真的起来了
-
-	go func() {
-		errCh2 <- c.doChecksum()
-	}()
-
-	for {
-		if c.Params.DtsMode {
-			select {
-			case err := <-errCh2:
-				doneCh <- true
-				if err != nil {
-					logger.Error("pt table checksum check failed: %s", err.Error())
-					return err
-				}
-				return nil
-			default:
-			}
-		} else {
-			select {
-			case err := <-errCh1:
-				logger.Error("slave status check failed: %s", err.Error())
-				doneCh <- true
-				return err
-			case err := <-errCh2:
-				doneCh <- true
-				if err != nil {
-					logger.Error("pt table checksum check failed: %s", err.Error())
-					return err
-				}
-				return nil
-			default:
-			}
-		}
-	}
 }
 
 const slaveStatusWatchInterval = 5 * time.Second
@@ -394,8 +332,8 @@ func (c *PtTableChecksumComp) checkSlaveStatus() (err error) {
 		db, err := native.InsObject{
 			Host: slave.Ip,
 			Port: slave.Port,
-			User: c.Params.MasterAccessSlaveUser,
-			Pwd:  c.Params.MasterAccessSlavePassword,
+			User: c.GeneralParam.RuntimeAccountParam.ChecksumUser,
+			Pwd:  c.GeneralParam.RuntimeAccountParam.ChecksumPwd,
 		}.Conn()
 		if err != nil {
 			return err
@@ -420,45 +358,6 @@ func (c *PtTableChecksumComp) checkSlaveStatus() (err error) {
 	return nil
 }
 
-//func (c *PtTableChecksumComp) CopyResult() (err error) {
-//	splitR := strings.Split(c.Params.ReplicateTable, ".")
-//	sourceDB := splitR[0]
-//	sourceTable := splitR[1]
-//
-//	conn, err := c.dbh.Connx(context.Background())
-//	if err != nil {
-//		return err
-//	}
-//	defer func() {
-//		_ = conn.Close()
-//	}()
-//
-//	_, err = conn.ExecContext(
-//		context.Background(), `SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;`,
-//	)
-//	if err != nil {
-//		return err
-//	}
-//
-//	_, err = conn.ExecContext(context.Background(), `SET BINLOG_FORMAT = 'STATEMENT'`)
-//	if err != nil {
-//		return err
-//	}
-//
-//	_, err = conn.ExecContext(
-//		context.Background(),
-//		fmt.Sprintf(
-//			"REPLACE INTO `%s`.`%s` SELECT *, 1 AS reported FROM `%s`.`%s`",
-//			native.INFODBA_SCHEMA, "checksum_history", sourceDB, sourceTable,
-//		),
-//	)
-//	if err != nil {
-//		return err
-//	}
-//
-//	return nil
-//}
-
 // Example 样例
 func (c *PtTableChecksumComp) Example() interface{} {
 	comp := PtTableChecksumComp{
@@ -468,20 +367,18 @@ func (c *PtTableChecksumComp) Example() interface{} {
 			},
 		},
 		Params: &PtTableChecksumParam{
-			BkBizId:                   1,
-			ClusterId:                 1,
-			ImmuteDomain:              "example.db.com",
-			MasterIp:                  "127.0.0.1",
-			MasterPort:                20000,
-			InnerRole:                 "master",
-			MasterAccessSlaveUser:     "dummyuser",
-			MasterAccessSlavePassword: "dummypassword",
-			DbPatterns:                []string{"db1%", "db2%"},
-			IgnoreDbs:                 []string{"db11", "db22"},
-			TablePatterns:             []string{},
-			IgnoreTables:              []string{"table_user_%", "table_mail_%"},
-			RuntimeHour:               2,
-			ReplicateTable:            fmt.Sprintf("%s.checksum", native.INFODBA_SCHEMA),
+			BkBizId:        1,
+			ClusterId:      1,
+			ImmuteDomain:   "example.db.com",
+			MasterIp:       "127.0.0.1",
+			MasterPort:     20000,
+			InnerRole:      "master",
+			DbPatterns:     []string{"db1%", "db2%"},
+			IgnoreDbs:      []string{"db11", "db22"},
+			TablePatterns:  []string{},
+			IgnoreTables:   []string{"table_user_%", "table_mail_%"},
+			RuntimeHour:    2,
+			ReplicateTable: fmt.Sprintf("%s.checksum", native.INFODBA_SCHEMA),
 			Slaves: []SlaveInfo{
 				{
 					Id:   11,

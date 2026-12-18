@@ -14,25 +14,22 @@ import logging
 from dataclasses import asdict
 from typing import Dict
 
-from django.utils.crypto import get_random_string
 from django.utils.translation import gettext as _
 
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.models import Cluster
-from backend.flow.consts import ACCOUNT_PREFIX, DBA_ROOT_USER, MAX_LONG_JOB_TIMEOUT, CHECKSUM_TABlE_PREFIX
+from backend.flow.consts import DBA_ROOT_USER, MAX_LONG_JOB_TIMEOUT, CHECKSUM_TABlE_PREFIX
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import DeployPeripheralToolsDepart
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import (
     standardize_mysql_cluster_by_cluster_subflow,
 )
-from backend.flow.plugins.components.collections.mysql.create_user import CreateUserComponent
-from backend.flow.plugins.components.collections.mysql.drop_user import DropUserComponent
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.mysql.mysql_checksum_report import MysqlChecksumReportComponent
 from backend.flow.plugins.components.collections.mysql.mysql_master_slave_relationship_check import (
     MysqlMasterSlaveRelationshipCheckServiceComponent,
 )
-from backend.flow.utils.mysql.mysql_act_dataclass import AddTempUserKwargs, DropUserKwargs, ExecActuatorKwargs
+from backend.flow.utils.mysql.mysql_act_dataclass import ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_context_dataclass import MysqlChecksumContext
 
@@ -89,7 +86,8 @@ class MysqlChecksumFlow(object):
 
         cluster_ids = [i["cluster_id"] for i in self.data["infos"]]
         checksum_pipeline = Builder(
-            root_id=self.root_id, data=self.data, need_random_pass_cluster_ids=list(set(cluster_ids))
+            root_id=self.root_id,
+            data=self.data,
         )
 
         bk_biz_id = 0
@@ -137,10 +135,6 @@ class MysqlChecksumFlow(object):
         if len(dup_masters) > 0:
             raise Exception("duplicate master found: {}".format(dup_masters))
 
-        ran_str = get_random_string(length=8).lower()
-        random_account = "{}{}".format(ACCOUNT_PREFIX, ran_str)
-        # ran_str_obj = {"ran_str": ran_str}
-
         for info in self.data["infos"]:
             if "repl_table" not in info or not info["repl_table"]:
                 info["repl_table"] = f"{CHECKSUM_TABlE_PREFIX}{self.data['uid']}"
@@ -156,9 +150,7 @@ class MysqlChecksumFlow(object):
             sub_data.pop("infos")
 
             sub_pipeline = SubBuilder(
-                root_id=self.root_id,
-                data={**info, **sub_data, **immute_domain_obj, **time_zone_obj}
-                # root_id = self.root_id, data = {**info, **sub_data, **ran_str_obj, **immute_domain_obj, **time_zone_obj}
+                root_id=self.root_id, data={**info, **sub_data, **immute_domain_obj, **time_zone_obj}
             )
 
             if not dts_mode:
@@ -167,25 +159,6 @@ class MysqlChecksumFlow(object):
                     act_component_code=MysqlMasterSlaveRelationshipCheckServiceComponent.code,
                     kwargs={},
                 )
-
-                acts_list = []
-                for slave in info["slaves"]:
-                    add_temp_user_kwargs = AddTempUserKwargs(
-                        bk_cloud_id=bk_cloud_id,
-                        hosts=[info["master"]["ip"]],
-                        user=random_account,
-                        psw=ran_str,
-                        address="{}{}{}".format(slave["ip"], IP_PORT_DIVIDER, slave["port"]),
-                        dbname="%",
-                        dml_ddl_priv="SELECT",
-                        global_priv="REPLICATION CLIENT",
-                    )
-                    act_info = dict()
-                    act_info["act_name"] = _("创建临时用户")
-                    act_info["act_component_code"] = CreateUserComponent.code
-                    act_info["kwargs"] = asdict(add_temp_user_kwargs)
-                    acts_list.append(act_info)
-                sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
             sub_pipeline.add_act(
                 act_name=_("actuator执行checksum"),
@@ -203,20 +176,6 @@ class MysqlChecksumFlow(object):
             )
 
             if not dts_mode:
-                acts_list = []
-                for slave in info["slaves"]:
-                    drop_user_kwargs = DropUserKwargs(
-                        bk_cloud_id=bk_cloud_id,
-                        host=info["master"]["ip"],
-                        user=random_account,
-                        address="{}{}{}".format(slave["ip"], IP_PORT_DIVIDER, slave["port"]),
-                    )
-                    act_info = dict()
-                    act_info["act_name"] = _("删除临时用户")
-                    act_info["act_component_code"] = DropUserComponent.code
-                    act_info["kwargs"] = asdict(drop_user_kwargs)
-                    acts_list.append(act_info)
-                sub_pipeline.add_parallel_acts(acts_list=acts_list)
 
                 # 每个slave生成一个校验报告
                 inner_pipelines = []
@@ -259,10 +218,8 @@ class MysqlChecksumFlow(object):
 
         checksum_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
         logger.info(_("构建checksum流程成功"))
-        # checksum_pipeline.run_pipeline(init_trans_data_class=MysqlChecksumContext(), is_drop_random_user=True)
         # 启动接入单据值守监听
         checksum_pipeline.run_pipeline_with_sidecar(
             init_trans_data_class=MysqlChecksumContext(),
-            is_drop_random_user=True,
             check_ai_monitor_cluster_list=list(set(cluster_ids)),
         )

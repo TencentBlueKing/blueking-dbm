@@ -23,7 +23,7 @@ func init() {
 
 	subCmdDemand.PersistentFlags().StringP("uuid", "", "", "unique id for each demand")
 	_ = subCmdDemand.MarkPersistentFlagRequired("uuid")
-	_ = viper.BindPFlag("uuid", subCmdDemand.PersistentFlags().Lookup("uuid"))
+	_ = viper.BindPFlag("demand-uuid", subCmdDemand.PersistentFlags().Lookup("uuid"))
 
 	rootCmd.AddCommand(subCmdDemand)
 }

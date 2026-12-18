@@ -17,7 +17,7 @@ from backend.components.dbconfig.constants import LevelName
 from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Machine, ProxyInstance, StorageInstance
 from backend.flow.consts import ROLLBACK_DB_TAIL, STAGE_DB_HEADER, SYSTEM_DBS
-from backend.flow.utils.base.payload_handler import PayloadHandler
+from backend.flow.utils.mysql.act_payload.mixed.account_mixed.mysql_account_mixed import MySQLAccountMixed
 from backend.flow.utils.mysql.mysql_bk_config import get_cluster_config, get_engine_from_bk_mysql_config
 
 
@@ -34,8 +34,7 @@ def checksum_config(bk_cloud_id: int, ip: str, port_list: Optional[List[int]] = 
     else:
         qs = StorageInstance.objects.filter(q).prefetch_related("cluster")
 
-    usermap = PayloadHandler.get_mysql_static_account()
-
+    checksum_account = MySQLAccountMixed.mysql_checksum_account()
     res = []
 
     i: Union[StorageInstance, ProxyInstance]
@@ -78,8 +77,8 @@ def checksum_config(bk_cloud_id: int, ip: str, port_list: Optional[List[int]] = 
                 "db_module_id": i.db_module_id,
                 "schedule": checksum_yaml.get("schedule", "0 5 2 * * 1-5"),
                 "api_url": "http://127.0.0.1:9999",
-                "user": usermap["monitor_user"],
-                "password": usermap["monitor_pwd"],
+                "user": checksum_account["user"],
+                "password": checksum_account["pwd"],
                 "enable": engine.lower() not in ["rocksdb", "tokudb"] and checksum_yaml.get("enable", True),
                 "filter": {
                     "databases": filter_config.get("databases", []),

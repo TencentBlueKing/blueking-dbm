@@ -57,13 +57,17 @@ func initLogger(cfg *config.LogConfig, mode config.CheckMode) {
 				fmt.Sprintf("%s_%d.log", executableName, config.ChecksumConfig.Port),
 			)
 		} else {
+			uuid := viper.GetString("demand-uuid")
+			if mode == config.DtsMode {
+				uuid = viper.GetString("dts-mode-uuid")
+			}
 			logFile = path.Join(
 				*cfg.LogFileDir,
 				fmt.Sprintf(
 					"%s_%d_%s.log",
 					executableName,
 					config.ChecksumConfig.Port,
-					viper.GetString("uuid"),
+					uuid,
 				),
 			)
 		}

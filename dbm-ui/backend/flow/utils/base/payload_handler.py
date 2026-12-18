@@ -277,7 +277,8 @@ class PayloadHandler(object):
 
         return wrs_account_data
 
-    def get_partition_yw_account(self):
+    @staticmethod
+    def get_partition_yw_account():
         """
         获得mysql分区运维account
         """
