@@ -127,8 +127,8 @@
           showConfirmAndReset: true,
           type: 'multiple',
         }"
-        :title="t('任务状态')"
-        :width="120">
+        :min-width="120"
+        :title="t('任务状态')">
         <template #default="{ row: data }: { row: RedisHotKeyAnalysisModel }">
           <DbStatus
             :theme="data.statusTheme"
@@ -139,24 +139,24 @@
       </TableColumn>
       <TableColumn
         col-key="analysis_time"
-        :title="t('分析时长')"
-        :width="80">
+        :min-width="80"
+        :title="t('分析时长')">
         <template #default="{ row: data }: { row: RedisHotKeyAnalysisModel }">
           {{ `${data.analysis_time}s` }}
         </template>
       </TableColumn>
       <TableColumn
         col-key="creator"
-        :title="t('创建人')"
-        :width="150">
+        :min-width="150"
+        :title="t('创建人')">
         <template #default="{ row: data }: { row: RedisHotKeyAnalysisModel }">
           <bk-user-display-name :user-id="data.creator" />
         </template>
       </TableColumn>
       <TableColumn
         col-key="ticket_id"
-        :title="t('关联单据')"
-        :width="100">
+        :min-width="100"
+        :title="t('关联单据')">
         <template #default="{ row: data }: { row: RedisHotKeyAnalysisModel }">
           <BkButton
             text
@@ -168,12 +168,12 @@
       </TableColumn>
       <TableColumn
         col-key="createAtDisplay"
-        :title="t('开始时间')"
-        :width="180"></TableColumn>
+        :min-width="180"
+        :title="t('开始时间')"></TableColumn>
       <TableColumn
         col-key="updateAtDisplay"
-        :title="t('结束时间')"
-        :width="180"></TableColumn>
+        :min-width="180"
+        :title="t('结束时间')"></TableColumn>
       <TableColumn
         col-key="operations"
         fixed="right"

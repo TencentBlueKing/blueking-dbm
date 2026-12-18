@@ -120,8 +120,7 @@
         :ellipsis="false"
         fixed="left"
         :min-width="200"
-        :title="t('实例')"
-        :width="230">
+        :title="t('实例')">
         <template #default="{ row }: { row: DumperInstanceModel }">
           <TextOverflowLayout>
             <span class="mr-4">{{ `${row.ip}:${row.listen_port}` }}</span>
@@ -154,14 +153,13 @@
       </TableColumn>
       <TableColumn
         col-key="dumper_id"
-        :title="t('实例 ID')"
-        :width="80">
+        :min-width="80"
+        :title="t('实例 ID')">
       </TableColumn>
       <TableColumn
         col-key="source_cluster"
         :min-width="200"
-        :title="t('数据源集群')"
-        :width="250">
+        :title="t('数据源集群')">
         <template #default="{ row }: { row: DumperInstanceModel }">
           <AuthRouterLink
             v-if="row.source_cluster"

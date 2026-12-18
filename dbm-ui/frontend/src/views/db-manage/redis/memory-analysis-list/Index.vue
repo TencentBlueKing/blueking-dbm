@@ -117,8 +117,8 @@
       <TableColumn
         col-key="status"
         :filter="tableFilter?.['status']"
-        :title="t('任务状态')"
-        :width="120">
+        :min-width="120"
+        :title="t('任务状态')">
         <template #default="{ row }: { row : RedisKeystatAnalysisModel }">
           <DbStatus
             :theme="row.statusTheme"
@@ -130,8 +130,8 @@
       <TableColumn
         col-key="creator"
         :filter="tableFilter?.['creator']"
-        :title="t('创建人')"
-        :width="150">
+        :min-width="150"
+        :title="t('创建人')">
         <template #default="{ row }: { row : RedisKeystatAnalysisModel }">
           <bk-user-display-name :user-id="row.creator" />
         </template>
@@ -139,8 +139,8 @@
       <TableColumn
         col-key="ticket_id"
         :filter="tableFilter?.['ticket_id']"
-        :title="t('关联单据')"
-        :width="100">
+        :min-width="100"
+        :title="t('关联单据')">
         <template #default="{ row }: { row : RedisKeystatAnalysisModel }">
           <BkButton
             text
@@ -153,8 +153,8 @@
       <TableColumn
         col-key="create_at"
         :filter="tableFilter?.['create_at']"
-        :title="t('提单时间')"
-        :width="180">
+        :min-width="180"
+        :title="t('提单时间')">
         <template #default="{ row }: { row : RedisKeystatAnalysisModel }">
           {{ row.createAtDisplay }}
         </template>
