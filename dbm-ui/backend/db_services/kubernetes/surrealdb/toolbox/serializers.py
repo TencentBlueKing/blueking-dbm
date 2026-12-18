@@ -22,8 +22,14 @@ class GetAddonVersionsSerializer(serializers.Serializer):
 
 
 class GetK8sClusterConfigSerializer(serializers.Serializer):
-    bkBizId = serializers.IntegerField(help_text=_("业务id"), required=True)
-    isPublic = serializers.BooleanField(help_text=_("是否公有集群"), required=True)
+    bkBizId = serializers.IntegerField(help_text=_("业务id"), required=False, min_value=0)
+    isPublic = serializers.BooleanField(help_text=_("是否公有集群"), default=True)
+
+    def validate(self, attrs):
+        # 历史共享集群请求可能以 0 表示未选择业务，空查询参数由 DRF 作为缺省字段处理。
+        if attrs.get("bkBizId") == 0:
+            attrs.pop("bkBizId")
+        return attrs
 
     class Meta:
         swagger_schema_fields = {
@@ -47,7 +53,7 @@ class K8sOperateBaseSerializer(serializers.Serializer):
     k8sClusterName = serializers.CharField(help_text=_("k8s集群名称"))
     namespace = serializers.CharField(help_text=_("命名空间"))
     clusterName = serializers.CharField(help_text=_("集群名称"))
-    bk_username = serializers.CharField(help_text=_("用户名"))
+    bk_username = serializers.CharField(help_text=_("用户名"), read_only=True)
     async_to_dbm = serializers.BooleanField(required=False, default=False)
 
 
