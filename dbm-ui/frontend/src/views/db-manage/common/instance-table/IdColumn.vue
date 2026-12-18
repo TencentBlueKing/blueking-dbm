@@ -2,8 +2,8 @@
   <TableColumn
     col-key="id"
     :filter="columnFilter?.['id']"
-    title="ID"
-    :width="80">
+    :min-width="80"
+    title="ID">
     <template #default="{ row }: { row: IRowData }">
       {{ row.id }}
     </template>

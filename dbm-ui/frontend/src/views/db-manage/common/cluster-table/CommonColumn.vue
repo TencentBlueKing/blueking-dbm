@@ -54,8 +54,8 @@
     v-if="!clusterType.includes('k8s')"
     col-key="bk_cloud_id"
     :filter="columnFilter?.['bk_cloud_id']"
-    :title="t('管控区域')"
-    :width="120">
+    :min-width="120"
+    :title="t('管控区域')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.bk_cloud_name ? `${row.bk_cloud_name}[${row.bk_cloud_id}]` : '--' }}
     </template>
@@ -63,8 +63,8 @@
   <TableColumn
     col-key="creator"
     :filter="columnFilter?.['creator']"
-    :title="t('创建人')"
-    :width="140">
+    :min-width="140"
+    :title="t('创建人')">
     <template #default="{ row }: { row: IRowData }">
       <bk-user-display-name :user-id="row.creator" />
     </template>
@@ -72,9 +72,9 @@
   <TableColumn
     col-key="create_at"
     :filter="columnFilter?.['create_at']"
+    :min-width="180"
     sorter
-    :title="t('部署时间')"
-    :width="180">
+    :title="t('部署时间')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.createAtDisplay || '--' }}
     </template>
@@ -82,8 +82,8 @@
   <TableColumn
     col-key="time_zone"
     :filter="columnFilter?.['time_zone']"
-    :title="t('时区')"
-    :width="100">
+    :min-width="100"
+    :title="t('时区')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.cluster_time_zone || '--' }}
     </template>

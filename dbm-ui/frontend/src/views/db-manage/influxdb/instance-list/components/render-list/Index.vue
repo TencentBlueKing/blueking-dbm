@@ -125,8 +125,8 @@
       <TableColumn
         col-key="id"
         fixed="left"
-        title="ID"
-        :width="80">
+        :min-width="80"
+        title="ID">
       </TableColumn>
       <TableColumn
         v-if="groupId === 0"
@@ -220,17 +220,17 @@
       </TableColumn>
       <TableColumn
         col-key="creator"
-        :title="t('创建人')"
-        :width="100">
+        :min-width="100"
+        :title="t('创建人')">
         <template #default="{ row: data }: { row: InfluxDBInstanceModel }">
           <bk-user-display-name :user-id="data.creator" />
         </template>
       </TableColumn>
       <TableColumn
         col-key="create_at"
+        :min-width="200"
         sorter
-        :title="t('部署时间')"
-        :width="200">
+        :title="t('部署时间')">
         <template #default="{ row: data }: { row: InfluxDBInstanceModel }">
           <span>{{ data.createAtDisplay }}</span>
         </template>

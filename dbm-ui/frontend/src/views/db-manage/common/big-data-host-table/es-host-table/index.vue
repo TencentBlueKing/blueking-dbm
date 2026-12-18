@@ -77,12 +77,12 @@
             </TableColumn>
             <TableColumn
               col-key="ip"
-              title="IP"
-              :width="120" />
+              :min-width="120"
+              title="IP" />
             <TableColumn
               col-key="instance_num"
-              :title="t('每台主机实例数')"
-              :width="150">
+              :min-width="150"
+              :title="t('每台主机实例数')">
               <template #title>
                 <BkPopover
                   :is-show="isShowBatchEditPopover"

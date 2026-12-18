@@ -2,8 +2,8 @@
   <TableColumn
     col-key="status"
     :filter="columnFilter?.['status']"
-    :title="t('状态')"
-    width="100">
+    min-width="100"
+    :title="t('状态')">
     <template #default="{ row }: { row: IRowData }">
       <ClusterInstanceStatus :data="row.status" />
     </template>
@@ -11,8 +11,8 @@
   <TableColumn
     col-key="role"
     :filter="columnFilter?.['role']"
-    :title="t('部署角色')"
-    :width="140">
+    :min-width="140"
+    :title="t('部署角色')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.role }}
     </template>
@@ -21,8 +21,8 @@
   <TableColumn
     col-key="version"
     :filter="columnFilter?.['version']"
-    :title="t('版本')"
-    :width="240">
+    :min-width="240"
+    :title="t('版本')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.version || '--' }}
     </template>
@@ -32,8 +32,8 @@
   <TableColumn
     col-key="bk_sub_zone"
     :filter="columnFilter?.['bk_sub_zone']"
-    :title="t('园区')"
-    :width="140">
+    :min-width="140"
+    :title="t('园区')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.bk_sub_zone || '--' }}
     </template>
@@ -41,8 +41,8 @@
   <TableColumn
     col-key="bk_os_name"
     :filter="columnFilter?.['bk_os_name']"
-    :title="t('操作系统')"
-    :width="140">
+    :min-width="140"
+    :title="t('操作系统')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.bk_os_name || '--' }}
     </template>
@@ -50,9 +50,9 @@
   <TableColumn
     col-key="create_at"
     :filter="columnFilter?.['create_at']"
+    :min-width="140"
     sorter
-    :title="t('部署时间')"
-    :width="140">
+    :title="t('部署时间')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.createAtDisplay || '--' }}
     </template>

@@ -66,8 +66,8 @@
             row-key="host_id">
             <TableColumn
               col-key="ip"
-              title="IP"
-              :width="160" />
+              :min-width="160"
+              title="IP" />
             <TableColumn
               col-key="bk_cpu"
               :title="t('机型')">

@@ -32,8 +32,8 @@
       <TableColumn
         col-key="createdAt"
         :filter="columnFilter?.createdAt"
-        :title="t('操作时间')"
-        :width="200">
+        :min-width="200"
+        :title="t('操作时间')">
         <template #default="{ row }: { row: KubernetesOperationLogModel }">
           {{ row.createdAtDisplay || '--' }}
         </template>
@@ -41,8 +41,8 @@
       <TableColumn
         col-key="creator"
         :filter="columnFilter?.creator"
-        :title="t('操作人')"
-        :width="150">
+        :min-width="150"
+        :title="t('操作人')">
         <template #default="{ row }: { row: KubernetesOperationLogModel }">
           <bk-user-display-name :user-id="row.createdBy" />
         </template>
@@ -50,16 +50,16 @@
       <TableColumn
         col-key="requestType"
         :filter="columnFilter?.requestType"
-        :title="t('操作类型')"
-        :width="100">
+        :min-width="100"
+        :title="t('操作类型')">
         <template #default="{ row }: { row: KubernetesOperationLogModel }">
           <DbTag theme="info">{{ row.requestTypeDisplay }}</DbTag>
         </template>
       </TableColumn>
       <TableColumn
         col-key="ticket_id"
-        :title="t('关联单据')"
-        :width="150">
+        :min-width="150"
+        :title="t('关联单据')">
         <template #default="{ row }: { row: KubernetesOperationLogModel }">
           <template v-if="row?.ticketId">
             <TicketStatusTag
@@ -84,8 +84,8 @@
       </TableColumn>
       <TableColumn
         col-key="clusterName"
-        :title="t('操作对象')"
-        :width="150">
+        :min-width="150"
+        :title="t('操作对象')">
         <template #default="{ row }: { row: KubernetesOperationLogModel }">
           {{ row.clusterName || '--' }}
         </template>

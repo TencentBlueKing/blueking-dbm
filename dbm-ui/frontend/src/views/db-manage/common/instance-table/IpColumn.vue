@@ -3,8 +3,8 @@
     class-name="instance-table-ip-column"
     col-key="ip"
     :filter="columnFilter?.['ip']"
-    :title="t('主机 IP')"
-    :width="140">
+    :min-width="140"
+    :title="t('主机 IP')">
     <template #title>
       <RenderHeadCopy
         :config="[
@@ -42,7 +42,7 @@
 
   export interface Props<clusterType extends ISupportClusterType> {
     clusterType: clusterType;
-    // eslint-disable-next-line vue/no-unused-properties
+
     getTableInstance: () => ClusterTableExpose | null;
     isFilter: boolean;
     selectedList: InstanceModel<clusterType>[];

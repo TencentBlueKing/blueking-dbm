@@ -3,13 +3,13 @@
     col-key="ip"
     :filter="tableFilter['ip']"
     fixed="left"
-    title="IP"
-    width="150">
+    min-width="150"
+    title="IP">
   </TableColumn>
   <TableColumn
     col-key="host_info.alive"
-    :title="t('Agent 状态')"
-    width="96">
+    min-width="96"
+    :title="t('Agent 状态')">
     <template #default="{ row }: { row: IRowData }">
       <HostAgentStatus :data="row?.host_info?.alive || 0" />
     </template>
@@ -17,8 +17,8 @@
   <TableColumn
     col-key="instance_role"
     :filter="tableFilter['instance_role']"
-    :title="t('部署角色')"
-    width="150">
+    min-width="150"
+    :title="t('部署角色')">
     <template #default="{ row }: { row: IRowData }">
       <RenderClusterRole :data="[row.instance_role]" />
     </template>
@@ -49,8 +49,8 @@
   <TableColumn
     col-key="bk_os_name"
     :filter="tableFilter['bk_os_name']"
-    :title="t('操作系统')"
-    :width="150">
+    :min-width="150"
+    :title="t('操作系统')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.bk_os_name || '--' }}
     </template>
@@ -58,8 +58,8 @@
   <TableColumn
     col-key="spec_id"
     :filter="tableFilter['spec_id']"
-    :title="t('绑定规格')"
-    :width="160">
+    :min-width="160"
+    :title="t('绑定规格')">
     <template #default="{ row }: { row: IRowData }">
       <SpecDetailPopover
         v-if="row.spec_name"
@@ -91,24 +91,24 @@
   </TableColumn>
   <TableColumn
     col-key="host_info.bk_cpu_architecture"
-    :title="t('CPU_核_')"
-    :width="100">
+    :min-width="100"
+    :title="t('CPU_核_')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.host_info.bk_cpu || '--' }}
     </template>
   </TableColumn>
   <TableColumn
     col-key="host_info.bk_mem"
-    :title="t('内存G')"
-    :width="100">
+    :min-width="100"
+    :title="t('内存G')">
     <template #default="{ row }: { row: IRowData }">
       {{ transformMToG(row.host_info.bk_mem) }}
     </template>
   </TableColumn>
   <TableColumn
     col-key="host_info.bk_disk"
-    :title="t('磁盘G')"
-    :width="100">
+    :min-width="100"
+    :title="t('磁盘G')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.host_info.bk_disk || '--' }}
     </template>

@@ -377,8 +377,8 @@
       <template #moduleNames>
         <TableColumn
           col-key="module_names"
-          title="Modules"
-          :width="150">
+          :min-width="150"
+          title="Modules">
           <template #default="{ row }: { row: RedisModel }">
             <TagBlock :data="row.module_names" />
           </template>

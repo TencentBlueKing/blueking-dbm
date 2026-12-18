@@ -2,8 +2,8 @@
   <TableColumn
     col-key="mongodb_state"
     :filter="columnFilter?.['mongodb_state']"
-    :title="t('副本集状态')"
-    :width="150">
+    :min-width="150"
+    :title="t('副本集状态')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.mongodb_state || '--' }}
     </template>

@@ -40,32 +40,32 @@
               :title="t('集群')" />
             <TableColumn
               col-key="cluster_type"
-              :title="t('类型')"
-              :width="100">
+              :min-width="100"
+              :title="t('类型')">
               <template #default="{ row }">
                 {{ clusterNameMap[row.cluster_type] }}
               </template>
             </TableColumn>
             <TableColumn
               col-key="major_version"
-              :title="t('版本')"
-              :width="200">
+              :min-width="200"
+              :title="t('版本')">
               <template #default="{ row }">
                 {{ row.major_version || '--' }}
               </template>
             </TableColumn>
             <TableColumn
               col-key="default_storage_engine"
-              :title="t('默认存储引擎')"
-              :width="180">
+              :min-width="180"
+              :title="t('默认存储引擎')">
               <template #default="{ row }">
                 {{ row.default_storage_engine || '--' }}
               </template>
             </TableColumn>
             <TableColumn
               col-key="status"
-              :title="t('状态')"
-              :width="200">
+              :min-width="200"
+              :title="t('状态')">
               <template #default="{ row }">
                 <RenderClusterStatus :data="row.status" />
               </template>

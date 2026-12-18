@@ -17,13 +17,13 @@
         <TableColumn
           col-key="source_cluster_domain"
           fixed="left"
-          :title="t('源集群')"
-          :width="220" />
+          :min-width="220"
+          :title="t('源集群')" />
         <TableColumn
           col-key="target_cluster_domain"
           fixed="left"
-          :title="t('目标集群')"
-          :width="220">
+          :min-width="220"
+          :title="t('目标集群')">
           <!-- 后端 target_cluster_domain 实际返回域名数组（一条记录可对应多个目标集群），默认渲染会显示成 JSON 字面量 -->
           <template #default="{ row: rowData }: { row: MigrateRecordModel }">
             <div
@@ -35,12 +35,12 @@
         </TableColumn>
         <TableColumn
           col-key="dtsModeText"
-          :title="t('迁移类型')"
-          :width="180" />
+          :min-width="180"
+          :title="t('迁移类型')" />
         <TableColumn
           col-key="tagetDb"
-          :title="t('迁移 DB')"
-          :width="180">
+          :min-width="180"
+          :title="t('迁移 DB')">
           <template #default="{ row: rowData }: { row: MigrateRecordModel }">
             <DbTag
               v-for="item in rowData.tagetDb"
@@ -51,8 +51,8 @@
         </TableColumn>
         <TableColumn
           col-key="ignore_db_list"
-          :title="t('忽略 DB')"
-          :width="180">
+          :min-width="180"
+          :title="t('忽略 DB')">
           <template #default="{ row: rowData }: { row: MigrateRecordModel }">
             <DbTag
               v-for="item in rowData.ignore_db_list"
@@ -64,8 +64,8 @@
         </TableColumn>
         <TableColumn
           col-key="ticket_id"
-          :title="t('关联单据')"
-          :width="100">
+          :min-width="100"
+          :title="t('关联单据')">
           <template #default="{ row: rowData }: { row: MigrateRecordModel }">
             <RouterLink
               target="_blank"
@@ -81,8 +81,8 @@
         </TableColumn>
         <TableColumn
           col-key="status"
-          :title="t('状态')"
-          :width="180">
+          :min-width="180"
+          :title="t('状态')">
           <template #default="{ row: rowData }: { row: MigrateRecordModel }">
             <span
               :class="{ 'rotate-loading': rowData.isRunning }"
@@ -100,8 +100,8 @@
         </TableColumn>
         <TableColumn
           col-key="createAtDisplay"
-          :title="t('创建时间')"
-          :width="250" />
+          :min-width="250"
+          :title="t('创建时间')" />
         <TableColumn
           col-key="operation"
           fixed="right"

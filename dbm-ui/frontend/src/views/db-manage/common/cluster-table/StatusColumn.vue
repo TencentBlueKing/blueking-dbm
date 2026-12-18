@@ -2,8 +2,8 @@
   <TableColumn
     col-key="status"
     :filter="columnFilter?.['status']"
-    :title="t('状态')"
-    width="100">
+    min-width="100"
+    :title="t('状态')">
     <template #default="{ row }: { row: TendnclusterModel }">
       <ClusterRoleStatus :data="row" />
     </template>

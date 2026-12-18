@@ -174,8 +174,8 @@
       </TableColumn>
       <TableColumn
         col-key="createdTimeDisplay"
-        :title="t('部署时间')"
-        :width="180" />
+        :min-width="180"
+        :title="t('部署时间')" />
       <TableColumn
         col-key="action"
         fixed="right"

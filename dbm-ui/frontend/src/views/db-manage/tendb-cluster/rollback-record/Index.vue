@@ -22,8 +22,8 @@
     @selection="handleSelectionChange">
     <TableColumn
       col-key="source_cluster"
-      :title="t('源集群')"
-      :width="200">
+      :min-width="200"
+      :title="t('源集群')">
       <template #default="{ row }: { row: FixpointLogModel }">
         {{ row.source_cluster.immute_domain }}
       </template>
@@ -106,8 +106,8 @@
     </TableColumn>
     <TableColumn
       col-key="ticket_id"
-      :title="t('关联单据')"
-      :width="90">
+      :min-width="90"
+      :title="t('关联单据')">
       <template #default="{ row }: { row: FixpointLogModel }">
         <RouterLink
           target="_blank"

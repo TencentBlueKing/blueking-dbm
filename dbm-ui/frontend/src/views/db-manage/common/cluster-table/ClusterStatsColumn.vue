@@ -1,8 +1,8 @@
 <template>
   <TableColumn
     col-key="cluster_stats"
-    :title="t('容量使用率')"
-    :width="280">
+    :min-width="280"
+    :title="t('容量使用率')">
     <template #default="{ row }: { row: IRowData }">
       <ClusterStats
         :cluster-id="row.id"
