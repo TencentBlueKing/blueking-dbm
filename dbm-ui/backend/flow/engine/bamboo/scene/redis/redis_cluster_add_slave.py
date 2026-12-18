@@ -16,14 +16,17 @@ from typing import Dict, List, Optional
 
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import ClusterType, InstanceRole, InstanceStatus
 from backend.db_meta.models import Cluster, Machine
 from backend.db_meta.models.instance import StorageInstance
+from backend.db_services.redis.autofix.probe_ctl import is_probe_deploy_biz_enabled
 from backend.db_services.redis.redis_modules.util import get_cluster_redis_module_names
 from backend.flow.consts import DEFAULT_REDIS_START_PORT, DnsOpType, SyncType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import deploy_probe_with_metadata_sub_flow
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import ClusterPredixyConfigServersRewriteAtomJob
 from backend.flow.engine.bamboo.scene.redis.atom_jobs.access_manager import ClusterNodesDnsManagerAtomJob
@@ -36,6 +39,7 @@ from backend.flow.plugins.components.collections.redis.redis_db_meta import Redi
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import build_storage_metadata, collect_ip_metadata_map
 from backend.flow.utils.redis.redis_proxy_util import (
     get_cache_backup_mode,
     get_cluster_info_by_ip,
@@ -385,6 +389,52 @@ class RedisClusterAddSlaveFlow(object):
         sub_pipeline.add_parallel_acts(acts_list)
         return sub_pipeline
 
+    def _add_diff_config_probe_deploy(self, input_item: dict, cluster_id: int, sub_pipeline: SubBuilder) -> None:
+        """
+        diff-config 场景的新 slave 是逐个内联安装的，没有经过 RedisBatchInstallAtomJob，
+        安装完成后需要单独补齐探针部署（按机器汇总本次新增 slave 元数据，避免覆盖同机其它实例）。
+        """
+        if not env.ENABLE_DBHA_V2 or not is_probe_deploy_biz_enabled(self.data.get("bk_biz_id")):
+            return
+        cluster = Cluster.objects.get(id=cluster_id)
+        probe_metadata = []
+        for host_pair in input_item["pairs"]:
+            master_ip = host_pair["redis_master"]["ip"]
+            master_meta_data = get_cluster_info_by_ip(master_ip)
+            for new_slave_item in host_pair["redis_slave"]:
+                new_slave_ip = new_slave_item["ip"]
+                for cluster_item in master_meta_data["clusters"]:
+                    probe_metadata.extend(
+                        build_storage_metadata(
+                            cloud_id=int(cluster_item.get("bk_cloud_id", cluster.bk_cloud_id)),
+                            biz_id=int(cluster_item.get("bk_biz_id", cluster.bk_biz_id)),
+                            cluster_type=cluster_item["cluster_type"],
+                            ip=new_slave_ip,
+                            # 与 batch_install_pipelines 中写入元数据的端口保持一致
+                            ports=[cluster_item["ports"][0]],
+                            instance_role=InstanceRole.REDIS_SLAVE.value,
+                            passwd=cluster_item["redis_password"],
+                        )
+                    )
+        if not probe_metadata:
+            logger.warning("skip probe deploy for diff-config new slaves, probe metadata is empty")
+            return
+        probe_ips = list(dict.fromkeys(item.ip for item in probe_metadata))
+        ip_metadata_map = collect_ip_metadata_map(probe_ips, probe_metadata)
+        if not ip_metadata_map:
+            logger.warning(
+                "skip probe deploy for diff-config new slaves, probe metadata is incomplete, ips: %s", probe_ips
+            )
+            return
+        sub_pipeline.add_sub_pipeline(
+            sub_flow=deploy_probe_with_metadata_sub_flow(
+                root_id=self.root_id,
+                data=self.data,
+                bk_cloud_id=int(cluster.bk_cloud_id),
+                ip_metadata_map=ip_metadata_map,
+            )
+        )
+
     def add_slave_flow(self):
         redis_pipeline = Builder(root_id=self.root_id, data=self.data)
 
@@ -531,6 +581,10 @@ class RedisClusterAddSlaveFlow(object):
                         }
                     )
             sub_pipeline.add_parallel_acts(acts_list=acts_list)
+
+            # diff-config 场景内联安装实例，补齐探针部署
+            if self.is_redis_instances_with_diff_config(input_item):
+                self._add_diff_config_probe_deploy(input_item, cluster_id, sub_pipeline)
 
             # 重写predixy配置
             predixy_conf_rewrite_bulider = ClusterPredixyConfigServersRewriteAtomJob(

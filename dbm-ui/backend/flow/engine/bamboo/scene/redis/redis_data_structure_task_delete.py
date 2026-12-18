@@ -17,6 +17,7 @@ from typing import Dict, Optional
 from django.forms.models import model_to_dict
 from django.utils.translation import gettext as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import DestroyedStatus
 from backend.db_services.redis.rollback.constants import ROLLBACK_VERSION
@@ -24,6 +25,10 @@ from backend.db_services.redis.rollback.models import TbTendisRollbackTasks
 from backend.db_services.redis.util import is_have_proxy
 from backend.flow.consts import DBActuatorTypeEnum, RedisActuatorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.deploy_probe_sub_flow import (
+    probe_start_with_metadata_sub_flow,
+    probe_stop_sub_flow,
+)
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.redis.atom_jobs import RedisBatchShutdownAtomJob
 from backend.flow.engine.bamboo.scene.redis.redis_rollback.destroy import RedisRollbackDestroyFlow
@@ -34,6 +39,7 @@ from backend.flow.plugins.components.collections.redis.trans_flies import TransF
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 from backend.flow.utils.redis.redis_db_meta import RedisDBMeta
+from backend.flow.utils.redis.redis_probe_metadata import collect_ip_metadata_map
 
 logger = logging.getLogger("flow")
 
@@ -237,6 +243,33 @@ class RedisDataStructureTaskDeleteFlow(object):
                 act_component_code=ExecuteDBActuatorScriptComponent.code,
                 kwargs=asdict(act_kwargs),
             )
+            # proxy 下架是内联下架，未经过 ProxyUnInstallAtomJob，需要补齐探针处理
+            # （临时 proxy 不在 db_meta 集群元数据中，下架后按机器剩余实例刷新或停止探针）
+            # 与临时 storage 同机的 proxy 已由 RedisBatchShutdownAtomJob 的探针步骤按机器处理，避免重复执行
+            if env.ENABLE_DBHA_V2 and not is_drill and act_kwargs.cluster["proxy_ip"] not in master_ports:
+                bk_cloud_id = int(act_kwargs.cluster.get("bk_cloud_id") or info.get("bk_cloud_id") or 0)
+                remaining_metadata = collect_ip_metadata_map(
+                    [act_kwargs.cluster["proxy_ip"]], exclude={act_kwargs.cluster["proxy_ip"]: [int(proxy_port)]}
+                )
+                if remaining_metadata:
+                    redis_pipeline.add_sub_pipeline(
+                        sub_flow=probe_start_with_metadata_sub_flow(
+                            root_id=self.root_id,
+                            data=self.data,
+                            bk_cloud_id=bk_cloud_id,
+                            ip_metadata_map=remaining_metadata,
+                            error_ignorable=True,
+                        )
+                    )
+                else:
+                    redis_pipeline.add_sub_pipeline(
+                        sub_flow=probe_stop_sub_flow(
+                            root_id=self.root_id,
+                            data=self.data,
+                            bk_cloud_id=bk_cloud_id,
+                            ips=[act_kwargs.cluster["proxy_ip"]],
+                        )
+                    )
         # #### 下架旧实例完成 #############################################################################
         act_kwargs.cluster = {
             "related_rollback_bill_id": info["related_rollback_bill_id"],
