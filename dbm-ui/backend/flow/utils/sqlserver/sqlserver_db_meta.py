@@ -51,9 +51,10 @@ class SqlserverDBMeta(object):
             time_zone="",
             bk_cloud_id=int(self.global_data["bk_cloud_id"]),
             resource_spec=self.global_data.get("resource_spec", def_resource_spec),
-            region=self.global_data["region"],
+            # 云地域和云可用区由部署单据必填，缺失时直接抛 KeyError，不做兜底
+            bk_cloud_region=self.global_data["bk_cloud_region"],
+            cloud_zone_list=self.global_data["bk_cloud_zone_list"],
             is_increment=self.global_data.get("is_increment", False),
-            zone_list=self.global_data.get("zone_list", []),
         )
         return True
 
@@ -73,11 +74,12 @@ class SqlserverDBMeta(object):
             time_zone="",
             bk_cloud_id=int(self.global_data["bk_cloud_id"]),
             resource_spec=self.global_data.get("resource_spec", def_resource_spec),
-            region=self.global_data["region"],
             sync_type=self.global_data["sync_type"],
             disaster_tolerance_level=self.global_data["disaster_tolerance_level"],
+            # 云地域和云可用区由部署单据必填，缺失时直接抛 KeyError，不做兜底
+            bk_cloud_region=self.global_data["bk_cloud_region"],
+            cloud_zone_list=self.global_data["bk_cloud_zone_list"],
             is_increment=self.global_data.get("is_increment", False),
-            zone_list=self.global_data.get("zone_list", []),
         )
         return True
 

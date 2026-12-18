@@ -9,7 +9,7 @@ specific language governing permissions and limitations under the License.
 """
 
 import logging
-from typing import Dict
+from typing import Dict, List
 
 from django.db import transaction
 from django.utils.translation import gettext as _
@@ -48,10 +48,17 @@ def create(
     db_module_id: int,
     storage: Dict,
     bk_cloud_id: int,
-    region: str,
+    bk_cloud_region: str,
+    cloud_zone_list: List,
     creator: str = "",
-    zone_list: list = None,
 ) -> Cluster:
+    """
+    注册 sqlserver 单节点集群
+
+    :param region: V1 园区口径的逻辑城市；传空时按机器所在城市回填
+    :param bk_cloud_region: 必填，云地域，地域随机时为 default
+    :param cloud_zone_list: 必填，云可用区列表，空列表代表随机
+    """
     # 延迟导入，避免循环依赖
     from backend.flow.utils.sqlserver.sqlserver_db_function import get_instance_time_zone
 
@@ -61,10 +68,6 @@ def create(
     storage = request_validator.validated_storage(storage)
 
     storage_objs = common.filter_out_instance_obj([storage], StorageInstance.objects.all())
-
-    # 如果传入region为空，则以机器所在的bk_city为准，兼容集群录入场景
-    if region == "":
-        region = storage_objs[0].machine.bk_city.logical_city.name
 
     cluster = Cluster.objects.create(
         bk_biz_id=bk_biz_id,
@@ -78,8 +81,11 @@ def create(
         bk_cloud_id=bk_cloud_id,
         time_zone=get_instance_time_zone(storage_objs[0]),
         major_version=major_version,
-        region=region,
-        zone_list=zone_list if zone_list else [],
+        region="",
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
+        # V1 园区口径：部署单据不再录入园区列表，固定为空
+        zone_list=[],
     )
     cluster.storageinstance_set.add(*storage_objs)
 

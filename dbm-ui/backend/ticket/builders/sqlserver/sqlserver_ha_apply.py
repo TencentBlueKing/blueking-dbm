@@ -113,7 +113,11 @@ class SQLServerHaApplyResourceParamBuilder(SQLServerSingleApplyResourceParamBuil
 
 
 @BuilderFactory.register(
-    TicketType.SQLSERVER_HA_APPLY, is_apply=True, cluster_type=ClusterType.SqlserverHA, iam=ActionEnum.SQLSERVER_APPLY
+    TicketType.SQLSERVER_HA_APPLY,
+    is_apply=True,
+    cluster_type=ClusterType.SqlserverHA,
+    iam=ActionEnum.SQLSERVER_APPLY,
+    resource_apply_v2=True,
 )
 class SQLServerHAApplyFlowBuilder(SQLServerSingleApplyFlowBuilder):
     serializer = SQLServerHAApplyDetailSerializer

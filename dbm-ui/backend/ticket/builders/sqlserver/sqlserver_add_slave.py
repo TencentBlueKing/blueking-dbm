@@ -71,7 +71,9 @@ class SQLServerAddSlaveResourceParamBuilder(SQLServerBaseOperateResourceParamBui
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.SQLSERVER_ADD_SLAVE, is_apply=True, iam=ActionEnum.SQLSERVER_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.SQLSERVER_ADD_SLAVE, is_apply=True, iam=ActionEnum.SQLSERVER_MANAGE, resource_apply_v2=True
+)
 class SQLServerAddSlaveFlowBuilder(BaseSQLServerHATicketFlowBuilder):
     serializer = SQLServerAddSlaveDetailSerializer
     resource_batch_apply_builder = SQLServerAddSlaveResourceParamBuilder

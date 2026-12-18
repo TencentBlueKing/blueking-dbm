@@ -14,7 +14,6 @@ from django.db.models import F, Prefetch
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine
 from backend.db_services.dbbase.constants import IpSource
@@ -95,48 +94,28 @@ class SQLServerRestoreSlaveResourceParamBuilder(SQLServerBaseOperateResourcePara
         # 处理映射 {slave_host_id:master_host_id}
         slave__master_host_map = {item["slave_host_id"]: item["master_host_id"] for item in slave_master_mapping}
 
-        id__machine = {
-            machine.bk_host_id: machine
-            for machine in Machine.objects.prefetch_related("bk_city__logical_city").filter(
-                bk_host_id__in=master_hosts
-            )
-        }
+        id__machine = {machine.bk_host_id: machine for machine in Machine.objects.filter(bk_host_id__in=master_hosts)}
         cluster_ids = list(itertools.chain(*[infos["cluster_ids"] for infos in self.ticket_data["infos"]]))
         id__cluster = {cluster.id: cluster for cluster in Cluster.objects.filter(id__in=cluster_ids)}
 
         for info in self.ticket_data["infos"]:
             cluster = id__cluster[info["cluster_ids"][0]]
 
-            # 申请新的slave, 需要和当前集群中的master处于不同机房;
+            # 申请新的slave, 需要和当前集群中的master处于不同机房：把 master 作为互斥主机参与亲和性计算
             old_slave_host = info["old_nodes"]["old_slave_host"][0]
             master_machine = id__machine[slave__master_host_map[old_slave_host["bk_host_id"]]]
-            info.update(bk_cloud_id=master_machine.bk_cloud_id)
 
-            # 补充操作系统、亲和性和城市信息
+            # 补充操作系统类型和版本过滤；亲和性和位置参数交给公共方法按申请协议生成（V2 为云地域 + 云可用区）
             info["resource_spec"]["sqlserver_ha"].update(
-                affinity=cluster.disaster_tolerance_level,
-                location_spec={"city": master_machine.bk_city.logical_city.name, "sub_zone_ids": []},
                 os_type=BkOsType.WINDOWS.value,
                 os_names=info["system_version"],
             )
-
-            # 根据亲和性补充园区信息
-            if cluster.disaster_tolerance_level == AffinityEnum.CROS_SUBZONE:
-                master_subzone = master_machine.bk_sub_zone_id
-                if not cluster.zone_list:
-                    is_include, sub_zone_ids = False, [master_subzone]
-                else:
-                    is_include, sub_zone_ids = True, list(set(cluster.zone_list) - {master_subzone})
-                info["resource_spec"]["sqlserver_ha"]["location_spec"].update(
-                    sub_zone_ids=sub_zone_ids, include_or_exclue=is_include
-                )
-            elif cluster.disaster_tolerance_level in [
-                AffinityEnum.SAME_SUBZONE,
-                AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
-            ]:
-                info["resource_spec"]["sqlserver_ha"]["location_spec"].update(
-                    sub_zone_ids=[master_machine.bk_sub_zone_id], include_or_exclue=True
-                )
+            self.patch_common_affinity(
+                info,
+                role="sqlserver_ha",
+                cluster=cluster,
+                exclusive_hosts=[master_machine],
+            )
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()
@@ -146,7 +125,11 @@ class SQLServerRestoreSlaveResourceParamBuilder(SQLServerBaseOperateResourcePara
 
 
 @builders.BuilderFactory.register(
-    TicketType.SQLSERVER_RESTORE_SLAVE, is_recycle=True, is_apply=True, iam=ActionEnum.SQLSERVER_MANAGE
+    TicketType.SQLSERVER_RESTORE_SLAVE,
+    is_recycle=True,
+    is_apply=True,
+    iam=ActionEnum.SQLSERVER_MANAGE,
+    resource_apply_v2=True,
 )
 class SQLServerRestoreSlaveFlowBuilder(BaseSQLServerHATicketFlowBuilder):
     serializer = SQLServerRestoreSlaveDetailSerializer

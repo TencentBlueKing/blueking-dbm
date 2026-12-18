@@ -65,7 +65,11 @@ class SQLServerClusterMigrateParamBuilder(builders.FlowParamBuilder):
 
 
 @builders.BuilderFactory.register(
-    TicketType.SQLSERVER_CLUSTER_MIGRATE, is_apply=True, is_recycle=True, iam=ActionEnum.SQLSERVER_MANAGE
+    TicketType.SQLSERVER_CLUSTER_MIGRATE,
+    is_apply=True,
+    is_recycle=True,
+    iam=ActionEnum.SQLSERVER_MANAGE,
+    resource_apply_v2=True,
 )
 class SQLServerClusterMigrateFlowBuilder(BaseSQLServerHATicketFlowBuilder):
     serializer = SQLServerClusterMigrateDetailSerializer
