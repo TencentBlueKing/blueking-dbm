@@ -103,7 +103,12 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
     # 高危todo：禁用、删除
 
     @mcp_tools_api_decorator(
-        description=str(_("""参照已有集群的部署参数（架构、版本、规格、分片数、容灾级别等），克隆申请一个新的redis集群，机器来源固定为资源池""")),
+        description=str(
+            _(
+                """参照已有集群的部署参数（架构、版本、规格、分片数、容灾级别、云地域、云可用区等），克隆申请一个新的redis集群，机器来源固定为资源池；"""
+                """云地域(bk_cloud_region)、云可用区(cloud_zone_list)默认沿用源集群，也可传参覆盖"""
+            )
+        ),
         request_slz=SubmitBillRedisClusterApplyInputSerializer,
         response_slz=SubmitBillOutputSerializer,
         permission_classes=[McpTicketToolPermission],
@@ -117,16 +122,27 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
         cluster_domain = self.get_param("cluster_domain")
         new_cluster_name = self.get_param("new_cluster_name")
         keep_source_password = self.get_param("keep_source_password", False)
+        bk_cloud_region = self.get_param("bk_cloud_region", None)
+        cloud_zone_list = self.get_param("cloud_zone_list", None)
 
         return Response(
-            redis_cluster_apply(request, bk_biz_id, cluster_domain, new_cluster_name, keep_source_password)
+            redis_cluster_apply(
+                request,
+                bk_biz_id,
+                cluster_domain,
+                new_cluster_name,
+                keep_source_password=keep_source_password,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
+            )
         )
 
     @mcp_tools_api_decorator(
         description=str(
             _(
-                """参照已有主从的部署参数（版本、规格、容灾级别、城市、db数量等），克隆申请一个新的redis主从（TendisRedisInstance）；"""
-                """机器来源默认资源池全新机器，可选指定cluster_domain下某个master的IP，在其所在主机对上追加部署"""
+                """参照已有主从的部署参数（版本、规格、容灾级别、云地域、云可用区、db数量等），克隆申请一个新的redis主从（TendisRedisInstance）；"""
+                """机器来源默认资源池全新机器，可选指定cluster_domain下某个master的IP，在其所在主机对上追加部署；"""
+                """云地域(bk_cloud_region)、云可用区(cloud_zone_list)默认沿用源集群，资源池模式也可传参覆盖"""
             )
         ),
         request_slz=SubmitBillRedisInsApplyInputSerializer,
@@ -144,15 +160,30 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
         spec_id = self.get_param("spec_id", None)
         keep_source_password = self.get_param("keep_source_password", False)
         master_ip = self.get_param("master_ip", None)
+        bk_cloud_region = self.get_param("bk_cloud_region", None)
+        cloud_zone_list = self.get_param("cloud_zone_list", None)
 
         return Response(
             redis_ins_apply(
-                request, bk_biz_id, cluster_domain, new_cluster_name, spec_id, keep_source_password, master_ip
+                request,
+                bk_biz_id,
+                cluster_domain,
+                new_cluster_name,
+                spec_id,
+                keep_source_password,
+                master_ip,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
             )
         )
 
     @mcp_tools_api_decorator(
-        description=str(_("""全新申请一个redis集群（不依赖任何已有集群，需自行指定架构类型、版本、规格、分片数、组数、容灾级别等），""" """机器来源固定为资源池""")),
+        description=str(
+            _(
+                """全新申请一个redis集群（不依赖任何已有集群，需自行指定架构类型、版本、规格、分片数、组数、容灾级别、云地域(bk_cloud_region)、云可用区(cloud_zone_list)等），"""
+                """机器来源固定为资源池"""
+            )
+        ),
         request_slz=SubmitBillRedisClusterNewApplyInputSerializer,
         response_slz=SubmitBillOutputSerializer,
         permission_classes=[McpTicketToolPermission],
@@ -169,6 +200,8 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
         db_version = self.get_param("db_version")
         bk_cloud_id = self.get_param("bk_cloud_id", 0)
         city_code = self.get_param("city_code", "")
+        bk_cloud_region = self.get_param("bk_cloud_region", "")
+        cloud_zone_list = self.get_param("cloud_zone_list", None)
         disaster_tolerance_level = self.get_param("disaster_tolerance_level")
         proxy_spec_id = self.get_param("proxy_spec_id")
         proxy_count = self.get_param("proxy_count")
@@ -195,6 +228,8 @@ class RedisBillMcpToolsViewSet(McpToolsViewSet):
                 cluster_alias=cluster_alias,
                 bk_cloud_id=bk_cloud_id,
                 city_code=city_code,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
                 disaster_tolerance_level=disaster_tolerance_level,
                 proxy_pwd=proxy_pwd,
                 port=port,

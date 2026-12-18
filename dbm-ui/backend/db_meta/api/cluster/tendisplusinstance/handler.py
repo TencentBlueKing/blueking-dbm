@@ -46,8 +46,10 @@ class TendisPredixyTendisplusInstanceHandler(ClusterHandler):
         storages: Optional[List] = None,
         creator: str = "",
         bk_cloud_id: int = DEFAULT_BK_CLOUD_ID,
-        region: str = "",
         disaster_tolerance_level: str = "",
+        bk_cloud_region: str = "",
+        cloud_zone_list: list = None,
+        region: str = "",
         zone_list: list = None,
         ip_port_storages: Optional[dict] = None,
     ):
@@ -63,9 +65,11 @@ class TendisPredixyTendisplusInstanceHandler(ClusterHandler):
             storages=storages,
             creator=creator,
             bk_cloud_id=bk_cloud_id,
+            bk_cloud_region=bk_cloud_region,
             region=region,
             disaster_tolerance_level=disaster_tolerance_level,
-            zone_list=zone_list if zone_list else [],
+            cloud_zone_list=cloud_zone_list if cloud_zone_list else [],
+            zone_list=zone_list,
             ip_port_storages=ip_port_storages,
         )
 
