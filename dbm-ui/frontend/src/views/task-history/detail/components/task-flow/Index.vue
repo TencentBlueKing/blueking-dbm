@@ -78,11 +78,15 @@
   import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
 
+  import { FlowTypes } from '@services/source/taskflow';
+
   import {
     buildTree,
     type FlowDetail,
     type FlowModel,
     type FlowNode,
+    getNodeDisplayStatus,
+    type NodeDisplayStatus,
     type NodeStatusCount,
     superUserModeInjectionKey,
     type TreeNode,
@@ -109,7 +113,8 @@
   }
 
   interface Exposes {
-    checkAndInitCanvas: () => void;
+    checkAndInitCanvas: () => Promise<void>;
+    focusFirstNode: (status: NodeDisplayStatus) => void;
     setTreeStatus: (status: string) => void;
   }
 
@@ -214,14 +219,53 @@
     }
   };
 
-  const handleNodeClick = (node: TreeNode, parentNodes: TreeNode[]) => {
-    // 目标节点可能藏在若干层还没展开的子流程里，先把这些父级展开，画布上才有它
+  // 目标节点可能藏在若干层还没展开的子流程里，先把这些父级展开，画布上才有它
+  const expandParents = (parentNodes: TreeNode[]) => {
     const subProcessIds = parentNodes.filter((item) => !!item.pipeline).map((item) => item.id);
     const nextExpandedIds = _.union(expandedIds.value, subProcessIds);
     if (nextExpandedIds.length !== expandedIds.value.length) {
       expandedIds.value = nextExpandedIds;
     }
+  };
+
+  const handleNodeClick = (node: TreeNode, parentNodes: TreeNode[]) => {
+    expandParents(parentNodes);
     flowCanvasRef.value!.focusNode(node.id);
+  };
+
+  /**
+   * 按流程顺序找第一个指定状态的节点，连同它所在的各级父节点一起返回。
+   * 只认叶子里的执行节点：起止节点与网关没有执行状态，没有状态的它们同样会被判成待执行
+   */
+  const findFirstNodeByStatus = (
+    nodes: TreeNode[],
+    status: NodeDisplayStatus,
+    parents: TreeNode[] = [],
+  ): { node: TreeNode; parents: TreeNode[] } | undefined => {
+    for (const node of nodes) {
+      if (node.children?.length) {
+        const target = findFirstNodeByStatus(node.children, status, [...parents, node]);
+        if (target) {
+          return target;
+        }
+      } else if (node.type === FlowTypes.ServiceActivity && getNodeDisplayStatus(node) === status) {
+        return { node, parents };
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * 进页面用：把画布定位到第一个指定状态的节点。
+   * 流程没跑完时画布停在起点，节点多半在可视区域外，所以要居中而不是只挪进可视区域
+   */
+  const focusFirstNode = (status: NodeDisplayStatus) => {
+    const target = findFirstNodeByStatus(treeData.value, status);
+    if (!target) {
+      return;
+    }
+    expandParents(target.parents);
+    flowCanvasRef.value!.focusNode(target.node.id, true);
   };
 
   // 画布节点与树节点都会走到这里，两者字段不同，只取用得到的
@@ -247,6 +291,7 @@
 
   defineExpose<Exposes>({
     checkAndInitCanvas: () => flowCanvasRef.value!.checkContainerInitCanvas(),
+    focusFirstNode,
     setTreeStatus: (status: string) => searchTreeRef.value!.setStatus(status),
   });
 </script>
