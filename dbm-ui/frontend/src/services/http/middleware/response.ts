@@ -52,6 +52,8 @@ const handlePermission = (error: RequestError) => {
   } else if (requestPayload.permission === 'catch') {
     // 配合 apply-section （@components/apply-permission/catch）使用，局部展示没权限提示
     emit('permission-catch', iamResult);
+  } else if (requestPayload.permission === 'silent') {
+    // 后台探测类请求，鉴权失败由调用方自行降级，不弹框也不发事件
   } else {
     // 弹框展示没权限提示
     permissionDialog(iamResult);
