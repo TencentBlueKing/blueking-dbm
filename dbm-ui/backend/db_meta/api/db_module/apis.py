@@ -31,10 +31,12 @@ def create(
     alias: str = "",
     creator: str = "",
     db_versions: dict = None,
+    allow_disabled_versions: bool = False,
 ):
     """创建DB模块
     说明：这里的模块与cc无任何关系，仅用于关联配置文件，相当于场景化配置模板，比如gamedb,logdb等
     db_versions 为 {组件名: DBModuleComponentVersion}。纳入约束的集群类型必须带齐各层。
+    allow_disabled_versions 为 True 时允许继承已下线组件版本（用于跨业务克隆历史模块）。
     """
     bk_biz_id = request_validator.validated_integer(bk_biz_id, min_value=0)
     name = request_validator.validated_str(name)
@@ -49,7 +51,7 @@ def create(
         updater=creator,
     )
     db_module.current_db_version = db_versions or {}
-    validate_components(db_module.current_db_version)
+    validate_components(db_module.current_db_version, allow_disabled=allow_disabled_versions)
 
     try:
         db_module.save()
