@@ -47,7 +47,11 @@ class SQLServerHostMigrateParamBuilder(builders.FlowParamBuilder):
 
 
 @builders.BuilderFactory.register(
-    TicketType.SQLSERVER_HOST_MIGRATE, is_apply=True, is_recycle=True, iam=ActionEnum.SQLSERVER_MANAGE
+    TicketType.SQLSERVER_HOST_MIGRATE,
+    is_apply=True,
+    is_recycle=True,
+    iam=ActionEnum.SQLSERVER_MANAGE,
+    resource_apply_v2=True,
 )
 class SQLServerHostMigrateFlowBuilder(BaseSQLServerHATicketFlowBuilder):
     serializer = SQLServerHostMigrateDetailSerializer

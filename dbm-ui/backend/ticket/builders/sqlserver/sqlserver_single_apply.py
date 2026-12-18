@@ -233,6 +233,7 @@ class SQLServerSingleApplyResourceParamBuilder(SQLServerBaseOperateResourceParam
     is_apply=True,
     cluster_type=ClusterType.SqlserverSingle,
     iam=ActionEnum.SQLSERVER_APPLY,
+    resource_apply_v2=True,
 )
 class SQLServerSingleApplyFlowBuilder(BaseSQLServerSingleTicketFlowBuilder):
     serializer = SQLServerSingleApplyDetailSerializer

@@ -70,16 +70,20 @@ def create(
     major_version: str,
     db_module_id: int,
     bk_cloud_id: int,
-    region: str,
     sync_type: str,
     disaster_tolerance_level: str,
+    bk_cloud_region: str,
+    cloud_zone_list: List,
     slave_domain: Optional[str] = None,
     storages: Optional[List] = None,
     creator: str = "",
-    zone_list: list = None,
 ) -> Cluster:
     """
     注册 sqlserver-HA 集群
+
+    :param region: V1 园区口径的逻辑城市；传空时按 master 机器所在城市回填
+    :param bk_cloud_region: 必填，云地域，地域随机时为 default
+    :param cloud_zone_list: 必填，云可用区列表，空列表代表随机
     """
     # 延迟导入，避免循环依赖
     from backend.flow.utils.sqlserver.sqlserver_db_function import get_instance_time_zone
@@ -96,10 +100,6 @@ def create(
     master_storage_obj = storage_objs.get(instance_inner_role=InstanceInnerRole.MASTER)
     slave_storage_objs = storage_objs.filter(instance_inner_role=InstanceInnerRole.SLAVE)
 
-    # 如果传入region为空，则以master机器所在的bk_city为准，兼容集群录入场景
-    if region == "":
-        region = master_storage_obj.machine.bk_city.logical_city.name
-
     # 创建集群, 添加存储和接入实例
 
     cluster = Cluster.objects.create(
@@ -114,9 +114,12 @@ def create(
         bk_cloud_id=bk_cloud_id,
         time_zone=get_instance_time_zone(master_storage_obj),
         major_version=major_version,
-        region=region,
+        region="",
         disaster_tolerance_level=disaster_tolerance_level,
-        zone_list=zone_list if zone_list else [],
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
+        # V1 园区口径：部署单据不再录入园区列表，固定为空
+        zone_list=[],
     )
     cluster.storageinstance_set.add(*storage_objs)
 
