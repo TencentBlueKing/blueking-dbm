@@ -12,6 +12,7 @@ package partitionsvr
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 
 	"strings"
@@ -85,6 +86,29 @@ func (pc *PartitionConfig) ExecuteInitStatement(pd *PartitionDetail, conn *nativ
 	return partitionStepInfo
 }
 
+// splitPTInitStatement 把唯一键初始化语句拆成 DSN、alter 子句和 pt 选项。
+// 输入形态固定为：D=db,t=tb --alter "partition by ..." --charset=utf8 ...
+func splitPTInitStatement(initStatement string) (dsn string, alter string, flags []string, err error) {
+	const mark = ` --alter "`
+	i := strings.Index(initStatement, mark)
+	if i <= 0 {
+		return "", "", nil, fmt.Errorf("invalid pt init statement")
+	}
+	rest := initStatement[i+len(mark):]
+	j := strings.Index(rest, `"`)
+	if j < 0 {
+		return "", "", nil, fmt.Errorf("invalid pt alter clause")
+	}
+	return initStatement[:i], rest[:j], strings.Fields(rest[j+1:]), nil
+}
+
+func buildPTOnlineSchemaChangeArgs(cnfPath, host string, port int, dsn, alter string, flags []string) []string {
+	args := []string{fmt.Sprintf("F=%s,h=%s,P=%d,%s", cnfPath, host, port, dsn)}
+	args = append(args, "--alter", alter)
+	args = append(args, flags...)
+	return args
+}
+
 func (pc *PartitionConfig) ExecuteInitStatementByPTTool(initStatement string, forceInitInfo *ForceInitInfo, partitionStepInfo *PartitionStepInfo) {
 	// 有唯一键，使用pt工具。优先 percona-toolkit，没有再选版本最高的 percona-toolkit-*。
 	ptBin, err := findPTOnlineSchemaChange(cst.DBAToolkitPath)
@@ -92,15 +116,38 @@ func (pc *PartitionConfig) ExecuteInitStatementByPTTool(initStatement string, fo
 		partitionStepInfo.Message = err.Error()
 		return
 	}
-	user := forceInitInfo.User
-	pwd := forceInitInfo.Pwd
-	host := forceInitInfo.Host
-	port := forceInitInfo.Port
-	command := fmt.Sprintf("%s h=%s,P=%d,u=%s,p=%s,%s",
-		ptBin, host, port, user, pwd, initStatement)
-	partitionStepInfo.Statement = command
+	dsn, alter, flags, err := splitPTInitStatement(initStatement)
+	if err != nil {
+		partitionStepInfo.Message = err.Error()
+		return
+	}
 
-	output, err := exec.Command("/bin/bash", "-c", command).CombinedOutput()
+	// 口令只写入临时 defaults 文件，不进入参数数组和执行记录。
+	cnf, err := os.CreateTemp("", "pt-osc-*.cnf")
+	if err != nil {
+		partitionStepInfo.Message = err.Error()
+		return
+	}
+	defer os.Remove(cnf.Name())
+	if err = cnf.Chmod(0o600); err != nil {
+		cnf.Close()
+		partitionStepInfo.Message = err.Error()
+		return
+	}
+	if _, err = fmt.Fprintf(cnf, "[client]\nuser=%s\npassword=%s\n", forceInitInfo.User, forceInitInfo.Pwd); err != nil {
+		cnf.Close()
+		partitionStepInfo.Message = err.Error()
+		return
+	}
+	if err = cnf.Close(); err != nil {
+		partitionStepInfo.Message = err.Error()
+		return
+	}
+
+	args := buildPTOnlineSchemaChangeArgs(cnf.Name(), forceInitInfo.Host, forceInitInfo.Port, dsn, alter, flags)
+	partitionStepInfo.Statement = ptBin + " " + strings.Join(args, " ")
+
+	output, err := exec.Command(ptBin, args...).CombinedOutput()
 	if err != nil {
 		partitionStepInfo.Message = fmt.Sprintf("执行失败: %s, stderr: %s", err.Error(), string(output))
 		return

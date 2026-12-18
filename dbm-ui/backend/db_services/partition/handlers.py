@@ -470,8 +470,8 @@ class PartitionHandler(object):
             if missing_keys:
                 raise DBPartitionInternalServerError(_("字段信息查询错误：返回结果缺少字段 {}").format(",".join(missing_keys)))
             checked_rows.append(row)
-        # 1. 校验字段类型是否合法：仅允许 int/bigint/datetime/timestamp
-        allow_types = {"int", "bigint", "datetime", "timestamp"}
+        # 1. 校验字段类型是否合法：与分区服务一致，允许 date/int/bigint/datetime/timestamp
+        allow_types = {"date", "int", "bigint", "datetime", "timestamp"}
         invalid_type_rows = [r for r in checked_rows if str(r["data_type"]).lower() not in allow_types]
         if invalid_type_rows:
             detail_str = "; ".join(
@@ -479,7 +479,7 @@ class PartitionHandler(object):
                 for r in invalid_type_rows
             )
             raise DBPartitionInvalidFieldException(
-                _("分区字段类型仅支持 int/bigint/datetime/timestamp，实际结果：{}").format(detail_str)
+                _("分区字段类型仅支持 date/int/bigint/datetime/timestamp，实际结果：{}").format(detail_str)
             )
 
         # 2. 聚合校验：所有行的 column_name 和 data_type 必须一致
@@ -890,6 +890,7 @@ class PartitionHandler(object):
                     _("DB名"): partition.get("dblike", ""),
                     _("表名"): partition.get("tblike", ""),
                     _("分区字段"): partition.get("partition_column", ""),
+                    _("分区字段类型"): partition.get("partition_column_type", ""),
                     _("分区间隔（天）"): partition.get("partition_time_interval", ""),
                     _("数据过期时间（天）"): partition.get("expire_time", ""),
                 }
@@ -902,6 +903,7 @@ class PartitionHandler(object):
             {"id": _("DB名"), "name": _("DB名")},
             {"id": _("表名"), "name": _("表名")},
             {"id": _("分区字段"), "name": _("分区字段")},
+            {"id": _("分区字段类型"), "name": _("分区字段类型")},
             {"id": _("分区间隔（天）"), "name": _("分区间隔（天）")},
             {"id": _("数据过期时间（天）"), "name": _("数据过期时间（天）")},
         ]
