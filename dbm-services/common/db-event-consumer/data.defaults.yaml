@@ -4,7 +4,6 @@
 # 把该项完整复制过去再改，同 key(model_table + group_id_suffix) 的项会整项覆盖本文件里的默认项。
 - topic: mysql_dbbackup_result
   model_table: tb_mysql_backup_result
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -12,7 +11,6 @@
   enable: true
 - topic: mysql_binlog_result
   model_table: tb_mysql_binlog_result
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -20,7 +18,6 @@
   enable: true
 - topic: mysql_dbbackup_progress
   model_table: tb_mysql_backup_progress
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -28,7 +25,6 @@
   enable: true
 - topic: mysql_partition_result
   model_table: tb_mysql_partition_result
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -36,7 +32,6 @@
   enable: true
 - topic: sqlserver_dbbackup_result
   model_table: tb_sqlserver_dbbackup_result
-  strict_schema: false
   skip_migrate_schema: true
   omit_fields: []
   group_id_suffix: ""
@@ -45,7 +40,6 @@
   enable: true
 - topic: sqlserver_binlog_result
   model_table: tb_sqlserver_binlog_result
-  strict_schema: false
   skip_migrate_schema: true
   omit_fields: []
   group_id_suffix: ""
@@ -54,7 +48,6 @@
   enable: true
 - bk_collector_name: mysql_slowlog
   model_table: tb_mysql_slow_log
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   fetch_min_bytes: 1048576
@@ -65,7 +58,6 @@
   enable: true
 - bk_collector_name: mysql_db_table_size
   model_table: mysql_db_table_size
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   sink_batch_size: 1000
@@ -75,7 +67,6 @@
   enable: true
 - bk_collector_name: mysql_proxy_connlog_v2
   model_table: mysql_proxy_connlog
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   sink_batch_size: 1000
@@ -85,7 +76,6 @@
   enable: true
 - topic: redis_backup_result
   model_table: tb_redis_backup_result
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -93,7 +83,6 @@
   enable: true
 - topic: redis_binlog_result
   model_table: tb_redis_binlog_result
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -101,7 +90,6 @@
   enable: true
 - topic: redis_backup_progress
   model_table: tb_redis_backup_progress
-  strict_schema: true
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace
@@ -109,7 +97,6 @@
   enable: true
 - bk_collector_name: dbm_retry_event
   model_table: dbm_retry_event
-  strict_schema: false
   skip_migrate_schema: false
   group_id_suffix: ""
   write_mode: replace

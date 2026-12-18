@@ -35,10 +35,9 @@ func (s *Sinker) NewSinkHandler() (sarama.ConsumerGroupHandler, error) {
 	var handler *AnySinker
 	modelTable, ok := sinker.ModelSinkerRegistered[s.RuntimeConfig.ModelTable]
 	s.DSWriter.SetWriteMode(s.RuntimeConfig.WriteMode)
+	// model_table 已注册 model 时按 model 定义的 StrictSchema 决定用 struct 还是 map 反序列化，
+	// 未注册时一律用 map 反序列化，自动根据字段名来写 db（没有 schema migrate）
 	if ok {
-		if !*s.RuntimeConfig.StrictSchema {
-			return nil, fmt.Errorf("registered table[%s] need strict_schema=true", s.RuntimeConfig.ModelTable)
-		}
 		modelType := reflect.TypeOf(modelTable).Elem()
 		if modelType.Kind() == reflect.Ptr {
 			modelType = modelType.Elem()
@@ -59,28 +58,23 @@ func (s *Sinker) NewSinkHandler() (sarama.ConsumerGroupHandler, error) {
 			groupID:      s.RuntimeConfig.Topic + s.RuntimeConfig.GroupIdSuffix,
 		}
 	} else {
-		// 如果没有找到 model 定义，且 strict_schema=false, 则使用 map 来反序列化，自动根据字段名来写 db（没有 schema migrate）
-		if !*s.RuntimeConfig.StrictSchema {
-			fakeModel := &model.FakeModelForNoStrictSchema{}
-			fakeModel.SetTableName(s.RuntimeConfig.ModelTable)
-			fakeModel.SetOmitFields(s.RuntimeConfig.OmitFields)
-			modelType := reflect.TypeOf(fakeModel).Elem()
-			modelValue := reflect.New(modelType)
-			handler = &AnySinker{
-				dsWriter:     s.DSWriter,
-				Ready:        make(chan bool),
-				Sinker:       s,
-				modelObject:  fakeModel,  // use to get table name
-				modelType:    modelType,  //for not panic
-				modelValue:   modelValue, // for not panic
-				strictSchema: false,      // true
-				metrics:      base.GetTopicMetrics(),
-				modelTable:   s.RuntimeConfig.ModelTable,
-				writer:       s.RuntimeConfig.Datasource,
-				groupID:      s.RuntimeConfig.Topic + s.RuntimeConfig.GroupIdSuffix,
-			}
-		} else {
-			return nil, fmt.Errorf("table [%s] is not registered to struct", s.RuntimeConfig.ModelTable)
+		fakeModel := &model.FakeModelForNoStrictSchema{}
+		fakeModel.SetTableName(s.RuntimeConfig.ModelTable)
+		fakeModel.SetOmitFields(s.RuntimeConfig.OmitFields)
+		modelType := reflect.TypeOf(fakeModel).Elem()
+		modelValue := reflect.New(modelType)
+		handler = &AnySinker{
+			dsWriter:     s.DSWriter,
+			Ready:        make(chan bool),
+			Sinker:       s,
+			modelObject:  fakeModel,  // use to get table name
+			modelType:    modelType,  //for not panic
+			modelValue:   modelValue, // for not panic
+			strictSchema: fakeModel.StrictSchema(),
+			metrics:      base.GetTopicMetrics(),
+			modelTable:   s.RuntimeConfig.ModelTable,
+			writer:       s.RuntimeConfig.Datasource,
+			groupID:      s.RuntimeConfig.Topic + s.RuntimeConfig.GroupIdSuffix,
 		}
 	}
 

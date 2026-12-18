@@ -42,14 +42,12 @@ func TestGenerateAndOverride(t *testing.T) {
 - bk_collector_name: mysql_proxy_connlog_v2_new
   model_table: mysql_proxy_connlog
   datasource: dbmReport
-  strict_schema: true
   ingest_threads: 8
   sink_batch_size: 20000
 - bk_collector_name: mysql_proxy_connlog_v2
   model_table: mysql_proxy_connlog
   group_id_suffix: _v2
   datasource: dbmStats
-  strict_schema: true
 - topic: redis_backup_progress
   model_table: tb_redis_backup_progress
   datasource: dbmReport
@@ -90,6 +88,7 @@ func TestGenerateAndOverride(t *testing.T) {
 }
 
 // 只在 data.defaults.yaml 里手改也能生效(此时 --enable-defaults 关闭)
+// 旧配置里遗留的 strict_schema 字段会被忽略，不再影响入库方式
 func TestDefaultsFileWithoutGenerate(t *testing.T) {
 	dir := t.TempDir()
 	mainConf := writeFile(t, dir, "config.yaml", "otel_port: 0\n")
@@ -97,7 +96,7 @@ func TestDefaultsFileWithoutGenerate(t *testing.T) {
 - topic: mysql_binlog_result
   model_table: tb_mysql_binlog_result
   datasource: dbmReport
-  strict_schema: true
+  strict_schema: false
 `)
 	if err := InitConfig(mainConf, false); err != nil {
 		t.Fatal(err)
