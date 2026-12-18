@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 from backend.constants import DEFAULT_BK_CLOUD_ID
 from backend.db_meta import request_validator
 from backend.db_meta.api import common
+from backend.db_meta.api.cluster.nosqlcomm.location import build_cluster_location
 from backend.db_meta.enums import ClusterEntryRole, ClusterEntryType, ClusterType
 from backend.db_meta.models import Cluster, ClusterEntry, ProxyInstance, StorageInstance
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
@@ -43,6 +44,8 @@ def create_predixy_tendisplus_ins(
     region: str = "",
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     ip_port_storages: Optional[dict] = None,
 ):
     """
@@ -73,9 +76,15 @@ def create_predixy_tendisplus_ins(
             immute_domain=immute_domain,
             creator=creator,
             bk_cloud_id=bk_cloud_id,
-            region=region,
             disaster_tolerance_level=disaster_tolerance_level,
-            zone_list=zone_list,
+            **build_cluster_location(
+                bk_cloud_id,
+                storages,
+                bk_cloud_region=bk_cloud_region,
+                cloud_zone_list=cloud_zone_list,
+                region=region,
+                zone_list=zone_list,
+            ),
         )
         cluster.proxyinstance_set.add(*proxy_objs)
         cluster.storageinstance_set.add(*storage_objs)

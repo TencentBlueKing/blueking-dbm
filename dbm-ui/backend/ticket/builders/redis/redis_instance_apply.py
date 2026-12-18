@@ -149,6 +149,9 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
             info.update(
                 city=logical_city,
                 city_code=logical_city,
+                # 追加部署沿用原集群的云地域、云可用区
+                bk_cloud_region=cluster.bk_cloud_region,
+                bk_cloud_zone_list=list(cluster.cloud_zone_list or []),
                 disaster_tolerance_level=cluster.disaster_tolerance_level,
                 port=master_host__max_port[master_host],
                 db_version=cluster.major_version,
@@ -164,6 +167,7 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
 
         # 补充云可用区数据
         set_cloud_zone_list(self.ticket_data, ticket_type=self.ticket.ticket_type)
+        # 追加部署没有资源申请，云地域和云可用区由各集群沿用，部署时取 infos 里的值
 
 
 class RedisInstanceApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
@@ -190,7 +194,9 @@ class RedisInstanceApplyResourceParamBuilder(builders.ResourceApplyParamBuilder)
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.REDIS_INS_APPLY, is_apply=True, iam=ActionEnum.REDIS_CLUSTER_APPLY)
+@builders.BuilderFactory.register(
+    TicketType.REDIS_INS_APPLY, is_apply=True, iam=ActionEnum.REDIS_CLUSTER_APPLY, resource_apply_v2=True
+)
 class RedisClusterApplyFlowBuilder(BaseRedisInstanceTicketFlowBuilder):
     serializer = RedisInstanceApplyDetailSerializer
     inner_flow_builder = RedisInstanceApplyFlowParamBuilder

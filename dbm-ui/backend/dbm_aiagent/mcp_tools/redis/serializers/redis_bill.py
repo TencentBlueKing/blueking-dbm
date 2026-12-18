@@ -64,6 +64,20 @@ class SubmitBillRedisClusterApplyInputSerializer(serializers.Serializer):
         default=False,
         required=False,
     )
+    bk_cloud_region = serializers.CharField(
+        help_text=_("可选。云地域，如 ap-shanghai、ap-guangzhou；不传则沿用源集群的云地域（源集群未记录时按其部署机器兜底）"),
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default=None,
+    )
+    cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_("可选。云可用区列表，如 ['ap-shanghai-1', 'ap-shanghai-2']；" "不传则沿用源集群的云可用区，传空列表 [] 表示不限可用区（随机）；指定时需同时有云地域"),
+        required=False,
+        allow_null=True,
+        default=None,
+    )
 
 
 class SubmitBillRedisClusterNewApplyInputSerializer(serializers.Serializer):
@@ -86,10 +100,23 @@ class SubmitBillRedisClusterNewApplyInputSerializer(serializers.Serializer):
     )
     bk_cloud_id = serializers.IntegerField(help_text=_("云区域id，默认0（表示直连区域）"), default=0, required=False)
     city_code = serializers.CharField(
-        help_text=_("城市代码（机器所在城市，用于资源池选机），不传或传空则不限城市"),
+        help_text=_("城市代码（旧口径，已废弃）；建议改用 bk_cloud_region + cloud_zone_list，不传时按云地域和部署机器自动推断"),
         default="",
         allow_blank=True,
         required=False,
+    )
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-shanghai、ap-guangzhou；不传或传空则不限地域（资源池随机选择）"),
+        default="",
+        allow_blank=True,
+        required=False,
+    )
+    cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_("云可用区列表，如 ['ap-shanghai-1', 'ap-shanghai-2']；不传或传空列表表示不限可用区（随机）；" "指定时必须同时指定云地域 bk_cloud_region"),
+        required=False,
+        allow_null=True,
+        default=None,
     )
     disaster_tolerance_level = serializers.ChoiceField(
         choices=AffinityEnum.get_choices(),
@@ -148,6 +175,23 @@ class SubmitBillRedisInsApplyInputSerializer(serializers.Serializer):
     master_ip = serializers.IPAddressField(
         help_text=_(
             "可选，指定cluster_domain集群下某个已有master的IP，在其所在主机对（该master及其对应slave）上" "追加部署新的redis主从实例（不占用新机器）；不传时默认使用资源池全新机器部署"
+        ),
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+    bk_cloud_region = serializers.CharField(
+        help_text=_("可选。云地域，如 ap-shanghai、ap-guangzhou；不传则沿用源集群的云地域（追加部署始终沿用源集群）"),
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default=None,
+    )
+    cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_(
+            "可选。云可用区列表，如 ['ap-shanghai-1', 'ap-shanghai-2']；"
+            "不传则沿用源集群的云可用区，传空列表 [] 表示不限可用区（随机）；指定时需同时有云地域；追加部署始终沿用源集群"
         ),
         required=False,
         allow_null=True,

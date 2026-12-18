@@ -25,6 +25,7 @@ from backend.db_meta.enums import InstanceRole
 from backend.db_meta.enums.cluster_type import ClusterType
 from backend.db_meta.enums.spec import SpecMachineType
 from backend.db_meta.models import AppCache, Cluster, Spec, StorageInstanceTuple
+from backend.db_services.dbresource.apply_protocol import MIN_ZONE_COUNT_BY_AFFINITY, RANDOM_REGION
 from backend.flow.consts import DEFAULT_DB_MODULE_ID, ClusterRoleEnum, ConfigTypeEnum, RedisCapacityUpdateType
 from backend.flow.utils.base.payload_handler import PayloadHandler
 from backend.flow.utils.redis.redis_package_resolver import (
@@ -102,6 +103,59 @@ def generate_custom_id():
     return f"{part1}_{part2}_{part3}"
 
 
+def _normalize_cloud_location(bk_cloud_region=None, cloud_zone_list=None):
+    """规整云地域、云可用区：去首尾空白，可用区去重保序"""
+    region = str(bk_cloud_region or "").strip()
+    zones = []
+    for zone in cloud_zone_list or []:
+        zone = str(zone or "").strip()
+        if zone and zone not in zones:
+            zones.append(zone)
+    return region, zones
+
+
+def _resolve_source_cloud_location(cluster_obj, machines):
+    """取源集群的云地域、云可用区
+
+    存量集群可能还没刷 bk_cloud_region，此时按部署机器的云地域兜底；
+    云可用区仍以集群记录为准（空列表表示不限可用区）
+    """
+    region, zones = _normalize_cloud_location(cluster_obj.bk_cloud_region, cluster_obj.cloud_zone_list)
+    if not region:
+        for machine in machines:
+            machine_region = str(getattr(machine, "bk_cloud_region", "") or "").strip()
+            if machine_region:
+                region = machine_region
+                break
+    return region, zones
+
+
+def _build_cloud_location_spec(bk_cloud_region, cloud_zone_list):
+    """构造资源申请 V2 的位置参数（云地域 + 云可用区），为空的条件不下发"""
+    location_spec = {}
+    if bk_cloud_region:
+        location_spec["bk_cloud_region"] = bk_cloud_region
+    if cloud_zone_list:
+        location_spec["bk_cloud_zone_list"] = cloud_zone_list
+    return location_spec
+
+
+def _validate_cloud_location(disaster_tolerance_level, bk_cloud_region, cloud_zone_list):
+    """校验云地域、云可用区与容灾级别是否匹配，不合法返回错误信息，合法返回 None"""
+    real_region = "" if bk_cloud_region == RANDOM_REGION else bk_cloud_region
+    if cloud_zone_list and not real_region:
+        return "指定了云可用区(cloud_zone_list)时必须同时指定云地域(bk_cloud_region)"
+    if (
+        disaster_tolerance_level in [AffinityEnum.SAME_SUBZONE, AffinityEnum.SAME_SUBZONE_CROSS_SWTICH]
+        and not real_region
+    ):
+        return "容灾级别{}要求指定云地域(bk_cloud_region)".format(disaster_tolerance_level)
+    min_zone_count = MIN_ZONE_COUNT_BY_AFFINITY.get(disaster_tolerance_level)
+    if min_zone_count and cloud_zone_list and len(cloud_zone_list) < min_zone_count:
+        return "容灾级别{}要求至少指定{}个云可用区，当前只有{}个".format(disaster_tolerance_level, min_zone_count, len(cloud_zone_list))
+    return None
+
+
 def _build_redis_cluster_apply_details(
     bk_cloud_id,
     db_app_abbr,
@@ -120,6 +174,8 @@ def _build_redis_cluster_apply_details(
     shard_num,
     apply_clb=False,
     apply_polaris=False,
+    bk_cloud_region="",
+    cloud_zone_list=None,
 ):
     """
     组装 REDIS_CLUSTER_APPLY 单据的 details 参数（含 resource_spec）
@@ -129,14 +185,18 @@ def _build_redis_cluster_apply_details(
     proxy_spec = Spec.objects.get(spec_id=proxy_spec_id)
     backend_spec = Spec.objects.get(spec_id=backend_spec_id)
 
-    location_spec = {"city": city_code, "sub_zone_ids": []}
+    cloud_zone_list = list(cloud_zone_list or [])
+    location_spec = _build_cloud_location_spec(bk_cloud_region, cloud_zone_list)
     return {
         "bk_cloud_id": bk_cloud_id,
         "cap_key": "",
         "proxy_port": port,
         "proxy_pwd": proxy_pwd,
         "db_app_abbr": db_app_abbr,
+        # 旧口径城市，兼容未改造完的按城市展示/回填逻辑
         "city_code": city_code,
+        "bk_cloud_region": bk_cloud_region,
+        "bk_cloud_zone_list": cloud_zone_list,
         "disaster_tolerance_level": disaster_tolerance_level,
         "cluster_type": cluster_type,
         "db_version": db_version,
@@ -179,14 +239,24 @@ def _build_redis_cluster_apply_details(
 
 
 # 集群部署（克隆申请）
-def redis_cluster_apply(request, bk_biz_id, cluster_domain, new_cluster_name, keep_source_password=False):
+def redis_cluster_apply(
+    request,
+    bk_biz_id,
+    cluster_domain,
+    new_cluster_name,
+    keep_source_password=False,
+    bk_cloud_region=None,
+    cloud_zone_list=None,
+):
     """
     参照已有集群的部署参数，克隆申请一个新的redis集群
-    new_cluster_name为新集群名，由调用方传入，不能与已有集群重名；机器来源固定为资源池，规格/分片数/组数/容灾级别/城市等均与原集群保持一致
+    new_cluster_name为新集群名，由调用方传入，不能与已有集群重名；机器来源固定为资源池，规格/分片数/组数/容灾级别/云地域/云可用区等默认与原集群保持一致
     仅支持带proxy层的架构：TwemproxyRedisInstance、TwemproxyTendisSSDInstance、
     PredixyRedisCluster、PredixyTendisplusCluster、PredixyTendisplusInstance
     @param keep_source_password: 新集群的proxy密码是否与源集群保持一致，默认 False（生成新随机密码）；
-                                 设置为 True 时将复用源集群的proxy密码；若源集群无proxy密码则回退到生成新随机密码
+                                设置为 True 时将复用源集群的proxy密码；若源集群无proxy密码则回退到生成新随机密码
+    @param bk_cloud_region: 可选，若指定则覆盖源集群的云地域
+    @param cloud_zone_list: 可选，若指定则覆盖源集群的云可用区；传空列表表示不限可用区
     """
     cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
     if cluster_obj.cluster_type not in REDIS_CLUSTER_APPLY_SUPPORTED_TYPES:
@@ -233,6 +303,21 @@ def redis_cluster_apply(request, bk_biz_id, cluster_domain, new_cluster_name, ke
     db_app_abbr = AppCache.get_app_attr(bk_biz_id, "db_app_abbr") or str(bk_biz_id)
     city_code = cluster_obj.region
     disaster_tolerance_level = cluster_obj.disaster_tolerance_level
+    # 云地域、云可用区未指定时沿用源集群的
+    source_region, source_zones = _resolve_source_cloud_location(
+        cluster_obj, [ins.machine for ins in chain(proxy_ins_list, master_ins_list)]
+    )
+    if bk_cloud_region is None:
+        bk_cloud_region = source_region
+    if cloud_zone_list is None:
+        cloud_zone_list = source_zones
+    bk_cloud_region, cloud_zone_list = _normalize_cloud_location(bk_cloud_region, cloud_zone_list)
+    location_error = _validate_cloud_location(disaster_tolerance_level, bk_cloud_region, cloud_zone_list)
+    if location_error:
+        return {"error": location_error}
+    # 云地域被覆盖成其他地域时，旧口径城市不再沿用源集群，交由元数据层按部署机器回填
+    if bk_cloud_region and bk_cloud_region != source_region:
+        city_code = ""
     # proxy访问密码：若指定与源集群保持一致则复用源集群proxy密码，否则随机生成
     if keep_source_password:
         source_pwd_map = PayloadHandler.redis_get_cluster_password(cluster=cluster_obj)
@@ -266,6 +351,8 @@ def redis_cluster_apply(request, bk_biz_id, cluster_domain, new_cluster_name, ke
             backend_spec_id=backend_spec_id,
             group_num=group_num,
             shard_num=shard_num,
+            bk_cloud_region=bk_cloud_region,
+            cloud_zone_list=cloud_zone_list,
         ),
     }
     tk = Ticket.create_ticket(**ticket_param)
@@ -287,6 +374,8 @@ def redis_cluster_new_apply(
     cluster_alias=None,
     bk_cloud_id=0,
     city_code="",
+    bk_cloud_region="",
+    cloud_zone_list=None,
     disaster_tolerance_level=AffinityEnum.NONE.value,
     proxy_pwd=None,
     port=50000,
@@ -298,6 +387,8 @@ def redis_cluster_new_apply(
     仅支持带proxy层的架构：TwemproxyRedisInstance、TwemproxyTendisSSDInstance、
     PredixyRedisCluster、PredixyTendisplusCluster、PredixyTendisplusInstance
 
+    @param bk_cloud_region: 云地域，如 ap-shanghai；不传或传空表示不限地域
+    @param cloud_zone_list: 云可用区列表；不传或传空表示不限可用区，指定时需同时指定云地域
     @param proxy_spec_id/backend_spec_id: proxy/后端存储 使用的机器规格id
     @param proxy_count: proxy机器数量，至少2台
     @param group_num: 后端机器组数（master去重后的机器对数）
@@ -327,6 +418,11 @@ def redis_cluster_new_apply(
         if shard_num < 3:
             return {"error": "{}集群分片数(shard_num)至少大于3".format(cluster_type)}
 
+    bk_cloud_region, cloud_zone_list = _normalize_cloud_location(bk_cloud_region, cloud_zone_list)
+    location_error = _validate_cloud_location(disaster_tolerance_level, bk_cloud_region, cloud_zone_list)
+    if location_error:
+        return {"error": location_error}
+
     db_app_abbr = AppCache.get_app_attr(bk_biz_id, "db_app_abbr") or str(bk_biz_id)
     proxy_pwd = proxy_pwd or DBPasswordHandler.get_random_password(security_type=DBPrivSecurityType.REDIS_PASSWORD)
 
@@ -340,6 +436,8 @@ def redis_cluster_new_apply(
             bk_cloud_id=bk_cloud_id,
             db_app_abbr=db_app_abbr,
             city_code=city_code,
+            bk_cloud_region=bk_cloud_region,
+            cloud_zone_list=cloud_zone_list,
             disaster_tolerance_level=disaster_tolerance_level,
             cluster_type=cluster_type,
             db_version=db_version,
@@ -392,17 +490,21 @@ def redis_ins_apply(
     spec_id=None,
     keep_source_password=False,
     master_ip=None,
+    bk_cloud_region=None,
+    cloud_zone_list=None,
 ):
     """
     参照已有主从，克隆申请一个新的redis主从（TendisRedisInstance, REDIS_INS_APPLY）
 
-    新集群的单据参数（db_version/port/容灾级别/城市/db数量）与克隆目标实例保持一致。
+    新集群的单据参数（db_version/port/容灾级别/云地域/云可用区/db数量）与克隆目标实例保持一致。
     @param spec_id: 全新机器部署（资源池）时使用的机器规格id；当传入 master_ip 走追加部署模式时本参数忽略
     @param keep_source_password: 新集群的redis密码是否与源集群保持一致，默认 False（生成新随机密码）；
-                                 设置为 True 时将复用源集群的redis密码；若源集群无redis密码则回退到生成新随机密码
+                                设置为 True 时将复用源集群的redis密码；若源集群无redis密码则回退到生成新随机密码
     @param master_ip: 可选，cluster_domain集群下某个已有master的IP。传入时走"追加部署"（append_apply），
-                      在该master及其对应slave所在的主机对上追加部署新的redis主从实例，不占用新机器；
-                      不传时默认使用资源池全新机器部署
+                     在该master及其对应slave所在的主机对上追加部署新的redis主从实例，不占用新机器；
+                     不传时默认使用资源池全新机器部署
+    @param bk_cloud_region: 可选，资源池模式使用的云地域；不传则沿用源集群的云地域（追加部署始终沿用源集群）
+    @param cloud_zone_list: 可选，资源池模式使用的云可用区列表；不传则沿用源集群的云可用区，传空列表表示不限可用区
     """
     cluster_obj = Cluster.objects.get(bk_biz_id=bk_biz_id, immute_domain=cluster_domain)
     if cluster_obj.cluster_type not in REDIS_INS_APPLY_SUPPORTED_TYPES:
@@ -426,6 +528,7 @@ def redis_ins_apply(
     db_app_abbr = AppCache.get_app_attr(bk_biz_id, "db_app_abbr") or str(bk_biz_id)
     city_code = cluster_obj.region
     disaster_tolerance_level = cluster_obj.disaster_tolerance_level
+    source_region, source_zones = _resolve_source_cloud_location(cluster_obj, [ins.machine for ins in master_ins_list])
 
     # redis访问密码：若指定与源集群保持一致则复用源集群redis密码，否则随机生成
     if keep_source_password:
@@ -482,6 +585,9 @@ def redis_ins_apply(
             },
         }
         details.update(
+            # 追加部署沿用源集群的云地域、云可用区（流程里优先取 infos 内各集群的值）
+            bk_cloud_region=source_region,
+            bk_cloud_zone_list=source_zones,
             ip_source=IpSource.MANUAL_INPUT.value,
             append_apply=True,
             infos=[{"cluster_name": new_cluster_name, "databases": databases, "backend_group": backend_group}],
@@ -490,8 +596,19 @@ def redis_ins_apply(
         # 默认：资源池全新机器部署，port/db_version 仅资源池模式需要（追加部署由master实例反推，无需指定）
         if not spec_id:
             return {"error": "全新机器部署模式需要传入 spec_id（机器规格id）"}
+        bk_cloud_region = source_region if bk_cloud_region is None else bk_cloud_region
+        cloud_zone_list = source_zones if cloud_zone_list is None else cloud_zone_list
+        bk_cloud_region, cloud_zone_list = _normalize_cloud_location(bk_cloud_region, cloud_zone_list)
+        location_error = _validate_cloud_location(disaster_tolerance_level, bk_cloud_region, cloud_zone_list)
+        if location_error:
+            return {"error": location_error}
+        if bk_cloud_region and bk_cloud_region != source_region:
+            # 云地域被覆盖成其他地域时，旧口径城市不再沿用源集群，交由元数据层按部署机器回填
+            details["city_code"] = ""
         backend_spec = Spec.objects.get(spec_id=spec_id)
         details.update(
+            bk_cloud_region=bk_cloud_region,
+            bk_cloud_zone_list=cloud_zone_list,
             ip_source=IpSource.RESOURCE_POOL.value,
             port=cluster_obj.access_port,
             db_version=cluster_obj.major_version,
@@ -509,7 +626,7 @@ def redis_ins_apply(
                     "affinity": disaster_tolerance_level,
                     "labels": [],
                     "label_names": [],
-                    "location_spec": {"city": city_code, "sub_zone_ids": []},
+                    "location_spec": _build_cloud_location_spec(bk_cloud_region, cloud_zone_list),
                 }
             },
         )

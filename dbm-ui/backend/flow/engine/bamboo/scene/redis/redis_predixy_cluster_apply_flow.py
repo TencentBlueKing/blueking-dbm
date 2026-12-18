@@ -231,12 +231,15 @@ class TendisPlusApplyFlow(object):
             "db_version": self.data["db_version"],
             "immute_domain": self.data["domain_name"],
             "created_by": self.data["created_by"],
-            "region": self.data.get("city_code"),
+            # 旧字段先写入，兼容未改造的单据；没传的由元数据层按机器回填
+            "region": self.data.get("city_code", ""),
+            "bk_cloud_region": self.data.get("bk_cloud_region", ""),
             "storages": storages,
             "new_proxy_ips": proxy_ips,
             "meta_func_name": RedisDBMeta.redis_origin_make_cluster.__name__,
             "disaster_tolerance_level": self.data.get("disaster_tolerance_level", AffinityEnum.CROS_SUBZONE),
             "zone_list": self.data.get("zone_list", []),
+            "cloud_zone_list": self.data.get("bk_cloud_zone_list", []),
         }
         redis_pipeline.add_act(
             act_name=_("建立集群 元数据"), act_component_code=RedisDBMetaComponent.code, kwargs=asdict(act_kwargs)
