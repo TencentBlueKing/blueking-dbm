@@ -39,7 +39,7 @@ var builtinSinkers []*SinkerConfig
 // builtinSinkerIndex Key() -> 内置默认配置
 var builtinSinkerIndex = make(map[string]*SinkerConfig)
 
-// RegisterDefaultSinker 注册一个 strict_schema=true 的默认入库项，同时注册其 model。
+// RegisterDefaultSinker 注册一个有 model 定义的默认入库项，同时注册其 model。
 // spec.ModelTable 为空时自动取 modelObj.TableName()。
 func RegisterDefaultSinker(modelObj base.ModelSinker, spec SinkerConfig) {
 	if err := sinker.RegisterModelSinker(modelObj); err != nil {
@@ -51,17 +51,13 @@ func RegisterDefaultSinker(modelObj base.ModelSinker, spec SinkerConfig) {
 		panic(fmt.Sprintf("builtin sinker model_table[%s] != model.TableName()[%s]",
 			spec.ModelTable, modelObj.TableName()))
 	}
-	if spec.StrictSchema == nil {
-		spec.StrictSchema = &cst.PtrTrue
-	}
 	addBuiltinSinker(spec)
 }
 
-// RegisterDefaultRawSinker 注册一个 strict_schema=false 的默认入库项。
+// RegisterDefaultRawSinker 注册一个没有 model 定义的默认入库项。
 // 不需要 model 代码，用 map[string]interface{} 反序列化后直接入库，
 // 目标表结构需要提前在 datasource 侧创建好。
 func RegisterDefaultRawSinker(spec SinkerConfig) {
-	spec.StrictSchema = &cst.PtrFalse
 	spec.SkipMigrateSchema = true
 	addBuiltinSinker(spec)
 }
@@ -91,28 +87,24 @@ func addBuiltinSinker(spec SinkerConfig) {
 // 不用 init() 而由 init.go 的 init() 显式调用，避免初始化顺序依赖文件名字母序
 func initDefaultSinker() {
 	RegisterDefaultSinker(&model.MysqlBackupResultModel{}, SinkerConfig{
-		Topic:        "mysql_dbbackup_result",
-		ModelTable:   "tb_mysql_backup_result",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "mysql_dbbackup_result",
+		ModelTable: "tb_mysql_backup_result",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.BinlogFileModel{}, SinkerConfig{
-		Topic:        "mysql_binlog_result",
-		ModelTable:   "tb_mysql_binlog_result",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "mysql_binlog_result",
+		ModelTable: "tb_mysql_binlog_result",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.MysqlBackupStatusModel{}, SinkerConfig{
-		Topic:        "mysql_dbbackup_progress",
-		ModelTable:   "tb_mysql_backup_progress",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "mysql_dbbackup_progress",
+		ModelTable: "tb_mysql_backup_progress",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.MysqlPartitionResultModel{}, SinkerConfig{
-		Topic:        "mysql_partition_result",
-		ModelTable:   "tb_mysql_partition_result",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "mysql_partition_result",
+		ModelTable: "tb_mysql_partition_result",
+		Datasource: DsDbmReport,
 	})
 
 	RegisterDefaultRawSinker(SinkerConfig{
@@ -120,7 +112,6 @@ func initDefaultSinker() {
 		ModelTable:        "tb_sqlserver_dbbackup_result",
 		Datasource:        DsDbmReportRaw,
 		WriteMode:         cst.ModeUpsert,
-		StrictSchema:      &cst.PtrFalse,
 		SkipMigrateSchema: cst.PtrTrue,
 		OmitFields:        &([]string{}),
 	})
@@ -129,7 +120,6 @@ func initDefaultSinker() {
 		ModelTable:        "tb_sqlserver_binlog_result",
 		Datasource:        DsDbmReportRaw,
 		WriteMode:         cst.ModeUpsert,
-		StrictSchema:      &cst.PtrFalse,
 		SkipMigrateSchema: cst.PtrTrue,
 		OmitFields:        &([]string{}),
 	})
@@ -138,7 +128,6 @@ func initDefaultSinker() {
 		BkCollectorName: "mysql_slowlog",
 		ModelTable:      "tb_mysql_slow_log",
 		Datasource:      DsDbmStats,
-		StrictSchema:    &cst.PtrTrue,
 		FetchMinBytes:   1048576,
 		IngestThreads:   1,
 		SinkBatchSize:   10,
@@ -148,7 +137,6 @@ func initDefaultSinker() {
 		BkCollectorName: "mysql_db_table_size",
 		ModelTable:      "mysql_db_table_size",
 		Datasource:      DsDbmStats,
-		StrictSchema:    &cst.PtrTrue,
 		IngestThreads:   2,
 		SinkBatchSize:   1000,
 		ExpireDays:      cst.Ptr(DefaultExpireDays),
@@ -157,34 +145,29 @@ func initDefaultSinker() {
 		BkCollectorName: "mysql_proxy_connlog_v2",
 		ModelTable:      "mysql_proxy_connlog",
 		Datasource:      DsDbmStats,
-		StrictSchema:    &cst.PtrTrue,
 		IngestThreads:   2,
 		SinkBatchSize:   1000,
 		ExpireDays:      cst.Ptr(DefaultExpireDays),
 	})
 
 	RegisterDefaultSinker(&model.RedisBackupResultModel{}, SinkerConfig{
-		Topic:        "redis_backup_result",
-		ModelTable:   "tb_redis_backup_result",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "redis_backup_result",
+		ModelTable: "tb_redis_backup_result",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.RedisBinlogFileModel{}, SinkerConfig{
-		Topic:        "redis_binlog_result",
-		ModelTable:   "tb_redis_binlog_result",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "redis_binlog_result",
+		ModelTable: "tb_redis_binlog_result",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.RedisBackupStatusModel{}, SinkerConfig{
-		Topic:        "redis_backup_progress",
-		ModelTable:   "tb_redis_backup_progress",
-		Datasource:   DsDbmReport,
-		StrictSchema: &cst.PtrTrue,
+		Topic:      "redis_backup_progress",
+		ModelTable: "tb_redis_backup_progress",
+		Datasource: DsDbmReport,
 	})
 	RegisterDefaultSinker(&model.DbmRetryEvent{}, SinkerConfig{
 		BkCollectorName: "dbm_retry_event",
 		ModelTable:      "dbm_retry_event",
 		Datasource:      DsDbmReport, // dbm_retry_event 的 datasource 不重要
-		StrictSchema:    &cst.PtrFalse,
 	})
 }

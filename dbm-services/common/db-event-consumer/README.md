@@ -34,14 +34,12 @@ db-event-consumer -c config.yaml --enable-defaults validate
 # 这个环境的采集项名字不一样，并且要加大并发
 - bk_collector_name: mysql_proxy_connlog_v3
   model_table: mysql_proxy_connlog
-  strict_schema: true
   datasource: dbmStatsHttp
   ingest_threads: 8
   sink_batch_size: 20000
 # 这个环境不需要这一项
 - topic: redis_backup_progress
   model_table: tb_redis_backup_progress
-  strict_schema: true
   datasource: dbmReport
   enable: false
 ```
@@ -62,9 +60,13 @@ db-event-consumer -c config.yaml --enable-defaults validate
 ## 快速新增一个消费入库
 (消息上报，可参考 reverseapi/cmd/dbevent-report/README.md )
 
-支持 2 中入库方式：
+支持 2 种入库方式，按 model_table 是否注册了 model 自动选择：
+- 已注册：按 model 定义的 `StrictSchema()` 决定用 struct 还是 map 反序列化
+- 未注册：用 map 反序列化后直接入库
+
+旧配置里遗留的 `strict_schema` 字段会被忽略。
 ### 1. 严格 schema:
-步骤(strict_schema： true)：
+入库方式由 model_table 是否注册了 model 决定，不需要配置：
 - 需要定义 model (pkg/model/)，定义好每个字段。默认会根据 model 定义，自动 migrate 表结构。参考`BinlogFileModel`
 - 在 `pkg/config/builtin_sinkers.go` 里注册默认入库项(同时完成 model 注册)
 ```go
@@ -79,7 +81,7 @@ RegisterDefaultSinker(&model.BinlogFileModel{}, SinkerConfig{
 - model_table: model 实现的 `TableName() string` 对应的值，会根据这个值来找对应的 model 来反序列化，
   同时它也是 data.*.yaml 覆盖默认项时的 key
 
-建议采用 `strict_schema=true` 模式，特别是如果需要自定义入库方式。
+建议采用这种方式，特别是如果需要自定义入库方式。
 
 ### 2. 非严格 schema
 自动根据 kafka 消息的内容，使用 `map[string]interface{}` 来反序列化，然后直接生成 insert 语句。
@@ -97,7 +99,7 @@ RegisterDefaultRawSinker(SinkerConfig{
 })
 ```
 
-- `strict_schema=false` 时，model_table 的值用于拼成 insert table name.
+- model_table 没有注册 model 时，它的值用于拼成 insert table name.
 - `write_mode=upsert`, 当遇到冲突时，使用何种处理方式，`replace`,`upsert`,`insert_ignore`, `insert`
 - `omit_fields`, 忽略哪些字段，不拼在 insert values 里
 
@@ -179,7 +181,6 @@ on_missing_datasource: skip
 # 本环境这个采集项名字不一样，并且消息量大需要加大并发
 - bk_collector_name: mysql_proxy_connlog_v3
   model_table: mysql_proxy_connlog
-  strict_schema: true
   datasource: dbmStatsHttp
   ingest_threads: 8
   sink_batch_size: 20000
@@ -187,14 +188,12 @@ on_missing_datasource: skip
 # 本环境这个 topic 消息量大，加大并发
 - topic: mysql_binlog_result
   model_table: tb_mysql_binlog_result
-  strict_schema: true
   datasource: dbmReport
   ingest_threads: 4
 
 # 本环境不需要这个入库项
 - topic: redis_backup_progress
   model_table: tb_redis_backup_progress
-  strict_schema: true
   datasource: dbmReport
   enable: false
 ```

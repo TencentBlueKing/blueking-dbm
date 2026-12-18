@@ -307,6 +307,12 @@ func resolveKafkaMeta(sinker *consumer.Sinker, sink *config.SinkerConfig, collec
 			return fmt.Errorf("topic is empty for table %s", sink.ModelTable)
 		}
 	} else {
+		// 只配置了 topic 的入库项直接使用配置文件里的 kafka_info，连接信息缺失时给出明确错误
+		if err := config.MainConfig.KafkaInfo.Validate(); err != nil {
+			slog.Error("invalid kafka_info", slog.String("error", err.Error()),
+				slog.String("table", sink.ModelTable))
+			return err
+		}
 		sinker.MetaInfo = config.MainConfig.KafkaInfo
 	}
 	return nil
