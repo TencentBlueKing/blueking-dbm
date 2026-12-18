@@ -277,13 +277,15 @@ class RedisInsShutdownFlow(object):
                         error_ignorable=True,
                     )
                 )
-            else:
+            # 同机仍有其它实例的机器刷新配置；本机已无剩余实例的机器停止探针
+            stop_probe_ips = [ip for ip in ip_ports if ip not in remaining_metadata]
+            if stop_probe_ips:
                 redis_pipeline.add_sub_pipeline(
                     sub_flow=probe_stop_sub_flow(
                         root_id=self.root_id,
                         data=self.data,
                         bk_cloud_id=all_ins_info["bk_cloud_id"],
-                        ips=list(ip_ports.keys()),
+                        ips=stop_probe_ips,
                     )
                 )
 
