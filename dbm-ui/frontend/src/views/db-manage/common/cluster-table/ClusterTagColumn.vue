@@ -2,8 +2,8 @@
   <TableColumn
     col-key="tag"
     :filter="columnFilter?.['tag']"
-    :title="t('标签')"
-    :width="200">
+    :min-width="200"
+    :title="t('标签')">
     <template #default="{ row }: { row: IRowData }">
       <ClusterTag
         :data="row"

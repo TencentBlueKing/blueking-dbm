@@ -108,8 +108,8 @@
             <TableColumn
               v-if="showClusterTypeColumn"
               col-key="cluster_type"
-              :title="t('架构类型')"
-              :width="200">
+              :min-width="200"
+              :title="t('架构类型')">
               <template #default="{ row }: { row: TicketClusterDisableTodoModel }">
                 <DbTag
                   :theme="
