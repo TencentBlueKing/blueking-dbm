@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import json
 from unittest.mock import patch
 
 import pytest
@@ -60,6 +61,17 @@ def _operation_log_params(bk_biz_id, cluster_name):
 
 
 class TestKubernetesOperationLog:
+    @pytest.fixture(autouse=True)
+    def cluster_detail(self):
+        with patch("backend.db_services.kubernetes.permissions.KubernetesApi.cluster_detail") as detail:
+            detail.return_value = {
+                "bkBizId": 1,
+                "clusterName": "surreal-1",
+                "k8sClusterConfig": {"clusterName": "k8s"},
+                "namespace": "ns",
+            }
+            yield detail
+
     def _get(self, user, url_biz_id, params):
         request = factory.get(f"/apis/k8s/bizs/{url_biz_id}/surrealdbha/resources/get_operation_log/", params)
         force_authenticate(request, user=user)
@@ -70,6 +82,28 @@ class TestKubernetesOperationLog:
             self._get(bk_admin, 1, _operation_log_params(2, "surreal-1"))
         assert query.call_args.args[0] == 1
         assert query.call_args.kwargs["query_params"]["bk_biz_id"] == 1
+
+    def test_skip_other_business_before_dbs(self, k8s_clusters, bk_admin, cluster_detail):
+        Cluster.objects.filter(id=k8s_clusters[1].id).update(name=k8s_clusters[0].name)
+        with patch(f"{QUERY_CLASS}.get_operation_log", return_value=ResourceList(count=0, data=[])) as query:
+            self._get(bk_admin, 1, _operation_log_params(1, "surreal-1"))
+        query.assert_called_once()
+        cluster_detail.assert_called_once_with({"cluster_id": k8s_clusters[0].id}, use_admin=True)
+
+    def test_reject_cross_business_topology(self, k8s_clusters, bk_admin, cluster_detail):
+        request = factory.get("/", {"k8sClusterName": "k8s", "namespace": "ns"})
+        force_authenticate(request, user=bk_admin)
+        response = _as_view("get", "get_topo_graph")(request, bk_biz_id=1, cluster_id=k8s_clusters[1].id)
+        assert json.loads(response.content)["code"] % 1000 == 403
+        cluster_detail.assert_not_called()
+
+    def test_reject_other_namespace(self, k8s_clusters, bk_admin):
+        params = {**_operation_log_params(1, "surreal-1"), "nameSpace": "other"}
+        with patch(f"{QUERY_CLASS}.get_operation_log") as query:
+            response = self._get(bk_admin, 1, params)
+        # 项目异常处理器将 DRF 状态码编码到业务码末三位。
+        assert json.loads(response.content)["code"] % 1000 == 403
+        query.assert_not_called()
 
     def test_reject_cluster_of_other_biz(self, k8s_clusters, bk_admin):
         with patch(f"{QUERY_CLASS}.get_operation_log") as query:
