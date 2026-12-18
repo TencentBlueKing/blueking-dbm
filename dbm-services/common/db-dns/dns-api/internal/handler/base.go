@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bk-dnsapi/internal/middleware"
 	"bk-dnsapi/pkg/errno"
 	"bk-dnsapi/pkg/logger"
 	"fmt"
@@ -56,7 +57,8 @@ type Data struct {
 // SendResponse 发送响应
 func SendResponse(c *gin.Context, err error, data Data) {
 	code, message := errno.DecodeErr(err)
-	logger.Info(fmt.Sprintf("send response: {code:%d, message:%s, rowsnum:%d}", code, message, data.RowsNum))
+	logger.Info(fmt.Sprintf("send response: {trace_id:%s, code:%d, message:%s, rowsnum:%d}",
+		middleware.TraceID(c), code, message, data.RowsNum))
 	c.JSON(http.StatusOK, Response{
 		Code:    code,
 		Message: message,

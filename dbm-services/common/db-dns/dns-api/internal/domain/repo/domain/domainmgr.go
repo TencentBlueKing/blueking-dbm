@@ -4,6 +4,7 @@ import (
 	"bk-dnsapi/internal/dao"
 	"bk-dnsapi/internal/domain/entity"
 	"bk-dnsapi/pkg/logger"
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,17 +20,18 @@ import (
 type DnsDomainMgrRepo interface {
 	// Insert 新增域名记录，同步域名管理人、更新人。
 	// 域名原本不存在记 CREATE_DOMAIN，已存在（追加实例）记 UPDATE_IP
-	Insert(d []*entity.TbDnsBase, op OpContext) (num int64, err error)
+	Insert(ctx context.Context, d []*entity.TbDnsBase, op OpContext) (num int64, err error)
 	// Delete 删除记录。域名下的记录被删光记 DELETE_DOMAIN，否则记 UPDATE_IP
-	Delete(tableName, app, domainName string, bkCloudId int64, ins []string, op OpContext) (
+	Delete(ctx context.Context, tableName, app, domainName string, bkCloudId int64, ins []string, op OpContext) (
 		rowsAffected int64, err error)
 	// SyncDomains 按“更新后应保留的实例列表”同步域名，整批在一个事务里。
 	// 列表中没有的现有实例会被删除，现有记录中没有的实例会被新增；列表为空则实例不变。
 	// 各域名 manager 非空时覆盖该域名管理人（已规范化，多个用逗号分隔），空则不改。
 	// 传了 remark 时覆盖域名维度的备注（tb_dns_domain_info.remark），不改 tb_dns_base 中记录的备注。
 	// 实例有增删记 UPDATE_IP，管理人有变化记 UPDATE_MANAGER，备注有变化记 UPDATE_REMARK
-	SyncDomains(app string, bkCloudId int64, ps []SyncDomainParam, op OpContext) ([]SyncDomainResult, error)
-	Search(q DomainSearchQuery) (rs []DomainSearchResult, total int64, err error)
+	SyncDomains(ctx context.Context, app string, bkCloudId int64, ps []SyncDomainParam, op OpContext) (
+		[]SyncDomainResult, error)
+	Search(ctx context.Context, q DomainSearchQuery) (rs []DomainSearchResult, total int64, err error)
 }
 
 // DomainSearchResult 域名检索结果，一行一个域名。
@@ -138,15 +140,16 @@ func prepareDomainInfoForInsert(tx *gorm.DB, dnsList []*entity.TbDnsBase, op OpC
 }
 
 // Insert 插入域名
-func (m *DnsDomainMgrImpl) Insert(dnsList []*entity.TbDnsBase, op OpContext) (num int64, err error) {
-	tx := dao.DnsDB.Begin()
+func (m *DnsDomainMgrImpl) Insert(ctx context.Context, dnsList []*entity.TbDnsBase, op OpContext) (
+	num int64, err error) {
+	tx := dao.DB(ctx).Begin()
 	isNew, err := prepareDomainInfoForInsert(tx, dnsList, op)
 	if err != nil {
 		tx.Rollback()
 		return 0, err
 	}
 	for _, l := range dnsList {
-		logger.Info(fmt.Sprintf("insert op:[%+v]", l))
+		logger.InfoCtx(ctx, "insert op:[%+v]", l)
 		r := tx.Create(&l)
 		if r.Error != nil {
 			tx.Rollback()
@@ -165,7 +168,7 @@ func (m *DnsDomainMgrImpl) Insert(dnsList []*entity.TbDnsBase, op OpContext) (nu
 }
 
 // Delete 删除域名
-func (m *DnsDomainMgrImpl) Delete(tableName, app, domainName string, bkCloudId int64,
+func (m *DnsDomainMgrImpl) Delete(ctx context.Context, tableName, app, domainName string, bkCloudId int64,
 	ins []string, op OpContext) (rowsAffected int64, err error) {
 	where := "app = ? and bk_cloud_id = ?"
 	args := []interface{}{app, bkCloudId}
@@ -174,23 +177,16 @@ func (m *DnsDomainMgrImpl) Delete(tableName, app, domainName string, bkCloudId i
 		args = append(args, domainName)
 	}
 	if len(ins) != 0 {
-		var insList, ipList []string
-		for _, i := range ins {
-			if strings.HasSuffix(i, "#0") {
-				ipList = append(ipList, strings.Split(i, "#")[0])
-			} else {
-				insList = append(insList, i)
-			}
-		}
-		where = fmt.Sprintf("%s and  (concat(ip,'#',port) in (?) or ip in (?))", where)
-		args = append(args, insList, ipList)
+		cond, condArgs := buildInsCond(ins)
+		where = fmt.Sprintf("%s and %s", where, cond)
+		args = append(args, condArgs...)
 	} else {
 		where = "domain_name = ? and app = ? and bk_cloud_id = ?"
 		args = []interface{}{domainName, app, bkCloudId}
 	}
-	logger.Info(fmt.Sprintf("delete from %s where %s, args:[%+v]", tableName, where, args))
+	logger.InfoCtx(ctx, "delete from %s where %s, args:[%+v]", tableName, where, args)
 
-	tx := dao.DnsDB.Begin()
+	tx := dao.DB(ctx).Begin()
 	// 删除前先查出将被删除的记录：用于补全这些域名在 tb_dns_domain_info 中缺失的记录（保留历史管理人），
 	// 以及写操作日志
 	var records []entity.TbDnsBase
@@ -289,9 +285,9 @@ func instanceStrings(ins []DomainInstance) []string {
 // SyncDomains 按“更新后应保留的实例列表”同步域名。
 // 域名在 app + bk_cloud_id 下没有任何记录时报错，不会新建域名。
 // 有实际变更（增删实例、传了 manager、备注有变化）时，同步刷新 tb_dns_domain_info 的更新人、更新时间，并写操作日志
-func (m *DnsDomainMgrImpl) SyncDomains(app string, bkCloudId int64, ps []SyncDomainParam, op OpContext) (
-	results []SyncDomainResult, err error) {
-	tx := dao.DnsDB.Begin()
+func (m *DnsDomainMgrImpl) SyncDomains(ctx context.Context, app string, bkCloudId int64,
+	ps []SyncDomainParam, op OpContext) (results []SyncDomainResult, err error) {
+	tx := dao.DB(ctx).Begin()
 	updater := op.operatorOr("")
 	results = make([]SyncDomainResult, 0, len(ps))
 
@@ -314,8 +310,8 @@ func (m *DnsDomainMgrImpl) SyncDomains(app string, bkCloudId int64, ps []SyncDom
 		if len(p.Instances) > 0 {
 			toAdd, toDel = diffInstances(existing, p.Instances)
 		}
-		logger.Info(fmt.Sprintf("sync domain[%s] app[%s] want[%v] add[%v] del count[%d] manager[%s] remark[%v]",
-			p.DomainName, app, p.Instances, toAdd, len(toDel), p.Manager, p.Remark))
+		logger.InfoCtx(ctx, "sync domain[%s] app[%s] want[%v] add[%v] del count[%d] manager[%s] remark[%v]",
+			p.DomainName, app, p.Instances, toAdd, len(toDel), p.Manager, p.Remark)
 
 		changed := len(toAdd) > 0 || len(toDel) > 0
 		// 没有传 manager、remark 且实例无变化：不需要读写 tb_dns_domain_info
@@ -446,10 +442,11 @@ func attachInstances(rs []DomainSearchResult, records []entity.TbDnsBase) {
 // 多个管理人以逗号分隔，命中任意一个即可。
 // 维护方式过滤作用于该域名的 domain_type；同一域名下记录的维护方式不一致时取最大值
 // 只传域名时走 searchByDomainName：分页只扫 domain_name 索引，不 join、不建临时表
-func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult, total int64, err error) {
-	logger.Info(fmt.Sprintf("search domain. params[%+v]", q))
+func (m *DnsDomainMgrImpl) Search(ctx context.Context, q DomainSearchQuery) (
+	rs []DomainSearchResult, total int64, err error) {
+	logger.InfoCtx(ctx, "search domain. params[%+v]", q)
 	if q.Manager == "" && q.DomainType == nil {
-		return m.searchByDomainName(q)
+		return m.searchByDomainName(ctx, q)
 	}
 	rs = []DomainSearchResult{}
 	where, having := "1 = 1", "1 = 1"
@@ -471,7 +468,7 @@ func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult,
 		"where " + where + " group by b.domain_name, i.manager, i.remark, i.updater, i.update_time having " + having
 	args := append(append([]interface{}{}, whereArgs...), havingArgs...)
 
-	if err = dao.DnsDB.Raw("select count(*) from (select b.domain_name "+from+") t", args...).
+	if err = dao.DB(ctx).Raw("select count(*) from (select b.domain_name "+from+") t", args...).
 		Row().Scan(&total); err != nil {
 		return rs, 0, err
 	}
@@ -485,13 +482,13 @@ func (m *DnsDomainMgrImpl) Search(q DomainSearchQuery) (rs []DomainSearchResult,
 		"min(b.app) as app, min(b.bk_cloud_id) as bk_cloud_id, coalesce(i.remark, '') as remark " +
 		from + " order by b.domain_name asc limit ? offset ?"
 	listArgs := append(append([]interface{}{}, args...), q.Limit, q.Offset)
-	if err = dao.DnsDB.Raw(listSQL, listArgs...).Scan(&rs).Error; err != nil {
+	if err = dao.DB(ctx).Raw(listSQL, listArgs...).Scan(&rs).Error; err != nil {
 		return []DomainSearchResult{}, 0, err
 	}
 	if len(rs) == 0 {
 		return rs, total, nil
 	}
-	return rs, total, attachRecords(rs)
+	return rs, total, attachRecords(ctx, rs)
 }
 
 // domainAggRow 域名维度的聚合结果，取自 tb_dns_base
@@ -511,8 +508,8 @@ type domainNameRow struct {
 
 // searchByDomainName 只按域名检索：先用 domain_name 索引分页取出域名，再补域名信息和实例。
 // 不做 join、不按多列 group by，避免大表上的临时表与 filesort
-func (m *DnsDomainMgrImpl) searchByDomainName(q DomainSearchQuery) (rs []DomainSearchResult,
-	total int64, err error) {
+func (m *DnsDomainMgrImpl) searchByDomainName(ctx context.Context, q DomainSearchQuery) (
+	rs []DomainSearchResult, total int64, err error) {
 	rs = []DomainSearchResult{}
 	where, whereArgs := "1 = 1", []interface{}{}
 	if cond, args := domainNameCond("domain_name", q); cond != "" {
@@ -520,7 +517,7 @@ func (m *DnsDomainMgrImpl) searchByDomainName(q DomainSearchQuery) (rs []DomainS
 		whereArgs = append(whereArgs, args...)
 	}
 
-	if err = dao.DnsDB.Raw("select count(distinct domain_name) from tb_dns_base where "+where, whereArgs...).
+	if err = dao.DB(ctx).Raw("select count(distinct domain_name) from tb_dns_base where "+where, whereArgs...).
 		Row().Scan(&total); err != nil {
 		return rs, 0, err
 	}
@@ -531,7 +528,7 @@ func (m *DnsDomainMgrImpl) searchByDomainName(q DomainSearchQuery) (rs []DomainS
 	// distinct + order by 同一列，可以只扫 domain_name 索引，不回表
 	var page []domainNameRow
 	pageArgs := append(append([]interface{}{}, whereArgs...), q.Limit, q.Offset)
-	if err = dao.DnsDB.Raw("select distinct domain_name from tb_dns_base where "+where+
+	if err = dao.DB(ctx).Raw("select distinct domain_name from tb_dns_base where "+where+
 		" order by domain_name asc limit ? offset ?", pageArgs...).Scan(&page).Error; err != nil {
 		return []DomainSearchResult{}, 0, err
 	}
@@ -544,17 +541,17 @@ func (m *DnsDomainMgrImpl) searchByDomainName(q DomainSearchQuery) (rs []DomainS
 	}
 
 	var aggs []domainAggRow
-	if err = dao.DnsDB.Raw("select domain_name, max(domain_type) as domain_type, min(app) as app, "+
+	if err = dao.DB(ctx).Raw("select domain_name, max(domain_type) as domain_type, min(app) as app, "+
 		"min(bk_cloud_id) as bk_cloud_id, max(last_change_time) as last_change_time, min(manager) as manager "+
 		"from tb_dns_base where domain_name in (?) group by domain_name", names).Scan(&aggs).Error; err != nil {
 		return []DomainSearchResult{}, 0, err
 	}
 	var infos []entity.TbDnsDomainInfo
-	if err = dao.DnsDB.Where("domain_name in (?)", names).Find(&infos).Error; err != nil {
+	if err = dao.DB(ctx).Where("domain_name in (?)", names).Find(&infos).Error; err != nil {
 		return []DomainSearchResult{}, 0, err
 	}
 	rs = mergeDomainResults(names, aggs, infos)
-	if err = attachRecords(rs); err != nil {
+	if err = attachRecords(ctx, rs); err != nil {
 		return []DomainSearchResult{}, 0, err
 	}
 	return rs, total, nil
@@ -594,7 +591,7 @@ func mergeDomainResults(names []string, aggs []domainAggRow, infos []entity.TbDn
 }
 
 // attachRecords 查询结果中各域名的实例记录并挂到结果上
-func attachRecords(rs []DomainSearchResult) error {
+func attachRecords(ctx context.Context, rs []DomainSearchResult) error {
 	if len(rs) == 0 {
 		return nil
 	}
@@ -603,7 +600,7 @@ func attachRecords(rs []DomainSearchResult) error {
 		names = append(names, r.DomainName)
 	}
 	var records []entity.TbDnsBase
-	if err := dao.DnsDB.Where("domain_name in (?)", names).Find(&records).Error; err != nil {
+	if err := dao.DB(ctx).Where("domain_name in (?)", names).Find(&records).Error; err != nil {
 		return err
 	}
 	attachInstances(rs, records)

@@ -4,7 +4,7 @@ import (
 	"bk-dnsapi/internal/dao"
 	"bk-dnsapi/internal/domain/entity"
 	"bk-dnsapi/pkg/logger"
-	"fmt"
+	"context"
 	"time"
 )
 
@@ -24,8 +24,8 @@ type DnsOpLogQuery struct {
 
 // DnsOpLogRepo 操作日志方法接口
 type DnsOpLogRepo interface {
-	Insert(logs []*entity.TbDnsOpLog) (num int64, err error)
-	Query(q DnsOpLogQuery) (rs []entity.TbDnsOpLog, total int64, err error)
+	Insert(ctx context.Context, logs []*entity.TbDnsOpLog) (num int64, err error)
+	Query(ctx context.Context, q DnsOpLogQuery) (rs []entity.TbDnsOpLog, total int64, err error)
 }
 
 // DnsOpLogImpl 操作日志方法实现
@@ -38,8 +38,8 @@ func DnsOpLogResource() DnsOpLogRepo {
 }
 
 // Insert 批量写入操作日志
-func (o *DnsOpLogImpl) Insert(logs []*entity.TbDnsOpLog) (num int64, err error) {
-	tx := dao.DnsDB.Begin()
+func (o *DnsOpLogImpl) Insert(ctx context.Context, logs []*entity.TbDnsOpLog) (num int64, err error) {
+	tx := dao.DB(ctx).Begin()
 	for _, l := range logs {
 		r := tx.Create(l)
 		if r.Error != nil {
@@ -55,8 +55,9 @@ func (o *DnsOpLogImpl) Insert(logs []*entity.TbDnsOpLog) (num int64, err error) 
 }
 
 // Query 查询操作日志，按时间倒序。total 为满足条件的总条数
-func (o *DnsOpLogImpl) Query(q DnsOpLogQuery) (rs []entity.TbDnsOpLog, total int64, err error) {
-	db := dao.DnsDB.Model(&entity.TbDnsOpLog{})
+func (o *DnsOpLogImpl) Query(ctx context.Context, q DnsOpLogQuery) (rs []entity.TbDnsOpLog,
+	total int64, err error) {
+	db := dao.DB(ctx).Model(&entity.TbDnsOpLog{})
 	if q.DomainName != "" {
 		if q.DomainExact {
 			db = db.Where("domain_name = ?", q.DomainName)
@@ -76,7 +77,7 @@ func (o *DnsOpLogImpl) Query(q DnsOpLogQuery) (rs []entity.TbDnsOpLog, total int
 	if q.EndTime != nil {
 		db = db.Where("op_time <= ?", *q.EndTime)
 	}
-	logger.Info(fmt.Sprintf("query op log. params[%+v]", q))
+	logger.InfoCtx(ctx, "query op log. params[%+v]", q)
 
 	rs = []entity.TbDnsOpLog{}
 	if err = db.Count(&total).Error; err != nil {

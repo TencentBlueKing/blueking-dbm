@@ -17,14 +17,14 @@ import (
 func (h *Handler) GetDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
 		}
 	}()
 
-	logger.Info("get dns query begin")
+	logger.InfoCtx(c.Request.Context(), "get dns query begin")
 	app := tools.TransZeroStrings(c.QueryArray("app"))
 	insList := tools.TransZeroStrings(c.QueryArray("ip"))
 	domainName := tools.TransZeroStrings(c.QueryArray("domain_name"))
@@ -85,8 +85,8 @@ func (h *Handler) GetDns(c *gin.Context) {
 	if len(columns) == 0 {
 		columns = new(entity.TbDnsBase).Columns()
 	}
-	logger.Info(fmt.Sprintf("query exec. params[%+v], columns[%+v]", params, columns))
-	rs, err := domain.DnsDomainResource().Get(params, columns)
+	logger.InfoCtx(c.Request.Context(), "query exec. params[%+v], columns[%+v]", params, columns)
+	rs, err := domain.DnsDomainResource().Get(c.Request.Context(), params, columns)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return
@@ -103,7 +103,7 @@ func (h *Handler) GetDns(c *gin.Context) {
 func (h *Handler) GetAllDns(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
@@ -112,11 +112,11 @@ func (h *Handler) GetAllDns(c *gin.Context) {
 
 	bkCloudId := tools.TransZeroString(c.Query("bk_cloud_id"))
 	columns := []string{"ip", "domain_name"}
-	logger.Info(fmt.Sprintf("get all dns  query begin. bk_cloud_id is %v", bkCloudId))
+	logger.InfoCtx(c.Request.Context(), "get all dns  query begin. bk_cloud_id is %v", bkCloudId)
 
 	params := make(map[string]interface{})
 	params["bk_cloud_id"] = bkCloudId
-	rs, err := domain.DnsDomainResource().Get(params, columns)
+	rs, err := domain.DnsDomainResource().Get(c.Request.Context(), params, columns)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return
@@ -131,14 +131,14 @@ func (h *Handler) GetAllDns(c *gin.Context) {
 func (h *Handler) GetAllConfig(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c,
 				fmt.Errorf("panic error:%v", r),
 				Data{})
 		}
 	}()
 	params := make(map[string]interface{})
-	rs, err := domain.DnsConfigResource().Get(params)
+	rs, err := domain.DnsConfigResource().Get(c.Request.Context(), params)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return

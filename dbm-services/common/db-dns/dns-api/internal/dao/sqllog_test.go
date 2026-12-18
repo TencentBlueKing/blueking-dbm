@@ -1,8 +1,17 @@
 package dao
 
 import (
+	"bk-dnsapi/pkg/logger"
+	"bk-dnsapi/pkg/logger/base"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jinzhu/gorm"
 )
 
 func TestFormatSQL(t *testing.T) {
@@ -99,6 +108,124 @@ func TestSQLLoggerPrint(t *testing.T) {
 	l.Print()
 	l.Print("sql")
 }
+
+func TestSQLLoggerWithTraceID(t *testing.T) {
+	old := logger.DefaultLogger
+	fl := &fakeLogger{}
+	logger.InitLogger(fl)
+	defer logger.InitLogger(old)
+
+	(&sqlLogger{traceID: "trace-abc123"}).Print("sql", "/path/to/repo.go:82", time.Millisecond,
+		"select * from tb_dns_base where uid = ?", []interface{}{1}, int64(1))
+	if len(fl.logs) != 1 {
+		t.Fatalf("logs = %d, want 1", len(fl.logs))
+	}
+	if !strings.Contains(fl.logs[0], "trace_id[trace-abc123]") {
+		t.Errorf("log %q missing trace_id", fl.logs[0])
+	}
+	if !strings.Contains(fl.logs[0], "cost[1ms]") {
+		t.Errorf("log %q missing cost", fl.logs[0])
+	}
+
+	// 写库失败分支同样带 trace id
+	(&sqlLogger{traceID: "trace-abc123"}).Print("log", "/path/to/repo.go:100", "duplicate entry")
+	if len(fl.logs) != 2 || !strings.Contains(fl.logs[1], "trace_id[trace-abc123]") {
+		t.Errorf("error log should contain trace_id, got %#v", fl.logs)
+	}
+}
+
+// fakeLogger 捕获日志输出，验证 SQL 日志内容
+type fakeLogger struct {
+	logs []string
+}
+
+func (f *fakeLogger) ImpleLogger() {}
+func (f *fakeLogger) Init()        {}
+func (f *fakeLogger) Debug(format string, args ...interface{}) {
+	f.logs = append(f.logs, fmt.Sprintf(format, args...))
+}
+func (f *fakeLogger) Info(format string, args ...interface{}) {
+	f.logs = append(f.logs, fmt.Sprintf(format, args...))
+}
+func (f *fakeLogger) Warn(format string, args ...interface{}) {}
+func (f *fakeLogger) Error(format string, args ...interface{}) {
+	f.logs = append(f.logs, fmt.Sprintf(format, args...))
+}
+func (f *fakeLogger) Fatal(format string, args ...interface{}) {}
+func (f *fakeLogger) Panic(format string, args ...interface{}) {}
+func (f *fakeLogger) WithFields(map[string]interface{}) base.ILogger {
+	return f
+}
+
+func TestDBUsesTraceLogger(t *testing.T) {
+	root, err := gorm.Open("mysql", &fakeSQLCommon{})
+	if err != nil {
+		t.Fatalf("gorm.Open: %v", err)
+	}
+	root.LogMode(true)
+	root.SetLogger(NewSQLLogger())
+	oldDB := DnsDB
+	DnsDB = root
+	defer func() { DnsDB = oldDB }()
+
+	oldLogger := logger.DefaultLogger
+	fl := &fakeLogger{}
+	logger.InitLogger(fl)
+	defer logger.InitLogger(oldLogger)
+
+	ctx := logger.WithTraceID(context.Background(), "trace-xyz")
+	db := DB(ctx)
+	if db == nil {
+		t.Fatal("DB(ctx) returned nil")
+	}
+	if db == DnsDB {
+		t.Fatal("DB(ctx) should return a new session, not the global DnsDB")
+	}
+	if err := db.Exec("update t set a = 1").Error; err != nil {
+		t.Fatalf("exec failed: %v", err)
+	}
+	found := false
+	for _, l := range fl.logs {
+		if strings.Contains(l, "trace_id[trace-xyz]") && strings.Contains(l, "update t set a = 1") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("sql log missing trace_id, logs: %#v", fl.logs)
+	}
+
+	// 全局 DnsDB 的 logger 不应被污染
+	fl.logs = nil
+	if err := DnsDB.Exec("delete from t").Error; err != nil {
+		t.Fatalf("exec failed: %v", err)
+	}
+	for _, l := range fl.logs {
+		if strings.Contains(l, "delete from t") && strings.Contains(l, "trace_id[trace-xyz]") {
+			t.Errorf("global DnsDB logger should not carry per-request trace id: %q", l)
+		}
+	}
+}
+
+// fakeSQLCommon 满足 gorm.SQLCommon，仅用于验证会话 logger，不真正访问数据库
+type fakeSQLCommon struct{}
+
+func (f *fakeSQLCommon) Exec(query string, args ...interface{}) (sql.Result, error) {
+	return fakeResult(0), nil
+}
+func (f *fakeSQLCommon) Prepare(query string) (*sql.Stmt, error) {
+	return nil, errors.New("not supported")
+}
+func (f *fakeSQLCommon) Query(query string, args ...interface{}) (*sql.Rows, error) {
+	return nil, errors.New("not supported")
+}
+func (f *fakeSQLCommon) QueryRow(query string, args ...interface{}) *sql.Row {
+	return nil
+}
+
+type fakeResult int64
+
+func (r fakeResult) LastInsertId() (int64, error) { return 0, nil }
+func (r fakeResult) RowsAffected() (int64, error) { return int64(r), nil }
 
 func ptrInt64(i int64) *int64 {
 	return &i

@@ -93,7 +93,7 @@ func (h *Handler) SearchDns(c *gin.Context) {
 		return
 	}
 
-	rs, total, err := domain.DnsDomainMgrResource().Search(q)
+	rs, total, err := domain.DnsDomainMgrResource().Search(c.Request.Context(), q)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return

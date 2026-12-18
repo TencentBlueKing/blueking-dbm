@@ -22,7 +22,7 @@ import (
 // recoverPanic 统一处理 panic
 func recoverPanic(c *gin.Context) {
 	if r := recover(); r != nil {
-		logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+		logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 		SendResponse(c, fmt.Errorf("panic error:%v", r), Data{})
 	}
 }
@@ -57,7 +57,7 @@ func (h *Handler) AddDnsV2(c *gin.Context) {
 		SendResponse(c, err, Data{})
 		return
 	}
-	logger.Info(fmt.Sprintf("add dns v2 begin, param [%+v]", addParam))
+	logger.InfoCtx(c.Request.Context(), "add dns v2 begin, param [%+v]", addParam)
 
 	var errMsg string
 	var dnsBaseList []*entity.TbDnsBase
@@ -102,10 +102,11 @@ func (h *Handler) AddDnsV2(c *gin.Context) {
 		return
 	}
 	info, _ := json.Marshal(dnsBaseList)
-	logger.Info(fmt.Sprintf("add v2 insert begin exec, param [%+v]", string(info)))
+	logger.InfoCtx(c.Request.Context(), "add v2 insert begin exec, param [%+v]", string(info))
 
-	rowsAffected, err := domain.DnsDomainMgrResource().Insert(dnsBaseList, opContext(c, addParam.Operator))
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	rowsAffected, err := domain.DnsDomainMgrResource().Insert(c.Request.Context(), dnsBaseList,
+		opContext(c, addParam.Operator))
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, err, Data{RowsNum: rowsAffected})
 }
 
@@ -174,16 +175,16 @@ func (h *Handler) DelDnsV2(c *gin.Context) {
 	}
 
 	for i := 0; i < len(domainList); i++ {
-		rowsNum, err := domain.DnsDomainMgrResource().Delete(dnsBase.TableName(), delParam.App,
+		rowsNum, err := domain.DnsDomainMgrResource().Delete(c.Request.Context(), dnsBase.TableName(), delParam.App,
 			domainList[i], delParam.BkCloudId, ipsList[i], opContext(c, delParam.Operator))
 		if err != nil {
-			logger.Error(fmt.Sprintf("delete domain[%s] failed: %v", domainList[i], err))
+			logger.ErrorCtx(c.Request.Context(), "delete domain[%s] failed: %v", domainList[i], err)
 			SendResponse(c, err, Data{RowsNum: rowsAffected})
 			return
 		}
 		rowsAffected += rowsNum
 	}
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, nil, Data{Detail: nil, RowsNum: rowsAffected})
 }
 
@@ -277,7 +278,8 @@ func (h *Handler) UpdateDnsV2(c *gin.Context) {
 		return
 	}
 
-	rs, err := domain.DnsDomainMgrResource().SyncDomains(updateParam.App, updateParam.BkCloudId,
+	rs, err := domain.DnsDomainMgrResource().SyncDomains(c.Request.Context(), updateParam.App,
+		updateParam.BkCloudId,
 		[]domain.SyncDomainParam{{DomainName: updateParam.DomainName, Instances: instances, Manager: manager,
 			Remark: updateParam.Remark}},
 		opContext(c, updateParam.Operator))
@@ -285,7 +287,7 @@ func (h *Handler) UpdateDnsV2(c *gin.Context) {
 		SendResponse(c, err, Data{})
 		return
 	}
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, nil, Data{Detail: rs, RowsNum: syncResultRows(rs)})
 }
 
@@ -357,12 +359,12 @@ func (h *Handler) UpdateBatchDnsV2(c *gin.Context) {
 		return
 	}
 
-	rs, err := domain.DnsDomainMgrResource().SyncDomains(updateParam.App, updateParam.BkCloudId, params,
-		opContext(c, updateParam.Operator))
+	rs, err := domain.DnsDomainMgrResource().SyncDomains(c.Request.Context(), updateParam.App,
+		updateParam.BkCloudId, params, opContext(c, updateParam.Operator))
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return
 	}
-	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime()
+	_, _ = domain.DnsConfigResource().UpdateLaseUpdateTime(c.Request.Context())
 	SendResponse(c, nil, Data{Detail: rs, RowsNum: syncResultRows(rs)})
 }

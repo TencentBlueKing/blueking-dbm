@@ -41,7 +41,7 @@ type OpLogPutReqParam struct {
 func (h *Handler) AddOpLog(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c, fmt.Errorf("panic error:%v", r), Data{})
 		}
 	}()
@@ -94,7 +94,7 @@ func (h *Handler) AddOpLog(c *gin.Context) {
 		return
 	}
 
-	rowsAffected, err := domain.DnsOpLogResource().Insert(logs)
+	rowsAffected, err := domain.DnsOpLogResource().Insert(c.Request.Context(), logs)
 	SendResponse(c, err, Data{RowsNum: rowsAffected})
 }
 
@@ -130,7 +130,7 @@ func parseOpLogQuery(c *gin.Context) (domain.DnsOpLogQuery, error) {
 func (h *Handler) GetDomainOpLog(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c, fmt.Errorf("panic error:%v", r), Data{})
 		}
 	}()
@@ -151,7 +151,7 @@ func (h *Handler) GetDomainOpLog(c *gin.Context) {
 	q.DomainName = domainName
 	q.DomainExact = true
 
-	rs, total, err := domain.DnsOpLogResource().Query(q)
+	rs, total, err := domain.DnsOpLogResource().Query(c.Request.Context(), q)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return
@@ -163,7 +163,7 @@ func (h *Handler) GetDomainOpLog(c *gin.Context) {
 func (h *Handler) GetAllOpLog(c *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
-			logger.Error(fmt.Sprintf("panic error:%v,stack:%s", r, string(debug.Stack())))
+			logger.ErrorCtx(c.Request.Context(), "panic error:%v,stack:%s", r, string(debug.Stack()))
 			SendResponse(c, fmt.Errorf("panic error:%v", r), Data{})
 		}
 	}()
@@ -175,7 +175,7 @@ func (h *Handler) GetAllOpLog(c *gin.Context) {
 	}
 	// domain_name 可选，传了按模糊匹配过滤，不传则查询所有域名
 	q.DomainName = strings.TrimSpace(c.Query("domain_name"))
-	rs, total, err := domain.DnsOpLogResource().Query(q)
+	rs, total, err := domain.DnsOpLogResource().Query(c.Request.Context(), q)
 	if err != nil {
 		SendResponse(c, err, Data{})
 		return

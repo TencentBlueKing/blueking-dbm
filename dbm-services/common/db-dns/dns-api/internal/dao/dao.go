@@ -1,10 +1,12 @@
 package dao
 
 import (
+	"context"
 	"net"
 	"time"
 
 	"bk-dnsapi/internal/domain/entity"
+	"bk-dnsapi/pkg/logger"
 	"dbm-services/common/go-pubpkg/kms"
 
 	"github.com/go-sql-driver/mysql"
@@ -139,4 +141,15 @@ func Close() error {
 	}
 
 	return nil
+}
+
+// DB 返回本次请求使用的 gorm 会话，SQL 日志会带上 context 中的 trace id，
+// 便于按一次接口调用追踪其中的所有 SQL。会话的 logger 只作用于本次调用，
+// 不影响全局 DnsDB；context 中没有 trace id 时行为与原 DnsDB 一致
+func DB(ctx context.Context) *gorm.DB {
+	db := DnsDB.New()
+	if traceID := logger.TraceID(ctx); traceID != "" {
+		db.SetLogger(NewSQLLoggerWithTrace(traceID))
+	}
+	return db
 }
