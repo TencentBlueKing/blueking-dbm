@@ -302,7 +302,8 @@ class KafkaBillMcpToolsViewSet(McpToolsViewSet):
                 "Kafka集群部署单据，支持资源池和手工输入，部署包含zookeeper和broker的新集群。"
                 "重要规则："
                 "1.zookeeper固定3个节点，broker至少1个，副本数不能超过broker数量；"
-                "2.city_code：用户说'随机'或不指定时用'default'，否则用实际城市名称；"
+                "2.bk_cloud_region：用户说'随机'或不指定时用'default'，否则用实际云地域（如 ap-guangzhou）；"
+                "bk_cloud_zone_list 为云可用区列表，不指定时为空列表；"
                 "3.域名格式：kafka.{cluster_name}.{db_app_abbr}.db；"
                 "4.仅有IP时须先调cluster_overview获取bk_host_id和bk_cloud_id。"
             )
@@ -322,7 +323,9 @@ class KafkaBillMcpToolsViewSet(McpToolsViewSet):
         resource_spec = validated_params.get("resource_spec")
         db_app_abbr = validated_params["db_app_abbr"]
         timezone = validated_params.get("timezone", "Asia/Shanghai")
-        city_code = validated_params["city_code"]
+        bk_cloud_region = validated_params.get("bk_cloud_region", "default")
+        bk_cloud_zone_list = validated_params.get("bk_cloud_zone_list") or []
+        city_code = validated_params.get("city_code", "")
         region = validated_params.get("region", "default")
         disaster_tolerance_level = validated_params.get("disaster_tolerance_level", "MAX_EACH_ZONE_EQUAL")
         replication_num = validated_params.get("replication_num", 2)
@@ -336,6 +339,8 @@ class KafkaBillMcpToolsViewSet(McpToolsViewSet):
             resource_spec=resource_spec,
             db_app_abbr=db_app_abbr,
             timezone=timezone,
+            bk_cloud_region=bk_cloud_region,
+            bk_cloud_zone_list=bk_cloud_zone_list,
             city_code=city_code,
             region=region,
             disaster_tolerance_level=disaster_tolerance_level,

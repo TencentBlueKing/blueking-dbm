@@ -189,6 +189,10 @@ class KafkaMeta(object):
         machines = self.__generate_machine()
         storage_instances = self.__generate_storage_instance()
         bk_cloud_id = machines[0]["bk_cloud_id"]
+        bk_cloud_region = self.ticket_data.get("bk_cloud_region") or ""
+        if not bk_cloud_region and self.ticket_data.get("city_code") == "default":
+            # 兼容发版前已提交的旧随机地域单据（仅有 city_code="default"），保留 region="default" 语义
+            bk_cloud_region = "default"
         cluster = {
             "bk_biz_id": int(self.ticket_data["bk_biz_id"]),
             "name": self.ticket_data["cluster_name"],
@@ -199,9 +203,10 @@ class KafkaMeta(object):
             "storages": storage_instances,
             "creator": self.ticket_data["created_by"],
             "bk_cloud_id": bk_cloud_id,
-            "region": self.ticket_data["city_code"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
             "tags": self.ticket_data.get("tags", []),
+            "bk_cloud_region": bk_cloud_region,
+            "cloud_zone_list": self.ticket_data.get("bk_cloud_zone_list") or [],
         }
 
         with atomic():

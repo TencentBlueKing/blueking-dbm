@@ -8,9 +8,10 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from typing import Dict
+from typing import Dict, List, Optional
 
 from django.utils.crypto import get_random_string
+from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
@@ -519,7 +520,9 @@ def submit_kafka_apply_bill(
     db_app_abbr: str,
     ip_source: str,
     timezone: str = "Asia/Shanghai",
-    city_code: str = "default",
+    bk_cloud_region: str = "default",
+    bk_cloud_zone_list: Optional[List[str]] = None,
+    city_code: str = "",
     region: str = "default",
     disaster_tolerance_level: str = "MAX_EACH_ZONE_EQUAL",
     replication_num: int = 2,
@@ -537,8 +540,10 @@ def submit_kafka_apply_bill(
         db_app_abbr: 应用缩写
         ip_source: 主机来源 (resource_pool 或 manual_input)
         timezone: 时区，默认Asia/Shanghai
-        city_code: 城市代码，默认default
-        region: 区域，默认default
+        bk_cloud_region: 云地域，如 ap-guangzhou；随机传 default
+        bk_cloud_zone_list: 云可用区列表，如 ["ap-guangzhou-3"]；空列表表示随机
+        city_code: 城市代码（已废弃，兼容保留）
+        region: 区域（已废弃，兼容保留），默认default
         disaster_tolerance_level: 容灾级别，默认MAX_EACH_ZONE_EQUAL
         replication_num: 副本数量，默认2
         version: Kafka版本号，默认2.4.0
@@ -549,11 +554,26 @@ def submit_kafka_apply_bill(
     Returns:
         包含单据ID和单据URL的字典
     """
-    from backend.db_services.infras.host import get_city_code_name_map
+    normalized_city_code = (city_code or "").strip()
+    if normalized_city_code and normalized_city_code != "default":
+        raise ValueError(_("city_code参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
 
-    # 获取城市名称
-    city_map = get_city_code_name_map()
-    city_name = str(city_map.get(city_code, "随机"))
+    normalized_region = (region or "").strip()
+    if normalized_region and normalized_region != "default":
+        raise ValueError(_("region参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+    normalized_cloud_region = (bk_cloud_region or "default").strip() or "default"
+    cloud_zone_list = [zone.strip() for zone in (bk_cloud_zone_list or []) if zone and zone.strip()]
+    if cloud_zone_list and normalized_cloud_region == "default":
+        raise ValueError(_("指定bk_cloud_zone_list时必须同时指定非default的bk_cloud_region"))
+    if resource_spec is not None and not isinstance(resource_spec, dict):
+        raise ValueError(_("resource_spec必须是一个字典"))
+    has_manual_hosts = ip_source == IpSource.MANUAL_INPUT.value or (
+        isinstance(resource_spec, dict)
+        and any(isinstance(role_spec, dict) and role_spec.get("hosts") for role_spec in resource_spec.values())
+    )
+    if has_manual_hosts and (normalized_cloud_region != "default" or cloud_zone_list):
+        raise ValueError(_("手工指定主机时不支持指定bk_cloud_region或bk_cloud_zone_list，请留空或设为default"))
 
     # 自动生成用户名和密码
     username = get_random_string(8)
@@ -581,7 +601,9 @@ def submit_kafka_apply_bill(
             "db_version": version,
             "created_by": creator,
             "cluster_name": cluster_name,
-            "city_code": city_code,
+            "city_code": "",
+            "bk_cloud_region": normalized_cloud_region,
+            "bk_cloud_zone_list": cloud_zone_list,
             "bk_cloud_id": 0,  # 默认云区域ID
             "db_app_abbr": db_app_abbr,
             "cluster_alias": "",
@@ -589,10 +611,6 @@ def submit_kafka_apply_bill(
             "disaster_tolerance_level": disaster_tolerance_level,
             "domain": domain,
             "timezone": timezone,
-            "region": region,
-            "city_name": city_name,  # 根据 city_code 获取
-            "sub_zone_ids": [],
-            "sub_zone_names": [],
         },
     }
 
@@ -601,7 +619,9 @@ def submit_kafka_apply_bill(
         # 补充 resource_spec 的详细信息，用于页面展示
         if resource_spec:
             for role in ["broker", "zookeeper"]:
-                if role in resource_spec and "spec_id" in resource_spec[role]:
+                if role not in resource_spec:
+                    continue
+                if "spec_id" in resource_spec[role]:
                     spec_id = resource_spec[role]["spec_id"]
                     try:
                         spec_obj = Spec.objects.get(spec_id=spec_id)
@@ -621,15 +641,17 @@ def submit_kafka_apply_bill(
                         resource_spec[role]["spec_name"] = ""
                         resource_spec[role]["storage_spec"] = []
 
-                    # 补充亲和性和位置规格
-                    if "affinity" not in resource_spec[role]:
-                        resource_spec[role]["affinity"] = disaster_tolerance_level
-                    if "location_spec" not in resource_spec[role]:
-                        resource_spec[role]["location_spec"] = {"city": city_code}
-                    if "labels" not in resource_spec[role]:
-                        resource_spec[role]["labels"] = []
-                    if "label_names" not in resource_spec[role]:
-                        resource_spec[role]["label_names"] = []
+                # 补充亲和性和位置规格（V2 云地域 + 云可用区口径，以顶层参数为唯一来源）
+                if "affinity" not in resource_spec[role]:
+                    resource_spec[role]["affinity"] = disaster_tolerance_level
+                location_spec = {"bk_cloud_region": normalized_cloud_region}
+                if cloud_zone_list:
+                    location_spec["bk_cloud_zone_list"] = list(cloud_zone_list)
+                resource_spec[role]["location_spec"] = location_spec
+                if "labels" not in resource_spec[role]:
+                    resource_spec[role]["labels"] = []
+                if "label_names" not in resource_spec[role]:
+                    resource_spec[role]["label_names"] = []
 
         ticket_param["details"]["resource_spec"] = resource_spec
 
