@@ -49,9 +49,9 @@
     </TableColumn>
     <TableColumn
       col-key="update_at"
+      :min-width="180"
       sorter
-      :title="t('更新时间')"
-      :width="180">
+      :title="t('更新时间')">
       <template #default="{ row: data }: { row: OpenareaTemplateModel }">
         {{ data.updateAtDisplay || '--' }}
       </template>
