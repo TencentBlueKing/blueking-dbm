@@ -46,8 +46,7 @@
           col-key="target_cluster"
           fixed="left"
           :min-width="140"
-          :title="t('构造的集群')"
-          :width="140">
+          :title="t('构造的集群')">
           <template #default="{ row: data }: { row: MongodbRollbackRecordModel }">
             <TextOverflowLayout>
               <span>{{ data.target_cluster.immute_domain }}</span>
@@ -90,8 +89,7 @@
             type: 'multiple',
           }"
           :min-width="100"
-          :title="t('集群类型')"
-          :width="100">
+          :title="t('集群类型')">
           <template #default="{ row: data }: { row: MongodbRollbackRecordModel }">
             {{ data.sourceClusterTypeText }}
           </template>
@@ -115,14 +113,12 @@
         <TableColumn
           col-key="instance_per_host"
           :min-width="140"
-          :title="t('每台主机Shard数')"
-          :width="140">
+          :title="t('每台主机Shard数')">
         </TableColumn>
         <TableColumn
           col-key="struct_type"
           :min-width="120"
-          :title="t('构造类型')"
-          :width="200">
+          :title="t('构造类型')">
           <template #default="{ row: data }: { row: MongodbRollbackRecordModel }">
             {{ data.rollbackTypeText }}
           </template>
@@ -130,8 +126,7 @@
         <TableColumn
           col-key="ticket_id"
           :min-width="100"
-          :title="t('关联单据')"
-          :width="100">
+          :title="t('关联单据')">
           <template #default="{ row: data }: { row: MongodbRollbackRecordModel }">
             <RouterLink
               v-if="data.ticket_id"

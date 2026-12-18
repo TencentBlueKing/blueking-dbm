@@ -2,8 +2,8 @@
   <TableColumn
     col-key="shard"
     :filter="columnFilter?.['shard']"
-    :title="t('分片名')"
-    :width="150">
+    :min-width="150"
+    :title="t('分片名')">
     <template #default="{ row }: { row: IRowData }">
       {{ row.shard || '--' }}
     </template>
