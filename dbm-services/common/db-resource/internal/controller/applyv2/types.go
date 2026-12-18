@@ -137,14 +137,14 @@ func (l LocationSpecV2) hasLegacyFields() bool {
 		len(l.ExcludeRackIds) > 0 || len(l.ExcludeNetDeviceIds) > 0
 }
 
-// FailDetail 申请失败时附带的请求条件，对应旧接口 GetMessage 里的机型、标签和地域。
+// FailDetail 申请失败时附带的请求条件，对应旧接口 GetMessage。
 // dimension 为请求级 affinity_dimension（空值按 cloud 模式处理）：
 // cloud 模式输出云地域/云可用区/排除云可用区；legacy 模式输出城市/园区/排除园区/排除机架/排除网络设备。
 func (d ObjectDetailV2) FailDetail(dimension string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf(" group: %s\n", d.GroupMark))
+	b.WriteString(fmt.Sprintf("分组: %s\n", d.GroupMark))
 	if len(d.DeviceClass) > 0 {
-		b.WriteString(fmt.Sprintf("CC机型: %v\n", d.DeviceClass))
+		b.WriteString(fmt.Sprintf("机型: %v\n", d.DeviceClass))
 	}
 	if len(d.Labels) > 0 {
 		b.WriteString(fmt.Sprintf("标签: %v\n", d.Labels))
@@ -152,15 +152,21 @@ func (d ObjectDetailV2) FailDetail(dimension string) string {
 		b.WriteString("标签: 无\n")
 	}
 	if d.Spec.Cpu.IsNotEmpty() {
-		b.WriteString(fmt.Sprintf("cpu: %d ~ %d 核\n", d.Spec.Cpu.Min, d.Spec.Cpu.Max))
+		b.WriteString(fmt.Sprintf("CPU: %d ~ %d 核\n", d.Spec.Cpu.Min, d.Spec.Cpu.Max))
 	}
 	if d.Spec.Mem.IsNotEmpty() {
-		b.WriteString(fmt.Sprintf("mem: %d ~ %d M\n", d.Spec.Mem.Min, d.Spec.Mem.Max))
+		b.WriteString(fmt.Sprintf("内存: %d ~ %d MB\n", d.Spec.Mem.Min, d.Spec.Mem.Max))
 	}
-	b.WriteString(d.diskMatchInfo())
+	b.WriteString(apply.FormatDiskMatchInfo(d.StorageSpecs))
+	if cmutil.IsNotEmpty(d.OsType) {
+		b.WriteString(fmt.Sprintf("操作系统类型: %s\n", d.OsType))
+	}
+	b.WriteString(apply.FormatOSNameFilter(d.OsNames, d.ExcludeOsName, d.Hosts))
 	if locationMode(dimension) == AffinityDimensionSubZone {
 		// legacy 模式位置文案，字段与 v1 meta.LocationSpec 一致
-		b.WriteString(fmt.Sprintf("城市: %s\n", d.LocationSpec.City))
+		if cmutil.IsNotEmpty(d.LocationSpec.City) {
+			b.WriteString(fmt.Sprintf("城市: %s\n", d.LocationSpec.City))
+		}
 		if len(d.LocationSpec.SubZoneIds) > 0 {
 			b.WriteString(fmt.Sprintf("园区: %v\n", d.LocationSpec.SubZoneIds))
 		}
@@ -174,7 +180,9 @@ func (d ObjectDetailV2) FailDetail(dimension string) string {
 			b.WriteString(fmt.Sprintf("排除网络设备: %v\n", d.LocationSpec.ExcludeNetDeviceIds))
 		}
 	} else {
-		b.WriteString(fmt.Sprintf("云地域: %s\n", d.LocationSpec.BkCloudRegion))
+		if cmutil.IsNotEmpty(d.LocationSpec.BkCloudRegion) {
+			b.WriteString(fmt.Sprintf("云地域: %s\n", d.LocationSpec.BkCloudRegion))
+		}
 		if len(d.LocationSpec.BkCloudZoneList) > 0 {
 			b.WriteString(fmt.Sprintf("云可用区: %v\n", d.LocationSpec.BkCloudZoneList))
 		}
@@ -182,32 +190,7 @@ func (d ObjectDetailV2) FailDetail(dimension string) string {
 			b.WriteString(fmt.Sprintf("排除云可用区: %v\n", d.LocationSpec.ExcludeBkCloudZoneList))
 		}
 	}
-	b.WriteString(fmt.Sprintf("申请总数: %d \n", d.Count))
-	return b.String()
-}
-
-func (d ObjectDetailV2) diskMatchInfo() string {
-	if len(d.StorageSpecs) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, disk := range d.StorageSpecs {
-		if cmutil.IsNotEmpty(disk.MountPoint) {
-			b.WriteString(fmt.Sprintf("disk: mount point: %s", disk.MountPoint))
-		}
-		if cmutil.IsNotEmpty(disk.DiskType) {
-			b.WriteString(" disk type: " + disk.DiskType)
-		}
-		switch {
-		case disk.MaxSize > 0 && disk.MinSize > 0:
-			b.WriteString(fmt.Sprintf(" size: %d ~  %d G ", disk.MinSize, disk.MaxSize))
-		case disk.MaxSize > 0:
-			b.WriteString(fmt.Sprintf(" size <= %d G ", disk.MaxSize))
-		case disk.MinSize > 0:
-			b.WriteString(fmt.Sprintf(" size >= %d G ", disk.MinSize))
-		}
-	}
-	b.WriteString("\n")
+	b.WriteString(fmt.Sprintf("申请数量: %d 台\n", d.Count))
 	return b.String()
 }
 

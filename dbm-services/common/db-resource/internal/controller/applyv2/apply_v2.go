@@ -134,9 +134,14 @@ func (c *ApplyHandlerV2) ApplyResourceV2(r *gin.Context) {
 			logger.Error("Failed to marshal v2 apply params for bill %s: %s", param.BillId, marshalErr.Error())
 		}
 
+		summary := param.BuildMessage() + "\n"
+		logger.Error("apply resource v2 failed, request_id=%s: %s%v", requestID, summary, err)
 		var insufficient *apply.ResourceInsufficientError
 		if errors.As(err, &insufficient) {
-			c.SendResponse(r, errno.ErrResourceinsufficient.Add(param.BuildMessage()+"\n"+err.Error()), "")
+			c.SendResponse(r, errno.ErrResourceinsufficient.Add(summary+err.Error()), "")
+		} else if resourceErr, ok := err.(errno.Errno); ok && resourceErr.Code == errno.ErrResourceinsufficient.Code {
+			// 无挂载点磁盘匹配不足直接返回 Errno，保留其错误码与原始文案。
+			c.SendResponse(r, resourceErr.AddBefore(summary), "")
 		} else {
 			c.SendResponse(r, err, "")
 		}
@@ -289,6 +294,9 @@ func pickOneDetailV2(param RequestInputParamV2, detail ObjectDetailV2, dryRunUse
 		candidates, err = apply.FilterEmptyMountPointStorage(candidates, detail.StorageSpecs, diskSpecs)
 		if err != nil {
 			logger.Error("filter empty mount point storage failed %s", err.Error())
+			if resourceErr, ok := err.(errno.Errno); ok && resourceErr.Code == errno.ErrResourceinsufficient.Code {
+				err = resourceErr.AddBefore("申请需求:\n" + detail.FailDetail(param.AffinityDimension) + "\n")
+			}
 			return nil, err
 		}
 	}
@@ -684,7 +692,7 @@ func pickCheckV2(forbizId int, rsType string, detail ObjectDetailV2, dimension s
 		})
 	}
 
-	msg := fmt.Sprintf("申请需求:\n%s 资源池符合条件的资源总数%d 小于申请的数量", detail.FailDetail(dimension), finalCount)
+	msg := apply.FormatPickCheckFailure(detail.FailDetail(dimension), finalCount, detail.Count)
 	if funnelText := apply.FormatFunnel(funnel); funnelText != "" {
 		msg += "\n\n" + funnelText
 	}
@@ -793,7 +801,7 @@ func getAllAvailableLocations(forbizId int, rsType string, detail ObjectDetailV2
 // dimension 为请求级 affinity_dimension，决定 FailDetail 按哪种模式输出位置条件文案。
 func newV2ResourceInsufficientError(detail ObjectDetailV2, candidates []model.TbRpDetail,
 	picker *apply.PickerObject, cause error, dimension string) error {
-	msg := fmt.Sprintf("Picker for %s, 所有资源无法满足的参数需求\n%s", detail.GroupMark, detail.FailDetail(dimension))
+	msg := fmt.Sprintf("Picker for %s, 所有资源无法满足的参数需求\n申请需求:\n%s", detail.GroupMark, detail.FailDetail(dimension))
 	return apply.NewResourceInsufficientError(apply.ApplyFailureEvidence{
 		Stage:          apply.FailStageAffinity,
 		GroupMark:      detail.GroupMark,
@@ -812,7 +820,7 @@ func newV2ResourceInsufficientError(detail ObjectDetailV2, candidates []model.Tb
 func newV2SameLocationError(details []ObjectDetailV2, message string, dimension string) error {
 	var builder strings.Builder
 	builder.WriteString(message)
-	builder.WriteString("\n")
+	builder.WriteString("\n申请需求:\n")
 	for i := range details {
 		builder.WriteString(details[i].FailDetail(dimension))
 	}

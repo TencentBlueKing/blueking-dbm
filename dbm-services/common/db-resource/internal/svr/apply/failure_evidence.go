@@ -109,6 +109,11 @@ func newPreselectFailedError(detail *ObjectDetail, picker *PickerObject, updateE
 		detail.GroupMark, updateErr.Error()))
 }
 
+// FormatPickCheckFailure 将申请需求和实际匹配结果分开显示。
+func FormatPickCheckFailure(detail string, available int64, requested int) string {
+	return fmt.Sprintf("申请需求:\n%s\n匹配结果: 符合条件的资源为 %d 台，少于申请的 %d 台", detail, available, requested)
+}
+
 // FormatFunnel 把漏斗渲染成逐步剩余台数，不输出任何原因推断
 func FormatFunnel(funnel []MatchStageCount) string {
 	if len(funnel) == 0 {
