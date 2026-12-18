@@ -212,7 +212,9 @@ func (c *ApplyHandler) ApplyBase(r *gin.Context, mode string) {
 			logger.Error("Failed to marshal apply params for bill %s: %v", param.ActionInfo.BillId, marshalErr)
 		}
 
-		c.SendResponse(r, errno.ErrResourceinsufficient.Add(param.BuildMessage()+"\n"+err.Error()), "")
+		message := param.BuildMessage() + "\n" + err.Error()
+		logger.Error("apply resource failed, request_id=%s: %s", requestID, message)
+		c.SendResponse(r, errno.ErrResourceinsufficient.Add(message), "")
 		return
 	}
 	if param.DryRun {

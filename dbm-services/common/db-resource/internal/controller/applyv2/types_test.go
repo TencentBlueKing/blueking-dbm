@@ -337,19 +337,22 @@ func TestFailDetail(t *testing.T) {
 			BkCloudZoneList:        []string{"ap-chongqing-1", "ap-chongqing-2"},
 			ExcludeBkCloudZoneList: []string{"ap-chongqing-3"},
 		},
-		Count: 2,
+		Count:         2,
+		OsNames:       []string{"tlinux-1.2"},
+		ExcludeOsName: true,
 	}
 	msg := detail.FailDetail("bk_cloud_zone")
 	for _, part := range []string{
-		"CC机型: [IT5.4XLARGE64]",
+		"分组: backend\n",
+		"机型: [IT5.4XLARGE64]",
 		"标签: [mysql]",
-		"cpu: 4 ~ 8 核",
-		"disk: mount point: /data",
-		"disk type: SSD",
+		"CPU: 4 ~ 8 核",
+		"磁盘: /data（类型: SSD；容量: 100 ~ 500 GB）",
+		`操作系统名称: 排除列表中的系统（os_names: ["tlinux-1.2"]，exclude_os_name: true）`,
 		"云地域: ap-chongqing",
 		"云可用区: [ap-chongqing-1 ap-chongqing-2]",
 		"排除云可用区: [ap-chongqing-3]",
-		"申请总数: 2",
+		"申请数量: 2 台\n",
 	} {
 		if !strings.Contains(msg, part) {
 			t.Fatalf("expected %q in %s", part, msg)

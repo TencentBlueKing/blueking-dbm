@@ -396,7 +396,7 @@ func (o *SearchContext) PickCheck() (err error) {
 		if ferr != nil {
 			logger.Error("collect match funnel failed %s", ferr.Error())
 		}
-		msg := fmt.Sprintf("申请需求:\n%s 资源池符合条件的资源总数%d 小于申请的数量", o.GetMessage(), count)
+		msg := FormatPickCheckFailure(o.GetMessage(), count, o.Count)
 		if detail := FormatFunnel(funnel); detail != "" {
 			msg += "\n\n" + detail
 		}
@@ -506,7 +506,7 @@ func (o *SearchContext) filterEmptyMountPointStorage(items []model.TbRpDetail,
 	ts, err = FilterEmptyMountPointStorage(items, o.StorageSpecs, diskSpecs)
 	if err != nil && strings.Contains(err.Error(), "匹配空挂载点磁盘的资源为 0") {
 		// 替换错误消息为原来的格式
-		return nil, errno.ErrResourceinsufficient.Add(fmt.Sprintf("匹配磁盘%s,的资源为 0", o.GetDiskMatchInfo()))
+		return nil, errno.ErrResourceinsufficient.Add("匹配磁盘条件的资源为 0")
 	}
 	return ts, err
 }
@@ -530,6 +530,7 @@ func (o *SearchContext) PickInstance() (picker *PickerObject, err error) {
 		items, err = o.filterEmptyMountPointStorage(items, diskSpecs)
 		if err != nil {
 			logger.Error("filter empty mount point storage failed %s", err.Error())
+			msg := fmt.Sprintf("%s\n申请需求:\n%s", err, o.GetMessage())
 			return picker, NewResourceInsufficientError(ApplyFailureEvidence{
 				Stage:          FailStageEmptyMountDisk,
 				GroupMark:      o.GroupMark,
@@ -538,7 +539,7 @@ func (o *SearchContext) PickInstance() (picker *PickerObject, err error) {
 				CandidateCount: beforeFilter,
 				PickedCount:    len(items),
 				Note:           "SQL 阶段候选台数为 candidate_count,按未占用挂载点匹配磁盘后剩余 picked_count",
-			}, err, err.Error())
+			}, err, msg)
 		}
 	}
 
@@ -550,7 +551,7 @@ func (o *SearchContext) PickInstance() (picker *PickerObject, err error) {
 		return picker, nil
 	}
 
-	msg := fmt.Sprintf("Picker for %s, 所有资源无法满足 %s的参数需求", o.GroupMark, o.GetMessage())
+	msg := fmt.Sprintf("Picker for %s, 所有资源无法满足的参数需求\n申请需求:\n%s", o.GroupMark, o.GetMessage())
 	return nil, NewResourceInsufficientError(ApplyFailureEvidence{
 		Stage:          FailStageAffinity,
 		GroupMark:      o.GroupMark,

@@ -11,14 +11,22 @@
 package applyv2
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
+	"dbm-services/common/db-resource/internal/controller"
+	applyhandler "dbm-services/common/db-resource/internal/controller/apply"
 	"dbm-services/common/db-resource/internal/model"
 	"dbm-services/common/db-resource/internal/svr/apply"
+	"dbm-services/common/go-pubpkg/errno"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/gin-gonic/gin"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -44,6 +52,76 @@ func setupMockModelDB(t *testing.T) sqlmock.Sqlmock {
 		_ = sqlDB.Close()
 	})
 	return mock
+}
+
+func TestApplyFailureResponseIncludesOSNameFilter(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		handler     gin.HandlerFunc
+		funnelSteps int
+		diskError   string
+	}{
+		{name: "v1", handler: (&applyhandler.ApplyHandler{}).ApplyResource, funnelSteps: 9},
+		{name: "v2", handler: (&ApplyHandlerV2{}).ApplyResourceV2, funnelSteps: 8},
+		{name: "v1 unmatched disk", handler: (&applyhandler.ApplyHandler{}).ApplyResource, diskError: "匹配磁盘"},
+		{name: "v2 unmatched disk", handler: (&ApplyHandlerV2{}).ApplyResourceV2, diskError: "匹配空挂载点磁盘的资源为 0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := setupMockModelDB(t)
+			countQuery := "SELECT count\\(\\*\\) FROM `tb_rp_detail`"
+			count := 0
+			storage := ""
+			if tt.diskError != "" {
+				count = 2
+				storage = `,"storage_spec":[{"disk_type":"SSD","min":100}]`
+			}
+			mock.ExpectQuery(countQuery + " WHERE .*os_name not in").
+				WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(count))
+			for i := 0; i < tt.funnelSteps; i++ {
+				mock.ExpectQuery(countQuery).WillReturnRows(sqlmock.NewRows([]string{"count(*)"}).AddRow(0))
+			}
+			if tt.diskError != "" {
+				mock.ExpectQuery("SELECT \\* FROM `tb_rp_detail` WHERE .*os_name not in").
+					WillReturnRows(sqlmock.NewRows([]string{"bk_host_id", "bk_cloud_zone", "storage_device"}).
+						AddRow(1, "test-zone", []byte(`{}`)))
+			}
+
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Set("request_id", "test-os-filter")
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+				`{"dry_run":true,"details":[{"group_mark":"backend","count":2,"os_names":["tlinux-1.2"],"exclude_os_name":true`+
+					storage+`},{"group_mark":"proxy","count":1,"os_names":["other-os"]}]}`,
+			))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+			tt.handler(ctx)
+
+			var resp controller.Response
+			if err := json.Unmarshal(recorder.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.Code != errno.ErrResourceinsufficient.Code {
+				t.Fatalf("unexpected application response: %+v", resp)
+			}
+			summary, detail, found := strings.Cut(resp.Message, "申请需求:\n")
+			if !found || !strings.HasPrefix(detail, "分组: backend\n") {
+				t.Fatalf("missing backend request detail in %q", resp.Message)
+			}
+			want := `操作系统名称: 排除列表中的系统（os_names: ["tlinux-1.2"]，exclude_os_name: true）`
+			if strings.Contains(summary, "os_names") || strings.Contains(detail, "other-os") || strings.Count(detail, want) != 1 {
+				t.Errorf("expected %q exactly once in backend request detail only: %q", want, resp.Message)
+			}
+			if tt.diskError != "" && !strings.Contains(resp.Message, tt.diskError) {
+				t.Errorf("expected original disk failure in %q", resp.Message)
+			}
+			if tt.diskError == "" && !strings.Contains(detail, "申请数量: 2 台\n\n匹配结果: 符合条件的资源为 0 台，少于申请的 2 台") {
+				t.Errorf("expected request count and match result on separate sections: %q", detail)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 // TestPickCheckV2_DryRunSpecialHostsAllExcluded 验证 dry_run 下指定 hosts 全部已被前序分组占用时，

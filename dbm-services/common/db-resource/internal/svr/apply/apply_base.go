@@ -237,6 +237,22 @@ func (param RequestInputParam) BuildMessage() (msg string) {
 	return msg
 }
 
+// FormatOSNameFilter 格式化申请需求中的 OS 名称条件。
+func FormatOSNameFilter(osNames []string, excludeOsName bool, hosts Hosts) string {
+	var meaning string
+	switch {
+	case len(hosts) > 0:
+		meaning = "指定主机，不按名称筛选"
+	case len(osNames) == 0:
+		meaning = "名单为空，不按名称筛选"
+	case excludeOsName:
+		meaning = "排除列表中的系统"
+	default:
+		meaning = "仅匹配列表中的系统"
+	}
+	return fmt.Sprintf("操作系统名称: %s（os_names: %q，exclude_os_name: %t）\n", meaning, osNames, excludeOsName)
+}
+
 // SpecialSubZoneIds get special subzone ids
 func (param RequestInputParam) SpecialSubZoneIds() (specialZones []string, isExclude bool) {
 	d := param.Details[0]
@@ -434,46 +450,45 @@ type Host struct {
 	IP       string `json:"ip"`
 }
 
-// GetDiskMatchInfo get request disk message
-func (a *ObjectDetail) GetDiskMatchInfo() (message string) {
-	if len(a.StorageSpecs) > 0 {
-		for _, d := range a.StorageSpecs {
-			if cmutil.IsNotEmpty(d.MountPoint) {
-				message += fmt.Sprintf("disk: mount point: %s", d.MountPoint)
-			}
-			if !cmutil.IsNotEmpty(strings.TrimSpace(d.DiskType)) {
-				message += " disk_type: " + d.DiskType
-			} else {
-				message += " disk_type: 任意磁盘类型"
-			}
-			switch {
-			case d.MaxSize > 0 && d.MinSize > 0:
-				message += fmt.Sprintf(" size: %d ~  %d G ", d.MinSize, d.MaxSize)
-			case d.MaxSize > 0 && d.MaxSize <= 0:
-				message += fmt.Sprintf(" size <= %d G ", d.MaxSize)
-			case d.MaxSize <= 0 && d.MinSize > 0:
-				message += fmt.Sprintf(" size >= %d G ", d.MinSize)
-			}
-		}
-		message += "\n"
-	}
-	return
+// GetDiskMatchInfo 格式化当前分组的磁盘需求。
+func (a *ObjectDetail) GetDiskMatchInfo() string {
+	return FormatDiskMatchInfo(a.StorageSpecs)
 }
-func (a *ObjectDetail) getOsMatchInfo() (message string) {
-	if cmutil.IsNotEmpty(a.OsType) {
-		message += fmt.Sprintf("os_type: %s\n", a.OsType)
+
+// FormatDiskMatchInfo 每条磁盘需求独占一行，只显示已配置的类型和容量。
+func FormatDiskMatchInfo(specs []meta.DiskSpec) string {
+	var b strings.Builder
+	for _, spec := range specs {
+		mountPoint := spec.MountPoint
+		if cmutil.IsEmpty(mountPoint) {
+			mountPoint = "未指定挂载点"
+		}
+		fmt.Fprintf(&b, "磁盘: %s", mountPoint)
+		var conditions []string
+		if cmutil.IsNotEmpty(spec.DiskType) {
+			conditions = append(conditions, "类型: "+spec.DiskType)
+		}
+		switch {
+		case spec.MinSize > 0 && spec.MaxSize > 0:
+			conditions = append(conditions, fmt.Sprintf("容量: %d ~ %d GB", spec.MinSize, spec.MaxSize))
+		case spec.MaxSize > 0:
+			conditions = append(conditions, fmt.Sprintf("容量: ≤ %d GB", spec.MaxSize))
+		case spec.MinSize > 0:
+			conditions = append(conditions, fmt.Sprintf("容量: ≥ %d GB", spec.MinSize))
+		}
+		if len(conditions) > 0 {
+			fmt.Fprintf(&b, "（%s）", strings.Join(conditions, "；"))
+		}
+		b.WriteByte('\n')
 	}
-	if len(a.OsNames) > 0 {
-		message += fmt.Sprintf("os_names: %v\n", a.OsNames)
-	}
-	return
+	return b.String()
 }
 
 // GetMessage return apply failed message
 func (a *ObjectDetail) GetMessage() (message string) {
-	message += fmt.Sprintf(" group: %s\n", a.GroupMark)
+	message += fmt.Sprintf("分组: %s\n", a.GroupMark)
 	if len(a.DeviceClass) > 0 {
-		message += fmt.Sprintf("匹配的机型: %v\n", a.DeviceClass)
+		message += fmt.Sprintf("机型: %v\n", a.DeviceClass)
 	}
 	if len(a.Labels) > 0 {
 		message += fmt.Sprintf("标签: %v\n", a.Labels)
@@ -482,79 +497,81 @@ func (a *ObjectDetail) GetMessage() (message string) {
 	}
 	if a.Spec.NotEmpty() {
 		if a.Spec.Cpu.IsNotEmpty() {
-			message += fmt.Sprintf("cpu: %d ~ %d 核\n", a.Spec.Cpu.Min, a.Spec.Cpu.Max)
+			message += fmt.Sprintf("CPU: %d ~ %d 核\n", a.Spec.Cpu.Min, a.Spec.Cpu.Max)
 		}
 		if a.Spec.Mem.IsNotEmpty() {
-			message += fmt.Sprintf("mem: %d ~ %d M\n", a.Spec.Mem.Min, a.Spec.Mem.Max)
+			message += fmt.Sprintf("内存: %d ~ %d MB\n", a.Spec.Mem.Min, a.Spec.Mem.Max)
 		}
 	}
 	// disk info
 	message += a.GetDiskMatchInfo()
-	// os info
-	message += a.getOsMatchInfo()
+	if cmutil.IsNotEmpty(a.OsType) {
+		message += fmt.Sprintf("操作系统类型: %s\n", a.OsType)
+	}
+	message += FormatOSNameFilter(a.OsNames, a.ExcludeOsName, a.Hosts)
 	if !a.LocationSpec.IsEmpty() {
-		message += fmt.Sprintf("城市: %s \n", a.LocationSpec.City)
+		message += fmt.Sprintf("城市: %s\n", a.LocationSpec.City)
 		if len(a.LocationSpec.SubZoneIds) > 0 {
 			if a.LocationSpec.IsExclude() {
-				message += fmt.Sprintf("subzoneId 必须不能存在这些园区中: %v", translateSubzoneIdToName(a.LocationSpec.SubZoneIds))
+				message += fmt.Sprintf("排除园区: %v\n", translateSubzoneIdToName(a.LocationSpec.SubZoneIds))
 			} else {
-				message += fmt.Sprintf("subzoneId 必须存在一下这些园区中： %v", translateSubzoneIdToName(a.LocationSpec.SubZoneIds))
+				message += fmt.Sprintf("园区: %v\n", translateSubzoneIdToName(a.LocationSpec.SubZoneIds))
 			}
 		}
 	}
 	switch a.Affinity {
 	case NONE:
-		message += "资源亲和性： NONE\n"
+		message += "资源亲和性: NONE\n"
 	case CROS_SUBZONE:
-		message += "资源亲和性： 同城跨园区\n"
+		message += "资源亲和性: 同城跨园区\n"
 		if a.Tolerance >= 0 {
 			if a.Tolerance == 0 {
-				message += "容忍度： 0 (所有机器必须跨园区)\n"
+				message += "容忍度: 0 (所有机器必须跨园区)\n"
 			} else {
-				message += fmt.Sprintf("容忍度： %.2f (每个园区最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
+				message += fmt.Sprintf("容忍度: %.2f (每个园区最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
 			}
 		}
 		if len(a.CurrentHosts) > 0 {
-			message += fmt.Sprintf("当前集群已有机器数： %d\n", len(a.CurrentHosts))
+			message += fmt.Sprintf("当前集群已有机器数: %d\n", len(a.CurrentHosts))
 		}
 	case SAME_SUBZONE:
-		message += "资源亲和性： 同城同园区\n"
+		message += "资源亲和性: 同城同园区\n"
 		if a.Tolerance >= 0 {
 			if a.Tolerance == 0 {
-				message += "容忍度： 0 (所有机器必须跨机架)\n"
+				message += "容忍度: 0 (所有机器必须跨机架)\n"
 			} else {
-				message += fmt.Sprintf("容忍度： %.2f (每个机架最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
+				message += fmt.Sprintf("容忍度: %.2f (每个机架最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
 			}
 		}
 		if len(a.CurrentHosts) > 0 {
-			message += fmt.Sprintf("当前集群已有机器数： %d\n", len(a.CurrentHosts))
+			message += fmt.Sprintf("当前集群已有机器数: %d\n", len(a.CurrentHosts))
 		}
 	case SAME_SUBZONE_CROSS_SWTICH:
-		message += "资源亲和性： 同城同园区 跨交换机跨机架\n"
+		message += "资源亲和性: 同城同园区 跨交换机跨机架\n"
 		if a.Tolerance >= 0 {
 			if a.Tolerance == 0 {
-				message += "容忍度： 0 (所有机器必须跨机架)\n"
+				message += "容忍度: 0 (所有机器必须跨机架)\n"
 			} else {
-				message += fmt.Sprintf("容忍度： %.2f (每个机架最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
+				message += fmt.Sprintf("容忍度: %.2f (每个机架最多不超过总数的%.1f%%)\n", a.Tolerance, a.Tolerance*100)
 			}
 		}
 		if len(a.CurrentHosts) > 0 {
-			message += fmt.Sprintf("当前集群已有机器数： %d\n", len(a.CurrentHosts))
+			message += fmt.Sprintf("当前集群已有机器数: %d\n", len(a.CurrentHosts))
 		}
 	case CROSS_SUBZONE_STRONG:
-		message += "资源亲和性： 跨园区(强)\n"
-		message += "要求：至少3个园区，园区容忍度1/3，同一园区至少2机架，机架容忍度1/2\n"
+		message += "资源亲和性: 跨园区(强)\n"
+		message += "要求: 至少3个园区，园区容忍度1/3，同一园区至少2机架，机架容忍度1/2\n"
 		if len(a.CurrentHosts) > 0 {
-			message += fmt.Sprintf("当前集群已有机器数： %d\n", len(a.CurrentHosts))
+			message += fmt.Sprintf("当前集群已有机器数: %d\n", len(a.CurrentHosts))
 		}
 	case CROSS_SUBZONE_WEAK:
-		message += "资源亲和性： 跨园区(弱)\n"
-		message += "要求：至少2个园区，园区容忍度1/2，同一园区至少2机架，机架容忍度1/2\n"
+		message += "资源亲和性: 跨园区(弱)\n"
+		message += "要求: 至少2个园区，园区容忍度1/2，同一园区至少2机架，机架容忍度1/2\n"
 		if len(a.CurrentHosts) > 0 {
-			message += fmt.Sprintf("当前集群已有机器数： %d\n", len(a.CurrentHosts))
+			message += fmt.Sprintf("当前集群已有机器数: %d\n", len(a.CurrentHosts))
 		}
 	}
-	message += fmt.Sprintf("申请总数: %d \n", a.Count)
+	message += fmt.Sprintf("申请数量: %d 台\n", a.Count)
 	return message
 }
 

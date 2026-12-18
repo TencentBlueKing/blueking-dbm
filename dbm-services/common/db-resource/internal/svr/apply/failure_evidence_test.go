@@ -18,7 +18,44 @@ import (
 	"testing"
 
 	"dbm-services/common/db-resource/internal/model"
+	"dbm-services/common/db-resource/internal/svr/meta"
 )
+
+func TestGetMessageOSNameFilter(t *testing.T) {
+	for _, tt := range []struct {
+		detail ObjectDetail
+		want   string
+	}{
+		{ObjectDetail{OsNames: []string{"tlinux-1.2", "tlinux-2.2"}, ExcludeOsName: true},
+			`操作系统名称: 排除列表中的系统（os_names: ["tlinux-1.2" "tlinux-2.2"]，exclude_os_name: true）`},
+		{ObjectDetail{OsNames: []string{"tlinux-3.1"}},
+			`操作系统名称: 仅匹配列表中的系统（os_names: ["tlinux-3.1"]，exclude_os_name: false）`},
+		{ObjectDetail{ExcludeOsName: true},
+			`操作系统名称: 名单为空，不按名称筛选（os_names: []，exclude_os_name: true）`},
+		{ObjectDetail{},
+			`操作系统名称: 名单为空，不按名称筛选（os_names: []，exclude_os_name: false）`},
+		{ObjectDetail{Hosts: Hosts{{BkHostId: 1}}, OsNames: []string{"tlinux-1.2"}, ExcludeOsName: true},
+			`操作系统名称: 指定主机，不按名称筛选（os_names: ["tlinux-1.2"]，exclude_os_name: true）`},
+	} {
+		if message := tt.detail.GetMessage(); !strings.Contains(message, tt.want) {
+			t.Errorf("expected %q in %q", tt.want, message)
+		}
+	}
+}
+
+func TestGetDiskMatchInfoFormatting(t *testing.T) {
+	detail := ObjectDetail{StorageSpecs: []meta.DiskSpec{
+		{MountPoint: "/data"},
+		{MountPoint: "/data1", DiskType: "SSD", MinSize: 10, MaxSize: 30},
+		{MountPoint: "/data2", MaxSize: 50},
+		{DiskType: "HDD", MinSize: 100},
+	}}
+	want := "磁盘: /data\n磁盘: /data1（类型: SSD；容量: 10 ~ 30 GB）\n" +
+		"磁盘: /data2（容量: ≤ 50 GB）\n磁盘: 未指定挂载点（类型: HDD；容量: ≥ 100 GB）\n"
+	if got := detail.GetDiskMatchInfo(); got != want {
+		t.Errorf("expected %q, got %q", want, got)
+	}
+}
 
 // TestMatchStepsOrder 漏斗的叠加顺序必须就是 pickBase 的叠加顺序。
 // pickBase 与 CollectMatchFunnel 都遍历 matchSteps，这里锁定它的顺序，防止悄悄漂移。
