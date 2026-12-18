@@ -19,7 +19,8 @@ class DescribeBillSchemaInputSerializer(serializers.Serializer):
     ticket_type = serializers.CharField(
         help_text=_(
             "单据类型。team2admin-mcp 仅支持白名单内的类型，当前："
-            "REDIS_CLUSTER_APPLY（Redis 集群部署）、REDIS_SCALE_UPDOWN（Redis 集群容量变更）。"
+            "REDIS_CLUSTER_APPLY（Redis 集群部署）、REDIS_SCALE_UPDOWN（Redis 集群容量变更）、"
+            "REDIS_KEYSTAT（Redis 内存分析）。"
             "字段结构请通过本工具按 ticket_type 查询，勿猜测。"
         )
     )
@@ -44,7 +45,7 @@ class SubmitBillInputSerializer(serializers.Serializer):
     ticket_type = serializers.CharField(
         help_text=_(
             "单据类型。team2admin-mcp 仅支持白名单内的类型，当前："
-            "REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN。"
+            "REDIS_CLUSTER_APPLY、REDIS_SCALE_UPDOWN、REDIS_KEYSTAT。"
             "提交前请先调用 describe_bill_schema 获取 details 字段结构。"
         )
     )
