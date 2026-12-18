@@ -160,7 +160,7 @@ PARTITION_LOG_V2_DATA = {
 PARTITION_FIELD_TYPE_V2_DATA = {
     "result": True,
     "code": 0,
-    "data": "int/bigint/datetime/timestamp",
+    "data": "date/int/bigint/datetime/timestamp",
     "message": "success",
     "errors": None,
 }

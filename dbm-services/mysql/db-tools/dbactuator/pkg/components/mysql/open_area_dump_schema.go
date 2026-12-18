@@ -156,6 +156,10 @@ func (c *OpenAreaDumpSchemaComp) Init() (err error) {
 			return err
 		}
 	}
+	if err = checkOpenAreaDumpNames(c.Params.OpenAreaParam); err != nil {
+		logger.Error("开区库表名校验失败：%s", err.Error())
+		return err
+	}
 
 	return nil
 }

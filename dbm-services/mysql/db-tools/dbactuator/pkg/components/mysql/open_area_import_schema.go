@@ -127,6 +127,10 @@ func (c *OpenAreaImportSchemaComp) Init() (err error) {
 	c.tarFilePath = path.Join(c.workDir, tarFileName)
 	md5FileName := fmt.Sprintf("%s.md5sum", c.Params.DumpDirName)
 	c.md5FilePath = path.Join(c.workDir, md5FileName)
+	if err = checkOpenAreaImportNames(c.Params.OpenAreaParam); err != nil {
+		logger.Error("开区库表名校验失败：%s", err.Error())
+		return err
+	}
 	// 避免并发时共用文件导致导入错误，同一机器上的不同实例/目标库使用自己的解压目录
 	newDBDirName := "unknown_newdb"
 	if len(c.Params.OpenAreaParam) > 0 {

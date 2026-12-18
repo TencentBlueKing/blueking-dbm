@@ -30,7 +30,11 @@ class PartitionV2ConfObjectSerializer(serializers.Serializer):
     # tblikes = serializers.ListField(help_text=_("匹配表列表(不支持通配)"), child=DBTableField())
     dblike = DBTableField(help_text=_("匹配库列表(支持通配)"), db_field=True)
     tblike = DBTableField(help_text=_("匹配表列表(不支持通配)"))
-    partition_column = serializers.CharField(help_text=_("分区字段"))
+    partition_column = serializers.RegexField(
+        r"^(?!\d+$)\w{1,64}$",
+        help_text=_("分区字段"),
+        error_messages={"invalid": _("分区字段只能由字母、数字和下划线组成，长度不超过64，且不能为纯数字")},
+    )
     partition_column_type = serializers.CharField(help_text=_("分区字段类型"))
     expire_time = serializers.IntegerField(help_text=_("过期时间"))
     partition_time_interval = serializers.IntegerField(help_text=_("分区间隔"))
