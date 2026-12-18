@@ -35,7 +35,7 @@ from backend.dbm_aiagent.mcp_tools.mysql.serializers.create_table_partition_conf
 from backend.exceptions import ApiRequestError, ApiResultError
 
 _ALLOWED_CLUSTER_TYPES = [ClusterType.TenDBSingle, ClusterType.TenDBHA, ClusterType.TenDBCluster]
-# 分区服务 MCP 写入允许 date。页面用的 query_field_type_v2 不接受 date，这里单独查，避免改已有接口。
+# 查实例字段时允许的 data_type。
 _MCP_COLUMN_DATA_TYPES = {"date", "datetime", "timestamp", "int", "bigint"}
 
 

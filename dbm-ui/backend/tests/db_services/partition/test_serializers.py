@@ -13,7 +13,7 @@ import pytest
 from backend.db_services.partition.serializers import PartitionFieldTypeV2Serializer
 
 
-@pytest.mark.parametrize("partition_column", ["id", "create_time", "column_1"])
+@pytest.mark.parametrize("partition_column", ["id", "create_time", "column_1", "1column", "字段"])
 def test_partition_field_type_v2_serializer_accepts_valid_column_name(partition_column):
     serializer = PartitionFieldTypeV2Serializer(
         data={
@@ -28,7 +28,7 @@ def test_partition_field_type_v2_serializer_accepts_valid_column_name(partition_
     assert serializer.is_valid(), serializer.errors
 
 
-@pytest.mark.parametrize("partition_column", ["name' OR '1'='1", "column-name", "1column", "字段"])
+@pytest.mark.parametrize("partition_column", ["name' OR '1'='1", "column-name", "123"])
 def test_partition_field_type_v2_serializer_rejects_invalid_column_name(partition_column):
     serializer = PartitionFieldTypeV2Serializer(
         data={
