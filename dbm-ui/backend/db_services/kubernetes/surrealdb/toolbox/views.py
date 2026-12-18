@@ -9,18 +9,26 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from functools import cached_property
 
 from django.utils.translation import gettext_lazy as _
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.components.kubernetes.client import KubernetesApi
+from backend.db_services.kubernetes.permissions import (
+    K8sOperatePermission,
+    K8sRegionPermission,
+    resolve_operate_cluster,
+)
 from backend.db_services.kubernetes.surrealdb.toolbox.serializers import (
     GetAddonSpecPlanSerializer,
     GetAddonVersionsSerializer,
     GetK8sClusterConfigSerializer,
+    K8sOperateBaseSerializer,
     KubernetesComponentConfigPodSerializer,
     KubernetesDeletePodSerializer,
     KubernetesHscalingSerializer,
@@ -28,9 +36,8 @@ from backend.db_services.kubernetes.surrealdb.toolbox.serializers import (
     KubernetesRestartSerializer,
     KubernetesVscalingSerializer,
 )
-from backend.db_services.kubernetes.utils import get_deploy_params_from_request, offset_to_page
+from backend.db_services.kubernetes.utils import offset_to_page
 from backend.db_services.kubernetes.victoriametrics.scaling import scale_out_vmstorage
-from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 
 logger = logging.getLogger("root")
 
@@ -39,16 +46,34 @@ SWAGGER_TAG = "db_services/surrealdb/toolbox"
 
 
 class ToolboxViewSet(viewsets.SystemViewSet):
-    """工具箱视图集
+    """Kubernetes 工具箱。未显式配置的操作沿用基类默认拒绝策略。"""
 
-    Args:
-        viewsets (_type_): _description_
+    action_permission_map = {
+        ("get_addon_versions", "get_addon_spec_plan"): [IsAuthenticated()],
+        ("get_regions", "get_k8s_cluster_config"): [K8sRegionPermission()],
+        (
+            "restart_component",
+            "hscaling_component",
+            "vscaling_component",
+            "vexpansion_component",
+            "delete_component",
+            "patch_component_config",
+        ): [K8sOperatePermission("MANAGE")],
+        ("component_config", "pod_log"): [K8sOperatePermission("VIEW")],
+    }
 
-    Returns:
-        _type_: _description_
-    """
+    @cached_property
+    def toolbox_params(self):
+        # 鉴权和管理员接口调用共用当前请求的校验结果。
+        serializer = self.get_serializer_class()
+        params = self.params_validate(serializer)
+        if issubclass(serializer, K8sOperateBaseSerializer):
+            params["bk_username"] = self.request.user.username
+        return params
 
-    default_permission_class = [DBManagePermission()]
+    @cached_property
+    def operate_cluster(self):
+        return resolve_operate_cluster(self.toolbox_params)
 
     @common_swagger_auto_schema(
         operation_summary=_("获取存储版本信息"),
@@ -57,7 +82,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     @action(methods=["GET"], detail=False, serializer_class=GetAddonVersionsSerializer)
     def get_addon_versions(self, request, **kwargs):
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.addon_versions(params=validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -67,7 +92,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     @action(methods=["GET"], detail=False, serializer_class=GetK8sClusterConfigSerializer)
     def get_k8s_cluster_config(self, request, **kwargs):
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.bcs_regions(params=validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -77,7 +102,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     @action(methods=["GET"], detail=False, serializer_class=GetAddonSpecPlanSerializer)
     def get_addon_spec_plan(self, request, **kwargs):
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.addon_spec_plan(params=validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -87,7 +112,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     @action(methods=["POST"], detail=False, url_path="restart_component", serializer_class=KubernetesRestartSerializer)
     def restart_component(self, request, *args, **kwargs):
         """重启组件"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.restart_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -99,12 +124,14 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def hscaling_component(self, request, *args, **kwargs):
         """组件水平扩容"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = dict(self.toolbox_params)
         ignore_duplication = validated_data.pop("ignoreDuplication")
         scaling = validated_data["horizontalScaling"]
         storage = [item for item in scaling if item.get("componentName") == "vmstorage"]
         if storage:
-            return Response(scale_out_vmstorage(validated_data, request.user.username, ignore_duplication))
+            return Response(
+                scale_out_vmstorage(self.operate_cluster, validated_data, request.user.username, ignore_duplication)
+            )
         return Response(KubernetesApi.hscaling_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -116,7 +143,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def vscaling_component(self, request, *args, **kwargs):
         """组件垂直扩容"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.vscaling_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -128,7 +155,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def vexpansion_component(self, request, *args, **kwargs):
         """磁盘扩容"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.vexpansion_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -140,7 +167,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def delete_component(self, request, *args, **kwargs):
         """组件pod删除"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.delete_component(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -155,7 +182,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def component_config(self, request, *args, **kwargs):
         """获取组件配置"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.component_config(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -170,7 +197,7 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     )
     def patch_component_config(self, request, *args, **kwargs):
         """修改组件配置"""
-        validated_data = self.params_validate(self.get_serializer_class())
+        validated_data = self.toolbox_params
         return Response(KubernetesApi.patch_component_config(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
@@ -180,20 +207,18 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     @action(methods=["GET"], detail=False, url_path="pod_log", serializer_class=KubernetesPodLogSerializer)
     def pod_log(self, request, *args, **kwargs):
         """获取组件日志"""
-        validated_data = self.params_validate(self.get_serializer_class())
-        validated_data = offset_to_page(validated_data)
+        validated_data = offset_to_page(dict(self.toolbox_params))
         return Response(KubernetesApi.pod_log(validated_data, use_admin=True))
 
     @common_swagger_auto_schema(
         operation_summary=_("获取区域列表"),
         tags=[SWAGGER_TAG],
     )
-    @action(methods=["GET"], detail=False, url_path="get_regions")
+    @action(methods=["GET"], detail=False, url_path="get_regions", serializer_class=GetK8sClusterConfigSerializer)
     def get_regions(self, request, *args, **kwargs):
         """获取区域列表
 
         调用 Kubernetes API 获取可用的区域列表
         isPublic=true(默认) 返回共享集群的可用区域；isPublic=false 时按 bkBizId 返回独占集群的可用区域
         """
-        deploy_params = get_deploy_params_from_request(request)
-        return Response(KubernetesApi.bcs_regions(params=deploy_params, use_admin=True))
+        return Response(KubernetesApi.bcs_regions(params=self.toolbox_params, use_admin=True))
