@@ -200,8 +200,6 @@ class MysqlChecksumContext:
     定义checksum的上下文dataclass
     """
 
-    master_access_slave_user: str = None
-    master_access_slave_password: str = None
     is_consistent: bool = True
     """
     {"pt_stderr":"",
@@ -219,12 +217,6 @@ class MysqlChecksumContext:
     }
     """
     checksum_report: dict = None
-
-
-@dataclass()
-class SyncToSpiderChecksumContext:
-    master_access_slave_user: str = None
-    master_access_slave_password: str = None
 
 
 @dataclass()

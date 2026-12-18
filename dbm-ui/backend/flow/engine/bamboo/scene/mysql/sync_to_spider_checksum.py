@@ -27,7 +27,6 @@ from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow impor
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.utils.mysql.mysql_act_dataclass import ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
-from backend.flow.utils.mysql.mysql_context_dataclass import SyncToSpiderChecksumContext
 
 logger = logging.getLogger("root")
 
@@ -144,7 +143,6 @@ class SyncToSpiderChecksumFlow(object):
         checksum_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
         logger.info(_("构建checksum流程成功"))
         checksum_pipeline.run_pipeline_with_sidecar(
-            init_trans_data_class=SyncToSpiderChecksumContext(),
             is_drop_random_user=False,
             check_ai_monitor_cluster_list=cluster_ids,
         )

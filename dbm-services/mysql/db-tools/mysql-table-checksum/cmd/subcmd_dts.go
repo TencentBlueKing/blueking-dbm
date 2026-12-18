@@ -23,7 +23,7 @@ func init() {
 
 	subCmdDtsMode.PersistentFlags().StringP("uuid", "", "", "unique id for each dts-mode")
 	_ = subCmdDtsMode.MarkPersistentFlagRequired("uuid")
-	_ = viper.BindPFlag("uuid", subCmdDtsMode.PersistentFlags().Lookup("uuid"))
+	_ = viper.BindPFlag("dts-mode-uuid", subCmdDtsMode.PersistentFlags().Lookup("uuid"))
 
 	rootCmd.AddCommand(subCmdDtsMode)
 }
