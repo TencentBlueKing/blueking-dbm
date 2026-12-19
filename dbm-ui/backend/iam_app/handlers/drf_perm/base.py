@@ -17,6 +17,7 @@ from bk_audit.constants.log import DEFAULT_EMPTY_VALUE, DEFAULT_SENSITIVITY
 from bk_audit.contrib.bk_audit.client import bk_audit_client
 from bk_audit.log.exporters import BaseExporter
 from bk_audit.log.models import AuditContext, AuditInstance
+from django.utils.datastructures import MultiValueDict
 from django.utils.translation import gettext as _
 from iam import Resource
 from rest_framework import permissions
@@ -31,9 +32,9 @@ from backend.utils.string import str2bool
 logger = logging.getLogger("root")
 
 
-def warn_key_id_mismatch(request, key, url_value, param_value):
-    """路由参数与 body/query 参数不一致时记录告警"""
-    if url_value is None or param_value is None or str(param_value) == str(url_value):
+def _check_key_id_match(request, key, url_value, param_value):
+    """路由与请求参数中的同名资源 ID 必须一致。"""
+    if str(param_value) == str(url_value):
         return
     logger.warning(
         "[key_id_mismatch] user=%s method=%s path=%s key=%s url_value=%s param_value=%s",
@@ -44,17 +45,25 @@ def warn_key_id_mismatch(request, key, url_value, param_value):
         url_value,
         param_value,
     )
+    raise PermissionDenied(_("请求参数 {key} 与路由参数不一致").format(key=key))
 
 
 def get_request_key_id(request, key, default=None):
-    # 优先以body为准，再以路由参数为准
     url_kwargs = request.parser_context["kwargs"]
     params = request.query_params if request.method == "GET" else request.data
     # 请求体可能是 JSON 数组，此时只能从路由参数取值
-    if not isinstance(params, Mapping):
-        params = {}
-    warn_key_id_mismatch(request, key, url_kwargs.get(key), params.get(key))
-    return params.get(key, url_kwargs.get(key, default))
+    if not isinstance(params, Mapping) or key not in params:
+        return url_kwargs.get(key, default)
+
+    url_value = url_kwargs.get(key)
+    if url_value is None:
+        return params.get(key)
+
+    # Query 和表单允许同名参数重复出现，所有值都必须与路由一致。
+    values = params.getlist(key) if isinstance(params, MultiValueDict) else [params[key]]
+    for value in values:
+        _check_key_id_match(request, key, url_value, value)
+    return url_value
 
 
 def get_alarm_shield_request_key_ids(request):

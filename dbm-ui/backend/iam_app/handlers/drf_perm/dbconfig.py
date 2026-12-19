@@ -11,12 +11,15 @@ specific language governing permissions and limitations under the License.
 
 from typing import List
 
+from rest_framework.permissions import BasePermission
+
 from backend.configuration.constants import BizSettingsEnum
 from backend.db_meta.enums import ClusterType
 from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
 from backend.iam_app.handlers.drf_perm.base import (
     BizDBTypeResourceActionPermission,
+    IAMPermission,
     ResourceActionPermission,
     get_request_key_id,
 )
@@ -93,7 +96,7 @@ class ClusterLevelConfigPermission(ResourceActionPermission):
         return [cluster.id]
 
 
-class BizSettingsPermission(ResourceActionPermission):
+class BizSettingsPermission(BasePermission):
     """
     业务配置相关鉴权
     """
@@ -104,14 +107,24 @@ class BizSettingsPermission(ResourceActionPermission):
         BizSettingsEnum.BIZ_ASSISTANCE_SWITCH: ActionEnum.BIZ_ASSISTANCE_VARS_CONFIG,
     }
 
-    def inst_ids_getter(self, request, view):
-        action = self.config_action_map.get(request.data["key"], ActionEnum.DB_MANAGE)
-        self.actions = [action] if action else []
-        self.resource_meta = ResourceEnum.BUSINESS
-        return [request.data["bk_biz_id"]]
+    def get_settings(self, data):
+        return [data]
 
-    def __init__(self):
-        super().__init__(actions=None, resource_meta=None, instance_ids_getter=self.inst_ids_getter)
+    def has_permission(self, request, view):
+        data = view.setting_data
+        actions = {
+            self.config_action_map.get(item["key"], ActionEnum.PLATFORM_MANAGE) for item in self.get_settings(data)
+        }
+
+        # 平台管理不关联业务资源；混合批次仍须校验每个已映射的业务动作。
+        permissions = []
+        if ActionEnum.PLATFORM_MANAGE in actions:
+            permissions.append(IAMPermission([ActionEnum.PLATFORM_MANAGE]))
+            actions.remove(ActionEnum.PLATFORM_MANAGE)
+        if actions:
+            biz = ResourceEnum.BUSINESS.create_instance(data["bk_biz_id"])
+            permissions.append(IAMPermission(list(actions), resources=[[biz]]))
+        return bool(permissions) and all(perm.has_permission(request, view) for perm in permissions)
 
 
 class BizBatchSettingsPermission(BizSettingsPermission):
@@ -119,10 +132,5 @@ class BizBatchSettingsPermission(BizSettingsPermission):
     业务配置批量更新鉴权
     """
 
-    def inst_ids_getter(self, request, view):
-        actions = [
-            self.config_action_map[s["key"]] for s in request.data["settings"] if s["key"] in self.config_action_map
-        ]
-        self.actions = list(set(actions))
-        self.resource_meta = ResourceEnum.BUSINESS
-        return [request.data["bk_biz_id"]]
+    def get_settings(self, data):
+        return data["settings"]

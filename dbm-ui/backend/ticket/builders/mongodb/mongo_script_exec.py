@@ -64,12 +64,14 @@ class MongoDBScriptExecFlowParamBuilder(builders.FlowParamBuilder):
     controller = MongoDBController.exec_script
 
     def format_ticket_data(self):
-        # 传递JS脚本文件执行结果地址：mongodb/script_result/{uid}.{clusterName}
+        # 传递JS脚本文件执行结果地址：mongodb/script_result/{biz}/{uid}.{clusterName}
         id__cluster = Cluster.objects.in_bulk(self.ticket_data["cluster_ids"])
         self.ticket_data["rules"] = [
             {
                 "cluster_id": cluster_id,
-                "path": MONGODB_JS_FILE_PREFIX.format(uid=self.ticket.id, cluster_name=id__cluster[cluster_id].name),
+                "path": MONGODB_JS_FILE_PREFIX.format(
+                    biz=self.ticket.bk_biz_id, uid=self.ticket.id, cluster_name=id__cluster[cluster_id].name
+                ),
             }
             for cluster_id in self.ticket_data["cluster_ids"]
         ]

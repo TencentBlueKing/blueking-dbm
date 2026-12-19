@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from django.core.validators import RegexValidator
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
@@ -16,10 +17,13 @@ from backend.db_meta.enums.cluster_type import ClusterType
 from backend.db_services.dbpermission.db_authorize import mock_data
 from backend.utils.excel import ExcelHandler
 
+# 仅限制授权来源的字符集，不校验 IP 格式。
+validate_source_ip = RegexValidator(regex=r"\A[A-Za-z0-9._:%/]+\Z", message=_("授权来源包含不允许的字符"))
+
 
 class PreCheckAuthorizeRulesSerializer(serializers.Serializer):
     class SourceIpSerializer(serializers.Serializer):
-        ip = serializers.CharField(help_text=_("ip地址"))
+        ip = serializers.CharField(help_text=_("ip地址"), validators=[validate_source_ip])
         bk_host_id = serializers.IntegerField(help_text=_("资源池主机ID"), required=False)
 
     user = serializers.CharField(help_text=_("账号名称"))
