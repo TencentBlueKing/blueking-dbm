@@ -9,14 +9,19 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from django.conf import settings
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
+from backend.db_monitor.serializers import CreateAlarmShieldSerializer
+from backend.db_monitor.utils import extract_shield_infos
 from backend.db_monitor.views.shield import AlarmShieldView
+from backend.iam_app.handlers.drf_perm.monitor import AlertShieldPermission
 
 pytestmark = pytest.mark.django_db
 client = APIClient()
@@ -167,3 +172,116 @@ class TestAlarmShieldView:
         result = response.json()
         assert result["code"] == 0
         assert "id" in result["data"]
+
+    @pytest.mark.parametrize(
+        "dimension_config,expected",
+        [
+            ({"dimension_conditions": [{"key": "appid", "value": ["398"], "method": "eq"}]}, ([398], ["eq"])),
+            ({"dimension_conditions": [{"key": "tags.appid", "value": ["398"], "method": "eq"}]}, ([398], ["eq"])),
+            ({"dimension_conditions": [{"key": "appid", "value": [1]}]}, ([1], [None])),
+            (
+                {
+                    "dimension_conditions": [
+                        {"key": "appid", "value": ["398"], "method": "eq"},
+                        {"key": "tags.appid", "value": ["398", "999"], "method": "eq"},
+                    ]
+                },
+                ([398, 999], ["eq", "eq"]),
+            ),
+            ({"dimension_conditions": [{"key": "fake_appid", "value": ["398"], "method": "eq"}]}, ([], [])),
+            ({"dimension_conditions": [{"key": "appid", "value": ["398"], "method": "neq"}]}, ([398], ["neq"])),
+            (
+                {"dimension_conditions": [{"key": "appid", "value": ["invalid", "", "0"], "method": "eq"}]},
+                ([], ["eq"]),
+            ),
+            ({"dimension_conditions": []}, ([], [])),
+            ({}, ([], [])),
+            (None, ([], [])),
+        ],
+    )
+    def test_extract_shield_infos(self, dimension_config, expected):
+        assert extract_shield_infos(dimension_config) == expected
+
+    def test_create_shield_serializer_validate(self):
+        base_payload = {
+            "category": "alert",
+            "begin_time": "2026-12-18 00:00:00",
+            "end_time": "2026-12-18 23:59:59",
+            "description": "test",
+            "shield_notice": False,
+        }
+
+        # 合法 tags.appid 通过并转为 int
+        slz = CreateAlarmShieldSerializer(
+            data={
+                **base_payload,
+                "dimension_config": {
+                    "dimension_conditions": [{"key": "tags.appid", "value": ["398"], "method": "eq"}]
+                },
+            }
+        )
+        assert slz.is_valid(), slz.errors
+        assert slz.validated_data["bk_biz_id"] == 398
+
+        # 非精确 key / 非 eq / 多业务均拒绝
+        invalid_configs = [
+            {"dimension_conditions": [{"key": "fake_appid", "value": ["398"], "method": "eq"}]},
+            {"dimension_conditions": [{"key": "appid", "value": ["398"], "method": "neq"}]},
+            {
+                "dimension_conditions": [
+                    {"key": "appid", "value": ["398"], "method": "eq"},
+                    {"key": "tags.appid", "value": ["999"], "method": "neq"},
+                ]
+            },
+            {"dimension_conditions": [{"key": "appid", "value": ["398", "999"], "method": "eq"}]},
+            {
+                "dimension_conditions": [
+                    {"key": "appid", "value": ["398"], "method": "eq"},
+                    {"key": "tags.appid", "value": ["999"], "method": "eq"},
+                ]
+            },
+        ]
+        for dimension_config in invalid_configs:
+            slz = CreateAlarmShieldSerializer(data={**base_payload, "dimension_config": dimension_config})
+            assert not slz.is_valid()
+
+    def test_alert_shield_permission_create(self):
+        perm = AlertShieldPermission()
+        view = SimpleNamespace(action="create")
+
+        def make_request(dimension_config):
+            return SimpleNamespace(
+                method="POST",
+                query_params={},
+                data={"dimension_config": dimension_config},
+                parser_context={"kwargs": {}},
+            )
+
+        assert perm.instance_ids_getter(
+            make_request({"dimension_conditions": [{"key": "tags.appid", "value": ["398"], "method": "eq"}]}),
+            view,
+        ) == [398]
+
+        assert perm.instance_ids_getter(
+            make_request(
+                {
+                    "dimension_conditions": [
+                        {"key": "appid", "value": ["398"], "method": "eq"},
+                        {"key": "tags.appid", "value": ["999"], "method": "eq"},
+                    ]
+                }
+            ),
+            view,
+        ) == [398, 999]
+
+        assert perm.instance_ids_getter(
+            make_request({"dimension_conditions": [{"key": "appid", "value": ["398"], "method": "neq"}]}),
+            view,
+        ) == [398]
+
+        for bad_config in [
+            {"dimension_conditions": [{"key": "fake_appid", "value": ["398"], "method": "eq"}]},
+            {"dimension_conditions": []},
+        ]:
+            with pytest.raises(ValidationError):
+                perm.instance_ids_getter(make_request(bad_config), view)
