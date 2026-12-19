@@ -196,7 +196,6 @@ class TestMonitorPolicyPermission:
             "ip_list",
             "instance_role_list",
             "db_module_list",
-            "search_alarm_strategy",
         ],
     )
     def test_business_param_actions_use_db_manage(self, action):

@@ -130,9 +130,7 @@ class TestMySQLTicket(BaseTicketTest):
         mock_simulation_api_patch = patch(
             "backend.ticket.builders.mysql.mysql_import_sqlfile.SQLSimulationApi", SQLSimulationApiMock
         )
-        mock_bamboo_api_patch = patch(
-            "backend.ticket.builders.mysql.mysql_import_sqlfile.BambooEngine", BambooEngineMock
-        )
+        mock_bamboo_api_patch = patch("backend.db_services.mysql.sql_import.handlers.BambooEngine", BambooEngineMock)
         mock_cc_api_patch = patch("backend.db_meta.models.app.CCApi", CCApiMock())
         mock_drs_api_patch = patch(
             "backend.db_services.mysql.remote_service.handlers.DRSApi", new_callable=lambda: DRSApiMock()

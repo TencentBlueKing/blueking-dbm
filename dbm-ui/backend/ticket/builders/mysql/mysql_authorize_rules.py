@@ -15,7 +15,10 @@ from rest_framework import serializers
 
 from backend import env
 from backend.db_meta.enums import ClusterType
-from backend.db_services.dbpermission.db_authorize.serializers import PreCheckAuthorizeRulesSerializer
+from backend.db_services.dbpermission.db_authorize.serializers import (
+    PreCheckAuthorizeRulesSerializer,
+    validate_source_ip,
+)
 from backend.db_services.mysql.permission.exceptions import AuthorizeDataHasExpiredException
 from backend.flow.engine.controller.mysql import MySQLController
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -28,7 +31,9 @@ class MySQLPluginInfoSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务ID"))
     user = serializers.CharField(help_text=_("授权账号"))
     access_dbs = serializers.ListSerializer(child=serializers.CharField(), help_text=_("准入DB"))
-    source_ips = serializers.ListField(help_text=_("源IP列表"), child=serializers.CharField())
+    source_ips = serializers.ListField(
+        help_text=_("源IP列表"), child=serializers.CharField(validators=[validate_source_ip]), allow_empty=False
+    )
     target_instances = serializers.ListField(help_text=_("目标集群域名"), child=serializers.CharField())
     cluster_type = serializers.ChoiceField(help_text=_("集群类型"), choices=ClusterType.get_choices())
 
@@ -66,7 +71,9 @@ class MySQLAuthorizeRulesSerializer(serializers.Serializer):
 
 
 class MySQLExcelAuthorizeDataSerializer(PreCheckAuthorizeRulesSerializer):
-    source_ips = serializers.ListField(help_text=_("ip列表"), child=serializers.CharField())
+    source_ips = serializers.ListField(
+        help_text=_("ip列表"), child=serializers.CharField(validators=[validate_source_ip]), allow_empty=False
+    )
     privileges = serializers.JSONField(help_text=_("授权详情"), required=False)
 
 

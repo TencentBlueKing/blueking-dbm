@@ -177,6 +177,9 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
         elif self.action in ["callback", "alarm_callback"]:
             # 监控平台回调，通过 Bearer Token 校验
             return []
+        elif self.action == "search_alarm_strategy":
+            # 仅返回监控指标元数据，不含业务敏感信息，不做业务鉴权
+            return []
         elif self.action in [
             "get_policy_threshold",
             "cluster_list",
@@ -184,7 +187,6 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
             "ip_list",
             "instance_role_list",
             "db_module_list",
-            "search_alarm_strategy",
         ]:
             # 均以 bk_biz_id 为必填参数，按业务管理权限校验
             return [DBManagePermission()]
