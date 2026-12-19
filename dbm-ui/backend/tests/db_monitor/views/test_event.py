@@ -18,7 +18,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
 from backend.configuration.models import DBAdministrator
-from backend.db_monitor.views.event import AlertView
+from backend.db_monitor.views.event import AlertView, extract_alert_appid
 
 pytestmark = pytest.mark.django_db
 client = APIClient()
@@ -104,3 +104,90 @@ class TestAlertView:
         # 清理测试数据
         with django_db_blocker.unblock():
             DBAdministrator.objects.filter(bk_biz_id=1).delete()
+
+    @pytest.mark.parametrize(
+        "alert,expected",
+        [
+            ({"tags": [{"key": "appid", "value": "398"}]}, 398),
+            ({"tags": [{"key": "tags.appid", "display_key": "appid", "value": "398"}]}, 398),
+            ({"tags": [{"key": "tags.appid", "value": "398"}]}, 398),
+            ({"tags": [{"key": "other", "display_key": "appid", "value": "398"}]}, 398),
+            ({"tags": [{"key": "cluster_domain", "value": "test.db"}]}, 0),
+            ({"tags": [{"key": "tags.appid", "value": ""}]}, 0),
+            ({"tags": [{"key": "tags.appid", "value": "invalid"}]}, 0),
+            ({"tags": [{"key": "tags.appid", "value": "0"}]}, 0),
+            ({"tags": None}, 0),
+            ({}, 0),
+        ],
+    )
+    def test_extract_alert_appid(self, alert, expected):
+        assert extract_alert_appid(alert) == expected
+
+    @patch("backend.iam_app.handlers.permission.Permission.batch_is_allowed")
+    @patch("backend.components.BKMonitorV3Api.search_alert")
+    def test_search_alert_tags_appid_compatibility(self, mock_search_alert, mock_batch_is_allowed):
+        """测试 tags.appid 前缀告警的 dbm_event 标记与行级权限填充"""
+        mock_batch_is_allowed.return_value = {
+            "1": {"alert_shield_manage": True},
+            "398": {"alert_shield_manage": True},
+        }
+        mock_search_alert.return_value = {
+            "alerts": [
+                {
+                    "id": "alert-plain-appid",
+                    "alert_name": "普通 appid 告警",
+                    "tags": [{"key": "appid", "value": "1"}],
+                    "status": "ABNORMAL",
+                    "severity": 2,
+                },
+                {
+                    "id": "alert-prefixed-appid",
+                    "alert_name": "MySQL 主机 CPU 负载",
+                    "tags": [
+                        {"key": "tags.cluster_domain", "display_key": "cluster_domain", "value": "test.db"},
+                        {"key": "tags.appid", "display_key": "appid", "value": "398"},
+                    ],
+                    "status": "ABNORMAL",
+                    "severity": 2,
+                },
+                {
+                    "id": "alert-without-appid",
+                    "alert_name": "无业务维度告警",
+                    "tags": [{"key": "ip", "value": "127.0.0.1"}],
+                    "status": "ABNORMAL",
+                    "severity": 2,
+                },
+            ],
+            "total": 3,
+            "overview": {},
+            "aggs": [],
+        }
+
+        start_time = datetime.now() - timedelta(days=1)
+        end_time = datetime.now()
+        response = client.post(
+            "/apis/monitor/event/search/",
+            data={
+                "start_time": start_time.isoformat(),
+                "end_time": end_time.isoformat(),
+                "offset": 0,
+                "limit": 10,
+                "self_manage": False,
+                "self_assist": False,
+            },
+            format="json",
+        )
+
+        assert response.status_code == 200
+        result = response.json()
+        assert result["code"] == 0
+        alerts_by_id = {item["id"]: item for item in result["data"]["alerts"]}
+
+        assert alerts_by_id["alert-plain-appid"]["dbm_event"] is True
+        assert alerts_by_id["alert-plain-appid"]["permission"]["alert_shield_manage"] is True
+
+        assert alerts_by_id["alert-prefixed-appid"]["dbm_event"] is True
+        assert alerts_by_id["alert-prefixed-appid"]["permission"]["alert_shield_manage"] is True
+
+        assert alerts_by_id["alert-without-appid"]["dbm_event"] is False
+        assert "alert_shield_manage" not in alerts_by_id["alert-without-appid"].get("permission", {})

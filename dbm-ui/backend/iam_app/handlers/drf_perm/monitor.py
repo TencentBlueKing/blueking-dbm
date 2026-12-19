@@ -29,7 +29,7 @@ from backend.iam_app.handlers.drf_perm.base import (
     BizOrGlobalResourceActionPermission,
     MoreResourceActionPermission,
     ResourceActionPermission,
-    get_alarm_shield_request_key_id,
+    get_alarm_shield_request_key_ids,
     get_request_key_id,
 )
 
@@ -369,7 +369,10 @@ class AlertShieldPermission(ResourceActionPermission):
         # 创建动作 -- 告警屏蔽创建鉴权
         if view.action == "create":
             self.actions = [ActionEnum.ALERT_SHIELD_MANAGE]
-            return [get_alarm_shield_request_key_id(request, "bk_biz_id")]
+            bk_biz_ids = get_alarm_shield_request_key_ids(request)
+            if not bk_biz_ids:
+                raise ValidationError(_("暂不支持屏蔽[不包含业务]维度的告警"))
+            return bk_biz_ids
 
         # 从监控获得告警屏蔽详情
         try:

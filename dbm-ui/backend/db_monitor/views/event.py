@@ -21,6 +21,7 @@ from backend.configuration.models import DBAdministrator
 from backend.db_monitor import serializers
 from backend.db_monitor.constants import SWAGGER_TAG
 from backend.db_monitor.models import MonitorPolicy
+from backend.db_monitor.utils import extract_alert_appid
 from backend.iam_app.dataclass import ActionEnum, ResourceEnum
 from backend.iam_app.handlers.drf_perm.monitor import ListAlertEventPermission
 from backend.iam_app.handlers.permission import Permission
@@ -36,7 +37,7 @@ class AlertView(SystemViewSet):
     )
     @action(detail=False, methods=["POST"], serializer_class=serializers.ListAlertSerializer)
     @Permission.decorator_permission_field(
-        id_field=lambda alerts: int({a.get("key"): a.get("value") for a in alerts.get("tags", [])}.get("appid", 0)),
+        id_field=extract_alert_appid,
         data_field=lambda d: d["alerts"],
         actions=[ActionEnum.ALERT_SHIELD_MANAGE],
         resource_meta=ResourceEnum.BUSINESS,
@@ -135,9 +136,8 @@ class AlertView(SystemViewSet):
         }
         # 对于维度不包含appid的，暂时标记，无法做到鉴权和屏蔽
         for alert in data["alerts"]:
-            tags = [tag["key"] for tag in alert["tags"]]
             policy_info = strategy_info_map.get(alert.get("strategy_id", 0), {})
-            alert.update(dbm_event=("appid" in tags), dbm_policy=policy_info)
+            alert.update(dbm_event=bool(extract_alert_appid(alert)), dbm_policy=policy_info)
 
         return Response(data)
 
