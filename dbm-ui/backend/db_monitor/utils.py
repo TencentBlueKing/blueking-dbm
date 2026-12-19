@@ -299,3 +299,61 @@ def flatten_policy_results(data):
         result.append(d)
         result.extend(d.get("child", []))
     return result
+
+
+ALERT_APPID_KEYS = ("appid", "tags.appid")
+
+
+def _parse_positive_int(value) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return parsed if parsed > 0 else 0
+
+
+def extract_alert_appid(alert: dict) -> int:
+    """
+    从告警 tags 中提取业务 ID（appid）。
+    兼容蓝鲸监控返回的不同 key 形态（appid / tags.appid / display_key == appid），缺失或非法时返回 0。
+    """
+    for tag in alert.get("tags") or []:
+        if not isinstance(tag, dict):
+            continue
+        if tag.get("key") in ALERT_APPID_KEYS or tag.get("display_key") == "appid":
+            return _parse_positive_int(tag.get("value"))
+    return 0
+
+
+def extract_shield_infos(dimension_config) -> tuple:
+    """
+    从告警屏蔽的 dimension_config.dimension_conditions 中提取业务维度信息，返回 (appids, methods)：
+    - appids：所有合法的正整数业务 ID（去重保序）
+    - methods：命中业务维度条件的 method 列表（供调用方按需校验操作符）
+    仅识别 key 为 appid / tags.appid 的条件。
+    """
+    if not isinstance(dimension_config, dict):
+        return [], []
+
+    dimension_conditions = dimension_config.get("dimension_conditions")
+    if not isinstance(dimension_conditions, list):
+        return [], []
+
+    appids = []
+    methods = []
+    seen = set()
+    for condition in dimension_conditions:
+        if not isinstance(condition, dict):
+            continue
+        if condition.get("key") not in ALERT_APPID_KEYS:
+            continue
+        methods.append(condition.get("method"))
+        values = condition.get("value")
+        if not isinstance(values, list):
+            continue
+        for raw_val in values:
+            appid = _parse_positive_int(raw_val)
+            if appid and appid not in seen:
+                seen.add(appid)
+                appids.append(appid)
+    return appids, methods

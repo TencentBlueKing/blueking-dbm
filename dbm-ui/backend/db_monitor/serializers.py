@@ -35,6 +35,7 @@ from backend.db_monitor.exceptions import AutofixException
 from backend.db_monitor.mock_data import CALLBACK_REQUEST
 from backend.db_monitor.models import CollectTemplate, MonitorPolicy, NoticeGroup, RuleTemplate
 from backend.db_monitor.models.alarm import DutyRule
+from backend.db_monitor.utils import extract_shield_infos
 from backend.db_periodic_task.constants import NoticeSignalEnum
 from backend.ticket.constants import TicketType
 
@@ -490,14 +491,15 @@ class CreateAlarmShieldSerializer(serializers.Serializer):
         return data
 
     def validate(self, attrs):
-        # 取维度中的 appid 维度作为业务，这里要求屏蔽策略的维度一定要有业务
-        appid = 0
-        for condition in attrs["dimension_config"]["dimension_conditions"]:
-            if "appid" in condition["key"]:
-                appid = condition["value"][0]
-        if not appid:
+        # 取维度中的 appid 维度作为业务，这里要求屏蔽策略的维度一定要且仅能包含单个业务
+        appids, methods = extract_shield_infos(attrs.get("dimension_config"))
+        if any(method not in (None, "", "eq") for method in methods):
+            raise serializers.ValidationError(_("暂不支持业务维度使用非等于(eq)条件屏蔽告警"))
+        if not appids:
             raise serializers.ValidationError(_("暂不支持屏蔽[不包含业务]维度的告警"))
-        attrs["bk_biz_id"] = appid
+        if len(appids) > 1:
+            raise serializers.ValidationError(_("暂不支持同时屏蔽多个业务维度的告警"))
+        attrs["bk_biz_id"] = appids[0]
         return attrs
 
     class Meta:
