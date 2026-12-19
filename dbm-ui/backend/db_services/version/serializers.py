@@ -153,6 +153,15 @@ class DBVersionSerializer(AuditedSerializer, serializers.ModelSerializer):
         # 这两个字段由 DBVersion.save() 根据 version_series 自动派生, 不允许前端写入
         read_only_fields = ["distribution_id", "distribution_snapshot"]
 
+    def validate_version_series(self, value):
+        if not value or not value.distribution:
+            raise serializers.ValidationError(_("版本系列不能为空且必须关联发行版"))
+        if self.instance and value.pk != self.instance.version_series_id:
+            source = self.instance.version_series
+            if not source or not source.distribution or source.distribution.db_type != value.distribution.db_type:
+                raise serializers.ValidationError(_("不允许跨 DB 类型修改介质版本归属"))
+        return value
+
     def get_packages(self, obj):
         """获取关联的介质列表"""
         # 使用 prefetch_related 预加载的 package_set，转换为列表避免 QuerySet 问题

@@ -14,10 +14,13 @@ from unittest.mock import PropertyMock, patch
 
 import pytest
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from backend.constants import DEFAULT_SYSTEM_USER
+from backend.iam_app.dataclass import ActionEnum
 from backend.tests.mock_data.components.cc import CCApiMock
 from backend.tests.mock_data.components.itsm import ItsmApiMock
 from backend.tests.mock_data.iam_app.permission import PermissionMock
@@ -39,6 +42,26 @@ client = APIClient()
 def set_empty_middleware():
     with patch.object(settings, "MIDDLEWARE", []):
         yield
+
+
+@patch("backend.iam_app.handlers.drf_perm.base.env.BK_IAM_SKIP", False)
+@patch.object(TicketViewSet, "handle_exception", TicketViewSet.raise_uncaught_exception)
+@patch("backend.iam_app.handlers.drf_perm.base.Permission")
+@patch.object(TicketHandler, "revoke_ticket")
+def test_batch_revoke_requires_ticket_view(revoke, permission):
+    ticket_ids = [Ticket.objects.create(bk_biz_id=biz, creator="owner").pk for biz in (42, 43)]
+    request = APIRequestFactory().post("/", {"ticket_ids": ticket_ids}, format="json")
+    force_authenticate(request, user=get_user_model()(username="operator"))
+    view = TicketViewSet.as_view({"post": "revoke_ticket"}, **TicketViewSet.revoke_ticket.kwargs)
+    check = permission.return_value.batch_is_allowed
+    check.side_effect = PermissionDenied()
+
+    with pytest.raises(PermissionDenied):
+        view(request)
+    assert check.call_args.kwargs["is_raise_exception"] is True
+    assert check.call_args.kwargs["actions"] == [ActionEnum.TICKET_VIEW]
+    assert {int(row[0].id) for row in check.call_args.kwargs["resources_list"]} == set(ticket_ids)
+    revoke.assert_not_called()
 
 
 class TestTicketRevoke:

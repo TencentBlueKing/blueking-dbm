@@ -16,11 +16,13 @@ from django.db.models import Count
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
-from backend.configuration.constants import SystemSettingsEnum
+from backend.configuration.constants import DBType, SystemSettingsEnum
 from backend.configuration.models import SystemSettings
 from backend.db_meta.api.db_module.version import version_package_os
 from backend.db_meta.models import DBVersion, Distribution, ProxyInstance, StorageInstance, VersionSeries
@@ -45,21 +47,30 @@ SWAGGER_TAG = _("介质版本")
 
 
 def instance_getter(request, view):
-    if view.action in ["create", "check_name_conflict"]:
-        version_series = VersionSeries.objects.filter(id=get_request_key_id(request, "version_series")).first()
-        if version_series and version_series.distribution:
-            return [version_series.distribution.db_type]
-        return []
+    if view.action in ["retrieve", "update", "partial_update", "destroy"]:
+        # 详情操作只按路由指向的版本实际归属鉴权。
+        db_type = get_object_or_404(
+            DBVersion.objects.values_list("version_series__distribution__db_type", flat=True), pk=view.kwargs["pk"]
+        )
+        if not db_type:
+            raise PermissionDenied(_("无法确定介质版本所属 DB 类型"))
+        return [db_type]
 
-    if view.action in ["destroy", "update"]:
-        dbversion = DBVersion.objects.filter(id=view.kwargs["pk"]).first()
-        return [dbversion.version_series.distribution.db_type]
+    if view.action == "create":
+        series_id = get_request_key_id(request, "version_series")
+        db_type = get_object_or_404(
+            VersionSeries.objects.values_list("distribution__db_type", flat=True), pk=series_id
+        )
+        if not db_type:
+            raise PermissionDenied(_("无法确定版本系列所属 DB 类型"))
+        return [db_type]
 
-    if view.action in ["list_pkg_types", "update_pkg_types"]:
+    if view.action == "update_pkg_types":
         db_type = get_request_key_id(request, "db_type")
-        return [db_type] if db_type else []
+        if db_type in DBType.get_values():
+            return [db_type]
 
-    return []
+    raise PermissionDenied(_("无法确定介质版本所属 DB 类型"))
 
 
 class DBVersionViewSet(viewsets.AuditedModelViewSet):
@@ -76,9 +87,9 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
     action_permission_map = {
         ("list_pkg_types", "check_name_conflict", "list", "list_permit_os"): [],
     }
-    default_permission_class = [
-        ResourceActionPermission([ActionEnum.PACKAGE_MANAGE], ResourceEnum.DBTYPE, instance_getter)
-    ]
+
+    def get_default_permission_class(self):
+        return [ResourceActionPermission([ActionEnum.PACKAGE_MANAGE], ResourceEnum.DBTYPE, instance_getter)]
 
     @common_swagger_auto_schema(
         operation_summary=_("介质版本列表"),
@@ -125,17 +136,23 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
         tags=[SWAGGER_TAG],
     )
     def partial_update(self, request, *args, **kwargs):
-        instance = self.get_object()
+        return super().partial_update(request, *args, **kwargs)
 
-        # 设置启停的话联动下面的packages启停
-        if request.data.get("enable") is not None:
-            Package.objects.filter(db_version=instance).update(enable=request.data["enable"])
+    def perform_update(self, serializer):
+        # 先通过版本归属校验，再执行 PATCH 的介质包联动。
+        if not serializer.partial:
+            return super().perform_update(serializer)
+
+        instance = serializer.instance
+        data = serializer.validated_data
+        if "enable" in data:
+            Package.objects.filter(db_version=instance).update(enable=data["enable"])
             # 停用版本时，自动取消推荐标识
-            if request.data.get("enable") is False:
-                request.data["recommend"] = False
+            if not data["enable"]:
+                data["recommend"] = False
 
-        if request.data.get("recommend") is not None:
-            recommend = bool(request.data["recommend"])
+        if "recommend" in data:
+            recommend = data["recommend"]
             # 一个发行版下只允许一个推荐版本，因此设为推荐时才需要清理其他版本的推荐标记
             if recommend:
                 distribution = instance.version_series.distribution
@@ -143,7 +160,7 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
             # 联动修改v1的推荐字段，取消推荐仅影响当前版本自身
             Package.objects.filter(db_version=instance).update(priority=int(recommend))
 
-        return super().partial_update(request, *args, **kwargs)
+        return super().perform_update(serializer)
 
     @common_swagger_auto_schema(
         operation_summary=_("校验介质版本名称/版本号在所属发行版下是否冲突"),

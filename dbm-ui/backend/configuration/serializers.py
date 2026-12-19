@@ -72,7 +72,7 @@ class BatchUpdateBizSettingsSerializer(serializers.Serializer):
     """用于批量更新业务设置的序列化器"""
 
     bk_biz_id = serializers.IntegerField(help_text=_("业务ID"))
-    settings = BizSettingSerializer(many=True, help_text=_("业务设置列表"))
+    settings = BizSettingSerializer(many=True, allow_empty=False, help_text=_("业务设置列表"))
 
 
 class ProfileSerializer(serializers.Serializer):

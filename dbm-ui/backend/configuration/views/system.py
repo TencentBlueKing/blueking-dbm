@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 
 from django.shortcuts import get_object_or_404
+from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -265,6 +266,11 @@ class BizSettingsViewSet(viewsets.AuditedModelViewSet):
             }
         return Response(data)
 
+    @cached_property
+    def setting_data(self):
+        """单项和批量更新的鉴权、写入使用同一份校验后的数据。"""
+        return self.params_validate(self.get_serializer_class())
+
     @common_swagger_auto_schema(
         operation_summary=_("更新业务设置列表键值"),
         request_body=UpdateBizSettingsSerializer(),
@@ -272,8 +278,7 @@ class BizSettingsViewSet(viewsets.AuditedModelViewSet):
     )
     @action(detail=False, methods=["POST"], serializer_class=UpdateBizSettingsSerializer)
     def update_settings(self, request, *args, **kwargs):
-        setting_data = self.params_validate(self.get_serializer_class())
-        BizSettings.insert_setting_value(**setting_data, user=request.user.username)
+        BizSettings.insert_setting_value(**self.setting_data, user=request.user.username)
         return Response()
 
     @common_swagger_auto_schema(
@@ -283,6 +288,5 @@ class BizSettingsViewSet(viewsets.AuditedModelViewSet):
     )
     @action(detail=False, methods=["POST"], serializer_class=BatchUpdateBizSettingsSerializer)
     def batch_update_settings(self, request, *args, **kwargs):
-        setting_data = self.params_validate(self.get_serializer_class())
-        BizSettings.batch_insert_setting_value(**setting_data, user=request.user.username)
+        BizSettings.batch_insert_setting_value(**self.setting_data, user=request.user.username)
         return Response()
