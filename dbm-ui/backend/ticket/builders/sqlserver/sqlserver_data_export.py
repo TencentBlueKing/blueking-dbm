@@ -83,11 +83,12 @@ class SQLServerDataExportFlowParamBuilder(builders.FlowParamBuilder):
 
         # 为每个集群的文件生成完整路径并获取文件大小
         dump_file_list = []
+        result_dir = BKREPO_SQLSERVER_DATA_EXPORT_PATH.format(biz=self.ticket.bk_biz_id)
         for dump_file_name in flow.details["ticket_data"]["dump_file_names"].values():
-            dump_file_path = f"{BKREPO_SQLSERVER_DATA_EXPORT_PATH.format(biz=self.ticket.bk_biz_id)}/{dump_file_name}"
+            dump_file_path = f"{result_dir}/{dump_file_name}"
 
             # 获取文件大小
-            files_info = MediumHandler().storage.listdir(f"data_export/{self.ticket.bk_biz_id}")[1]
+            files_info = MediumHandler().storage.listdir(result_dir)[1]
             file_size = None
 
             # 遍历所有文件信息，寻找 name 匹配 dump_file_name 的文件

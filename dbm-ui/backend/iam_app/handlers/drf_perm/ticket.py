@@ -15,13 +15,14 @@ from typing import List
 from bk_audit.log.models import AuditContext
 from celery import shared_task
 from django.utils.translation import gettext as _
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import BasePermission
 
 from backend.configuration.models import DBAdministrator
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, ExtraProcessInstance, Machine, ProxyInstance, StorageInstance
 from backend.db_services.mysql.permission.clone.utils import get_clone_data_list
+from backend.db_services.mysql.sql_import.handlers import SQLHandler
 from backend.exceptions import AppBaseException
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.dataclass.resources import ClusterResourceMeta, ResourceEnum
@@ -97,6 +98,9 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         elif ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO:
             # 动作只关联目标 TenDBCluster。fetch_cluster_ids 会同时捞到源 MySQL，不能当成 TenDBCluster 实例。
             instance_ids_getter = self.instance_hetero_target_cluster_ids_getter
+        elif ticket_type in [TicketType.MYSQL_IMPORT_SQLFILE, TicketType.TENDBCLUSTER_IMPORT_SQLFILE]:
+            # SQL 导入单据仅传 root_id，实际集群列表存储在语义执行的 Bamboo global_data 中
+            instance_ids_getter = self.sqlimport_instance_cluster_ids_getter
         else:
             instance_ids_getter = self.instance_cluster_ids_getter
 
@@ -154,14 +158,42 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
             return [data["details"]["account_id"] for data in request.data["tickets"]]
         return [request.data["details"]["account_id"]]
 
-    @staticmethod
-    def instance_cluster_ids_getter(request, view):
-        # 集群ID从details解析，如果没有detail(比如sql模拟执行)，则直接取request.data
-        details = request.data.get("details") or request.data
-        cluster_ids = fetch_cluster_ids(details)
-        # 排除非int型的cluster id(比如redis的构造实例恢复集群使用ip表示的)
-        cluster_ids = [int(id) for id in cluster_ids if isinstance(id, int) or (isinstance(id, str) and id.isdigit())]
-        return cluster_ids
+    def instance_cluster_ids_getter(self, request, view):
+        if self.batch:
+            # 批量建单只消费各子单的 details，不读取批次顶层的集群。
+            details = [ticket.get("details", {}) for ticket in request.data["tickets"]]
+        else:
+            # SQL 模拟执行等场景直接使用请求体。
+            details = request.data.get("details") or request.data
+        return fetch_cluster_ids(details)
+
+    def sqlimport_instance_cluster_ids_getter(self, request, view):
+        # 1. SQL 模拟执行（semantic_check）复用本权限类，请求体不含 root_id，直接传 cluster_ids；
+        # 2. 单据创建（create / batch_create_ticket）实际以 root_id 对应的 Bamboo global_data 为准，
+        #    必须从 global_data 提取 cluster_ids，不能信任请求体中可能伪造的 cluster_ids。
+        request_data = request.data if isinstance(request.data, dict) else {}
+        if self.batch:
+            tickets = request_data.get("tickets", [])
+            details_list = [ticket.get("details") or {} for ticket in tickets if isinstance(ticket, dict)]
+        else:
+            details_list = [request_data.get("details") or request_data]
+
+        is_ticket_create = self.batch or getattr(view, "action", None) in ["create", "batch_create_ticket"]
+        cluster_ids = []
+        for details in details_list:
+            if not isinstance(details, dict):
+                raise ValidationError(_("单据参数 details 格式不合法"))
+            if is_ticket_create or "root_id" in details:
+                root_id = details.get("root_id")
+                if not root_id:
+                    raise ValidationError(_("无法获取语义执行上下文数据，参数 root_id 不能为空"))
+                sub_cluster_ids = fetch_cluster_ids(SQLHandler.get_semantic_global_data(root_id))
+                if not sub_cluster_ids:
+                    raise ValidationError(_("无法获取语义执行id:{}的上下文数据，请检查语义执行任务是否成功完成").format(root_id))
+                cluster_ids.extend(sub_cluster_ids)
+            else:
+                cluster_ids.extend(fetch_cluster_ids(details))
+        return list(dict.fromkeys(cluster_ids))
 
     def instance_hetero_target_cluster_ids_getter(self, request, view):
         """异构迁移只鉴权 one_to_one.target.cluster_id，源 cluster_id 不是 TenDBCluster 资源。"""

@@ -163,6 +163,9 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
             return create_ticket_permission(ticket_types.pop(), batch=True)
         if self.action == "batch_approval":
             return [BatchApprovalPermission()]
+        if self.action == "revoke_ticket":
+            instance_getter = lambda request, view: view.params_validate(RevokeTicketSLZ)["ticket_ids"]  # noqa
+            return [ResourceActionPermission([ActionEnum.TICKET_VIEW], ResourceEnum.TICKET, instance_getter)]
         # 创建敏感单据，只允许通过jwt校验的用户访问(warning: 这个网关接口授权需谨慎)
         if self.action == "create_sensitive_ticket":
             permission_class = [] if self.request.is_bk_jwt() else [RejectPermission()]
@@ -201,7 +204,6 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
             "query_ticket_flow_describe",
             "list_ticket_status",
             "get_inner_flow_infos",
-            "revoke_ticket",
             "ticket_group_types",
             "check_domain_repeat",
             "check_ticket_flow_config_cluster_repeat",
