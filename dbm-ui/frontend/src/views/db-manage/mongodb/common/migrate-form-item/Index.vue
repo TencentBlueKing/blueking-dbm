@@ -4,7 +4,12 @@
     property="architectureType"
     required>
     <CardCheckbox
-      :desc-list="[t('功能说明：将指定副本集迁移至一组新机器'), t('应用场景：减少机器数量，节省成本时使用')]"
+      :desc-list="[
+        t(
+          '功能说明：同一行内的多个副本集只申请 1 组新机器（台数等于副本集节点数），与原机器上部署了几个副本集无关；每个副本集单独一行则各申请 1 组',
+        ),
+        t('应用场景：减少机器数量，节省成本时使用'),
+      ]"
       icon="fubenji"
       :model-value="modelValue"
       style="width: 460px"
