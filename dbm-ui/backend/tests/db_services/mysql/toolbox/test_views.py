@@ -52,7 +52,7 @@ class TestToolboxPermissionMapping:
         assert isinstance(perms[0], ClusterEditPermission)
 
     def test_other_toolbox_actions_keep_db_manage_default(self):
-        perms = ToolboxViewSet().get_permission_class_with_action("query_higher_version_pkg_list")
+        perms = ToolboxViewSet().get_permission_class_with_action("mysql_disk_space")
         assert len(perms) == 1
         assert isinstance(perms[0], DBManagePermission)
 

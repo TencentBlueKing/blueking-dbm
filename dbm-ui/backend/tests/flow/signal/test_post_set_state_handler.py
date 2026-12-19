@@ -109,7 +109,7 @@ def test_bamboo_engine_run_does_not_redundant_update_flow_tree(mock_build_tree, 
     assert FlowTree.objects.filter(root_id=root_id).exists()
 
 
-@patch("backend.ticket.builders.mysql.mysql_import_sqlfile.BambooEngine.get_node_input_data")
+@patch("backend.flow.engine.bamboo.engine.BambooEngine.get_node_input_data")
 @patch("backend.ticket.builders.mysql.mysql_import_sqlfile.SQLHandler.delete_user_semantic_tasks")
 def test_patch_sqlimport_ticket_detail_updates_only_uid(mock_delete_tasks, mock_get_input):
     """关联语义执行 FlowTree 单据号时仅更新 uid/updated_at，且缺失时仍抛 DoesNotExist"""

@@ -43,7 +43,7 @@ from backend.db_services.mysql.toolbox.upgrade_tool import get_spider_version_mo
 from backend.flow.engine.bamboo.scene.mysql.mysql_data_merge_disk_space import mysql_data_merge_disk_space
 from backend.flow.utils.dns_manage import DnsManage
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission
-from backend.iam_app.handlers.drf_perm.cluster import ClusterEditPermission
+from backend.iam_app.handlers.drf_perm.cluster import ClusterDetailPermission, ClusterEditPermission
 from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket
 
@@ -64,8 +64,14 @@ class ToolboxViewSet(viewsets.SystemViewSet):
     """
 
     action_permission_map = {
-        # 请求体无 bk_biz_id，DBManagePermission 会 fail-open；写接口按集群资源鉴权
+        # 请求体无 bk_biz_id，DBManagePermission 会 fail-open；按集群资源鉴权
         ("change_cluster_spec",): [ClusterEditPermission()],
+        (
+            "query_higher_version_pkg_list",
+            "query_spider_higher_version_pkg_list",
+            "get_spider_version_modules",
+            "get_storage_version_modules",
+        ): [ClusterDetailPermission()],
     }
     default_permission_class = [DBManagePermission()]
 

@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 
-BKREPO_RISK_MEMO_PATH = "risk_memo/{biz}/{file}"
+BKREPO_RISK_MEMO_PATH = "risk_memo/images/{biz}/{file}"
 
 # 图片支持的格式
 SUPPORTED_IMAGE_TYPES = ["jpeg", "png", "gif"]

@@ -107,6 +107,7 @@ class DBBaseViewSet(viewsets.SystemViewSet):
             "verify_duplicated_cluster_name",
             "query_cluster_instance_count",
             "check_instances",
+            "query_dirty_machine_attrs",
         ): [],
         (
             "simple_query_cluster",
@@ -121,10 +122,10 @@ class DBBaseViewSet(viewsets.SystemViewSet):
             "update_cluster_tag",
             "remove_cluster_tag_keys",
             "add_cluster_tag_keys",
-            "update_cluster_meta",
         ): [ClusterEditPermission()],
         (
             "filter_clusters",
+            "filter_clusters_by_type",
             "filter_machines",
             "filter_instances",
         ): [ClusterListPermission()],

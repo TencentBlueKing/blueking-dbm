@@ -9,7 +9,6 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-import logging
 from typing import List
 
 from django.utils.translation import gettext as _
@@ -19,9 +18,8 @@ from backend.exceptions import PermissionDeniedError
 from backend.flow.consts import MediumEnum
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
 from backend.iam_app.dataclass.resources import ResourceEnum, ResourceMeta
-from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission, get_request_key_id
-
-logger = logging.getLogger("root")
+from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
+from backend.ticket.models import Ticket
 
 
 class StoragePermission(ResourceActionPermission):
@@ -47,35 +45,46 @@ class StoragePermission(ResourceActionPermission):
         return "/".join(segments)
 
     def instance_id_getter(self, request, view):
-        file_path = get_request_key_id(request, "file_path")
-        file_path_list = get_request_key_id(request, "file_path_list") or [file_path]
+        # 按当前接口的序列化器取路径，保证鉴权和实际操作使用同一字段。
+        data = view.params_validate(view.get_serializer_class())
+        file_path_list = data.get("file_path_list") or [data["file_path"]]
         # 暂存区文件与正式文件的权限语义一致，统一按正式路径解析
-        file_path_list = [self.trim_staging_prefix(path) for path in file_path_list if path]
+        paths = [self.trim_staging_prefix(path).split("/") for path in file_path_list]
+        if any(len(parts) < 2 or ".." in parts for parts in paths):
+            raise PermissionDeniedError(_("文件操作路径不合法，请联系管理员"))
+
+        # 判断是否为介质文件
         medium_types = MediumEnum.get_values()
-
-        # 解析路径下的文件类型
-        try:
-            is_all_pkg = set([(path.strip("/").split("/")[1] in medium_types) for path in file_path_list])
-        except IndexError:
-            raise PermissionDeniedError(_("文件操作路径{}不合法，请联系管理员").format(file_path_list))
-
-        # 保证文件列表都是同种类型，即不允许同时操作介质文件和业务文件(一般也无此需求)
+        is_all_pkg = {parts[1] in medium_types for parts in paths}
         if len(is_all_pkg) > 1:
             raise PermissionDeniedError(_("不允许同时操作业务临时文件和介质文件"))
+        if is_all_pkg.pop():
+            self.actions = [ActionEnum.PACKAGE_VIEW]
+            self.resource_meta = ResourceEnum.DBTYPE
+            return list({parts[0] for parts in paths})
 
-        # 版本文件 对应 PACKAGE_MANAGE，业务文件 对应 DB_MANAGE
+        # 判断是否为业务临时文件
+        self.actions = [ActionEnum.DB_MANAGE]
+        self.resource_meta = ResourceEnum.BUSINESS
         try:
-            if is_all_pkg.pop():
-                self.actions = [ActionEnum.PACKAGE_VIEW]
-                self.resource_meta = ResourceEnum.DBTYPE
-                db_types = set([path.strip("/").split("/")[0] for path in file_path_list])
-                return list(db_types)
+            return self._get_biz_ids_with_legacy_paths(paths)
+        except (IndexError, ValueError, Ticket.DoesNotExist):
+            raise PermissionDeniedError(_("文件操作路径不合法，请联系管理员"))
+
+    @staticmethod
+    def _get_biz_ids_with_legacy_paths(paths: List[List[str]]) -> List[int]:
+        # TODO: 临时兼容历史文件，存量过期后统一取第三段业务 ID。
+        #  1. data_export/{bk_biz_id} -- 表示业务临时文件(sql文件，dump文件等)
+        #  2. mongodb-data-export/{bk_biz_id} -- 表示业务临时文件(sql文件，dump文件等)
+        #  3. mongodb/script_result/{ticket_id}.{cluster_name} -- 表示脚本结果文件
+        bk_biz_ids = set()
+        for parts in paths:
+            if parts[0] in ("data_export", "mongodb-data-export"):
+                bk_biz_ids.add(int(parts[1]))
+            elif len(parts) == 3 and parts[:2] == ["mongodb", "script_result"] and "." in parts[2]:
+                ticket_id = int(parts[2].split(".", 1)[0])
+                ticket = Ticket.objects.only("bk_biz_id").get(id=ticket_id)
+                bk_biz_ids.add(ticket.bk_biz_id)
             else:
-                self.actions = [ActionEnum.DB_MANAGE]
-                self.resource_meta = ResourceEnum.BUSINESS
-                bk_biz_ids = set([int(path.strip("/").split("/")[2]) for path in file_path_list])
-                return list(bk_biz_ids)
-        except Exception:
-            logger.error(_("文件操作路径{}不合法，请联系管理员").format(file_path_list))
-            # TODO: 暂时屏蔽校验，一个月后放开
-            # raise PermissionDeniedError(_("文件操作路径{}不合法，请联系管理员").format(file_path_list))
+                bk_biz_ids.add(int(parts[2]))
+        return list(bk_biz_ids)

@@ -121,8 +121,20 @@ class MonitorPolicyListPermission(ResourceActionPermission):
         if bk_biz_id in (None, ""):
             raise ValidationError(_("参数 bk_biz_id 不能为空"))
 
-        bk_biz_id = to_int(bk_biz_id)
-        return [bk_biz_id] if bk_biz_id > 0 else []
+        try:
+            bk_biz_id = int(bk_biz_id)
+        except (TypeError, ValueError):
+            raise ValidationError(_("参数 bk_biz_id 必须为整数"))
+
+        if bk_biz_id < 0:
+            raise ValidationError(_("参数 bk_biz_id 不合法"))
+
+        # 平台视角（bk_biz_id=0）不做业务鉴权，需清空 actions 避免触发 empty_resource_instance
+        if bk_biz_id == 0:
+            self.actions = []
+            return []
+
+        return [bk_biz_id]
 
 
 class MonitorPolicyCreatePermission(BizDBTypeResourceActionPermission):
@@ -174,7 +186,11 @@ class MonitorPolicyRetrievePermission(ResourceActionPermission):
 
     def instance_ids_getter(self, request, view):
         policy = get_monitor_policy(view.kwargs.get("pk"))
-        return [policy.bk_biz_id] if policy and policy.bk_biz_id else []
+        # 策略不存在（由 get_object() 返回 404）或平台策略不做业务鉴权，需清空 actions 避免触发 empty_resource_instance
+        if policy is None or not policy.bk_biz_id:
+            self.actions = []
+            return []
+        return [policy.bk_biz_id]
 
 
 class MonitorPolicyManagePermission(MoreResourceActionPermission):

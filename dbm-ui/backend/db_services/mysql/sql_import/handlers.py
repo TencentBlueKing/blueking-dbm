@@ -335,15 +335,29 @@ class SQLHandler(object):
         revoke_info = TaskFlowHandler(root_id=root_id).revoke_pipeline(operator=self.context["user"])
         return {"result": revoke_info.result, "message": revoke_info.message, "data": revoke_info.data}
 
+    @staticmethod
+    def get_semantic_global_data(root_id: str) -> Dict:
+        """
+        根据语义执行流程 ID 获取 Bamboo 的 global_data，节点不存在或数据未就绪时返回空字典
+        @param root_id: 语义任务执行ID
+        """
+        first_node = FlowNode.objects.filter(root_id=root_id).first()
+        if not first_node:
+            return {}
+        try:
+            node_input = BambooEngine(root_id=root_id).get_node_input_data(node_id=first_node.node_id)
+            return (node_input.data or {}).get("global_data") or {}
+        except Exception as err:  # pylint: disable=broad-except
+            logger.warning("get semantic global_data failed for root_id=%s: %s", root_id, err)
+            return {}
+
     def query_semantic_data(self, root_id: str) -> Dict:
         """
         根据语义执行id查询语义执行的数据
         @param root_id: 语义任务执行ID
         """
-        first_act_node_id = FlowNode.objects.filter(root_id=root_id).first().node_id
-        try:
-            details = BambooEngine(root_id=root_id).get_node_input_data(node_id=first_act_node_id).data["global_data"]
-        except KeyError:
+        details = self.get_semantic_global_data(root_id)
+        if not details:
             details = cache.get(CACHE_SEMANTIC_DATA_FIELD.format(root_id=root_id))
 
         if not details:

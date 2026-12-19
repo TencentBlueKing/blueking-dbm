@@ -23,9 +23,8 @@ from backend.db_meta.models import Cluster
 from backend.db_services.mysql.sql_import.constants import SQLExecuteTicketMode
 from backend.db_services.mysql.sql_import.handlers import SQLHandler, safe_get_file_md5
 from backend.db_services.mysql.sql_import.validators import validate_sql_file_name, validate_sql_file_path
-from backend.flow.engine.bamboo.engine import BambooEngine
 from backend.flow.engine.controller.mysql import MySQLController
-from backend.flow.models import FlowNode, FlowTree
+from backend.flow.models import FlowTree
 from backend.ticket import builders
 from backend.ticket.builders.mysql.base import BaseMySQLTicketFlowBuilder, MySQLBaseOperateDetailSerializer
 from backend.ticket.constants import (
@@ -47,10 +46,8 @@ class MysqlSqlImportDetailSerializer(MySQLBaseOperateDetailSerializer):
 
     def validate(self, attrs):
         root_id = attrs["root_id"]
-        first_act_node_id = FlowNode.objects.filter(root_id=root_id).first().node_id
-        try:
-            details = BambooEngine(root_id=root_id).get_node_input_data(node_id=first_act_node_id).data["global_data"]
-        except KeyError:
+        details = SQLHandler.get_semantic_global_data(root_id)
+        if not details:
             raise serializers.ValidationError(_("无法获取语义执行id:{}的上下文数据，请检查语义执行任务是否成功完成").format(root_id))
 
         super().validate(details)
@@ -203,15 +200,13 @@ class MysqlSqlImportFlowBuilder(BaseMySQLTicketFlowBuilder):
         flow_tree.save(update_fields=["uid", "updated_at"])
 
         # 获取语义执行的details的输入数据
-        first_act_node_id = FlowNode.objects.filter(root_id=root_id).first().node_id
-        try:
-            details = BambooEngine(root_id=root_id).get_node_input_data(node_id=first_act_node_id).data["global_data"]
-        except KeyError:
+        details = SQLHandler.get_semantic_global_data(root_id)
+        if not details:
             raise TicketBaseException(_("模拟执行的pipeline数据还未准备好，请检查celery状态并稍后重试单据。"))
-        else:
-            # 移除无用的字段，避免污染ticket的details
-            pop_fields = ["uid", "ticket_type"]
-            [details.pop(field, None) for field in pop_fields]
+
+        # 移除无用的字段，避免污染ticket的details
+        pop_fields = ["uid", "ticket_type"]
+        [details.pop(field, None) for field in pop_fields]
 
         ticket.details.update(details)
         # 补充备注信息

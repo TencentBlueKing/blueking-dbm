@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.http import Http404
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from backend.configuration.models.system import BizSettings
@@ -32,6 +33,60 @@ def _permission_types(action):
     viewset.request = MagicMock()
     viewset.action = action
     return [type(perm) for perm in viewset.get_permissions()]
+
+
+class TestBizSettingsWritePermissions:
+    @pytest.fixture
+    def check(self):
+        with patch("backend.iam_app.handlers.drf_perm.base.env.BK_IAM_SKIP", False), patch(
+            "backend.iam_app.handlers.drf_perm.base.Permission"
+        ) as permission, patch("backend.iam_app.handlers.drf_perm.base.IAMPermission.add_audit_event"):
+            yield permission.return_value.is_allowed
+
+    def _write(self, user, keys, batch=True):
+        action = "batch_update_settings" if batch else "update_settings"
+        items = [{"key": key, "value": True} for key in keys]
+        data = {"settings": items} if batch else items[0]
+        request = factory.post("/", {"bk_biz_id": 42, **data}, format="json")
+        force_authenticate(request, user=user)
+        view = BizSettingsViewSet.as_view({"post": action}, **getattr(BizSettingsViewSet, action).kwargs)
+        return view(request)
+
+    @pytest.mark.parametrize(
+        "keys, expected",
+        [
+            (["BIZ_ASSISTANCE_SWITCH", "BIZ_ASSISTANCE_VARS"], [ActionEnum.BIZ_ASSISTANCE_VARS_CONFIG]),
+            (["SQL_IMPORT_FORCE_ITSM", "SKIP_GRAMMAR_CHECK"], [ActionEnum.PLATFORM_MANAGE]),
+            (["NOTIFY_CONFIG", "SQL_IMPORT_FORCE_ITSM"], [ActionEnum.PLATFORM_MANAGE, ActionEnum.BIZ_NOTIFY_CONFIG]),
+        ],
+    )
+    def test_batch_setting_actions(self, bk_user, check, keys, expected):
+        with patch.object(BizSettings, "batch_insert_setting_value") as write:
+            self._write(bk_user, keys)
+            write.assert_called_once()
+        assert [call.kwargs["action"] for call in check.call_args_list] == expected
+        for call in check.call_args_list:
+            ids = [resource.id for resource in call.kwargs["resources"]]
+            assert ids == ([] if call.kwargs["action"] == ActionEnum.PLATFORM_MANAGE else ["42"])
+            assert call.kwargs["is_raise_exception"] is True
+
+    @pytest.mark.parametrize("batch", [True, False])
+    def test_unmapped_key_requires_platform_manage(self, bk_user, check, batch):
+        check.side_effect = PermissionDenied()
+        self._write(bk_user, ["SQL_IMPORT_FORCE_ITSM"], batch=batch)
+        assert check.call_args.kwargs["action"] == ActionEnum.PLATFORM_MANAGE
+        assert not BizSettings.objects.filter(bk_biz_id=42).exists()
+
+    def test_mixed_batch_rejected_if_business_permission_missing(self, bk_user, check):
+        check.side_effect = [True, PermissionDenied()]
+        self._write(bk_user, ["BIZ_ASSISTANCE_SWITCH", "SQL_IMPORT_FORCE_ITSM"])
+        assert check.call_args.kwargs["action"] == ActionEnum.BIZ_ASSISTANCE_VARS_CONFIG
+        assert not BizSettings.objects.filter(bk_biz_id=42).exists()
+
+    def test_empty_batch_rejected(self, bk_user, check):
+        response = self._write(bk_user, [])
+        assert json.loads(response.content)["result"] is False
+        check.assert_not_called()
 
 
 class TestBizSettingsPermissions:

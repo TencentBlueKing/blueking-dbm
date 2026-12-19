@@ -1156,7 +1156,7 @@ class MongoDBStrategyEnum(StrStructuredEnum):
     FULL_STOP = EnumField("full_stop", _("停机升级"))
 
 
-MONGODB_DATA_EXPORT_PATH = "mongodb-data-export/{biz}"
+MONGODB_DATA_EXPORT_PATH = "mongodb/data_export/{biz}"
 MONGODB_MIGRATE_LOG_PATH = "mongodb-migrate-log/{biz}/{root_id}"
 
 

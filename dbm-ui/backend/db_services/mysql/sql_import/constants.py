@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy as _
 
 BKREPO_SQLFILE_PATH = "mysql/sqlfile/{biz}"
 BKREPO_DBCONSOLE_DUMPFILE_PATH = "dbconsole/dump/{biz}"
-BKREPO_SQLSERVER_DATA_EXPORT_PATH = "data_export/{biz}"
+BKREPO_SQLSERVER_DATA_EXPORT_PATH = "sqlserver/data_export/{biz}"
 
 CACHE_SEMANTIC_TASK_FIELD = "{user}_{cluster_type}_semantic_check_task"
 CACHE_SEMANTIC_DATA_FIELD = "{root_id}_semantic_data"

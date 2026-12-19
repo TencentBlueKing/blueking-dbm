@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
@@ -28,25 +29,46 @@ def _request(method="post", url_kwargs=None, data=None):
     if method == "get":
         raw = factory.get("/", data or {})
     else:
-        raw = factory.post("/", data or {}, format="json")
+        raw = getattr(factory, method)("/", data or {}, format="json")
     request = Request(raw, parsers=[JSONParser()], parser_context={"kwargs": url_kwargs or {}})
     request.user = SimpleNamespace(username="normal_user", is_superuser=False)
     return request
 
 
 class TestGetRequestKeyId:
-    @pytest.mark.parametrize("method", ["get", "post"])
-    def test_prefer_params_and_warn_on_mismatch(self, method):
+    @pytest.mark.parametrize("method", ["get", "post", "put", "patch", "delete"])
+    def test_reject_biz_id_mismatch(self, method):
         request = _request(method, url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": 2})
         with patch("backend.iam_app.handlers.drf_perm.base.logger") as logger:
-            assert str(get_request_key_id(request, "bk_biz_id")) == "2"
+            with pytest.raises(PermissionDenied):
+                get_request_key_id(request, "bk_biz_id")
+        logger.warning.assert_called_once()
+
+    @pytest.mark.parametrize("value", [None, "", 0])
+    def test_reject_explicit_empty_or_zero_biz_id_when_url_differs(self, value):
+        request = _request(url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": value})
+        with pytest.raises(PermissionDenied):
+            get_request_key_id(request, "bk_biz_id")
+
+    @pytest.mark.parametrize("key", ["bk_biz_id", "cluster_id"])
+    def test_check_all_query_ids(self, key):
+        request = _request("get", url_kwargs={key: 1}, data={key: [2, 1]})
+        with pytest.raises(PermissionDenied):
+            get_request_key_id(request, key)
+
+    @pytest.mark.parametrize("value", [2, None])
+    def test_reject_cluster_id_mismatch(self, value):
+        request = _request(url_kwargs={"cluster_id": "webconsole"}, data={"cluster_id": value})
+        with patch("backend.iam_app.handlers.drf_perm.base.logger") as logger:
+            with pytest.raises(PermissionDenied, match="cluster_id"):
+                get_request_key_id(request, "cluster_id")
         logger.warning.assert_called_once()
 
     @pytest.mark.parametrize("method", ["get", "post"])
     def test_no_warning_when_consistent(self, method):
         request = _request(method, url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": "1"})
         with patch("backend.iam_app.handlers.drf_perm.base.logger") as logger:
-            assert str(get_request_key_id(request, "bk_biz_id")) == "1"
+            assert get_request_key_id(request, "bk_biz_id") == 1
         logger.warning.assert_not_called()
 
     @pytest.mark.parametrize("method", ["get", "post"])
@@ -71,12 +93,11 @@ class TestGetRequestKeyId:
 
 
 class TestDBManagePermissionKeyId:
-    def test_prefer_url_kwargs_and_warn_on_mismatch(self):
+    def test_reject_biz_id_mismatch(self):
         request = _request(url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": 2})
         view = SimpleNamespace(kwargs=request.parser_context["kwargs"])
-        with patch("backend.iam_app.handlers.drf_perm.base.logger") as logger:
-            assert DBManagePermission().instance_biz_id_getter(request, view) == [1]
-        logger.warning.assert_called_once()
+        with pytest.raises(PermissionDenied):
+            DBManagePermission().instance_biz_id_getter(request, view)
 
     def test_fallback_to_params_without_url_kwargs(self):
         request = _request(data={"bk_biz_id": 2})
@@ -95,10 +116,17 @@ class TestDBManagePermissionKeyId:
 
 
 class TestAccountPermission:
-    def test_use_params_biz_id(self):
-        request = _request(url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": 2, "account_type": "mysql"})
+    @pytest.mark.parametrize("method,action", [("get", "list_account_rules"), ("post", "create_account")])
+    def test_reject_biz_id_mismatch(self, method, action):
+        request = _request(method, url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": 2})
+        perm = AccountPermission(account_type="mysql", view_action=action)
+        with pytest.raises(PermissionDenied):
+            perm.instance_id_getter(request, None)
+
+    def test_use_url_biz_id(self):
+        request = _request(url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": "1", "account_type": "mysql"})
         perm = AccountPermission(account_type="mysql", view_action="create_account")
-        assert perm.instance_id_getter(request, None) == [2]
+        assert perm.instance_id_getter(request, None) == [1]
         assert perm.actions == [ActionEnum.MYSQL_PRIV_MANAGE]
 
     @pytest.mark.parametrize("account_type", [None, "unknown"])

@@ -53,7 +53,7 @@ from backend.utils.basic import get_target_items_from_details
 logger = logging.getLogger("app")
 
 
-def get_filtered_items(details: Dict[str, Any], match_keys: List[str], valid_types: Union[type, tuple]) -> List:
+def get_filtered_items(details: Union[dict, list], match_keys: List[str], valid_types: Union[type, tuple]) -> List:
     targets = get_target_items_from_details(obj=details, match_keys=match_keys)
     return [item for item in targets if isinstance(item, valid_types) and item]
 
@@ -69,7 +69,7 @@ def get_ticket_zone_list(ticket_data, role="backend_group"):
     return zone_list
 
 
-def fetch_cluster_ids(details: Dict[str, Any]) -> List[int]:
+def fetch_cluster_ids(details: Union[dict, list]) -> List[int]:
     cluster_keys = [
         "cluster_id",
         "cluster_ids",
@@ -86,7 +86,15 @@ def fetch_cluster_ids(details: Dict[str, Any]) -> List[int]:
         "target_clusters",
         "cluster_id_list",
     ]
-    return get_filtered_items(details, cluster_keys, int)
+    # 与单据序列化保持一致，转换后再去重，跳过 Redis 恢复场景的 IP。
+    field = serializers.IntegerField()
+    cluster_ids = []
+    for value in get_filtered_items(details, cluster_keys, (int, str, float)):
+        try:
+            cluster_ids.append(field.to_internal_value(value))
+        except serializers.ValidationError:
+            continue
+    return list(dict.fromkeys(cluster_ids))
 
 
 def fetch_instance_ids(details: Dict[str, Any]) -> List[Union[int, str]]:
