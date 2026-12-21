@@ -22,6 +22,8 @@ from backend.db_monitor.serializers import (
     ListCollectPluginSerializer,
     SyncCollectStrategySerializer,
 )
+from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
 
 SWAGGER_TAG = _("采集策略")
 
@@ -30,10 +32,7 @@ class CollectViewSet(SystemViewSet):
     """采集策略相关接口"""
 
     queryset = CollectInstance.objects.all()
-    default_permission_class = []
-    action_permission_map = {
-        ("sync_strategy", "plugin_list", "plugin_import"): [],
-    }
+    default_permission_class = [ResourceActionPermission([ActionEnum.PLATFORM_MANAGE])]
 
     @common_swagger_auto_schema(
         operation_summary=_("加载/同步采集策略到蓝鲸监控"),

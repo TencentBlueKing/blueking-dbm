@@ -63,7 +63,7 @@ class AuthorizeMeta:
         )
 
     @classmethod
-    def serializer_record_data(cls, ticket_id: int) -> List[Dict]:
+    def serializer_record_data(cls, ticket_id: int, bk_biz_id: int = None) -> List[Dict]:
         """将授权记录进行序列化"""
 
         def __format(_data):
@@ -75,7 +75,12 @@ class AuthorizeMeta:
         record_data_list = []
 
         # 目前授权只有：授权单据和开区单据，仅一个inner flow，可以直接取first
-        flow = Flow.objects.filter(ticket_id=ticket_id, flow_type=FlowType.INNER_FLOW).first()
+        flows = Flow.objects.filter(ticket_id=ticket_id, flow_type=FlowType.INNER_FLOW)
+        if bk_biz_id is not None:
+            flows = flows.filter(ticket__bk_biz_id=bk_biz_id)
+        flow = flows.first()
+        if flow is None:
+            return []
         try:
             authorize_results = [result["message"] for result in flow.output_data[0]["values"]]
         except (KeyError, IndexError):

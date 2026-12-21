@@ -108,12 +108,6 @@ class StorageViewSet(viewsets.SystemViewSet):
         file_path = self.params_validate(self.get_serializer_class())["file_path"]
         return Response(StorageHandler().batch_fetch_file_content(file_path_list=[file_path])[0])
 
-    @common_swagger_auto_schema(operation_summary=_("删除文件"), request_body=FileSerializer(), tags=[SWAGGER_TAG])
-    @action(methods=["DELETE"], detail=False, serializer_class=FileSerializer)
-    def delete_file(self, request):
-        file_path = self.params_validate(self.get_serializer_class())["file_path"]
-        return Response(StorageHandler().delete_file(file_path=file_path))
-
     @common_swagger_auto_schema(
         operation_summary=_("获取临时凭证"),
         request_body=CreateTokenSerializer(),

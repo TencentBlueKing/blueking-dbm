@@ -12,6 +12,9 @@ specific language governing permissions and limitations under the License.
 import logging
 from typing import List
 
+from django.utils.translation import gettext as _
+from rest_framework.exceptions import PermissionDenied
+
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
 from backend.iam_app.dataclass.resources import ResourceMeta
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission, ResourceActionPermission
@@ -41,3 +44,23 @@ class TaskFlowPermission(ResourceActionPermission):
 
     def instance_id_getter(self, request, view):
         return self.get_key_id(request, view, self.resource_meta.lookup_field, many=True)
+
+
+class TicketFlowPermission(ResourceActionPermission):
+    """
+    单据流程重试/终止鉴权：根据单据ID与请求中的 flow_id 定位任务流程，校验 FLOW_DETAIL
+    """
+
+    def __init__(self, actions: List[ActionMeta], resource_meta: ResourceMeta = None) -> None:
+        super().__init__(actions, resource_meta, instance_ids_getter=self.instance_id_getter)
+
+    def instance_id_getter(self, request, view):
+        from backend.ticket.models import Flow
+
+        try:
+            flow = Flow.objects.filter(id=request.data.get("flow_id"), ticket_id=view.kwargs.get("pk")).first()
+        except (TypeError, ValueError):
+            flow = None
+        if not flow or not flow.flow_obj_id:
+            raise PermissionDenied(_("流程不存在或未关联任务树"))
+        return [flow.flow_obj_id]

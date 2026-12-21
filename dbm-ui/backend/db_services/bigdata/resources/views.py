@@ -15,6 +15,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from backend.bk_web.swagger import common_swagger_auto_schema
@@ -162,10 +163,14 @@ class BigdataResourceViewSet(ResourceViewSet):
     )
     @decorator_nodes_permission_field()
     @action(methods=["GET"], detail=True, url_path="list_nodes", serializer_class=NodeListSerializer)
-    def list_nodes(self, request, *args, **kwargs):
-        data = self.params_validate(self.get_serializer_class())
+    def list_nodes(self, request, bk_biz_id: int, cluster_id: int):
         """获取集群节点列表信息"""
-        data = self.paginator.paginate_list(request, data["bk_biz_id"], self.query_class.list_nodes, data)
+        data = self.params_validate(self.get_serializer_class())
+        # 鉴权与查询必须使用同一份 URL 范围，禁止通过 query 参数切换到其他集群或业务
+        if data["cluster_id"] != cluster_id or data["bk_biz_id"] != bk_biz_id:
+            raise PermissionDenied(_("cluster_id/bk_biz_id 与路径参数不一致"))
+        data.update(cluster_id=cluster_id, bk_biz_id=bk_biz_id)
+        data = self.paginator.paginate_list(request, bk_biz_id, self.query_class.list_nodes, data)
         return self.get_paginated_response(data)
 
 
