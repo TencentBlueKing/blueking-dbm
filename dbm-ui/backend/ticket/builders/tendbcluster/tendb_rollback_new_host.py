@@ -113,6 +113,19 @@ def get_cluster_role_resource_spec(cluster: Cluster) -> Dict[str, Dict]:
     return resource_spec
 
 
+def get_spider_slave_resource_spec(cluster: Cluster) -> Dict[str, Dict]:
+    """构造只读接入层（spider_slave）的资源申请规格
+
+    只读接入层在临时集群部署成功后单独申请资源，因此这里只返回 spider_slave 一种角色；
+    源集群不存在只读接入层时返回空字典
+    """
+    role = TenDBClusterSpiderRole.SPIDER_SLAVE.value
+    machines = get_cluster_role_machines(cluster).get(role)
+    if not machines:
+        return {}
+    return {role: {"spec_id": get_role_spec_id(cluster, role, machines), "count": len(machines)}}
+
+
 def get_apply_city(cluster: Cluster) -> str:
     """目标集群与源集群同城部署，城市为空时取默认城市"""
     return cluster.region or "default"
@@ -230,12 +243,18 @@ class TendbRollbackNewHostFlowParamBuilder(builders.FlowParamBuilder):
 
 
 class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
-    """按源集群各角色机器的规格，申请目标集群所需的机器"""
+    """按源集群各角色机器的规格，申请临时集群所需的机器（spider_master + remote 主从）
+
+    只读接入层（spider_slave）不在这里申请，而是在临时集群部署成功后由独立资源申请节点
+    单独申请，避免临时集群部署失败时把已提前申请到的只读接入层主机一起回收/泄漏
+    """
 
     def format(self):
         info = self.ticket_data["infos"][0]
         cluster = Cluster.objects.get(id=info["cluster_id"])
         resource_spec = get_cluster_role_resource_spec(cluster)
+        # 只读接入层由后续的独立资源申请节点申请，这里只申请临时集群主机
+        resource_spec.pop(TenDBClusterSpiderRole.SPIDER_SLAVE.value, None)
         # 资源标签由提单时指定，各角色共用同一份：labels 为标签ID，label_names 为标签名称
         label = info.get("label") or {}
 
@@ -264,6 +283,11 @@ class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
         if not spider_ip_list or not remote_group:
             raise TicketParamsVerifyException(errors=_("申请到的spider_master或remote机器为空，无法部署回档目标集群"))
 
+        if self.ticket.details["apply_details"].get("has_spider_slave"):
+            # 临时集群主机先暂存到单据详情，第二次资源申请会覆盖 ticket.details["nodes"]，
+            # 届时由只读接入层资源申请节点的后置动作合并回 nodes，保证资源明细不丢机器
+            self.ticket.update_details(temp_cluster_nodes=nodes)
+
         # 目标集群与源集群分片数保持一致，按实际申请到的机器组数计算单机分片数
         cluster_shard_num = int(ticket_data["cluster_shard_num"])
         remote_machine_count = len(remote_group)
@@ -286,6 +310,48 @@ class TendbRollbackNewHostResourceParamBuilder(BaseOperateResourceParamBuilder):
         resource_spec["spider"] = resource_spec["spider_master"]
         resource_spec["remote"] = resource_spec.pop("master")
         resource_spec.pop("slave", "")
+        # 只读接入层不在本阶段申请，避免部署流程残留未实际申请的规格
+        resource_spec.pop(TenDBClusterSpiderRole.SPIDER_SLAVE.value, "")
+
+        next_flow.save(update_fields=["details"])
+
+
+class TendbRollbackNewHostSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
+    """只读接入层资源申请：仅申请 spider_slave 机器
+
+    在临时集群部署成功后单独申请只读接入层机器，保证只读接入层部署失败时回收范围只包含
+    只读接入层主机，不会误回收已部署成功的临时集群主机
+    """
+
+    def format(self):
+        info = self.ticket_data["infos"][0]
+        cluster = Cluster.objects.get(id=info["cluster_id"])
+        resource_spec = get_spider_slave_resource_spec(cluster)
+        if not resource_spec:
+            raise TicketParamsVerifyException(errors=_("源集群{}不存在只读接入层机器，无法申请spider_slave资源").format(cluster.name))
+        # 资源标签由提单时指定，只读接入层沿用同一份标签
+        label = info.get("label") or {}
+
+        self.ticket_data = {"resource_spec": resource_spec}
+        for role in resource_spec:
+            role_spec = self.ticket_data["resource_spec"][role]
+            # 接入层允许一定程度的机型偏差，与集群部署单据保持一致
+            self.patch_common_affinity(info=self.ticket_data, role=role, cluster=cluster, tolerance=0.5)
+            # 标签与 spec_id 同层，资源池据此精确匹配机器
+            role_spec.update(labels=label.get("labels") or [], label_names=label.get("label_names") or [])
+
+    def post_callback(self):
+        next_flow = self.ticket.next_flow()
+        ticket_data = next_flow.details["ticket_data"]
+        # 资源申请节点已经把本阶段申请到的 spider_slave 写入 nodes
+        nodes = ticket_data.pop("nodes", {})
+        if not nodes.get(TenDBClusterSpiderRole.SPIDER_SLAVE.value):
+            raise TicketParamsVerifyException(errors=_("申请到的spider_slave机器为空，无法部署回档临时集群只读接入层"))
+
+        # 第二次资源申请会覆盖 ticket.details["nodes"]，这里把第一阶段暂存的临时集群主机合并回来
+        self.ticket.refresh_from_db(fields=["details"])
+        temp_cluster_nodes = self.ticket.details.pop("temp_cluster_nodes", None) or {}
+        self.ticket.update_details(nodes={**temp_cluster_nodes, **nodes})
 
         next_flow.save(update_fields=["details"])
 
@@ -415,6 +481,15 @@ class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
 
         # 部署目标集群的只读接入层，源集群没有spider_slave时无需部署
         if self.ticket.details["apply_details"]["has_spider_slave"]:
+            # 只读接入层单独申请资源，保证只读接入层部署失败时只回收只读接入层主机
+            flows.append(
+                Flow(
+                    ticket=self.ticket,
+                    flow_type=FlowType.RESOURCE_APPLY.value,
+                    details=TendbRollbackNewHostSlaveResourceParamBuilder(self.ticket).get_params(),
+                    flow_alias=_("只读接入层资源申请"),
+                )
+            )
             flows.append(
                 Flow(
                     ticket=self.ticket,
@@ -452,7 +527,9 @@ class TendbRollbackNewHostFlowBuilder(BaseTendbTicketFlowBuilder):
         flow_desc = cls._add_itsm_pause_describe(flow_desc=[], flow_config_map=flow_config_map)
         flow_desc.extend(
             [
+                FlowNodeDescription(FlowType.RESOURCE_APPLY, _("资源申请")),
                 FlowNodeDescription(FlowType.INNER_FLOW, _("回档临时集群部署")),
+                FlowNodeDescription(FlowType.RESOURCE_APPLY, _("只读接入层资源申请")),
                 FlowNodeDescription(FlowType.INNER_FLOW, _("回档临时集群只读接入层部署")),
                 FlowNodeDescription(FlowType.INNER_FLOW, _("TenDBCluster 回档执行")),
                 FlowNodeDescription(FlowType.PAUSE, _("切换到构造后的新集群")),
