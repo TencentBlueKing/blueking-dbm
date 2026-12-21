@@ -11,6 +11,8 @@
  * the specific language governing permissions and limitations under the License.
  */
 
+import { utcDisplayTime } from '@utils';
+
 export enum CopyModes {
   COPY_FROM_ROLLBACK_INSTANCE = 'copy_from_rollback_instance', // 构造实例至业务内
   COPY_FROM_ROLLBACK_TEMP = 'copy_from_rollback_temp', // 从回滚临时环境复制数据
@@ -129,5 +131,13 @@ export default class RedisDSTHistoryJob {
     this.update_time = payload.update_time;
     this.user = payload.user;
     this.write_mode = payload.write_mode;
+  }
+
+  get createTimeDisplay() {
+    return utcDisplayTime(this.create_time) || '--';
+  }
+
+  get updateTimeDisplay() {
+    return utcDisplayTime(this.update_time) || '--';
   }
 }
