@@ -35,15 +35,13 @@ getDiskType(){
 
 getMountPoint(){
     pname="/dev/$1"
-    mp=`df -hT|egrep "${pname} "|awk '{print $NF}'`
-    echo ${mp}
+    df -hTP | awk -v dev="${pname}" '$1==dev {print $NF; exit}'
 }
 
 # 文件系统类型
 getSysFileType(){
     pname="/dev/$1"
-    sz=`df -hT|grep ${pname}|awk '{print $2}'`
-    echo ${sz}
+    df -hTP | awk -v dev="${pname}" '$1==dev {print $2; exit}'
 }
 
 ## get all  block
@@ -79,37 +77,43 @@ do
     then
         diskType="SSD"
     fi
+    # 整盘已挂载时直接采集整盘，忽略其下未挂载的残留分区
+    disk_mp=$(getMountPoint "${dname}")
     partitioned=false
-    parttions=($(lsblk -l|grep $dname|grep  part|awk '{print $1}'))
-    if [ ${#parttions[*]} -ge 1 ];then
-        partitioned=true
+    parttions=()
+    if [ -n "${disk_mp}" ]; then
+        parttions=("${dname}")
     else
-        parttions=(${dname})
+        for pfile in "${SYSBLOCK_DIR}/${dname}"/*/partition; do
+            if [ -e "${pfile}" ]; then
+                parttions+=("$(basename "$(dirname "${pfile}")")")
+            fi
+        done
+        if [ ${#parttions[*]} -ge 1 ]; then
+            partitioned=true
+        else
+            parttions=("${dname}")
+        fi
     fi
-    for part in ${parttions[*]}
+    for part in "${parttions[@]}"
     do
-                    # 不采集根目录磁盘的大小
-                    mp=`getMountPoint ${part}`
-                    if [ -z "$mp" ];then
-                        mp=`getMountPoint ${dname}`
-                    fi 
-                    if [ -z "$mp" ];then
-                        continue
-                    fi 
-                    if [ ${mp} == "/" ];then
+                    # 不采集未挂载或根目录磁盘
+                    mp=$(getMountPoint "${part}")
+                    if [ -z "$mp" ] || [ "${mp}" == "/" ];then
                         continue
                     fi
                     if [ "$partitioned" = true ];then
-                        sz=`cat ${SYSBLOCK_DIR}/${dname}/${part}/size`
+                        sz=$(cat "${SYSBLOCK_DIR}/${dname}/${part}/size")
                     else
-                        sz=`cat ${SYSBLOCK_DIR}/${part}/size`
+                        sz=$(cat "${SYSBLOCK_DIR}/${part}/size")
                     fi
-                    sz=$((sz+0)) 
-                    totalSize=`expr $sz \* 512 / 1024 / 1024 / 1024`   
-                    sft=`getSysFileType ${part}`
-                    if [ -f ${SYSBLOCK_DIR}/${dname}/serial ]
+                    sz=$((sz+0))
+                    totalSize=$(expr "$sz" \* 512 / 1024 / 1024 / 1024)
+                    sft=$(getSysFileType "${part}")
+                    diskId=""
+                    if [ -f "${SYSBLOCK_DIR}/${dname}/serial" ]
                     then
-                        diskId=`cat  ${SYSBLOCK_DIR}/${dname}/serial`
+                        diskId=$(cat "${SYSBLOCK_DIR}/${dname}/serial")
                     fi
                     tmp_arr[${#tmp_arr[*]}]="{\"mount_point\":\"${mp}\",\"size\":${totalSize},\"file_type\":\"${sft}\",\"disk_type\":\"${diskType}\",\"disk_id\":\"${diskId}\"}"
                     continue
