@@ -56,7 +56,7 @@ def _ignore_table_names(scope: SyncScope) -> list[str]:
     return [name for name in names if name]
 
 
-def _scope_to_checksum_patterns(
+def scope_to_checksum_patterns(
     scope: SyncScope, *, meta_schema: str = ""
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     """将迁移 sync_scope 映射为 checksum db/table patterns。
@@ -81,6 +81,10 @@ def _scope_to_checksum_patterns(
         if isinstance(item, dict):
             table_patterns.append(_to_checksum_glob(item.get("table") or item.get("tablename") or "*"))
     return db_patterns, ignore_dbs, table_patterns, ignore_tables
+
+
+# 兼容既有单测与内部调用方
+_scope_to_checksum_patterns = scope_to_checksum_patterns
 
 
 def _instance_payload(ins: StorageInstance | ProxyInstance, cluster: Cluster, inner_role: str) -> dict[str, Any]:
@@ -124,7 +128,7 @@ def build_dts_checksum_ticket_info(*, task_spec: DtsTaskSpec, bk_biz_id: int) ->
     else:
         slave_ins = _resolve_non_cluster_target_write_instance(dst_cluster)
     meta_schema = (task_spec.dts_task_config.meta_schema or "").strip() if task_spec.dts_task_config else ""
-    db_patterns, ignore_dbs, table_patterns, ignore_tables = _scope_to_checksum_patterns(
+    db_patterns, ignore_dbs, table_patterns, ignore_tables = scope_to_checksum_patterns(
         source_spec.sync_scope, meta_schema=meta_schema
     )
 

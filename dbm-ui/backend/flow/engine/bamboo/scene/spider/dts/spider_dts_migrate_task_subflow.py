@@ -43,6 +43,7 @@ def spider_dts_migrate_task_subflow(
     creator: str = "",
     dts_user: str = "",
     dts_password: str = "",
+    need_checksum: bool = True,
 ) -> SubBuilder:
     """单 DTS Task（一分片一 Source）：注册绑定 → 建/启任务 → 写元数据 → 等全量 → 追平切换。
 
@@ -141,6 +142,7 @@ def spider_dts_migrate_task_subflow(
             dts_user=dts_user,
             dts_password=dts_password,
             creator=creator,
+            need_checksum=need_checksum,
         ).build_sub_process(sub_name=_("追平并安全切换"))
     )
     return sub
