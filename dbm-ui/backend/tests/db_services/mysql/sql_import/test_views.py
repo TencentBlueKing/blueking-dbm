@@ -248,7 +248,7 @@ class TestSQLImportViewSet:
         """测试公共语法检查 - 不依赖集群和版本"""
         url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/common_grammar_check/"
         data = {
-            "path": "mysql/sqlfile/123",
+            "path": f"mysql/sqlfile/{constant.BK_BIZ_ID}",
             "files": ["grant.sql", "update.sql"],
             "execute_objects": [{"sql_files": ["grant.sql"], "dbnames": ["db%"], "ignore_dbnames": []}],
         }
@@ -257,6 +257,18 @@ class TestSQLImportViewSet:
         assert response.status_code == status.HTTP_200_OK
         result = response.json()["data"]
         assert set(result) == {"grant.sql", "update.sql"}
+
+    @patch("backend.db_services.mysql.sql_import.handlers.SQLSimulationApi", SQLSimulationApiMock)
+    def test_common_grammar_check_reject_cross_biz_path(self):
+        """测试公共语法检查 - 指向其它业务的制品库路径仍需拦截"""
+        url = f"/apis/mysql/bizs/{constant.BK_BIZ_ID}/sql_import/common_grammar_check/"
+        data = {"path": f"mysql/sqlfile/{constant.BK_BIZ_ID + 1}", "files": ["grant.sql"]}
+        response = client.post(url, data=data, content_type="application/json")
+
+        body = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert body["result"] is False
+        assert "必须位于" in body["message"]
 
     @patch("backend.db_services.mysql.sql_import.handlers.get_storage", get_storage_mock)
     @patch("backend.db_services.mysql.sql_import.handlers.MySQLController")
