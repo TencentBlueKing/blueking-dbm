@@ -195,7 +195,7 @@ class SQLSemanticCheckSerializer(serializers.Serializer):
     charset = serializers.ChoiceField(
         help_text=_("字符集"), required=False, choices=SQLCharset.get_choices(), default=SQLCharset.DEFAULT.value
     )
-    cluster_ids = serializers.ListField(help_text=_("集群ID列表"), child=serializers.IntegerField())
+    cluster_ids = serializers.ListField(help_text=_("集群ID列表"), child=serializers.IntegerField(), allow_empty=False)
     execute_objects = serializers.ListSerializer(help_text=_("sql执行体信息"), child=ExecuteSQLObjectSerializer())
     ticket_type = serializers.ChoiceField(help_text=_("单据类型"), choices=TicketType.get_choices())
     ticket_mode = SQLImportModeSerializer()

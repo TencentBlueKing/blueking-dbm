@@ -35,8 +35,10 @@ SWAGGER_TAG = "storage"
 
 
 class StorageViewSet(viewsets.SystemViewSet):
-    default_permission_class = [StoragePermission()]
     action_permission_map = {("temporary_download", "temporary_upload"): []}
+
+    def get_default_permission_class(self):
+        return [StoragePermission()]
 
     @common_swagger_auto_schema(
         operation_summary=_("批量获取文件内容"), request_body=BatchFetchFileContentSerializer(), tags=[SWAGGER_TAG]

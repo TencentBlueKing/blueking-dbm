@@ -9,11 +9,15 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from unittest.mock import Mock, patch
+
 import pytest
+from rest_framework.exceptions import ValidationError
 
 from backend.db_services.dbpermission.db_authorize.serializers import PreCheckAuthorizeRulesSerializer
 from backend.tests.mock_data.db_services.mysql.permission.authorize import AUTHORIZE_DATA
 from backend.ticket.builders.mysql.mysql_authorize_rules import (
+    MySQLAuthorizeRulesFlowBuilder,
     MySQLAuthorizeRulesSerializer,
     MySQLExcelAuthorizeDataSerializer,
     MySQLPluginInfoSerializer,
@@ -51,3 +55,24 @@ def test_invalid_source_rejects_authorization(ip):
     precheck = PreCheckAuthorizeRulesSerializer(data={**AUTHORIZE_DATA, "source_ips": [{"ip": ip}]})
     assert not precheck.is_valid()
     assert "ip" in precheck.errors["source_ips"][0]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+@pytest.mark.parametrize("ips", [[], ["1.1.1.1;"], None])
+@patch("backend.ticket.builders.mysql.mysql_authorize_rules.cache.get")
+def test_patch_ticket_rejects_invalid_rules(get_cache, cached, ips):
+    rules = [{"source_ips": ips}]
+    get_cache.return_value = rules if cached else None
+    plugin = [{"source_ips": ["%"]}] if cached else rules
+    builder = Mock(ticket=Mock(details={"authorize_uid": "uid", "authorize_plugin_infos": plugin}))
+    with pytest.raises(ValidationError):
+        MySQLAuthorizeRulesFlowBuilder.patch_ticket_detail(builder)
+    builder.ticket.update_details.assert_not_called()
+
+
+@patch("backend.ticket.builders.mysql.mysql_authorize_rules.cache.get")
+def test_patch_ticket_preserves_cached_rule_fields(get_cache):
+    get_cache.return_value = [{"source_ips": ["1.1.1.1"], "user": "tester"}]
+    builder = Mock(ticket=Mock(details={"authorize_uid": "uid"}))
+    MySQLAuthorizeRulesFlowBuilder.patch_ticket_detail(builder)
+    builder.ticket.update_details.assert_called_once_with(rules_set=[{"source_ips": ["1.1.1.1"], "user": "tester"}])

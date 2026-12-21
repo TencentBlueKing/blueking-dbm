@@ -63,17 +63,19 @@ class ToolboxViewSet(viewsets.SystemViewSet):
         _type_: _description_
     """
 
-    action_permission_map = {
-        # 请求体无 bk_biz_id，DBManagePermission 会 fail-open；按集群资源鉴权
-        ("change_cluster_spec",): [ClusterEditPermission()],
-        (
-            "query_higher_version_pkg_list",
-            "query_spider_higher_version_pkg_list",
-            "get_spider_version_modules",
-            "get_storage_version_modules",
-        ): [ClusterDetailPermission()],
-    }
-    default_permission_class = [DBManagePermission()]
+    def get_action_permission_map(self):
+        return {
+            ("change_cluster_spec",): [ClusterEditPermission()],
+            (
+                "query_higher_version_pkg_list",
+                "query_spider_higher_version_pkg_list",
+                "get_spider_version_modules",
+                "get_storage_version_modules",
+            ): [ClusterDetailPermission()],
+        }
+
+    def get_default_permission_class(self):
+        return [DBManagePermission()]
 
     # This method is deprecated, use `query_higher_version_pkg_list` instead
     @common_swagger_auto_schema(

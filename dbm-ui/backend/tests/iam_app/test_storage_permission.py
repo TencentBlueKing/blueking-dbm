@@ -10,11 +10,13 @@ specific language governing permissions and limitations under the License.
 """
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from backend.core.storages.serializers import BatchDownloadFileSerializer, DirDownloadSerializer, FileSerializer
 from backend.core.storages.views import StorageViewSet
+from backend.db_package.constants import INIT_DB_PKG_SETTINGS
 from backend.db_services.mysql.sql_import.constants import BKREPO_SQLSERVER_DATA_EXPORT_PATH
 from backend.exceptions import PermissionDeniedError
 from backend.flow.consts import MONGODB_DATA_EXPORT_PATH
@@ -23,6 +25,13 @@ from backend.iam_app.handlers.drf_perm.storage import StoragePermission
 from backend.ticket.builders.mongodb.base import MONGODB_JS_FILE_PREFIX
 from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket
+
+
+@pytest.fixture(autouse=True)
+def package_settings():
+    with patch("backend.iam_app.handlers.drf_perm.storage.SystemSettings.get_setting_value") as settings:
+        settings.return_value = INIT_DB_PKG_SETTINGS
+        yield settings
 
 
 def test_new_paths_use_third_segment_without_ticket_lookup():
@@ -63,7 +72,8 @@ def test_mixed_paths_only_look_up_legacy_script_results(django_assert_num_querie
 
 
 @pytest.mark.parametrize(
-    "path", ["mysql/sqlfile", "mysql/sqlfile/bad", "data_export/bad/a.zip", "redis/keyfiles/2/.."]
+    "path",
+    ["mysql/sqlfile", "mysql/sqlfile/bad", "data_export/bad/a.zip", "redis/keyfiles/2/..", "staging/staging/1/a"],
 )
 def test_invalid_path_rejects_whole_batch(path):
     request = SimpleNamespace(method="POST", data={"file_path_list": ["redis/keyfiles/1", path]})
@@ -81,3 +91,24 @@ def test_package_path():
     request.query_params["file_path"] = "mysql/mysql/../a.tar.gz"
     with pytest.raises(PermissionDeniedError):
         permission.instance_id_getter(request, view)
+
+
+def test_custom_package_paths_use_configured_db_type(package_settings):
+    package_settings.return_value = {"mysql": [{"value": "custom"}]}
+    paths = ["mysql/custom/DBM/1.0/a.zip", "staging/mysql/custom/DBM/uid/b.zip"]
+    request = SimpleNamespace(method="POST", data={"file_path_list": paths})
+    view = StorageViewSet(request=request, serializer_class=BatchDownloadFileSerializer)
+    permission = view.get_default_permission_class()[0]
+    assert permission is not view.get_default_permission_class()[0]
+    assert permission.instance_id_getter(request, view) == ["mysql"]
+    assert permission.actions == [ActionEnum.PACKAGE_VIEW]
+    package_settings.assert_called_once()
+
+
+@pytest.mark.parametrize("path", ["redis/custom/DBM/1/a.zip", "unknown/mysql/1/a.zip", "mysql/custom/1/a.zip"])
+def test_invalid_package_path(path, package_settings):
+    package_settings.return_value = {"mysql": [{"value": "custom"}]}
+    request = SimpleNamespace(method="GET", query_params={"file_path": path})
+    view = StorageViewSet(request=request, serializer_class=FileSerializer)
+    with pytest.raises(PermissionDeniedError):
+        StoragePermission().instance_id_getter(request, view)

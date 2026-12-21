@@ -13,6 +13,7 @@ from collections import defaultdict
 from typing import Dict, List, Set, Union
 
 from django.db.models import Count, Q
+from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -69,6 +70,7 @@ from backend.db_services.dbbase.serializers import (
     QueryClusterCapSerializer,
     QueryClusterInstanceCountSerializer,
     QueryClusterLoadSerializer,
+    QueryDirtyMachineAttrsSerializer,
     QueryGlobalClusterSerializer,
     QueryGlobalInstanceSerializer,
     QueryGlobalMachineSerializer,
@@ -83,7 +85,8 @@ from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.db_services.mongodb.cluster.handlers import ClusterServiceHandler as MongoClusterServiceHandler
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
 from backend.db_services.redis.toolbox.handlers import ToolboxHandler
-from backend.iam_app.handlers.drf_perm.base import DBManagePermission
+from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.handlers.drf_perm.base import DBManagePermission, ResourceActionPermission
 from backend.iam_app.handlers.drf_perm.cluster import (
     ClusterDBConsolePermission,
     ClusterEditPermission,
@@ -102,35 +105,34 @@ class DBBaseViewSet(viewsets.SystemViewSet):
 
     pagination_class = AuditedLimitOffsetPagination
 
-    action_permission_map = {
-        (
-            "verify_duplicated_cluster_name",
-            "query_cluster_instance_count",
-            "check_instances",
-            "query_dirty_machine_attrs",
-        ): [],
-        (
-            "simple_query_cluster",
-            "common_query_cluster",
-            "query_cluster_stat",
-            "query_cluster_load",
-        ): [DBManagePermission()],
-        ("webconsole",): [ClusterWebconsolePermission()],
-        ("dbconsole",): [ClusterDBConsolePermission()],
-        (
-            "update_cluster_alias",
-            "update_cluster_tag",
-            "remove_cluster_tag_keys",
-            "add_cluster_tag_keys",
-        ): [ClusterEditPermission()],
-        (
-            "filter_clusters",
-            "filter_clusters_by_type",
-            "filter_machines",
-            "filter_instances",
-        ): [ClusterListPermission()],
-    }
-    default_permission_class = [DBManagePermission()]
+    @cached_property
+    def dirty_machine_params(self):
+        return self.params_validate(QueryDirtyMachineAttrsSerializer)
+
+    def get_action_permission_map(self):
+        return {
+            ("verify_duplicated_cluster_name", "query_cluster_instance_count", "check_instances"): [],
+            ("query_dirty_machine_attrs",): [ResourceActionPermission([ActionEnum.RESOURCE_MANAGE])],
+            ("webconsole",): [ClusterWebconsolePermission()],
+            ("dbconsole",): [ClusterDBConsolePermission()],
+            (
+                "update_cluster_alias",
+                "update_cluster_tag",
+                "remove_cluster_tag_keys",
+                "add_cluster_tag_keys",
+            ): [ClusterEditPermission()],
+            ("filter_clusters", "filter_clusters_by_type", "filter_machines", "filter_instances"): [
+                ClusterListPermission()
+            ],
+        }
+
+    def get_default_permission_class(self):
+        return [DBManagePermission()]
+
+    def _get_custom_permissions(self):
+        if self.action == "query_dirty_machine_attrs" and self.dirty_machine_params["is_todo"]:
+            return []
+        return super()._get_custom_permissions()
 
     @common_swagger_auto_schema(
         operation_summary=_("查询集群名字是否重复"),
@@ -448,22 +450,21 @@ class DBBaseViewSet(viewsets.SystemViewSet):
     @common_swagger_auto_schema(
         operation_summary=_("查询污点池下主机的属性字段"),
         auto_schema=ResponseSwaggerAutoSchema,
-        query_serializer=QueryBizClusterAttrsSerializer(),
+        query_serializer=QueryDirtyMachineAttrsSerializer(),
         responses={status.HTTP_200_OK: QueryBizClusterAttrsResponseSerializer()},
         tags=[SWAGGER_TAG],
     )
-    @action(methods=["GET"], detail=False, serializer_class=QueryBizClusterAttrsSerializer)
+    @action(methods=["GET"], detail=False, serializer_class=QueryDirtyMachineAttrsSerializer)
     def query_dirty_machine_attrs(self, request, *args, **kwargs):
-        data = self.params_validate(self.get_serializer_class())
+        data = self.dirty_machine_params
         filter_map = {}
         if data.get("pool"):
             filter_map = {"pool": data["pool"]}
-        if data.get("is_todo"):
-            user = request.user.username
-            type_map = {"recycle": "RECYCLE_HOST", "fault": "FAULT_HOST"}
-            todos = Todo.objects.filter(operators__contains=user, status="TODO", type=type_map[data["pool"]])
-            host_ids = [todo.context["host_id"] for todo in todos]
-            filter_map = {"bk_host_id__in": host_ids}
+        if data["is_todo"]:
+            todos = Todo.objects.filter(
+                operators__contains=request.user.username, status="TODO", type=data["todo_type"]
+            )
+            filter_map["bk_host_id__in"] = [todo.context["host_id"] for todo in todos]
         machines = DirtyMachine.objects.filter(**filter_map)
         # 聚合每个属性字段
         machine_attrs: Dict[str, Union[List, Set]] = defaultdict(list)

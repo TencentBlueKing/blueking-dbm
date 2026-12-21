@@ -54,7 +54,9 @@ def _ids(*args):
 
 @pytest.mark.parametrize("action", ["retrieve", "update", "partial_update", "destroy"])
 def test_detail_uses_stored_db_type(version, action):
-    assert _ids(action, {"db_type": DBType.Redis}, version.pk) == [DBType.MySQL]
+    perm, request, view = _permission(action, {"db_type": DBType.Redis}, version.pk)
+    assert perm.get_instance_ids(request, view) == [DBType.MySQL]
+    assert perm.actions == [ActionEnum.PACKAGE_VIEW if action == "retrieve" else ActionEnum.PACKAGE_MANAGE]
 
 
 def test_create_and_update_use_source_db_type(version):
@@ -92,16 +94,18 @@ def test_reject_cross_db_type_before_package_update(version, bk_user, method, ac
     assert version.enable is True
 
 
-def test_allow_change_series_within_db_type(version, bk_user):
+@pytest.mark.parametrize("method, action", [("put", "update"), ("patch", "partial_update")])
+def test_allow_change_series_within_db_type(version, bk_user, method, action):
     target = VersionSeries.objects.create(name="another", distribution=version.version_series.distribution)
-    request = APIRequestFactory().patch(
-        "/", {"version_series": target.pk, "enable": False, "recommend": True}, format="json"
-    )
+    data = {"version_series": target.pk, "enable": False, "recommend": True}
+    if method == "put":
+        data.update(phase=VersionPhase.RELEASE.value, full_version=version.full_version, name=version.name)
+    request = getattr(APIRequestFactory(), method)("/", data, format="json")
     force_authenticate(request, user=bk_user)
     with patch.object(DBVersionViewSet, "get_permissions", return_value=[]), patch.object(
         Package.objects, "filter"
     ) as packages:
-        DBVersionViewSet.as_view({"patch": "partial_update"})(request, pk=version.pk)
+        DBVersionViewSet.as_view({method: action})(request, pk=version.pk)
         packages.return_value.update.assert_any_call(enable=False)
         packages.return_value.update.assert_any_call(priority=0)
     version.refresh_from_db()

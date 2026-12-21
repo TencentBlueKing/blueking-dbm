@@ -31,6 +31,7 @@ from backend.ticket.constants import TicketStatus, TodoStatus, TodoType
 from backend.ticket.flow_manager.inner import InnerFlow
 from backend.ticket.handler import TicketHandler
 from backend.ticket.models import Flow, Ticket
+from backend.ticket.serializers import RevokeTicketSLZ
 from backend.ticket.views import TicketViewSet
 
 logger = logging.getLogger("test")
@@ -42,6 +43,12 @@ client = APIClient()
 def set_empty_middleware():
     with patch.object(settings, "MIDDLEWARE", []):
         yield
+
+
+def test_revoke_requires_non_empty_ticket_ids():
+    serializer = RevokeTicketSLZ(data={"ticket_ids": []})
+    assert not serializer.is_valid()
+    assert "ticket_ids" in serializer.errors
 
 
 @patch("backend.iam_app.handlers.drf_perm.base.env.BK_IAM_SKIP", False)

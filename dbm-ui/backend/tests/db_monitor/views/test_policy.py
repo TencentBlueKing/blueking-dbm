@@ -19,6 +19,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.reverse import reverse
 from rest_framework.test import APIClient
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_monitor.constants import TargetLevel
 from backend.db_monitor.mock_data import CREATE_POLICY
@@ -81,6 +82,33 @@ def policies(db):
         ]
     )
     return {policy.name: policy for policy in MonitorPolicy.objects.filter(name__in=[d["name"] for d in definitions])}
+
+
+@pytest.mark.parametrize("name", ["plat-policy", "biz1-mysql-policy"])
+@patch("backend.db_monitor.views.policy.BKMonitorV3Api.search_alarm_strategy", return_value={})
+def test_search_alarm_strategy_uses_local_owner(search, policies, name):
+    policy = policies[name]
+    MonitorPolicy.objects.filter(pk=policy.pk).update(monitor_policy_id=901)
+    view = make_view("search_alarm_strategy", query_params={"monitor_policy_id": "901", "bk_biz_id": "2"})
+    permissions = view._get_custom_permissions()
+    if policy.bk_biz_id:
+        assert permissions[0].actions == [ActionEnum.DB_MANAGE]
+        assert permissions[0].get_instance_ids(view.request, view) == [policy.bk_biz_id]
+    else:
+        assert permissions == []
+    view.search_alarm_strategy(view.request)
+    search.assert_called_once_with(
+        {"bk_biz_id": env.DBA_APP_BK_BIZ_ID, "conditions": [{"key": "strategy_id", "value": [901]}]},
+        use_admin=True,
+    )
+
+
+@pytest.mark.parametrize("strategy_id", [0, 902, 903])
+def test_search_alarm_strategy_requires_unambiguous_owner(policies, strategy_id):
+    MonitorPolicy.objects.filter(pk__in=[p.pk for p in policies.values()]).update(monitor_policy_id=902)
+    view = make_view("search_alarm_strategy", query_params={"monitor_policy_id": strategy_id})
+    with pytest.raises(ValidationError):
+        view._get_custom_permissions()
 
 
 def assert_no_permission_check(view):

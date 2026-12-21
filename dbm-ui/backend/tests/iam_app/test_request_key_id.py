@@ -65,10 +65,10 @@ class TestGetRequestKeyId:
         logger.warning.assert_called_once()
 
     @pytest.mark.parametrize("method", ["get", "post"])
-    def test_no_warning_when_consistent(self, method):
+    def test_preserve_param_type_when_consistent(self, method):
         request = _request(method, url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": "1"})
         with patch("backend.iam_app.handlers.drf_perm.base.logger") as logger:
-            assert get_request_key_id(request, "bk_biz_id") == 1
+            assert get_request_key_id(request, "bk_biz_id") == "1"
         logger.warning.assert_not_called()
 
     @pytest.mark.parametrize("method", ["get", "post"])
@@ -123,10 +123,10 @@ class TestAccountPermission:
         with pytest.raises(PermissionDenied):
             perm.instance_id_getter(request, None)
 
-    def test_use_url_biz_id(self):
+    def test_use_param_biz_id_when_consistent(self):
         request = _request(url_kwargs={"bk_biz_id": 1}, data={"bk_biz_id": "1", "account_type": "mysql"})
         perm = AccountPermission(account_type="mysql", view_action="create_account")
-        assert perm.instance_id_getter(request, None) == [1]
+        assert perm.instance_id_getter(request, None) == ["1"]
         assert perm.actions == [ActionEnum.MYSQL_PRIV_MANAGE]
 
     @pytest.mark.parametrize("account_type", [None, "unknown"])

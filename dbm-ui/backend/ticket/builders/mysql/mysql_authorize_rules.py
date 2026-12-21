@@ -124,6 +124,10 @@ class MySQLAuthorizeRulesFlowBuilder(BaseMySQLTicketFlowBuilder):
         data = cache.get(details.get("authorize_uid")) or details.get("authorize_plugin_infos")
         if not data:
             raise AuthorizeDataHasExpiredException(_("授权数据不存在/已过期，请重新提交授权表单或excel文件"))
+        # 缓存和插件最终都使用字符串列表，校验实际交给流程的规则。
+        source_ips = MySQLPluginInfoSerializer().fields["source_ips"]
+        for rule in data:
+            rule["source_ips"] = source_ips.run_validation(rule.get("source_ips"))
         self.ticket.update_details(rules_set=data)
 
 

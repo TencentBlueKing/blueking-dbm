@@ -159,6 +159,26 @@ class QueryBizClusterAttrsSerializer(serializers.Serializer):
         return attrs
 
 
+class QueryDirtyMachineAttrsSerializer(serializers.Serializer):
+    pool = serializers.CharField(help_text=_("池类型"), required=False)
+    is_todo = serializers.BooleanField(help_text=_("是否查询待办"), default=False)
+    machine_attrs = serializers.CharField(help_text=_("查询主机属性字段(逗号分隔)"))
+
+    def validate_machine_attrs(self, value):
+        fields = value.split(",")
+        if set(fields) - {"city", "sub_zone", "os_name", "device_class"}:
+            raise serializers.ValidationError(_("不支持的主机属性字段"))
+        return fields
+
+    def validate(self, attrs):
+        if attrs["is_todo"]:
+            todo_types = {"recycle": "RECYCLE_HOST", "fault": "FAULT_HOST"}
+            if attrs.get("pool") not in todo_types:
+                raise serializers.ValidationError(_("待办查询必须指定回收池或故障池"))
+            attrs["todo_type"] = todo_types[attrs["pool"]]
+        return attrs
+
+
 class ResourceAdministrationSerializer(serializers.Serializer):
     resource_type = serializers.ChoiceField(help_text=_("服务类型"), choices=ResourceType.get_choices())
 

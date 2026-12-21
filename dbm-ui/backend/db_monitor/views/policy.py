@@ -16,10 +16,12 @@ from django.core.cache import cache
 from django.db.models import CharField, Q, Value
 from django.db.models.functions import Cast, Concat
 from django.utils.decorators import method_decorator
+from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from django_filters import rest_framework as filters
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -157,6 +159,10 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     filter_class = MonitorPolicyListFilter
     ordering_fields = ("-create_at",)
 
+    @cached_property
+    def alarm_strategy_id(self):
+        return self.params_validate(serializers.AlarmStrategySerializer)["monitor_policy_id"]
+
     def _get_custom_permissions(self):
         if self.action == "list":
             return [MonitorPolicyListPermission()]
@@ -178,8 +184,16 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
             # 监控平台回调，通过 Bearer Token 校验
             return []
         elif self.action == "search_alarm_strategy":
-            # 仅返回监控指标元数据，不含业务敏感信息，不做业务鉴权
-            return []
+            # 监控侧策略 ID 不是本地主键，按 DBM 本地策略归属鉴权。
+            biz_ids = (
+                MonitorPolicy.objects.filter(monitor_policy_id=self.alarm_strategy_id)
+                .order_by()
+                .values_list("bk_biz_id", flat=True)
+                .distinct()
+            )
+            if len(biz_ids) != 1:
+                raise ValidationError(_("无法确定监控策略所属业务"))
+            return [] if biz_ids[0] == PLAT_BIZ_ID else [DBManagePermission(bk_biz_id=biz_ids[0])]
         elif self.action in [
             "get_policy_threshold",
             "cluster_list",
@@ -550,8 +564,9 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
         filter_class=None,
     )
     def search_alarm_strategy(self, request, *args, **kwargs):
-        bk_biz_id = self.validated_data["bk_biz_id"]
-        monitor_policy_id = self.validated_data["monitor_policy_id"]
+        # 监控侧统一托管在 DBA 业务。
+        bk_biz_id = env.DBA_APP_BK_BIZ_ID
+        monitor_policy_id = self.alarm_strategy_id
 
         data = {}
 

@@ -336,7 +336,7 @@ class RevokeFlowSLZ(serializers.Serializer):
 
 
 class RevokeTicketSLZ(serializers.Serializer):
-    ticket_ids = serializers.ListField(help_text=_("终止单据ID"), child=serializers.IntegerField())
+    ticket_ids = serializers.ListField(help_text=_("终止单据ID"), child=serializers.IntegerField(), allow_empty=False)
     remark = serializers.CharField(help_text=_("单据终止备注"), required=False, default="")
 
 

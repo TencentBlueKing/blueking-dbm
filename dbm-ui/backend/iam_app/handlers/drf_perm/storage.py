@@ -11,9 +11,13 @@ specific language governing permissions and limitations under the License.
 
 from typing import List
 
+from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 
+from backend.configuration.constants import DBType, SystemSettingsEnum
+from backend.configuration.models import SystemSettings
 from backend.core.storages.constants import STAGING_PREFIX
+from backend.db_package.constants import INIT_DB_PKG_SETTINGS
 from backend.exceptions import PermissionDeniedError
 from backend.flow.consts import MediumEnum
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
@@ -25,7 +29,7 @@ from backend.ticket.models import Ticket
 class StoragePermission(ResourceActionPermission):
     """
     制品库相关鉴权。制品库的路径分为两种：
-    1. {db_type}/{pkg_type}/{version}/{filename} -- 表示版本介质文件
+    1. {db_type}/{pkg_type}/{distribution}/{version}/{filename} -- 表示版本介质文件
         鉴权根据db_type
     2. {db_type}/{file_type}/{bk_biz_id}/... -- 表示业务临时文件(sql文件，dump文件等)
         鉴权根据bk_biz_id
@@ -44,18 +48,37 @@ class StoragePermission(ResourceActionPermission):
             segments = segments[1:]
         return "/".join(segments)
 
+    @cached_property
+    def configured_packages(self):
+        settings = SystemSettings.get_setting_value(
+            key=SystemSettingsEnum.DB_PACKAGE_SETTINGS, default=INIT_DB_PKG_SETTINGS
+        )
+        return {(db_type, item["value"]) for db_type, items in settings.items() for item in items}
+
+    def _is_package_path(self, parts):
+        db_type, pkg_type = parts[:2]
+        if pkg_type in MediumEnum.get_values():
+            if db_type not in DBType.get_values():
+                raise PermissionDeniedError(_("介质所属 DB 类型不合法"))
+            return True
+        if db_type not in DBType.get_values() or (db_type, pkg_type) not in self.configured_packages:
+            return False
+        # 自定义介质目录与业务路径重名时，不能把业务 ID 当成发行版。
+        if len(parts) > 2 and parts[2].isdigit():
+            raise PermissionDeniedError(_("自定义介质路径与业务文件路径冲突"))
+        return True
+
     def instance_id_getter(self, request, view):
         # 按当前接口的序列化器取路径，保证鉴权和实际操作使用同一字段。
         data = view.params_validate(view.get_serializer_class())
         file_path_list = data.get("file_path_list") or [data["file_path"]]
         # 暂存区文件与正式文件的权限语义一致，统一按正式路径解析
         paths = [self.trim_staging_prefix(path).split("/") for path in file_path_list]
-        if any(len(parts) < 2 or ".." in parts for parts in paths):
+        if any(len(parts) < 2 or ".." in parts or parts[0] == STAGING_PREFIX.strip("/") for parts in paths):
             raise PermissionDeniedError(_("文件操作路径不合法，请联系管理员"))
 
         # 判断是否为介质文件
-        medium_types = MediumEnum.get_values()
-        is_all_pkg = {parts[1] in medium_types for parts in paths}
+        is_all_pkg = {self._is_package_path(parts) for parts in paths}
         if len(is_all_pkg) > 1:
             raise PermissionDeniedError(_("不允许同时操作业务临时文件和介质文件"))
         if is_all_pkg.pop():
