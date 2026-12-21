@@ -39,6 +39,7 @@ from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.handlers.drf_perm.base import RejectPermission, ResourceActionPermission
 from backend.iam_app.handlers.drf_perm.cluster import ClusterDetailPermission, InstanceDetailPermission
+from backend.iam_app.handlers.drf_perm.taskflow import TicketFlowPermission
 from backend.iam_app.handlers.drf_perm.ticket import (
     BatchApprovalPermission,
     TicketListPermission,
@@ -173,9 +174,12 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
         elif self.action == "get_instance_operate_records":
             return [InstanceDetailPermission()]
         # 单据详情，关联单据查看动作
-        elif self.action in ["retrieve", "flows", "retry_flow", "revoke_flow", "get_modify_records"]:
+        elif self.action in ["retrieve", "flows", "get_modify_records"]:
             instance_getter = lambda request, view: [request.parser_context["kwargs"]["pk"]]  # noqa
             return [ResourceActionPermission([ActionEnum.TICKET_VIEW], ResourceEnum.TICKET, instance_getter)]
+        # 单据流程重试/终止，关联任务流程查看动作
+        elif self.action in ["retry_flow", "revoke_flow"]:
+            return [TicketFlowPermission([ActionEnum.FLOW_DETAIL], ResourceEnum.TASKFLOW)]
         # 单据流程设置，关联单据流程设置动作
         elif self.action in [
             "save_ticket_flow_config",
@@ -458,7 +462,7 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
         request_body=RevokeFlowSLZ(),
         tags=[TICKET_TAG],
     )
-    @action(methods=["POST"], detail=True, serializer_class=RetryFlowSLZ)
+    @action(methods=["POST"], detail=True, serializer_class=RevokeFlowSLZ)
     def revoke_flow(self, request, pk):
         data = self.params_validate(self.get_serializer_class())
         user = self.request.user.username

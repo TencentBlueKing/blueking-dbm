@@ -18,7 +18,7 @@ from django.db.transaction import atomic
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.serializers import Serializer
@@ -80,15 +80,43 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
         return [ResourceActionPermission([ActionEnum.PACKAGE_MANAGE], ResourceEnum.DBTYPE, self.instance_getter)]
 
     @staticmethod
+    def _get_package_db_type_by_pk(pk):
+        """根据介质包 ID 查询其真实的 db_type，供鉴权使用"""
+        return list(Package.objects.filter(id=pk).values_list("db_type", flat=True))
+
+    @staticmethod
+    def _get_package_db_types(package_ids):
+        """根据介质包 ID 列表查询其真实的 db_type 集合，供鉴权使用"""
+        valid_package_ids = []
+        for package_id in package_ids:
+            valid_package_ids.append(package_id)
+        if not valid_package_ids:
+            raise PermissionDenied(_("没有介质包ID"))
+        return list(set(Package.objects.filter(id__in=valid_package_ids).values_list("db_type", flat=True)))
+
+    @staticmethod
     def instance_getter(request, view):
         if view.action == "list":
             return [request.query_params.get("db_type", "").strip()]
-        if view.action == "destroy":
-            return [Package.objects.get(id=view.kwargs["pk"]).db_type]
+        if view.action in ("retrieve", "destroy", "update", "partial_update"):
+            # 以目标介质包真实的 db_type 鉴权，避免请求体/查询参数伪造 db_type 跨组件操作
+            return DBPackageViewSet._get_package_db_type_by_pk(view.kwargs.get("pk"))
+        if view.action == "bulk_destroy":
+            # 以待删除介质包真实的 db_type 集合鉴权
+            request_data = request.data
+            package_ids = request_data.get("package_ids", []) if hasattr(request_data, "get") else []
+            return DBPackageViewSet._get_package_db_types(package_ids)
         elif view.action == "bulk_create":
             return list(set([data["db_type"] for data in request.data["packages"]]))
         else:
             return [get_request_key_id(request, "db_type")]
+
+    def _ensure_db_type_unchanged(self, obj: Package):
+        """禁止通过更新接口修改介质包所属组件类型"""
+        request_data = self.request.data
+        request_db_type = request_data.get("db_type") if hasattr(request_data, "get") else None
+        if request_db_type and request_db_type != obj.db_type:
+            raise PermissionDenied(_("介质包的 db_type 与请求的 db_type 不一致"))
 
     @staticmethod
     def move_package_to_formal(storage_handler: StorageHandler, pkg_data: Dict) -> str:
@@ -294,8 +322,9 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
         tags=[DB_PACKAGE_TAG],
     )
     def partial_update(self, request, *args, **kwargs):
+        obj = self.get_object()
+        self._ensure_db_type_unchanged(obj)
         if "priority" in self.request.data:
-            obj = self.get_object()
             is_default = int(self.request.data["priority"]) > 0
             # 设为默认版本时，才需要把当前类型下其他的默认版本清零；取消默认仅影响自身
             if is_default:
@@ -310,6 +339,15 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
 
         super().partial_update(request, *args, **kwargs)
         return Response()
+
+    @common_swagger_auto_schema(
+        operation_summary=_("更新版本文件"),
+        tags=[DB_PACKAGE_TAG],
+    )
+    def update(self, request, *args, **kwargs):
+        obj = self.get_object()
+        self._ensure_db_type_unchanged(obj)
+        return super().update(request, *args, **kwargs)
 
     @common_swagger_auto_schema(
         operation_summary=_("删除版本文件"),
@@ -333,12 +371,16 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     @action(methods=["DELETE"], detail=False, serializer_class=BulkDeletePackageSerializer)
     def bulk_destroy(self, request, *args, **kwargs):
         package_ids = self.validated_data["package_ids"]
+        packages = Package.objects.filter(id__in=package_ids)
+        request_data = self.request.data
+        request_db_type = request_data.get("db_type") if hasattr(request_data, "get") else None
+        if request_db_type and packages.exclude(db_type=request_db_type).exists():
+            raise PermissionDenied(_("待删除介质包的 db_type 与请求的 db_type 不一致"))
         # 检查是否有关联实例
         if StorageInstance.objects.filter(db_package__in=package_ids).exists():
             raise DBPackageBaseException(_("请保证该版本文件没有关联实例"))
         if ProxyInstance.objects.filter(db_package__in=package_ids).exists():
             raise DBPackageBaseException(_("请保证该版本文件没有关联实例"))
-        packages = Package.objects.filter(id__in=package_ids)
         paths = list(packages.values_list("path", flat=True))
         # 删除本地记录
         packages.delete()

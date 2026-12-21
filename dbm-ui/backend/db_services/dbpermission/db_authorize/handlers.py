@@ -22,6 +22,7 @@ from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_services.dbpermission.constants import AUTHORIZE_DATA_EXPIRE_TIME, AccountType
 from backend.db_services.dbpermission.db_authorize.dataclass import AuthorizeMeta, ExcelAuthorizeMeta
+from backend.ticket.models import Ticket
 from backend.utils.cache import data_cache
 from backend.utils.excel import ExcelHandler
 
@@ -193,8 +194,15 @@ class AuthorizeHandler(object):
 
         # 单据走来的excel下载
         if excel_authorize.ticket_id:
+            ticket = Ticket.objects.filter(id=excel_authorize.ticket_id).only("id", "bk_biz_id").first()
+            if ticket is None:
+                raise ValueError("ticket not exist")
+            if ticket.bk_biz_id != self.bk_biz_id:
+                raise ValueError("No right to export authorization results of other BIZ")
             excel_name = "authorize_results.xlsx"
-            excel_data_dict__list = self.authorize_meta.serializer_record_data(excel_authorize.ticket_id)
+            excel_data_dict__list = self.authorize_meta.serializer_record_data(
+                excel_authorize.ticket_id, self.bk_biz_id
+            )
 
         # 授权ID走来的excel下载
         if excel_authorize.authorize_uid:
