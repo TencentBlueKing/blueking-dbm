@@ -16,19 +16,60 @@ from typing import Dict
 
 from django.utils.translation import gettext as _
 
-from backend.db_meta.enums import InstanceInnerRole, InstancePhase
+from backend.configuration.constants import DBType
+from backend.db_meta.enums import ClusterType, InstanceInnerRole, InstancePhase
 from backend.db_meta.models import Cluster
 from backend.flow.consts import DBA_ROOT_USER, MAX_LONG_JOB_TIMEOUT, CHECKSUM_TABlE_PREFIX, InstanceStatus
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
+from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import DeployPeripheralToolsDepart
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import (
     standardize_mysql_cluster_by_cluster_subflow,
 )
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
-from backend.flow.utils.mysql.mysql_act_dataclass import ExecActuatorKwargs
+from backend.flow.plugins.components.collections.mysql.trans_flies import TransFileComponent
+from backend.flow.utils.mysql.mysql_act_dataclass import DownloadMediaKwargs, ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 
 logger = logging.getLogger("root")
+
+
+def _resolve_checksum_source_targets(cluster_obj: Cluster) -> list[tuple[int | None, object]]:
+    """解析源集群待校验主库列表，返回 [(shard_id | None, StorageInstance), ...]。
+
+    TenDBCluster 按分片升序取 ejector，任一分片缺失或非 RUNNING/ONLINE 直接抛错避免漏校；
+    非分片集群（如 TenDBHA）取在线 MASTER 且 shard_id=None。
+    """
+    if cluster_obj.cluster_type == ClusterType.TenDBCluster.value:
+        shards = list(
+            cluster_obj.tendbclusterstorageset_set.select_related("storage_instance_tuple__ejector__machine").order_by(
+                "shard_id"
+            )
+        )
+        if not shards:
+            raise ValueError(_("TenDBCluster {} 无分片元数据，无法构建校验任务").format(cluster_obj.id))
+        targets = []
+        for shard in shards:
+            ejector = shard.storage_instance_tuple.ejector
+            if ejector is None:
+                raise ValueError(_("集群 {} 分片 {} 未找到 Remote Master").format(cluster_obj.id, shard.shard_id))
+            if ejector.status != InstanceStatus.RUNNING or ejector.phase != InstancePhase.ONLINE:
+                raise ValueError(
+                    _("集群 {} 分片 {} Remote Master {} 状态异常（status={}, phase={}）").format(
+                        cluster_obj.id, shard.shard_id, ejector.ip_port, ejector.status, ejector.phase
+                    )
+                )
+            targets.append((shard.shard_id, ejector))
+        return targets
+
+    masters = list(
+        cluster_obj.storageinstance_set.select_related("machine").filter(
+            instance_inner_role=InstanceInnerRole.MASTER, status=InstanceStatus.RUNNING, phase=InstancePhase.ONLINE
+        )
+    )
+    if not masters:
+        raise ValueError(_("集群 {} 未找到可用的在线 MASTER 实例").format(cluster_obj.id))
+    return [(None, ins) for ins in masters]
 
 
 class SyncToSpiderChecksumFlow(object):
@@ -107,18 +148,44 @@ class SyncToSpiderChecksumFlow(object):
                 data={
                     **copy.deepcopy(common_sub_data),
                     **info,
+                    "cluster_id": cluster_obj.id,
                     "immute_domain": cluster_obj.immute_domain,
                     "time_zone": cluster_obj.time_zone,
                 },
             )
 
+            targets = _resolve_checksum_source_targets(cluster_obj)
+            master_ips = list({ins.machine.ip for _shard_id, ins in targets})
+            # 精准向执行校验的 master 机器下发最新 db-actuator，确保包含 DtsMode 跳过 DROP TABLE 逻辑
+            sub_pipeline.add_act(
+                act_name=_("下发 db-actuator 介质"),
+                act_component_code=TransFileComponent.code,
+                kwargs=asdict(
+                    DownloadMediaKwargs(
+                        bk_cloud_id=bk_cloud_id,
+                        exec_ip=master_ips,
+                        file_list=GetFileList(db_type=DBType.MySQL).get_db_actuator_package(),
+                    )
+                ),
+            )
+
             acts = []
-            for ins in cluster_obj.storageinstance_set.filter(
-                instance_inner_role=InstanceInnerRole.MASTER, status=InstanceStatus.RUNNING, phase=InstancePhase.ONLINE
-            ):
+            for shard_id, ins in targets:
+                cluster_ctx = {
+                    "source_ip": ins.machine.ip,
+                    "source_port": ins.port,
+                    "source_inner_role": ins.instance_inner_role,
+                    # shard_id 按 act 隔离，禁止写入并发共享的 sub_pipeline.data
+                    "shard_id": shard_id,
+                }
+                act_label = (
+                    _("校验 {}").format(ins.ip_port)
+                    if shard_id is None
+                    else _("分片 {} 校验 {}").format(shard_id, ins.ip_port)
+                )
                 acts.append(
                     {
-                        "act_name": _("校验 {}".format(ins.ip_port)),
+                        "act_name": act_label,
                         "act_component_code": ExecuteDBActuatorScriptComponent.code,
                         "kwargs": asdict(
                             ExecActuatorKwargs(
@@ -127,11 +194,7 @@ class SyncToSpiderChecksumFlow(object):
                                 run_as_system_user=DBA_ROOT_USER,
                                 get_mysql_payload_func=MysqlActPayload.sync_to_spider_checksum_payload.__name__,
                                 exec_ip=ins.machine.ip,
-                                cluster={
-                                    "source_ip": ins.machine.ip,
-                                    "source_port": ins.port,
-                                    "source_inner_role": ins.instance_inner_role,
-                                },
+                                cluster=cluster_ctx,
                             )
                         ),
                     }

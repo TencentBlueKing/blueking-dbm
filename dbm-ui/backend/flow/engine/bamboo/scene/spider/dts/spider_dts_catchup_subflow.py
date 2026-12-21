@@ -17,6 +17,7 @@ from backend.flow.consts import DBA_ROOT_USER
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_wait_catchup_subflow import mysql_dts_wait_catchup_subflow
+from backend.flow.engine.bamboo.scene.spider.dts.spider_dts_checksum_subflow import spider_dts_checksum_subflow
 from backend.flow.plugins.components.collections.common.pause import PauseComponent
 from backend.flow.plugins.components.collections.mysql.dts.migrate.cutover_meta import MysqlDtsCutoverMetaComponent
 from backend.flow.plugins.components.collections.mysql.dts.migrate.poll_confirm_alive import (
@@ -25,6 +26,7 @@ from backend.flow.plugins.components.collections.mysql.dts.migrate.poll_confirm_
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.mysql.trans_flies import TransFileComponent
 from backend.flow.utils.mysql.dts.context import (
+    MysqlDtsChecksumSubflowInput,
     MysqlDtsCutoverSubflowInput,
     MysqlDtsTransData,
     MysqlDtsWaitCatchupSubflowInput,
@@ -52,8 +54,9 @@ def spider_dts_catchup_subflow(
     dts_user: str,
     dts_password: str,
     creator: str = "",
+    need_checksum: bool = True,
 ) -> SubBuilder:
-    """追平切换子流程（02 第 6.1 节）：追平前置门槛 → 人工确认 → spider dts-cutover → 写终态。
+    """追平切换子流程（02 第 6.1 节）：追平前置门槛 → 数据校验（可选）→ 人工确认 → spider dts-cutover → 写终态。
 
     - 追平判断偏松（SyncStatus），只当前置门槛；严格判定由 dbactuator 持锁快照复核完成（03）
     - master_addr 建流期确定并写入各节点 kwargs：位点文件落在该 DTS Master 本地，
@@ -94,6 +97,23 @@ def spider_dts_catchup_subflow(
             )
         ).build_sub_process(sub_name=_("等待 DTS 追平（前置门槛）"))
     )
+    if need_checksum:
+        sub.add_sub_pipeline(
+            sub_flow=spider_dts_checksum_subflow(
+                inp=MysqlDtsChecksumSubflowInput(
+                    root_id=root_id,
+                    bk_biz_id=bk_biz_id,
+                    ticket_id=ticket_id,
+                    creator=creator,
+                    master_addr=master_addr,
+                    task_name=task_spec.task_name,
+                    bk_cloud_id=int(migrate_plan.bk_cloud_id or 0),
+                    source_name_list=[s.source_name for s in task_spec.sources if s.source_name] or None,
+                ),
+                task_spec=task_spec,
+                need_catchup_before_result=True,
+            ).build_sub_process(sub_name=_("关联单据 - TenDBCluster 同步数据校验"))
+        )
 
     task_mode = task_spec.dts_task_config.task_mode or migrate_plan.dts_task_config.task_mode or "all"
     confirm_name = _("增量同步中/确认切换（不切换域名）")

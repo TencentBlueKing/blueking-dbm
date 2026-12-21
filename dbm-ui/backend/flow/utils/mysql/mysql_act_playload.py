@@ -1031,15 +1031,22 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         }
         return payload
 
+    @staticmethod
+    def format_shard_db_patterns(patterns: list, shard_id: int | None) -> list[str]:
+        """按分片号拼接库匹配模式（如 db -> db_0），过滤空串；非分片场景保持原样。"""
+        cleaned = [ele for ele in (patterns or []) if str(ele or "").strip()]
+        if shard_id is None:
+            return cleaned
+        return [ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, shard_id) for ele in cleaned]
+
     def sync_to_spider_checksum_payload(self, **kwargs) -> dict:
-        db_patterns = [
-            ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
-            for ele in self.ticket_data["db_patterns"]
-        ]
-        ignore_dbs = [
-            ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
-            for ele in self.ticket_data["ignore_dbs"]
-        ]
+        """构造 SYNC_TO_SPIDER_CHECKSUM（DtsMode）下发给 db-actuator 的 checksum payload。"""
+        shard_id = self.cluster.get("shard_id") if self.cluster else None
+        if shard_id is None:
+            shard_id = self.ticket_data.get("shard_id")
+        db_patterns = self.format_shard_db_patterns(self.ticket_data.get("db_patterns", []), shard_id)
+        ignore_dbs = self.format_shard_db_patterns(self.ticket_data.get("ignore_dbs", []), shard_id)
+        cluster_id = self.ticket_data.get("cluster_id") or self.ticket_data["source_cluster_id"]
         return {
             "db_type": DBActuatorTypeEnum.MySQL.value,
             "action": DBActuatorActionEnum.ChecksumGo.value,
@@ -1047,12 +1054,13 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
                 "general": {"runtime_account": self.account},
                 "extend": {
                     "bk_biz_id": self.ticket_data["bk_biz_id"],
-                    "cluster_id": self.ticket_data["cluster_id"],
+                    "cluster_id": cluster_id,
                     "immute_domain": self.ticket_data["immute_domain"],
                     "master_ip": self.cluster["source_ip"],
                     "master_port": self.cluster["source_port"],
                     "inner_role": self.cluster["source_inner_role"],
-                    "slaves": [self.ticket_data["target_address"]],
+                    # DtsMode 下 dbactuator/mysql-table-checksum 不连接也不读取 slaves
+                    "slaves": [],
                     "db_patterns": db_patterns,
                     "ignore_dbs": ignore_dbs,
                     "table_patterns": self.ticket_data["table_patterns"],
@@ -1077,14 +1085,9 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         ignore_dbs = []
         ticket_type = getattr(self.ticket_data["ticket_type"], "value", self.ticket_data["ticket_type"])
         if ticket_type == TicketType.TENDBCLUSTER_CHECKSUM.value:
-            db_patterns = [
-                ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
-                for ele in self.ticket_data["db_patterns"]
-            ]
-            ignore_dbs = [
-                ele if ele.endswith("%") or ele == "*" else "{}_{}".format(ele, self.ticket_data["shard_id"])
-                for ele in self.ticket_data["ignore_dbs"]
-            ]
+            shard_id = self.ticket_data["shard_id"]
+            db_patterns = self.format_shard_db_patterns(self.ticket_data["db_patterns"], shard_id)
+            ignore_dbs = self.format_shard_db_patterns(self.ticket_data["ignore_dbs"], shard_id)
         elif ticket_type in (TicketType.MYSQL_CHECKSUM.value, TicketType.MYSQL_DTS_CHECKSUM.value):
             # MYSQL_DTS_CHECKSUM 与普通 checksum 共用 flow：infos[] 已摊到 ticket_data
             db_patterns = self.ticket_data["db_patterns"]
