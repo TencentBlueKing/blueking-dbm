@@ -214,7 +214,7 @@
     requestParams?: Omit<ServiceParameters<typeof getDtsSchemaSql>, 'created_by'>;
     schemaFilePath?: string;
     sourceDomain?: string;
-    sql: string;
+    sql?: string;
     targetDomain?: string;
   }
 
@@ -229,6 +229,7 @@
     requestParams: undefined,
     schemaFilePath: '',
     sourceDomain: '',
+    sql: '',
     targetDomain: '',
   });
   const emits = defineEmits<Emits>();
@@ -651,7 +652,11 @@
       editorSubscription = editor.onDidChangeModelContent(() => {
         draft.value = editor?.getValue() || '';
       });
-      if (!props.sql && !props.readonly && props.requestParams) {
+      if (!props.sql && filePath.value) {
+        loading.value = true;
+        emits('status', 'loading');
+        fetchSchemaFile(version);
+      } else if (!props.sql && !props.readonly && props.requestParams) {
         loading.value = true;
         emits('status', 'loading');
         startSchemaTask(version);
