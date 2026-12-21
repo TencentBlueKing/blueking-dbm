@@ -168,31 +168,23 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         return fetch_cluster_ids(details)
 
     def sqlimport_instance_cluster_ids_getter(self, request, view):
-        # 1. SQL 模拟执行（semantic_check）复用本权限类，请求体不含 root_id，直接传 cluster_ids；
-        # 2. 单据创建（create / batch_create_ticket）实际以 root_id 对应的 Bamboo global_data 为准，
-        #    必须从 global_data 提取 cluster_ids，不能信任请求体中可能伪造的 cluster_ids。
-        request_data = request.data if isinstance(request.data, dict) else {}
-        if self.batch:
-            tickets = request_data.get("tickets", [])
-            details_list = [ticket.get("details") or {} for ticket in tickets if isinstance(ticket, dict)]
-        else:
-            details_list = [request_data.get("details") or request_data]
+        # 模拟执行与视图共用序列化后的集群列表；建单只认语义流程中的集群。
+        if view.action == "semantic_check":
+            return list(dict.fromkeys(view.sql_params["cluster_ids"]))
 
-        is_ticket_create = self.batch or getattr(view, "action", None) in ["create", "batch_create_ticket"]
+        tickets = request.data["tickets"] if self.batch else [request.data]
         cluster_ids = []
-        for details in details_list:
+        for ticket in tickets:
+            details = ticket.get("details", {})
             if not isinstance(details, dict):
                 raise ValidationError(_("单据参数 details 格式不合法"))
-            if is_ticket_create or "root_id" in details:
-                root_id = details.get("root_id")
-                if not root_id:
-                    raise ValidationError(_("无法获取语义执行上下文数据，参数 root_id 不能为空"))
-                sub_cluster_ids = fetch_cluster_ids(SQLHandler.get_semantic_global_data(root_id))
-                if not sub_cluster_ids:
-                    raise ValidationError(_("无法获取语义执行id:{}的上下文数据，请检查语义执行任务是否成功完成").format(root_id))
-                cluster_ids.extend(sub_cluster_ids)
-            else:
-                cluster_ids.extend(fetch_cluster_ids(details))
+            root_id = details.get("root_id")
+            if not root_id:
+                raise ValidationError(_("无法获取语义执行上下文数据，参数 root_id 不能为空"))
+            sub_cluster_ids = fetch_cluster_ids(SQLHandler.get_semantic_global_data(root_id))
+            if not sub_cluster_ids:
+                raise ValidationError(_("无法获取语义执行id:{}的上下文数据，请检查语义执行任务是否成功完成").format(root_id))
+            cluster_ids.extend(sub_cluster_ids)
         return list(dict.fromkeys(cluster_ids))
 
     def instance_hetero_target_cluster_ids_getter(self, request, view):

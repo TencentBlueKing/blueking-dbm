@@ -84,9 +84,11 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
         "phase": ["exact", "in"],
     }
 
-    action_permission_map = {
-        ("list_pkg_types", "check_name_conflict", "list", "list_permit_os"): [],
-    }
+    def get_action_permission_map(self):
+        return {
+            ("list_pkg_types", "check_name_conflict", "list", "list_permit_os"): [],
+            ("retrieve",): [ResourceActionPermission([ActionEnum.PACKAGE_VIEW], ResourceEnum.DBTYPE, instance_getter)],
+        }
 
     def get_default_permission_class(self):
         return [ResourceActionPermission([ActionEnum.PACKAGE_MANAGE], ResourceEnum.DBTYPE, instance_getter)]
@@ -139,10 +141,7 @@ class DBVersionViewSet(viewsets.AuditedModelViewSet):
         return super().partial_update(request, *args, **kwargs)
 
     def perform_update(self, serializer):
-        # 先通过版本归属校验，再执行 PATCH 的介质包联动。
-        if not serializer.partial:
-            return super().perform_update(serializer)
-
+        # 先通过版本归属校验，再联动更新介质包。
         instance = serializer.instance
         data = serializer.validated_data
         if "enable" in data:

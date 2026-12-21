@@ -218,16 +218,19 @@ class BizSettingsViewSet(viewsets.AuditedModelViewSet):
     serializer_class = BizSettingsSerializer
     queryset = BizSettings.objects.all()
 
-    action_permission_map = {
-        ("batch_update_settings",): [BizBatchSettingsPermission()],
-        ("update_settings",): [BizSettingsPermission()],
-        ("retrieve",): [
-            ResourceActionPermission([ActionEnum.DB_MANAGE], ResourceEnum.BUSINESS, biz_settings_biz_getter)
-        ],
-        # 业务侧写配置统一走 update_settings/batch_update_settings，按配置项鉴权
-        ("create", "update", "partial_update", "destroy"): [RejectPermission()],
-    }
-    default_permission_class = [DBManagePermission()]
+    def get_action_permission_map(self):
+        return {
+            ("batch_update_settings",): [BizBatchSettingsPermission()],
+            ("update_settings",): [BizSettingsPermission()],
+            ("retrieve",): [
+                ResourceActionPermission([ActionEnum.DB_MANAGE], ResourceEnum.BUSINESS, biz_settings_biz_getter)
+            ],
+            # 业务侧写配置统一走 update_settings/batch_update_settings，按配置项鉴权
+            ("create", "update", "partial_update", "destroy"): [RejectPermission()],
+        }
+
+    def get_default_permission_class(self):
+        return [DBManagePermission()]
 
     def get_queryset(self):
         queryset = super().get_queryset()

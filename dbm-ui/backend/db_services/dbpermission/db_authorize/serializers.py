@@ -27,7 +27,9 @@ class PreCheckAuthorizeRulesSerializer(serializers.Serializer):
         bk_host_id = serializers.IntegerField(help_text=_("资源池主机ID"), required=False)
 
     user = serializers.CharField(help_text=_("账号名称"))
-    source_ips = serializers.ListField(help_text=_("源ip列表"), child=SourceIpSerializer(), required=False)
+    source_ips = serializers.ListField(
+        help_text=_("源ip列表"), child=SourceIpSerializer(), required=False, allow_empty=False
+    )
     target_instances = serializers.ListField(help_text=_("目标集群"), child=serializers.CharField(help_text=_("集群名")))
     access_dbs = serializers.ListField(help_text=_("访问DB列表"), child=serializers.CharField(help_text=_("访问DB")))
     cluster_type = serializers.ChoiceField(help_text=_("集群类型"), choices=ClusterType.get_choices())
