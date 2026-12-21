@@ -25,11 +25,68 @@ MySQL 主从数据一致性校验工具，`pt-table-checksum` 的 Rust 替代。
 - **可选校验级别**：配置项 `with_crc` 控制是否计算 CRC，`true` 比对 CRC 校验和，`false` 仅比对行数
 - **pt 工具链兼容**：结果表结构与 boundary 序列化格式对齐 pt-table-checksum，检出不一致后可直接用 `pt-table-sync` 修复数据（修复链路实测见 [适配 pt-table-sync 修复](#适配-pt-table-sync-修复)，CRC 计算口径差异见 [数据存储](#数据存储)）
 
+## 新旧版本结果表语义差异
+
+- **旧版（checksum-go / pt-table-checksum）**
+  - 跳过表不写入结果表；结果表只体现真正执行过校验的结果。
+  - 校验判定只看 `this_cnt >= 0` 的行，被跳过的表不参与「不一致」判断。
+- **新版（checksum-rs）**
+  - 跳过表也会写入结果表，`this_cnt` / `master_cnt` 为相同的负值，与 `keep_all_result` 无关。
+  - 负值标记跳过原因：`-1` 非 InnoDB、`-2` 无合适索引、`-3` 表结构不一致、`-4` 无 table status 或表不存在、`-5` 表不可读（详见 [跳过表的结果标记](#跳过表的结果标记)）。
+  - 这类记录表示「未实际校验」，并非数据不一致。
+- **对 DBHA 的影响**
+  - DBHA 判断的是 `this_cnt` 与 `master_cnt`（以及 CRC）是否相等。
+  - 跳过表的 `this_cnt` / `master_cnt` 是相同的负值，会按相等判为一致，因此不会触发 DBHA 告警。
+- **对迁移、互切等单据的影响**
+  - 单据结果检查把 `this_cnt < 0` 也视为校验失败；只要存在被跳过表，整张单据就会判失败。
+  - `pt-table-sync` 无法修复：跳过表没有有效的校验数据，修复流程没有可修对象。
+- **结论**
+  - 新旧版本最关键的兼容性差异在结果表语义：旧版跳过表不落库，新版用负值行落库。
+  - 新版让跳过表可观测、可追溯原因；代价是迁移单据和互切单据的失败率会高于旧版本。
+- **取舍建议**
+  - 若不希望提高失败率：在单据结果检查中把跳过表降级为告警。
+  - 若坚持阻断：需要提前处理非 InnoDB、无合适索引等表。
+
 ## 工作原理
 
 两端各自开启一个 `REPEATABLE READ` 一致性快照，在快照上按索引把表切成 chunk，分别计算每行 CRC 与行数并比对。source 与各 target 的快照通过 binlog file/pos 对齐，保证比对的是同一时间点的数据（详见 [快照对齐](#快照对齐align_snapshot)）。
 
 ![mysql-table-checksum-rs-presentation.png](charts/mysql-table-checksum-rs-presentation.png)
+
+## 注意事项
+
+### 主备结果表数据不一致是原理性的
+
+- 结果表在 source 和所有 target 上都会建，表结构相同，但两边写的内容不同（见 [MySQL 结果表](#mysql-结果表)）：
+  - source：只写跳过表行和 marker 行，不写正常 chunk 结果
+  - target：写正常 chunk 结果；跳过表行和 marker 行同样会写
+- 工具的所有连接统一 `SET SESSION sql_log_bin = 0`，结果表 / history 表的行写入（结果行、归档、清表、marker）都不复制；只有建库建表 DDL 临时打开 binlog。
+- 因此主备（以及级联下游）的结果表数据不一致是预期行为，级联下游可能只有空表结构；正常校验本身不会通过复制影响从库。
+
+### source 上操作结果表可能导致同步中断
+
+- 在 source 上手工对结果表执行写操作（`DELETE` / `INSERT` / `REPLACE` 等，普通会话默认写 binlog），ROW 模式下会以行事件复制到从库。
+- 从库结果表数据与 source 不同，行事件匹配不上或撞主键时，默认 `slave_exec_mode=STRICT` 下会报 `1032` / `1062`，从库 SQL 线程停止、同步中断。
+- 处理方式：在出问题的从库上临时开启幂等同步拉起复制，恢复后再改回 `STRICT`。
+
+  ```sql
+  -- 开启（MySQL 5.7）
+  STOP SLAVE;
+  SET GLOBAL slave_exec_mode = 'IDEMPOTENT';
+  START SLAVE;
+
+  -- 开启（MySQL 8.0）
+  STOP REPLICA;
+  SET GLOBAL replica_exec_mode = 'IDEMPOTENT';
+  START REPLICA;
+
+  -- 恢复正常后改回 STRICT（同样执行 STOP / START，5.7 用 SLAVE 与 slave_exec_mode）
+  STOP REPLICA;
+  SET GLOBAL replica_exec_mode = 'STRICT';
+  START REPLICA;
+  ```
+
+- `IDEMPOTENT` 会同时忽略 `1062` 和 `1032`，窗口期内的其他数据冲突也会被静默跳过，事后应跑一轮校验确认，不要长期开启。
 
 ## 快速开始
 
@@ -102,6 +159,7 @@ api_url: ""              # 平台接口地址（gen-config 写入）
 resume: true             # 断点续跑：中断后从上次位置继续
 auto_renew: true         # 每轮结束后归档结果到 *_history 并清空结果表（要求 resume=true）
 with_crc: true           # 是否计算 CRC：true=比对 CRC，false=仅比对行数
+with_jitter_sleep: true  # 启动时是否做错峰 sleep（默认 true）
 keep_all_result: false   # 是否把一致的 chunk 也写入结果表（默认只写不一致）
 keep_iter_db: false      # 完成后是否保留本地 SQLite 迭代文件（调试用）
 synced: true             # 源和目标是否有同步关系（true 时执行快照对齐）
@@ -188,6 +246,7 @@ log_config:
 | `resume` | `false`（`config-template` 按预设设置） | 断点续跑，详见 [resume 与 auto_renew](#resume-与-auto_renew) |
 | `auto_renew` | `false`（`config-template` 按预设设置） | 每轮跑完自动归档结果并清空结果表，需配合 `resume: true`，详见 [resume 与 auto_renew](#resume-与-auto_renew) |
 | `with_crc` | `true` | `false` 时只比对行数，更快但不校验内容 |
+| `with_jitter_sleep` | `true` | `false` 时跳过启动错峰 sleep，立即开始校验 |
 | `keep_all_result` | `false` | `true` 时一致的 chunk 也落结果表（数据量大） |
 | `keep_iter_db` | `false` | `true` 时保留本地 SQLite 迭代表，便于排查 |
 | `synced` | `true` | `false` 表示源和目标无同步关系，跳过快照对齐 |

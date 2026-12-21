@@ -44,7 +44,6 @@ class MySQLChecksumDetailSerializer(MySQLBaseOperateDetailSerializer):
         table_patterns = serializers.ListField(help_text=_("匹配Table列表"), child=DBTableField())
         ignore_tables = serializers.ListField(help_text=_("忽略Table列表"), child=DBTableField())
         cluster_id = serializers.IntegerField(help_text=_("集群ID"))
-        repl_table = serializers.CharField(help_text=_("校验结果表名"), default=None, required=False, allow_blank=True)
 
     runtime_hour = serializers.IntegerField(help_text=_("超时时间"))
     timing = DBTimezoneField(help_text=_("定时触发时间"))
@@ -54,6 +53,13 @@ class MySQLChecksumDetailSerializer(MySQLBaseOperateDetailSerializer):
     need_manual_confirm = serializers.BooleanField(help_text=_("是否需要人工确认"), default=False)
     # dts 模式下, data_repair, is_sync_non_innodb 会强制为 False
     dts_mode = serializers.BaseSerializer(help_text=_("dts 迁移校验"), default=False)
+    dts_master_addr = serializers.CharField(
+        help_text=_("dts master addr"), default=None, required=False, allow_blank=True
+    )
+    dts_task_name = serializers.CharField(help_text=_("dts 迁移任务名"), default=None, required=False, allow_blank=True)
+    dts_source_name_list = serializers.ListField(
+        child=serializers.CharField(), help_text=_("dts 源列表"), default=None, required=False, allow_empty=True
+    )
 
     def validate(self, attrs):
         """验证库表数据库的数据"""
@@ -76,6 +82,12 @@ class MySQLChecksumDetailSerializer(MySQLBaseOperateDetailSerializer):
         if attrs.get("dts_mode"):
             attrs["is_sync_non_innodb"] = False
             attrs["data_repair"] = {"is_repair": False, "mode": MySQLChecksumTicketMode.MANUAL}
+            if not attrs.get("dts_master_addr"):
+                raise serializers.ValidationError(_("dts 模式校验需指定 dts master addr"))
+            if not attrs.get("dts_task_name"):
+                raise serializers.ValidationError(_("dts 模式校验需指定 dts task name"))
+            if not attrs.get("dts_source_name_list"):
+                raise serializers.ValidationError(_("dts 模式校验需指定 dts source name list"))
 
         return attrs
 

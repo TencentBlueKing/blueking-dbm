@@ -40,6 +40,7 @@ from backend.flow.consts import (
     STAGE_DB_HEADER,
     SYSTEM_DBS,
     TDBCTL_USER,
+    CHECKSUM_TABlE_PREFIX,
     ConfigTypeEnum,
     DataSyncSource,
     DBActuatorActionEnum,
@@ -1041,7 +1042,7 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         ]
         return {
             "db_type": DBActuatorTypeEnum.MySQL.value,
-            "action": DBActuatorActionEnum.Checksum.value,
+            "action": DBActuatorActionEnum.ChecksumGo.value,
             "payload": {
                 "general": {"runtime_account": self.account},
                 "extend": {
@@ -1070,6 +1071,8 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         """
         数据校验
         """
+        checksum_serial = self.ticket_data.get("checksum_serial", "checksum-go")
+
         db_patterns = []
         ignore_dbs = []
         ticket_type = getattr(self.ticket_data["ticket_type"], "value", self.ticket_data["ticket_type"])
@@ -1087,9 +1090,8 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
             db_patterns = self.ticket_data["db_patterns"]
             ignore_dbs = self.ticket_data["ignore_dbs"]
 
-        return {
+        res = {
             "db_type": DBActuatorTypeEnum.MySQL.value,
-            "action": DBActuatorActionEnum.Checksum.value,
             "payload": {
                 "general": {"runtime_account": self.account},
                 "extend": {
@@ -1105,15 +1107,26 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
                     "table_patterns": self.ticket_data["table_patterns"],
                     "ignore_tables": self.ticket_data["ignore_tables"],
                     "runtime_hour": self.ticket_data["runtime_hour"],
-                    "replicate_table": f"{CHECKSUM_DB}.{self.ticket_data['repl_table']}",
                     "system_dbs": SYSTEM_DBS,
                     "stage_db_header": STAGE_DB_HEADER,
                     "rollback_db_tail": ROLLBACK_DB_TAIL,
                     # DTS 跨集群校验：目标无复制线程，actuator 跳过 SHOW SLAVE STATUS
                     "dts_mode": bool(self.ticket_data.get("dts_mode")),
+                    "dts_master_addr": self.ticket_data.get("dts_master_addr", ""),
                 },
             },
         }
+
+        if checksum_serial == "checksum-go":
+            res["action"] = DBActuatorActionEnum.ChecksumGo.value
+            res["payload"]["extend"][
+                "replicate_table"
+            ] = f"{CHECKSUM_DB}.{CHECKSUM_TABlE_PREFIX}{self.ticket_data['uid']}"
+        else:
+            res["action"] = DBActuatorActionEnum.ChecksumRs.value
+            res["payload"]["extend"]["workspace_db"] = CHECKSUM_DB
+
+        return res
 
     def get_dts_cutover_payload(self, **kwargs) -> dict:
         """MySQL DTS 安全切换：在 dts-master 上执行 mysql dts-cutover。

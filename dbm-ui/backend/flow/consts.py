@@ -486,7 +486,8 @@ class DBActuatorActionEnum(StrStructuredEnum):
     CleanMysql = EnumField("clean-mysql", _("clean-mysql"))
     DataBaseTableBackup = EnumField("backup-database-table", _("backup-database-table"))
     SetBackendTowardSlave = EnumField("set-backend-toward-slave", _("set-backend-toward-slave"))
-    Checksum = EnumField("pt-table-checksum", _("pt-table-checksum"))
+    ChecksumGo = EnumField("checksum-go", _("checksum-go"))
+    ChecksumRs = EnumField("checksum-rs", _("checksum-rs"))
     Partition = EnumField("import-partitionsql", _("执行分区"))
     IbsRecver = EnumField("ibs-recover", _("ibs-recover"))
     PtTableSync = EnumField("pt-table-sync", _("数据修复指令"))
@@ -962,6 +963,16 @@ ROLLBACK_DB_TAIL = "rollback"
 # 定义数据检验的常量
 CHECKSUM_DB = "infodba_schema"
 CHECKSUM_TABlE_PREFIX = "checksum_"
+# checksum-rs 结果表的结束标记行 db/tbl（checksum-go 使用 _dba_fake_demand_end）
+CHECKSUM_MARKER_DB_TBL = "_dbm_checksum_marker"
+# checksum-rs 跳过表的 this_cnt 负值含义（-1 ~ -5）
+CHECKSUM_SKIP_REASON_MAP = {
+    -1: _("非 InnoDB 引擎"),
+    -2: _("无合适索引（无 PK/UK）"),
+    -3: _("表结构不一致"),
+    -4: _("无 table status 或表已不存在"),
+    -5: _("表存在但引擎无法读取"),
+}
 
 # 定义单据生成随机账号的前缀
 ACCOUNT_PREFIX = "_temp_"

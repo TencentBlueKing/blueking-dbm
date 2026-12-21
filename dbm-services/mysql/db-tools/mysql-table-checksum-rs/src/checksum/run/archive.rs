@@ -80,6 +80,7 @@ fn history_table_ddl(db_name: &str, history_tbl: &str) -> String {
   `master_crc` char(40) DEFAULT NULL,
   `master_cnt` int DEFAULT NULL,
   `ts` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `reported` int DEFAULT '1',
   PRIMARY KEY (`master_ip`,`master_port`,`db`,`tbl`,`chunk`,`ts`),
   KEY `ts_db_tbl` (`ts`,`db`,`tbl`),
   KEY `db_tbl_ts` (`db`,`tbl`,`ts`)
@@ -89,8 +90,7 @@ fn history_table_ddl(db_name: &str, history_tbl: &str) -> String {
 
 /// 确保实例上存在 `db.history_tbl`（部署时 dbactuator 已建，这里是兜底）。
 async fn ensure_history_table(wp: &db::WrapPool, db_name: &str, history_tbl: &str) -> Result<()> {
-    sqlx::query(AssertSqlSafe(history_table_ddl(db_name, history_tbl)))
-        .execute(&wp.pool)
+    wp.exec_ddl_with_binlog(&history_table_ddl(db_name, history_tbl))
         .await
         .inspect(|_| {
             info!(
@@ -150,9 +150,13 @@ async fn archive_one_instance(
     // 结果表里可能有其他 master_ip/master_port 的行，不能一起转存/清掉。
     // 部署写入的哨兵行不归档：它是假成功占位，不能进 `*_history`。
     // 正常成功轮次里哨兵在写 marker 时已删除，这里过滤是兜底。
+    // 历史表比结果表多 `reported` 列（默认 1），所以 INSERT 必须指定目标列名，
+    // 结果表这边直接 SELECT * 取全部 14 列。
     let insert_sql = format!(
-        "INSERT IGNORE INTO `{db_name}`.`{history_tbl}` \
-         SELECT * FROM `{db_name}`.`{result_tbl}` \
+        "INSERT IGNORE INTO `{db_name}`.`{history_tbl}` ( \
+           `master_ip`, `master_port`, `db`, `tbl`, `chunk`, `chunk_time`, `chunk_index`, \
+           `lower_boundary`, `upper_boundary`, `this_crc`, `this_cnt`, `master_crc`, `master_cnt`, `ts` \
+         ) SELECT * FROM `{db_name}`.`{result_tbl}` \
          WHERE master_ip = ? AND master_port = ? AND NOT ({SENTINEL_PREDICATE})"
     );
     let source = &config::CHECKSUM_CONFIG().source;

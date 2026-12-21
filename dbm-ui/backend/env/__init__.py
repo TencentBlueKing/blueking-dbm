@@ -396,3 +396,5 @@ ENABLE_DBHA_V2_SWITCH_LOG = get_type_env(key="ENABLE_DBHA_V2_SWITCH_LOG", _type=
 #          否则会在下游 OsTimeZoneInitBase._resolve_offset 阶段抛异常（快速失败，不做静默兼容）。
 # 示例：ENABLE_DB_MACHINE_TIMEZONE_RESET="+08:00" -> 归还机器前统一还原为东八区
 ENABLE_DB_MACHINE_TIMEZONE_RESET = get_type_env(key="ENABLE_DB_MACHINE_TIMEZONE_RESET", _type=str, default="")
+
+TEST_DTS_MASTER_SPEC_ID = get_type_env(key="TEST_DTS_MASTER_SPEC_ID", _type=int, default=0)

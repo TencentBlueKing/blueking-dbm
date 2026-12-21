@@ -32,7 +32,8 @@ class VerifyChecksumSkipIfNoRecordsTest(SimpleTestCase):
                     "error_msg": "",
                     "cmd_results": [
                         {"table_data": [{"cnt": 0}], "error_msg": ""},
-                        {"table_data": [{"cnt": 0}], "error_msg": ""},
+                        {"table_data": [], "error_msg": ""},
+                        {"table_data": [], "error_msg": ""},
                     ],
                 }
             ]
@@ -48,7 +49,8 @@ class VerifyChecksumSkipIfNoRecordsTest(SimpleTestCase):
                     "error_msg": "",
                     "cmd_results": [
                         {"table_data": [{"cnt": 0}], "error_msg": ""},
-                        {"table_data": [{"cnt": 0}], "error_msg": ""},
+                        {"table_data": [], "error_msg": ""},
+                        {"table_data": [], "error_msg": ""},
                     ],
                 }
             ]
@@ -64,7 +66,8 @@ class VerifyChecksumSkipIfNoRecordsTest(SimpleTestCase):
                     "error_msg": "",
                     "cmd_results": [
                         {"table_data": [{"cnt": 1}], "error_msg": ""},
-                        {"table_data": [{"cnt": 1}], "error_msg": ""},
+                        {"table_data": [{"db": "db1", "tbl": "t1", "diff_cnt": 1}], "error_msg": ""},
+                        {"table_data": [], "error_msg": ""},
                     ],
                 }
             ]

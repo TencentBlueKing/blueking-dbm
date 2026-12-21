@@ -152,7 +152,7 @@ async fn async_main(
     });
 
     // 控制 socket 必须先起，stagger 等待期间也能被 terminate 打断
-    if !stagger_wait(cfg.source.port).await? {
+    if cfg.with_jitter_sleep && !stagger_wait(cfg.source.port).await? {
         info!("cancelled during stagger wait, exit");
         return Ok(());
     }
