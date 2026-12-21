@@ -121,6 +121,10 @@ class ResourceHcmReplenishKwargs:
     os_name: str
     spec_id: int
     count: int
+    # 指定机型（选填），仅在指定机型范围内补货
+    device_class: Optional[List[str]] = None
+    # 指定磁盘容量（选填），[{"mount_point": "/data", "size": 2000}]
+    disk_capacities: Optional[List[dict]] = None
 
 
 @dataclass

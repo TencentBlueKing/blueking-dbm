@@ -15,7 +15,12 @@ import pytest
 
 from backend.components.hcm.client import HCMApi
 from backend.components.hcm.constants import SUBZONE_ALL
-from backend.flow.plugins.components.collections.common.resource_replenish import HCMResourceReplenishService
+from backend.flow.plugins.components.collections.common import resource_replenish as replenish_mod
+from backend.flow.plugins.components.collections.common.resource_replenish import (
+    HCMResourceReplenishService,
+    _build_disk_params,
+    _get_candidate_device_classes,
+)
 
 # __find_candidate_device 为名称改写的私有方法，这里取出未绑定函数直接调用
 _find_candidate_device = HCMResourceReplenishService._HCMResourceReplenishService__find_candidate_device
@@ -62,3 +67,240 @@ class TestFindCandidateDevice:
         with patch.object(HCMApi, "get_cvm_device_capacity", return_value=0):
             with pytest.raises(Exception, match="库存容量"):
                 _find_candidate_device(_FakeService(), spec, kwargs, 0)
+
+    def test_specified_device_class_only_searches_specified(self, spec):
+        kwargs = {"subzone": "上海-一区", "device_class": ["S5.LARGE8", "S5.2XLARGE32"]}
+        with patch.object(HCMApi, "get_cvm_device_capacity", side_effect=[0, 3]) as capacity_mock:
+            assert _find_candidate_device(_FakeService(), spec, kwargs, 0) == 1
+        assert [call.args[0] for call in capacity_mock.call_args_list] == ["S5.LARGE8", "S5.2XLARGE32"]
+
+    def test_specified_device_class_no_candidate_num_limit(self):
+        # 指定机型时不再受 CANDIDATE_DEVICE_NUM 限制，也不回退到规格内未指定机型
+        many_devices = [f"S5.{i}" for i in range(_FakeService.CANDIDATE_DEVICE_NUM + 2)]
+        spec = SimpleNamespace(device_class=many_devices)
+        kwargs = {"subzone": SUBZONE_ALL, "device_class": many_devices[-2:]}
+        assert _find_candidate_device(_FakeService(), spec, kwargs, 1) == 1
+        with pytest.raises(Exception, match="库存容量"):
+            _find_candidate_device(_FakeService(), spec, kwargs, 2)
+
+    def test_specified_device_class_all_without_capacity_exhausted(self, spec):
+        kwargs = {"subzone": "上海-一区", "device_class": ["S5.LARGE8"]}
+        with patch.object(HCMApi, "get_cvm_device_capacity", return_value=0):
+            with pytest.raises(Exception, match="库存容量"):
+                _find_candidate_device(_FakeService(), spec, kwargs, 0)
+
+
+class TestCandidateDeviceClasses:
+    def test_default_uses_spec_device_class(self, spec):
+        assert _get_candidate_device_classes(spec, {}) == spec.device_class
+
+    def test_specified_dedup_preserves_order(self, spec):
+        kwargs = {"device_class": ["S5.2XLARGE32", "S5.MEDIUM8", "S5.2XLARGE32"]}
+        assert _get_candidate_device_classes(spec, kwargs) == ["S5.2XLARGE32", "S5.MEDIUM8"]
+
+
+class TestBuildDiskParams:
+    @pytest.fixture
+    def disk_spec(self):
+        return SimpleNamespace(
+            storage_spec=[
+                {"mount_point": "/data", "min": 1000, "max": 3000, "type": "ssd"},
+                {"mount_point": "/data1", "min": 100, "max": 500, "type": "hdd"},
+            ]
+        )
+
+    def test_default_uses_spec_min(self, disk_spec):
+        disks = _build_disk_params(disk_spec, {})
+        assert disks == [
+            {"disk_type": "ssd", "disk_size": 1000},
+            {"disk_type": "hdd", "disk_size": 100},
+        ]
+
+    def test_specified_overrides_only_selected_mount_point(self, disk_spec):
+        kwargs = {"disk_capacities": [{"mount_point": "/data", "size": 2000}]}
+        disks = _build_disk_params(disk_spec, kwargs)
+        assert disks == [
+            {"disk_type": "ssd", "disk_size": 2000},
+            {"disk_type": "hdd", "disk_size": 100},
+        ]
+
+    def test_legacy_spec_without_min_or_storage_spec(self):
+        disk_spec = SimpleNamespace(
+            storage_spec=[
+                {"mount_point": "/data", "type": "ssd"},
+                {"min": 100, "type": "hdd"},
+            ]
+        )
+        assert _build_disk_params(disk_spec, {}) == [{"disk_type": "hdd", "disk_size": 100}]
+        assert _build_disk_params(SimpleNamespace(storage_spec=None), {}) == []
+
+
+class _FakeFlow:
+    def __init__(self):
+        self.context = {}
+        self.details = {}
+        self.output_data = None
+
+    def update_context(self, **kwargs):
+        self.context.update(kwargs)
+
+    def update_details(self, **kwargs):
+        self.details.update(kwargs)
+
+
+class _FakeData:
+    def __init__(self, kwargs):
+        self.inputs = {"global_data": {"uid": 1}, "kwargs": kwargs}
+        self._outputs = {"apply_id": 1, "apply_count": 1, "device_index": 0}
+        self.outputs = SimpleNamespace()
+
+    def get_one_of_inputs(self, key):
+        return self.inputs[key]
+
+    def get_one_of_outputs(self, key):
+        return self._outputs.get(key)
+
+
+class _FakeOutputHandler:
+    inserted = []
+
+    def __init__(self, slz):
+        pass
+
+    def insert_data(self, root_id, hosts):
+        type(self).inserted.extend(hosts)
+
+
+def _run_schedule(hosts, kwargs, cvm_detail=None):
+    service = object.__new__(HCMResourceReplenishService)
+    service.log_error = lambda msg: None
+    service.log_info = lambda msg: None
+    service.finish_schedule = lambda: None
+    service._runtime_attrs = {"root_pipeline_id": "root"}
+    ticket, flow = SimpleNamespace(id=1), _FakeFlow()
+    service._HCMResourceReplenishService__get_ticket_flow = lambda global_data: (ticket, flow)
+
+    apply_hosts = [{"ip": host["ip"]} for host in hosts]
+    spec = SimpleNamespace(device_class=["A", "B", "C", "E"])
+    _FakeOutputHandler.inserted = []
+    with patch.object(replenish_mod, "get_hcm_apply_resource_biz", return_value=2), patch.object(
+        replenish_mod.Spec.objects, "get", return_value=spec
+    ), patch.object(
+        replenish_mod.HCMApi,
+        "get_apply_status",
+        return_value={"info": [{"stage": "DONE", "suborder_id": 11}]},
+    ), patch.object(
+        replenish_mod.HCMApi, "get_apply_device", return_value={"info": apply_hosts}
+    ), patch.object(
+        replenish_mod.ResourceQueryHelper, "query_cc_hosts", return_value={"info": apply_hosts}
+    ), patch.object(
+        replenish_mod.ResourceHandler, "standardized_resource_host", return_value=hosts
+    ), patch.object(
+        replenish_mod.DBResourceApi, "resource_cvm_detail", return_value=cvm_detail or {}
+    ), patch.object(
+        replenish_mod, "FlowOutputHandler", _FakeOutputHandler
+    ):
+        result = service._schedule(_FakeData(kwargs), None)
+    return result, flow, [host["ip"] for host in _FakeOutputHandler.inserted]
+
+
+class TestScheduleDeliveredFiltering:
+    def test_filters_out_unqualified_hosts(self):
+        hosts = [
+            {"ip": "1.1.1.1", "bk_host_id": 1, "device_class": "E"},
+            {"ip": "1.1.1.2", "bk_host_id": 2, "device_class": "E"},
+            {"ip": "1.1.1.3", "bk_host_id": 3, "device_class": "A"},
+        ]
+        cvm_detail = {
+            "1.1.1.1": {"datadiskList": [{"DiskSize": 2000}]},
+            "1.1.1.2": {"datadiskList": [{"DiskSize": 2400}]},
+            "1.1.1.3": {"datadiskList": [{"DiskSize": 2000}]},
+        }
+        kwargs = {
+            "spec_id": 1,
+            "subzone": "上海-一区",
+            "device_class": ["E"],
+            "disk_capacities": [{"mount_point": "/data", "size": 2000}],
+        }
+        result, flow, inserted = _run_schedule(hosts, kwargs, cvm_detail)
+        assert result is True
+        assert inserted == ["1.1.1.1"]
+        assert [(h["ip"], h["bk_host_id"]) for h in flow.details["filtered_hosts"]] == [
+            ("1.1.1.2", 2),
+            ("1.1.1.3", 3),
+        ]
+
+    def test_disks_match_by_capacity_multiset(self):
+        hosts = [
+            {"ip": "1.1.1.1", "bk_host_id": 1, "device_class": "E"},
+            {"ip": "1.1.1.2", "bk_host_id": 2, "device_class": "E"},
+        ]
+        cvm_detail = {
+            "1.1.1.1": {"datadiskList": [{"DiskSize": 2000}, {"DiskSize": 500}]},
+            "1.1.1.2": {"datadiskList": [{"DiskSize": 2000}, {"DiskSize": 2000}]},
+        }
+        kwargs = {
+            "spec_id": 1,
+            "subzone": "上海-一区",
+            "disk_capacities": [{"mount_point": "/data", "size": 2000}, {"mount_point": "/data1", "size": 500}],
+        }
+        assert _run_schedule(hosts, kwargs, cvm_detail)[2] == ["1.1.1.1"]
+
+    def test_no_conditions_keeps_all_hosts(self):
+        hosts = [{"ip": "1.1.1.1", "bk_host_id": 1, "device_class": "A"}]
+        assert _run_schedule(hosts, {"spec_id": 1, "subzone": "上海-一区"})[2] == ["1.1.1.1"]
+
+    def test_all_filtered_fails_and_records_hosts(self):
+        hosts = [
+            {"ip": "1.1.1.1", "bk_host_id": 1, "device_class": "B"},
+            {"ip": "1.1.1.2", "bk_host_id": 2, "device_class": "A"},
+        ]
+        kwargs = {"spec_id": 1, "subzone": "上海-一区", "device_class": ["E"]}
+        result, flow, inserted = _run_schedule(hosts, kwargs)
+        assert result is False
+        assert inserted == []
+        assert [(h["ip"], h["bk_host_id"]) for h in flow.details["filtered_hosts"]] == [
+            ("1.1.1.1", 1),
+            ("1.1.1.2", 2),
+        ]
+
+
+class TestExecuteRetry:
+    @staticmethod
+    def _run(stage, flow_context):
+        service = object.__new__(HCMResourceReplenishService)
+        service.log_error = lambda msg: None
+        service.log_info = lambda msg: None
+        flow = _FakeFlow()
+        flow.context = flow_context
+        flow.output_data = [{"values": [{"bk_host_id": 0}]}]
+        service._HCMResourceReplenishService__get_ticket_flow = lambda global_data: (
+            SimpleNamespace(id=1, creator="admin"),
+            flow,
+        )
+        spec = SimpleNamespace(spec_id=1, spec_name="spec", device_class=["E"], storage_spec=[])
+        kwargs = {"spec_id": 1, "count": 2, "city": "上海", "subzone": "上海-一区", "os_name": "linux"}
+        data = _FakeData(kwargs)
+        with patch.object(replenish_mod, "get_hcm_apply_resource_biz", return_value=2), patch.object(
+            replenish_mod.Spec.objects, "get", return_value=spec
+        ), patch.object(
+            replenish_mod.HCMApi, "get_apply_status", return_value={"info": [{"stage": stage}]}
+        ), patch.object(
+            replenish_mod.HCMApi, "get_cvm_device_capacity", return_value=1
+        ), patch.object(
+            replenish_mod.HCMApi, "create_apply", return_value=99
+        ) as create_mock, patch.object(
+            replenish_mod.HCMApi, "modify_apply", return_value=0
+        ) as modify_mock:
+            assert service._execute(data, None) is True
+        return create_mock, modify_mock
+
+    def test_done_apply_recreates_instead_of_modify(self):
+        create_mock, modify_mock = self._run("DONE", {"apply_id": 1, "suborder_id": 11})
+        assert create_mock.called
+        assert not modify_mock.called
+
+    def test_suspend_apply_modifies(self):
+        create_mock, modify_mock = self._run("SUSPEND", {"apply_id": 1, "suborder_id": 11})
+        assert not create_mock.called
+        assert modify_mock.called
