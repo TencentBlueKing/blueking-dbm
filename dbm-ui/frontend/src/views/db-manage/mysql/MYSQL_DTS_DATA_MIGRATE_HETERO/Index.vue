@@ -70,7 +70,7 @@
           :cluster="item.target_cluster" />
         <EditableColumn
           :append-rules="schemaRules"
-          field="target_schema_sql"
+          field="schema_file_path"
           :label="t('目标表结构')"
           :min-width="220"
           required>
@@ -177,7 +177,7 @@
     :request-params="getSchemaParams(editingRow)"
     :schema-file-path="editingRow.schema_file_path"
     :source-domain="editingRow.source_cluster.master_domain"
-    :sql="editingRow.target_schema_sql"
+    :sql="editingRow.schema_sql"
     :target-domain="editingRow.target_cluster.master_domain"
     @confirm="handleConfirmSql"
     @status="handleSchemaStatus" />
@@ -221,6 +221,7 @@
     labels: ComponentProps<typeof ResourceTagColumn>['modelValue'];
     schema_file_path: string;
     schema_scope: string;
+    schema_sql: string;
     schema_stats?: SchemaStats;
     schema_status: 'idle' | 'loading' | 'error';
     source_cluster: TendbhaModel;
@@ -229,7 +230,6 @@
     spec_id: number;
     spider_mnt: string;
     target_cluster: TendbClusterModel;
-    target_schema_sql: string;
   }
 
   const { t } = useI18n();
@@ -265,6 +265,7 @@
       labels: data.labels || [],
       schema_file_path: data.schema_file_path || '',
       schema_scope: '',
+      schema_sql: data.schema_sql || '',
       schema_stats: data.schema_stats,
       schema_status: 'idle',
       source_cluster: new TendbhaModel(data.source_cluster as ConstructorParameters<typeof TendbhaModel>[0]),
@@ -273,7 +274,6 @@
       spec_id: data.spec_id || 0,
       spider_mnt: data.spider_mnt || '',
       target_cluster: new TendbClusterModel(data.target_cluster as ConstructorParameters<typeof TendbClusterModel>[0]),
-      target_schema_sql: data.target_schema_sql || '',
     };
     row.schema_scope = scopeKey(row);
     return row;
@@ -305,15 +305,13 @@
     {
       message: t('该行尚未获取目标表结构，请重新获取'),
       trigger: 'blur',
-      validator: (sql: string, { rowData }: { rowData: RowData }) =>
-        Boolean(
-          sql?.trim() && rowData.schema_file_path && rowData.schema_stats?.total && rowData.schema_status === 'idle',
-        ),
+      validator: (filePath: string, { rowData }: { rowData: RowData }) =>
+        Boolean(filePath?.trim() && rowData.schema_stats?.total && rowData.schema_status === 'idle'),
     },
     {
       message: t('存在缺 shardkey 的表，请确认目标表结构'),
       trigger: 'blur',
-      validator: (_sql: string, { rowData }: { rowData: RowData }) =>
+      validator: (_filePath: string, { rowData }: { rowData: RowData }) =>
         !!rowData.schema_stats && !rowData.schema_stats.missing,
     },
   ];
@@ -336,7 +334,7 @@
     editingRow.value.schema_stats = stats;
     editingRow.value.schema_status = 'idle';
     editingRow.value.schema_file_path = filePath;
-    editingRow.value.target_schema_sql = sql;
+    editingRow.value.schema_sql = sql;
     editingRow.value.schema_scope = scopeKey(editingRow.value);
   };
   const handleSchemaStatus = (status: RowData['schema_status']) => {
@@ -352,9 +350,9 @@
         Object.assign(row, {
           schema_file_path: '',
           schema_scope: scope,
+          schema_sql: '',
           schema_stats: undefined,
           schema_status: 'idle',
-          target_schema_sql: '',
         });
         if (editingRow.value === row) showSql.value = false;
       });
@@ -369,15 +367,15 @@
   });
   // 只在回填和复制行时补查，互不作废其它行的请求。
   const loadSchemaStats = async (row: RowData) => {
-    if (!row.schema_file_path || !row.target_schema_sql || row.schema_stats || schemaRequests.has(row)) return;
+    if (!row.schema_file_path || row.schema_stats || schemaRequests.has(row)) return;
     const path = row.schema_file_path;
-    const sql = row.target_schema_sql;
+    const sql = row.schema_sql;
     const scope = row.schema_scope;
     const isCurrent = () =>
       active &&
       formData.tableData.includes(row) &&
       row.schema_file_path === path &&
-      row.target_schema_sql === sql &&
+      row.schema_sql === sql &&
       row.schema_scope === scope &&
       !row.schema_stats;
     schemaRequests.add(row);
@@ -465,7 +463,6 @@
             id: target.cluster_id,
             master_domain: targetSnapshot?.immute_domain || '',
           } as TendbClusterModel,
-          target_schema_sql: info.target_schema_sql,
         });
       });
       Object.assign(formData, {
@@ -507,7 +504,6 @@
         topology: 'one_to_one';
       };
       resource_spec: { worker: { count: number; label_names: string[]; labels: string[]; spec_id: number } };
-      target_schema_sql: string;
       task: { full_load: { engine: 'builtin' }; schema_file_path: string };
     }[];
     recycle_hosts: boolean;
@@ -571,7 +567,6 @@
                 spec_id: Number(row.spec_id),
               },
             },
-            target_schema_sql: row.target_schema_sql,
             task: { full_load: { engine: 'builtin' }, schema_file_path: row.schema_file_path.replace(/^\/+/, '') },
           })),
           recycle_hosts: snapshot.recycleHosts,
