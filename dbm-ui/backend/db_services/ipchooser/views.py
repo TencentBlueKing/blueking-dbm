@@ -20,6 +20,7 @@ from ...configuration.constants import DISK_CLASSES
 from ...configuration.models import Profile
 from .constants import ModeType
 from .handlers import host_handler, topo_handler
+from .permissions import IpChooserDBManagePermission
 from .query.resource import ResourceQueryHelper
 from .serializers import host_sers, topo_sers
 
@@ -28,7 +29,7 @@ IP_CHOOSER_VIEW_TAGS = ["ipchooser"]
 
 class IpChooserTopoViewSet(viewsets.SystemViewSet):
     URL_BASE_NAME = "ipchooser_topo"
-    default_permission_class = []
+    default_permission_class = [IpChooserDBManagePermission()]
 
     @swagger_auto_schema(
         operation_summary=_("批量获取含各节点主机数量的拓扑树"),
@@ -102,7 +103,8 @@ class IpChooserTopoViewSet(viewsets.SystemViewSet):
 class IpChooserHostViewSet(viewsets.SystemViewSet):
     URL_BASE_NAME = "ipchooser_host"
     pagination_class = None
-    default_permission_class = []
+    default_permission_class = [IpChooserDBManagePermission()]
+    action_permission_map = {("details",): []}
 
     @swagger_auto_schema(
         operation_summary=_("根据用户手动输入的`IP`/`IPv6`/`主机名`/`host_id`等关键字信息获取真实存在的机器信息"),
