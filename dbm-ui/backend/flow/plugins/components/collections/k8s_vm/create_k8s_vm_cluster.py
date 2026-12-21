@@ -123,6 +123,9 @@ class CreateK8sVmClusterService(BaseService):
             # vmselect 的 storageNode 接收逗号分隔的地址，按提单顺序合并各来源节点，覆盖旧表单的手填值。
             if item["component_name"] == COMPONENT_VMSELECT and storage_nodes:
                 component["env"]["EXTRA_ARGS"]["storageNode"] = storage_nodes
+                # DBS 查询拓扑的创建接口仍兼容顶层 storageNode，双写保证旧版 DBS
+                # 也能接收到按来源集群解析出的地址。
+                component["storageNode"] = storage_nodes
             component_list.append(component)
 
         params = {

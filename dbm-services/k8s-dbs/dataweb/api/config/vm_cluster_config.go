@@ -117,9 +117,21 @@ func (v *VMClusterConfigBuilder) buildComponentsInSelect(
 	for _, component := range installRequest.ResourceConfig.ComponentList {
 		if component.ComponentName == coreconst.VMSelect {
 			componentResource := buildComponentResource(component, serviceVersion)
+			storageNode := component.StorageNode
+			// DBM sends the query cluster storage addresses in the component
+			// EXTRA_ARGS map. Keep accepting the historical top-level
+			// storageNode field, but fall back to the nested value so the
+			// selected storage source is not discarded while building the CR.
+			if storageNode == "" {
+				if extraArgs, ok := component.Env["EXTRA_ARGS"].(map[string]interface{}); ok {
+					if value, ok := extraArgs["storageNode"].(string); ok {
+						storageNode = value
+					}
+				}
+			}
 			componentResource.Env = map[string]interface{}{
 				"EXTRA_ARGS": map[string]interface{}{
-					"storageNode": component.StorageNode,
+					"storageNode": storageNode,
 				},
 			}
 			componentList = append(componentList, componentResource)
