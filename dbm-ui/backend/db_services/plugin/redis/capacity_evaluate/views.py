@@ -21,7 +21,7 @@ from backend.db_services.plugin.redis.capacity_evaluate.serializers import Capac
 from backend.db_services.plugin.view import BaseOpenAPIViewSet
 from backend.db_services.redis.capacity_evaluate_service.api.evaluate_api import EvaluateAPI
 from backend.db_services.redis.capacity_evaluate_service.services import capacity_cal
-from backend.iam_app.handlers.drf_perm.base import DBManagePermission
+from backend.iam_app.handlers.drf_perm.mcp import McpIsDbaPermission
 
 logger = logging.getLogger("root")
 
@@ -31,7 +31,7 @@ class CapacityEvaluateViewSet(BaseOpenAPIViewSet):
     """capacity evaluate viewset"""
 
     action_permission_map = {}
-    default_permission_class = [DBManagePermission()]
+    default_permission_class = [McpIsDbaPermission()]
     serializer_class = CapacityEvaluateSLZ
     """
     detail=True 时，url 中需要传入 id 参数，否则会报错
