@@ -190,7 +190,9 @@ const redisToolboxRouter = {
   children: [] as RouteRecordRaw[],
 };
 
-const redisDataCopyCheckRepairRoute = createRouteItem(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR, t('数据校验修复'));
+const redisDataCopyCheckRepairRoute = createRouteItem(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR, t('数据校验修复'), {
+  skipToolboxSuccessReset: true,
+});
 
 const redisInstanceListRoute = {
   path: 'instance-list',
@@ -326,6 +328,10 @@ export default function getRoutes(funControllerData: FunctionControllModel) {
       }
     });
 
+    if (checkCommunityController(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR)) {
+      toolboxChildren.push(redisDataCopyCheckRepairRoute);
+    }
+
     routes[0].children?.push({
       ...redisToolboxRouter,
       redirect: {
@@ -333,9 +339,6 @@ export default function getRoutes(funControllerData: FunctionControllModel) {
       },
       children: toolboxChildren,
     });
-    if (checkCommunityController(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR)) {
-      routes[0].children?.push(redisDataCopyCheckRepairRoute);
-    }
   }
 
   return routes;
