@@ -57,14 +57,17 @@ class StoragePermission(ResourceActionPermission):
 
     def _is_package_path(self, parts):
         db_type, pkg_type = parts[:2]
-        if pkg_type in MediumEnum.get_values():
-            if db_type not in DBType.get_values():
-                raise PermissionDeniedError(_("介质所属 DB 类型不合法"))
-            return True
-        if db_type not in DBType.get_values() or (db_type, pkg_type) not in self.configured_packages:
+        is_builtin = pkg_type in MediumEnum.get_values()
+        valid_db_type = db_type in DBType.get_values()
+
+        if is_builtin and not valid_db_type:
+            raise PermissionDeniedError(_("介质所属 DB 类型不合法"))
+        if not valid_db_type:
+            return False
+        if not is_builtin and (db_type, pkg_type) not in self.configured_packages:
             return False
         # 自定义介质目录与业务路径重名时，不能把业务 ID 当成发行版。
-        if len(parts) > 2 and parts[2].isdigit():
+        if not is_builtin and len(parts) > 2 and parts[2].isdigit():
             raise PermissionDeniedError(_("自定义介质路径与业务文件路径冲突"))
         return True
 

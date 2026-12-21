@@ -13,7 +13,6 @@ from collections import defaultdict
 from typing import Dict, List, Set, Union
 
 from django.db.models import Count, Q
-from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -105,13 +104,15 @@ class DBBaseViewSet(viewsets.SystemViewSet):
 
     pagination_class = AuditedLimitOffsetPagination
 
-    @cached_property
-    def dirty_machine_params(self):
-        return self.params_validate(QueryDirtyMachineAttrsSerializer)
-
     def get_action_permission_map(self):
         return {
             ("verify_duplicated_cluster_name", "query_cluster_instance_count", "check_instances"): [],
+            (
+                "simple_query_cluster",
+                "common_query_cluster",
+                "query_cluster_stat",
+                "query_cluster_load",
+            ): [DBManagePermission()],
             ("query_dirty_machine_attrs",): [ResourceActionPermission([ActionEnum.RESOURCE_MANAGE])],
             ("webconsole",): [ClusterWebconsolePermission()],
             ("dbconsole",): [ClusterDBConsolePermission()],
@@ -130,7 +131,10 @@ class DBBaseViewSet(viewsets.SystemViewSet):
         return [DBManagePermission()]
 
     def _get_custom_permissions(self):
-        if self.action == "query_dirty_machine_attrs" and self.dirty_machine_params["is_todo"]:
+        if (
+            self.action == "query_dirty_machine_attrs"
+            and self.params_validate(QueryDirtyMachineAttrsSerializer)["is_todo"]
+        ):
             return []
         return super()._get_custom_permissions()
 
@@ -456,7 +460,7 @@ class DBBaseViewSet(viewsets.SystemViewSet):
     )
     @action(methods=["GET"], detail=False, serializer_class=QueryDirtyMachineAttrsSerializer)
     def query_dirty_machine_attrs(self, request, *args, **kwargs):
-        data = self.dirty_machine_params
+        data = self.params_validate(QueryDirtyMachineAttrsSerializer)
         filter_map = {}
         if data.get("pool"):
             filter_map = {"pool": data["pool"]}

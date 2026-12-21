@@ -9,7 +9,6 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -46,13 +45,9 @@ SWAGGER_TAG = "db_services/mysql/sql_import"
 
 
 class SQLImportViewSet(viewsets.SystemViewSet):
-    @cached_property
-    def sql_params(self):
-        return self.params_validate(self.get_serializer_class())
-
     def _get_custom_permissions(self):
         if self.action == "semantic_check":
-            cluster_type = self.sql_params["cluster_type"]
+            cluster_type = self.params_validate(self.get_serializer_class())["cluster_type"]
             ticket_type = getattr(TicketType, f"{cluster_type.upper()}_IMPORT_SQLFILE")
             return [CreateTicketOneResourcePermission(ticket_type)]
         elif self.action == "revoke_semantic_check":
@@ -74,7 +69,7 @@ class SQLImportViewSet(viewsets.SystemViewSet):
         :param func: handler的回调函数名称
         """
 
-        validated_data = self.sql_params.copy()
+        validated_data = self.params_validate(self.get_serializer_class())
         cluster_type = validated_data.pop("cluster_type", None)
         base_info = {"bk_biz_id": bk_biz_id, "context": {"user": request.user.username}, "cluster_type": cluster_type}
         return Response(getattr(SQLHandler(**base_info), func)(**validated_data))
