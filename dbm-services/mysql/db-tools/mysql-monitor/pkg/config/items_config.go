@@ -6,9 +6,12 @@ import (
 
 // MonitorItem 监控项
 type MonitorItem struct {
-	Name        string   `json:"name" yaml:"name" validate:"required"`
-	Enable      *bool    `json:"enable" yaml:"enable" validate:"required"`
-	Schedule    *string  `json:"schedule" yaml:"schedule"`
+	Name     string  `json:"name" yaml:"name" validate:"required"`
+	Enable   *bool   `json:"enable" yaml:"enable" validate:"required"`
+	Schedule *string `json:"schedule" yaml:"schedule"`
+	// DelayRandom 每轮执行前的随机延迟上限(秒), 随机 sleep [0, N) 让多实例错开
+	// 不配置用默认值 5, 配置 0 表示不延迟立即执行; omitempty 避免回写时产生 delay_random: null
+	DelayRandom *int     `json:"delay_random,omitempty" yaml:"delay_random,omitempty"`
 	MachineType []string `json:"machine_type" yaml:"machine_type"`
 	Role        []string `json:"role" yaml:"role"`
 	// Options custom options for this item

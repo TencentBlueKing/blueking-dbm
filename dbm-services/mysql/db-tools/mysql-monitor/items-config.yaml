@@ -226,6 +226,7 @@
 - name: scene-snapshot
   enable: true
   schedule: '@every 1m'
+  delay_random: 0
   machine_type:
   - spider
   - remote
