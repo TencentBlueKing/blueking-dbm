@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import logging
 import traceback
 from typing import Any
@@ -42,7 +43,8 @@ from backend.db_services.mysql.toolbox.tdbctl_upgrade_scheduler import TdbctlUpg
 from backend.db_services.mysql.toolbox.upgrade_tool import get_spider_version_modules_api
 from backend.flow.engine.bamboo.scene.mysql.mysql_data_merge_disk_space import mysql_data_merge_disk_space
 from backend.flow.utils.dns_manage import DnsManage
-from backend.iam_app.handlers.drf_perm.base import DBManagePermission
+from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.handlers.drf_perm.base import DBManagePermission, ResourceActionPermission
 from backend.iam_app.handlers.drf_perm.cluster import ClusterDetailPermission, ClusterEditPermission
 from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket
@@ -379,7 +381,7 @@ class TdbctlUpgradeViewSet(viewsets.SystemViewSet):
     """
 
     action_permission_map = {}
-    default_permission_class = [DBManagePermission()]
+    default_permission_class = [ResourceActionPermission([ActionEnum.GLOBAL_MANAGE])]
 
     @common_swagger_auto_schema(
         operation_summary=_("查询 tdbctl 升级进度"),
