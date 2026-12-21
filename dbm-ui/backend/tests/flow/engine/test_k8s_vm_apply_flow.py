@@ -183,6 +183,7 @@ def test_apply_preserves_component_and_deduplicates_nodes(deployment):
     assert component["limit"] == {"cpu": "2", "memory": "1Gi"}
     args = component["env"]["EXTRA_ARGS"]
     assert args["storageNode"] == f"remote.example.com:8000,{LOCAL}"
+    assert component["storageNode"] == f"remote.example.com:8000,{LOCAL}"
     assert args["loggerFormat"] == "json" and args["search.maxSeries"] == "123"
     assert vm.details["component_list"][0]["env"]["EXTRA_ARGS"]["storageNode"] == MANUAL
 
