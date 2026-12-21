@@ -11,13 +11,6 @@
  * specific language governing permissions and limitations under the License.
 -->
 <template>
-  <InfoList>
-    <InfoItem :label="t('字符校验集兼容性')">{{ t('宽松（不额外指定字符集/排序集）') }}</InfoItem>
-    <InfoItem :label="t('数据冲突处理')">{{ conflictText }}</InfoItem>
-    <InfoItem :label="t('备份位置')">{{
-      ticketDetails.details.backup_locale === 'master' ? 'Master' : 'Slave'
-    }}</InfoItem>
-  </InfoList>
   <TicketInfoTable
     :data="tableData"
     row-key="row_key">
@@ -57,12 +50,12 @@
       <template #default="{ row }: { row: RowData }">{{ row.spider_mnt || '--' }}</template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
-      col-key="target_schema_sql"
+      col-key="schema_file_path"
       :min-width="220"
       :title="t('目标表结构')">
       <template #default="{ row }: { row: RowData }">
         <BkButton
-          v-if="row.target_schema_sql"
+          v-if="row.schema_file_path"
           text
           :theme="hasMissingShardKey(row) ? 'danger' : 'primary'"
           @click="handleViewSql(row)">
@@ -93,13 +86,19 @@
       </template>
     </TicketInfoTableColumn>
   </TicketInfoTable>
+  <InfoList>
+    <InfoItem :label="t('字符校验集兼容性')">{{ t('宽松（不额外指定字符集/排序集）') }}</InfoItem>
+    <InfoItem :label="t('数据冲突处理')">{{ conflictText }}</InfoItem>
+    <InfoItem :label="t('备份位置')">{{
+      ticketDetails.details.backup_locale === 'master' ? 'Master' : 'Slave'
+    }}</InfoItem>
+  </InfoList>
   <SchemaSql
     v-if="selectedRow"
     v-model:is-show="showSql"
     readonly
     :schema-file-path="selectedRow.schema_file_path"
     :source-domain="selectedRow.source_domain"
-    :sql="selectedRow.target_schema_sql"
     :target-domain="selectedRow.target_domain" />
 </template>
 <script setup lang="ts">
@@ -113,7 +112,11 @@
   import TagBlock from '@components/tag-block/Index.vue';
 
   import SchemaSql from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/components/schema-sql/Index.vue';
-  import { getSchemaStats, getSchemaSummary, type SchemaStats } from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/schemaSql';
+  import {
+    getSchemaStats,
+    getSchemaSummary,
+    type SchemaStats,
+  } from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE_HETERO/schemaSql';
 
   import InfoList, { Item as InfoItem } from '../components/info-list/Index.vue';
 
@@ -132,7 +135,6 @@
     spider_mnt: string;
     table_patterns: string[];
     target_domain: string;
-    target_schema_sql: string;
   }
   defineOptions({ name: TicketTypes.MYSQL_DTS_DATA_MIGRATE_HETERO, inheritAttrs: false });
   const props = defineProps<Props>();
@@ -170,7 +172,6 @@
         spider_mnt: target.spider_mnt,
         table_patterns: source.sync_scope.table_patterns || [],
         target_domain: details.clusters?.[target.cluster_id]?.immute_domain || '--',
-        target_schema_sql: info.target_schema_sql || '',
       };
     });
   });
@@ -187,7 +188,7 @@
       });
       schemaResults.value = {};
       rows.forEach(async (row) => {
-        if (!row.schema_file_path || !row.target_schema_sql) return;
+        if (!row.schema_file_path) return;
         schemaResults.value[row.row_key] = { status: 'loading' };
         try {
           const stats = await getSchemaStats(row.schema_file_path);
