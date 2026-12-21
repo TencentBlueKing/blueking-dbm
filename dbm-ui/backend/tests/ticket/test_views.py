@@ -273,12 +273,9 @@ class TestTicketViewSet:
         assert response.status_code == status.HTTP_200_OK
         assert retry_calls == [flow.id]
 
-    @patch("backend.ticket.views.TicketViewSet.params_validate")
-    def test_revoke_flow(self, mock_params_validate, dummy_flow_hooks, test_running_ticket_with_flow):
+    def test_revoke_flow(self, dummy_flow_hooks, test_running_ticket_with_flow):
         """测试单据流程终止"""
         ticket, flow = test_running_ticket_with_flow
-        # 模拟params_validate返回包含所有字段的dict
-        mock_params_validate.return_value = {"flow_id": flow.id, "remark": "test revoke"}
 
         revoke_calls = []
 
