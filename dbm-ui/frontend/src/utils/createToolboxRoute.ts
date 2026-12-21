@@ -6,7 +6,13 @@ export function createToolboxRoute(dbType: DBTypes) {
   const createRouteItem = (
     ticketType: TicketTypes,
     navName: string,
-    meta: { dbConsole?: string; fullscreen?: boolean; navName?: string } = {},
+    meta: {
+      dbConsole?: string;
+      fullscreen?: boolean;
+      hideTitle?: boolean;
+      navName?: string;
+      skipToolboxSuccessReset?: boolean;
+    } = {},
     options: { params?: string } = {},
   ) => ({
     component: () => import(`@views/db-manage/${dbToolbox}/${ticketType}/Index.vue`),

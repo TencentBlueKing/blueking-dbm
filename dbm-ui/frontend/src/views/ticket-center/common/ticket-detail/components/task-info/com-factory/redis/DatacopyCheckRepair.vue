@@ -14,43 +14,29 @@
 <template>
   <TicketInfoTable
     :data="ticketDetails.details.infos"
-    ellipsis
     row-key="src_cluster">
     <TicketInfoTableColumn
-      col-key="bill_id"
-      :min-width="130"
-      :title="t('关联单据')" />
-    <TicketInfoTableColumn
       col-key="src_cluster"
+      :get-copy-value="(row: RowData) => row.src_cluster"
       :min-width="220"
       :title="t('源集群')" />
     <TicketInfoTableColumn
-      col-key="src_instances"
-      :min-width="200"
-      :title="t('源实例')">
-      <template #default="{ row }: { row: RowData }">
-        <span v-if="_.isEqual(['all'], row.src_instances)">{{ t('全部') }}</span>
-        <TagBlock
-          v-else
-          :data="row.src_instances" />
-      </template>
-    </TicketInfoTableColumn>
-    <TicketInfoTableColumn
       col-key="dst_cluster"
+      :get-copy-value="(row: RowData) => row.dst_cluster"
       :min-width="220"
       :title="t('目标集群')" />
     <TicketInfoTableColumn
       col-key="key_white_regex"
       :title="t('包含 Key')">
       <template #default="{ row }: { row: RowData }">
-        <TagBlock :data="generateSplitList(row.key_white_regex)" />
+        <TagBlock :data="row.key_white_regex ? row.key_white_regex.split('\n') : []" />
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
       col-key="key_black_regex"
       :title="t('排除 Key')">
       <template #default="{ row }: { row: RowData }">
-        <TagBlock :data="generateSplitList(row.key_black_regex)" />
+        <TagBlock :data="row.key_black_regex ? row.key_black_regex.split('\n') : []" />
       </template>
     </TicketInfoTableColumn>
   </TicketInfoTable>
@@ -63,23 +49,30 @@
       :label="t('指定执行时间')">
       {{ utcDisplayTime(ticketDetails.details.specified_execution_time) }}
     </InfoItem>
-    <InfoItem :label="t('指定停止时间')">
+    <InfoItem
+      v-if="ticketDetails.details.check_stop_time"
+      :label="t('指定停止时间')">
       {{ utcDisplayTime(ticketDetails.details.check_stop_time) }}
     </InfoItem>
-    <InfoItem :label="t('一直保持校验修复')">
+    <InfoItem
+      v-if="ticketDetails.details.keep_check_and_repair !== undefined"
+      :label="t('一直保持校验修复')">
       {{ ticketDetails.details.keep_check_and_repair ? t('是') : t('否') }}
     </InfoItem>
-    <InfoItem :label="t('修复数据')">
+    <InfoItem
+      v-if="ticketDetails.details.data_repair_enabled !== undefined"
+      :label="t('修复数据')">
       {{ ticketDetails.details.data_repair_enabled ? t('是') : t('否') }}
     </InfoItem>
-    <InfoItem :label="t('修复模式')">
-      {{ repairModesMap[ticketDetails.details.repair_mode] }}
+    <InfoItem
+      v-if="ticketDetails.details.repair_mode"
+      :label="t('修复模式')">
+      {{ repairModesMap[ticketDetails.details.repair_mode || ''] }}
     </InfoItem>
   </InfoList>
 </template>
 
 <script setup lang="tsx">
-  import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
 
   import TicketModel, { type Redis } from '@services/model/ticket/ticket';
@@ -116,6 +109,4 @@
     auto_repair: t('自动修复'),
     manual_confirm: t('人工确认'),
   };
-
-  const generateSplitList = (str: string) => (str ? str.split('\n') : []);
 </script>

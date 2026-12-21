@@ -291,8 +291,8 @@
     getRedisDTSHistoryJobs({
       id: Number(historyJobId),
     }).then((result) => {
-      if (result.jobs.length > 0) {
-        const item = result.jobs[0];
+      if (result.results.length > 0) {
+        const item = result.results[0];
         formData.dts_copy_type = item.dts_copy_type;
         formData.write_mode = item.write_mode;
         formData.sync_disconnect_type = item.sync_disconnect_type;

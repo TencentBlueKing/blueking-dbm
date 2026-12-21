@@ -35,7 +35,9 @@
     </div>
     <Teleport to="#dbContentTitleAppend">
       <div class="toolbox-page-header">
-        <span class="header-title">{{ DBTypeInfos[dbType as DBTypes].name }} {{ t('工具箱') }}</span>
+        <span class="header-title">
+          {{ selectedValue ? `${DBTypeInfos[dbType as DBTypes].name} ${t('工具箱')}` : navName }}
+        </span>
         <!-- ENABLE_EXTERNAL_PROXY 为 true 时是 po 环境，隐藏工具切换入口 -->
         <template v-if="selectedValue && ENABLE_EXTERNAL_PROXY !== true">
           <span class="title-divider">|</span>
@@ -200,8 +202,12 @@
     });
   };
 
-  // 提单成功，刷新页面
+  // 提单成功，刷新页面；页面自行处理成功重置时保留当前路由和页面状态
   eventBus.on('db-toolbox-success', () => {
+    if (route.meta.skipToolboxSuccessReset) {
+      submitErrorMessage.value = '';
+      return;
+    }
     router.replace({
       path: route.path,
       query: {},
