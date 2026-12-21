@@ -168,9 +168,10 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
         return fetch_cluster_ids(details)
 
     def sqlimport_instance_cluster_ids_getter(self, request, view):
-        # 模拟执行与视图共用序列化后的集群列表；建单只认语义流程中的集群。
+        # 模拟执行按视图的序列化规则取集群；建单只认语义流程中的集群。
         if view.action == "semantic_check":
-            return list(dict.fromkeys(view.sql_params["cluster_ids"]))
+            data = view.params_validate(view.get_serializer_class())
+            return list(dict.fromkeys(data["cluster_ids"]))
 
         tickets = request.data["tickets"] if self.batch else [request.data]
         cluster_ids = []

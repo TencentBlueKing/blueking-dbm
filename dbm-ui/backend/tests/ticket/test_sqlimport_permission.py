@@ -73,11 +73,14 @@ class TestSqlImportTicketPermission:
             "root_id": "ignored",
             "details": {"cluster_ids": [13]},
         }
-        request = SimpleNamespace(method="POST", data=data)
+        request = SimpleNamespace(method="POST", data=data, user=SimpleNamespace(username="tester"))
         view = SQLImportViewSet(request=request, serializer_class=SQLSemanticCheckSerializer)
         view.action = "semantic_check"
         permission = view._get_custom_permissions()[0]
-        assert permission.get_instance_ids(request, view) == view.sql_params["cluster_ids"] == [11, 12]
+        cluster_ids = permission.get_instance_ids(request, view)
+        with patch.object(SQLHandler, "semantic_check", autospec=True, return_value={}) as check:
+            view.semantic_check(request, bk_biz_id=1)
+        assert cluster_ids == check.call_args.kwargs["cluster_ids"] == [11, 12]
         get_data.assert_not_called()
 
     def test_semantic_check_requires_clusters(self):

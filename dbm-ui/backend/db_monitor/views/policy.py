@@ -16,7 +16,6 @@ from django.core.cache import cache
 from django.db.models import CharField, Q, Value
 from django.db.models.functions import Cast, Concat
 from django.utils.decorators import method_decorator
-from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from django_filters import rest_framework as filters
 from rest_framework import status
@@ -159,10 +158,6 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     filter_class = MonitorPolicyListFilter
     ordering_fields = ("-create_at",)
 
-    @cached_property
-    def alarm_strategy_id(self):
-        return self.params_validate(serializers.AlarmStrategySerializer)["monitor_policy_id"]
-
     def _get_custom_permissions(self):
         if self.action == "list":
             return [MonitorPolicyListPermission()]
@@ -185,8 +180,9 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
             return []
         elif self.action == "search_alarm_strategy":
             # 监控侧策略 ID 不是本地主键，按 DBM 本地策略归属鉴权。
+            monitor_policy_id = self.params_validate(serializers.AlarmStrategySerializer)["monitor_policy_id"]
             biz_ids = (
-                MonitorPolicy.objects.filter(monitor_policy_id=self.alarm_strategy_id)
+                MonitorPolicy.objects.filter(monitor_policy_id=monitor_policy_id)
                 .order_by()
                 .values_list("bk_biz_id", flat=True)
                 .distinct()
@@ -566,7 +562,7 @@ class MonitorPolicyViewSet(AuditedModelViewSet):
     def search_alarm_strategy(self, request, *args, **kwargs):
         # 监控侧统一托管在 DBA 业务。
         bk_biz_id = env.DBA_APP_BK_BIZ_ID
-        monitor_policy_id = self.alarm_strategy_id
+        monitor_policy_id = self.params_validate(serializers.AlarmStrategySerializer)["monitor_policy_id"]
 
         data = {}
 
