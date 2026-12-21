@@ -142,68 +142,38 @@ func hardcodeRun(iNames []string) error {
 func itemsRun(iNames []string, cc *monitoriteminterface.ConnectionCollect) error {
 	slog.Info("main loop items-run")
 
-	randSleep()
-
+	// 不延迟的采集项立即执行, 其余采集项按各自 delay_random 抽一个延迟, 从小到大依次执行
+	type delayedItem struct {
+		name  string
+		delay time.Duration
+	}
+	var delayedItems []delayedItem
 	for _, iName := range iNames {
-		itemLogger := slog.New(config.Logger.Handler())
-		itemLogger = itemLogger.With("current item", iName)
-		slog.SetDefault(itemLogger)
+		delay := itemDelay(iName)
+		if delay <= 0 {
+			runItem(iName, cc)
+			continue
+		}
+		delayedItems = append(delayedItems, delayedItem{name: iName, delay: delay})
+	}
 
-		idx := slices.IndexFunc(
-			config.ItemsConfig, func(item *config.MonitorItem) bool {
-				return item.Name == iName
-			},
-		)
-		if idx < 0 {
-			err := fmt.Errorf("item %s not found in items config", iName)
-			slog.Error("run monitor item", slog.String("error", err.Error()))
-			utils.SendMonitorEvent(
-				"monitor-internal-error",
-				fmt.Sprintf("item %s not found in items config", iName),
-				nil,
+	slices.SortStableFunc(
+		delayedItems, func(a, b delayedItem) int {
+			return int(a.delay - b.delay)
+		},
+	)
+
+	var waited time.Duration
+	for _, d := range delayedItems {
+		if d.delay > waited {
+			slog.Info(
+				"run monitor items",
+				slog.String("name", d.name), slog.Int("randSleepN", int(d.delay.Seconds())),
 			)
-			continue
+			time.Sleep(d.delay - waited)
+			waited = d.delay
 		}
-		itemConfig := config.ItemsConfig[idx]
-		if !itemConfig.IsMatchRole() {
-			slog.Info("run monitor item role not match, skipped")
-			continue
-		}
-
-		if constructor, ok := itemscollect.RegisteredItemConstructor()[iName]; ok {
-			warnDB, msg, err := constructor(cc).Run()
-			var customDim map[string]interface{}
-			if warnDB != nil {
-				customDim = map[string]interface{}{
-					"instance_port": warnDB.Port,
-					"instance_host": warnDB.Host,
-				}
-			}
-
-			if err != nil {
-				slog.Error("run monitor item", slog.String("error", err.Error()), slog.String("name", iName))
-				utils.SendMonitorEvent(
-					"monitor-internal-error",
-					fmt.Sprintf("run monitor item %s failed: %s", iName, err.Error()),
-					customDim,
-				)
-				continue
-			}
-
-			if msg != "" {
-				slog.Info(
-					"run monitor items",
-					slog.String("msg", msg),
-				)
-				utils.SendMonitorEvent(iName, msg, customDim)
-				continue
-			}
-			slog.Info("run monitor item pass")
-		} else {
-			err := errors.Errorf("%s not registered", iName)
-			slog.Error("run monitor item", slog.String("error", err.Error()))
-			continue
-		}
+		runItem(d.name, cc)
 	}
 
 	// 还原 logger
@@ -213,20 +183,94 @@ func itemsRun(iNames []string, cc *monitoriteminterface.ConnectionCollect) error
 	return nil
 }
 
-// randSleep 每次整体随机休眠 [0:5), 多实例场景时稍微错开
-// 手动执行时可以用 --no-delay 跳过, 避免排查问题时白等
-func randSleep() {
-	if viper.GetBool("run-no-delay") {
-		// slog.Info("run monitor items skip random sleep")
+func runItem(iName string, cc *monitoriteminterface.ConnectionCollect) {
+	itemLogger := slog.New(config.Logger.Handler())
+	itemLogger = itemLogger.With("current item", iName)
+	slog.SetDefault(itemLogger)
+
+	idx := slices.IndexFunc(
+		config.ItemsConfig, func(item *config.MonitorItem) bool {
+			return item.Name == iName
+		},
+	)
+	if idx < 0 {
+		err := fmt.Errorf("item %s not found in items config", iName)
+		slog.Error("run monitor item", slog.String("error", err.Error()))
+		utils.SendMonitorEvent(
+			"monitor-internal-error",
+			fmt.Sprintf("item %s not found in items config", iName),
+			nil,
+		)
+		return
+	}
+	itemConfig := config.ItemsConfig[idx]
+	if !itemConfig.IsMatchRole() {
+		slog.Info("run monitor item role not match, skipped")
 		return
 	}
 
-	randSleepN := rand.Intn(5)
-	slog.Info(
-		"run monitor items",
-		slog.Int("randSleepN", randSleepN),
+	constructor, ok := itemscollect.RegisteredItemConstructor()[iName]
+	if !ok {
+		err := errors.Errorf("%s not registered", iName)
+		slog.Error("run monitor item", slog.String("error", err.Error()))
+		return
+	}
+
+	warnDB, msg, err := constructor(cc).Run()
+	var customDim map[string]interface{}
+	if warnDB != nil {
+		customDim = map[string]interface{}{
+			"instance_port": warnDB.Port,
+			"instance_host": warnDB.Host,
+		}
+	}
+
+	if err != nil {
+		slog.Error("run monitor item", slog.String("error", err.Error()), slog.String("name", iName))
+		utils.SendMonitorEvent(
+			"monitor-internal-error",
+			fmt.Sprintf("run monitor item %s failed: %s", iName, err.Error()),
+			customDim,
+		)
+		return
+	}
+
+	if msg != "" {
+		slog.Info(
+			"run monitor items",
+			slog.String("msg", msg),
+		)
+		utils.SendMonitorEvent(iName, msg, customDim)
+		return
+	}
+	slog.Info("run monitor item pass")
+}
+
+// defaultDelayRandom 未配置 delay_random 时的随机延迟上限(秒)
+const defaultDelayRandom = 5
+
+// itemDelay 返回采集项本轮执行前的随机延迟, 取 [0, delay_random) 秒
+// delay_random 不配置用默认值 5, 配置 0 不延迟
+// 手动执行时可以用 --no-delay 全部跳过, 避免排查问题时白等
+func itemDelay(iName string) time.Duration {
+	if viper.GetBool("run-no-delay") {
+		return 0
+	}
+
+	upper := defaultDelayRandom
+	idx := slices.IndexFunc(
+		config.ItemsConfig, func(item *config.MonitorItem) bool {
+			return item.Name == iName
+		},
 	)
-	time.Sleep(time.Duration(randSleepN) * time.Second)
+	if idx >= 0 && config.ItemsConfig[idx].DelayRandom != nil {
+		upper = *config.ItemsConfig[idx].DelayRandom
+	}
+
+	if upper <= 0 {
+		return 0
+	}
+	return time.Duration(rand.Intn(upper)) * time.Second
 }
 
 func getLocker(iNames []string) (*flock.Flock, error) {
