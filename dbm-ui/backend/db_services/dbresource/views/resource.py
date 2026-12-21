@@ -63,7 +63,7 @@ from backend.flow.consts import FAILED_STATES, SUCCEED_STATES
 from backend.flow.models import FlowTree
 from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
-from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
+from backend.iam_app.handlers.drf_perm.base import DBManagePermission, ResourceActionPermission
 from backend.iam_app.handlers.permission import Permission
 from backend.ticket.constants import BAMBOO_STATE__TICKET_STATE_MAP, TicketStatus, TicketType
 from backend.ticket.models import Ticket
@@ -85,6 +85,7 @@ class DBResourceViewSet(viewsets.SystemViewSet):
             "resource_osname",
             "append_labels",
         ): [ResourceActionPermission([ActionEnum.RESOURCE_POLL_MANAGE])],
+        ("list_dba_hosts",): [DBManagePermission()],
         (
             "spec_resource_count",
             "spec_cost_estimate",
@@ -93,7 +94,6 @@ class DBResourceViewSet(viewsets.SystemViewSet):
             "get_subzones",
             "get_device_class",
             "get_resource_host_device_class",
-            "list_dba_hosts",
             "resource_list",
             "query_dba_hosts",
             "resource_import_urls",

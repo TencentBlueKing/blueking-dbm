@@ -108,7 +108,6 @@ class DBBaseViewSet(viewsets.SystemViewSet):
     action_permission_map = {
         (
             "verify_duplicated_cluster_name",
-            "query_cluster_instance_count",
             "check_instances",
         ): [],
         (
@@ -116,6 +115,7 @@ class DBBaseViewSet(viewsets.SystemViewSet):
             "common_query_cluster",
             "query_cluster_stat",
             "query_cluster_load",
+            "query_cluster_instance_count",
         ): [DBManagePermission()],
         ("webconsole",): [ClusterWebconsolePermission()],
         ("dbconsole",): [ClusterDBConsolePermission()],

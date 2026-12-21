@@ -1,6 +1,8 @@
+from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 import pytest
+from django.http import QueryDict
 from rest_framework.exceptions import ValidationError
 
 from backend.db_package.filters import PackageListFilter
@@ -10,9 +12,33 @@ from backend.db_services.risk_memo.filters import RiskOpRecordListFilter
 from backend.db_services.risk_memo.models.risk_memo import RiskMemo, RiskOperateRecord
 from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
+from backend.iam_app.exceptions import PermissionDeniedError
+from backend.iam_app.handlers.drf_perm.base import IAMPermission
 from backend.iam_app.handlers.drf_perm.ticket import TicketListPermission
 from backend.ticket.filters import TicketListFilter
 from backend.ticket.models import Ticket
+
+
+def _list_request(data):
+    query = QueryDict("", mutable=True)
+    query.update(data)
+    return SimpleNamespace(
+        method="GET",
+        query_params=query,
+        parser_context={"kwargs": {}},
+        user=SimpleNamespace(is_superuser=False, username="admin"),
+    )
+
+
+@pytest.fixture
+def iam():
+    with (
+        patch("backend.iam_app.handlers.drf_perm.base.Permission") as permission,
+        patch("backend.iam_app.handlers.drf_perm.base.env.BK_IAM_SKIP", False),
+        patch.object(IAMPermission, "add_audit_event"),
+        patch.object(ResourceEnum.BUSINESS, "batch_create_instances", side_effect=lambda ids: ids),
+    ):
+        yield permission.return_value.is_allowed
 
 
 @pytest.mark.parametrize("pkg_params", [{}, {"pkg_type": ""}, {"pkg_type": "   "}])
@@ -74,21 +100,40 @@ def test_business_id_required(filter_class, model, data, valid):
 
 
 @pytest.mark.parametrize("platform_manage", [True, False])
-@pytest.mark.parametrize(
-    "data", [{}, {"bk_biz_ids": "2,3"}, {"bk_biz_id": ""}, {"bk_biz_id": "abc"}, {"bk_biz_id": "2"}]
-)
-def test_ticket_business_id_permission(platform_manage, data):
+@pytest.mark.parametrize("data", [{}, {"bk_biz_ids": "2,3"}])
+def test_ticket_platform_query_permission(platform_manage, data):
     request = Mock(query_params=data)
     request.user.username = "admin"
     with patch("backend.iam_app.handlers.drf_perm.ticket.Permission") as permission:
         permission.return_value.is_allowed.return_value = platform_manage
-        assert TicketListPermission().has_permission(request, Mock()) is ("bk_biz_id" in data or platform_manage)
+        assert TicketListPermission().has_permission(request, SimpleNamespace(kwargs={})) is platform_manage
+        permission.return_value.is_allowed.assert_called_once_with(action=ActionEnum.PLATFORM_MANAGE, resources=[])
         query_filter = TicketListFilter(data=data, queryset=Ticket.objects.none(), request=request)
-        assert query_filter.is_valid() is ("bk_biz_id" not in data or data.get("bk_biz_id") == "2")
-        if "bk_biz_id" not in data:
-            permission.return_value.is_allowed.assert_called_once_with(action=ActionEnum.PLATFORM_MANAGE, resources=[])
-        else:
-            permission.assert_not_called()
+        assert query_filter.is_valid()
+
+
+@pytest.mark.parametrize("data", [{"bk_biz_id": ""}, {"bk_biz_id": "abc"}, {"bk_biz_id": "2"}])
+def test_ticket_biz_id_query_checks_db_manage(iam, data):
+    request = _list_request(data)
+    assert TicketListPermission().has_permission(request, SimpleNamespace(kwargs={})) is True
+    iam.assert_called_once_with(
+        action=ActionEnum.DB_MANAGE,
+        resources=[data["bk_biz_id"]],
+        is_raise_exception=True,
+    )
+
+
+def test_ticket_biz_id_query_without_db_manage_denied(iam):
+    iam.side_effect = PermissionDeniedError(ActionEnum.DB_MANAGE.name, {}, "http://apply.url")
+    request = _list_request({"bk_biz_id": "2"})
+    with pytest.raises(PermissionDeniedError):
+        TicketListPermission().has_permission(request, SimpleNamespace(kwargs={}))
+
+
+@pytest.mark.parametrize("data", [{"bk_biz_id": ""}, {"bk_biz_id": "abc"}, {"bk_biz_id": "2"}])
+def test_ticket_biz_id_filter_validation(data):
+    query_filter = TicketListFilter(data=data, queryset=Ticket.objects.none(), request=Mock())
+    assert query_filter.is_valid() is (data["bk_biz_id"] == "2")
 
 
 @pytest.mark.parametrize("status", ["APPROVE", "TODO", "RESOURCE_REPLENISH", "FAILED", "INNER_TODO", "TIMER"])

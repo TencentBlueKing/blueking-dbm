@@ -22,6 +22,7 @@ from backend.db_monitor.serializers import (
     ListCollectPluginSerializer,
     SyncCollectStrategySerializer,
 )
+from backend.iam_app.handlers.drf_perm.base import DBManagePermission
 
 SWAGGER_TAG = _("采集策略")
 
@@ -30,7 +31,7 @@ class CollectViewSet(SystemViewSet):
     """采集策略相关接口"""
 
     queryset = CollectInstance.objects.all()
-    default_permission_class = []
+    default_permission_class = [DBManagePermission()]
     action_permission_map = {
         ("sync_strategy", "plugin_list", "plugin_import"): [],
     }

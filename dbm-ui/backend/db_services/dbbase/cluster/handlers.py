@@ -380,13 +380,13 @@ class ClusterServiceHandler:
             *list(
                 StorageInstance.objects.select_related("machine")
                 .prefetch_related("cluster")
-                .filter(machine__bk_host_id__in=bk_host_ids)
+                .filter(machine__bk_host_id__in=bk_host_ids, bk_biz_id=self.bk_biz_id)
                 .annotate(role=F("instance_role"))
             ),
             *list(
                 ProxyInstance.objects.select_related("machine")
                 .prefetch_related("cluster")
-                .filter(machine__bk_host_id__in=bk_host_ids)
+                .filter(machine__bk_host_id__in=bk_host_ids, bk_biz_id=self.bk_biz_id)
                 .annotate(role=F("access_layer"))
             ),
         ]
