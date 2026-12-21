@@ -30,11 +30,15 @@ class RiskMemoFollowUpViewSet(viewsets.AuditedModelViewSet):
     风险备忘录跟进视图
     """
 
+    # 跟进记录随风险详情接口（GET /apis/risk_memo/{id}/ -> RiskMemoDtailSerializer.follow_ups）一并返回，本视图仅提供增删改
+    http_method_names = ["post", "put", "patch", "delete"]
     queryset = RiskMemoFollowUp.objects.all().prefetch_related("risk")
     pagination_class = AuditedLimitOffsetPagination
     serializer_class = RiskMemoFollowUpSerializer
     filter_class = RiskMemoFollowUpListFilter
-    default_permission_class = [RiskFollowUpPermission()]
+
+    def get_default_permission_class(self):
+        return [RiskFollowUpPermission()]
 
     def get_serializer_class(self):
         if self.action == "update":

@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from urllib.parse import urlparse, urlunparse
 
 from bkstorages.backends.bkrepo import BKRepoStorage
@@ -53,11 +54,12 @@ class RiskMemoViewSet(viewsets.AuditedModelViewSet):
     风险备忘录跟进视图
     """
 
-    action_permission_map = {
-        ("list",): [ListRiskMemoPermission()],
-        ("retrieve", "update", "create", "update_risk_status"): [RiskMemoPermission()],
-        ("get_risk_operate_records", "get_biz_inpact_list", "images"): [],
-    }
+    def get_action_permission_map(self):
+        return {
+            ("list",): [ListRiskMemoPermission()],
+            ("retrieve", "update", "create", "update_risk_status"): [RiskMemoPermission()],
+            ("get_risk_operate_records", "get_biz_inpact_list", "images"): [],
+        }
 
     queryset = RiskMemo.objects.all().order_by("-update_at")
     pagination_class = AuditedLimitOffsetPagination

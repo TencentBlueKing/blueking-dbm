@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django_filters.rest_framework import DjangoFilterBackend
@@ -47,8 +48,11 @@ class TagViewSet(AuditedModelViewSet):
     filter_class = TagListFilter
     ordering_fields = ["create_at", "creator", "key"]
 
-    action_permission_map = {("related_resources", "list", "verify_duplicated"): []}
-    default_permission_class = [TagPermission()]
+    def get_action_permission_map(self):
+        return {("related_resources", "list", "verify_duplicated"): []}
+
+    def get_default_permission_class(self):
+        return [TagPermission()]
 
     def get_queryset(self):
         bk_biz_ids = self.request.query_params.get("bk_biz_ids", "")
@@ -76,7 +80,9 @@ class TagViewSet(AuditedModelViewSet):
         return super().list(request, *args, **kwargs)
 
     @common_swagger_auto_schema(
-        operation_summary=_("查询标签关联资源"), request_body=serializers.QueryRelatedResourceSerializer(), tags=[SWAGGER_TAG]
+        operation_summary=_("查询标签关联资源"),
+        request_body=serializers.QueryRelatedResourceSerializer(),
+        tags=[SWAGGER_TAG],
     )
     @action(methods=["POST"], detail=False, serializer_class=serializers.QueryRelatedResourceSerializer)
     def related_resources(self, request, *args, **kwargs):
@@ -109,7 +115,9 @@ class TagViewSet(AuditedModelViewSet):
         return Response(TagHandler.delete_tags(validated_data["bk_biz_id"], validated_data["ids"]))
 
     @common_swagger_auto_schema(
-        operation_summary=_("校验标签是否重复"), request_body=serializers.BatchCreateTagsSerializer(), tags=[SWAGGER_TAG]
+        operation_summary=_("校验标签是否重复"),
+        request_body=serializers.BatchCreateTagsSerializer(),
+        tags=[SWAGGER_TAG],
     )
     @action(methods=["POST"], detail=False, serializer_class=serializers.BatchCreateTagsSerializer)
     def verify_duplicated(self, request, *args, **kwargs):

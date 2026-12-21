@@ -11,6 +11,10 @@ specific language governing permissions and limitations under the License.
 
 from typing import List
 
+from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext as _
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
 from backend.db_services.risk_memo.models.risk_memo import RiskMemo, RiskMemoFollowUp
 from backend.iam_app.dataclass import ResourceEnum, ResourceMeta
 from backend.iam_app.dataclass.actions import ActionEnum, ActionMeta
@@ -33,7 +37,6 @@ class ListRiskMemoPermission(BizOrGlobalResourceActionPermission):
         self.global_action = ActionEnum.PLATFROM_RISK_MEMO_VIEW
 
     def instance_ids_getter(self, request, view):
-
         # 如果是个人视角查看，则不鉴权
         if "is_assist" in request.query_params:
             self.actions = self.resource_meta = None
@@ -55,19 +58,19 @@ class RiskMemoPermission(ResourceActionPermission):
     def instance_ids_getter(self, request, view):
         # 创建动作 -- 风险备忘录创建
         if view.action == "create":
+            bk_biz_id = get_request_key_id(request, "bk_biz_id")
+            if not bk_biz_id:
+                raise ValidationError(_("参数 bk_biz_id 不能为空"))
             self.actions = [ActionEnum.RISK_MEMO_CREATE]
-            return [get_request_key_id(request, "bk_biz_id")]
-        # 更新 -- 风险备忘录管理
-        if view.action in ["update", "update_risk_status"]:
-            self.actions = [ActionEnum.RISK_MEMO_MANAGE]
-            risk = RiskMemo.objects.get(id=view.kwargs["pk"])
+            return [bk_biz_id]
+
+        # 更新 -- 风险备忘录管理；查看 -- 业务管理
+        if view.action in ["update", "update_risk_status", "retrieve"]:
+            risk = get_object_or_404(RiskMemo, id=view.kwargs.get("pk"))
+            self.actions = [ActionEnum.DB_MANAGE] if view.action == "retrieve" else [ActionEnum.RISK_MEMO_MANAGE]
             return [risk.bk_biz_id]
-        # 查看 -- 业务管理
-        if view.action in ["retrieve"]:
-            self.actions = [ActionEnum.DB_MANAGE]
-            risk = RiskMemo.objects.get(id=view.kwargs["pk"])
-            return [risk.bk_biz_id]
-        return []
+
+        raise PermissionDenied(_("不支持的风险备忘录操作: {}").format(view.action))
 
 
 class RiskFollowUpPermission(ResourceActionPermission):
@@ -84,13 +87,12 @@ class RiskFollowUpPermission(ResourceActionPermission):
     def instance_ids_getter(self, request, view):
         # 新建跟进 -- 风险管理
         if view.action == "create":
-            risk_id = get_request_key_id(request, "risk")
-            risk = RiskMemo.objects.get(id=risk_id)
+            risk = get_object_or_404(RiskMemo, id=get_request_key_id(request, "risk"))
             return [risk.bk_biz_id]
 
         # 更新/删除跟进 -- 风险管理
         if view.action in ["update", "partial_update", "destroy"]:
-            follow_up = RiskMemoFollowUp.objects.select_related("risk").get(id=view.kwargs["pk"])
+            follow_up = get_object_or_404(RiskMemoFollowUp.objects.select_related("risk"), id=view.kwargs.get("pk"))
             return [follow_up.risk.bk_biz_id]
 
-        return []
+        raise PermissionDenied(_("不支持的风险跟进操作: {}").format(view.action))
