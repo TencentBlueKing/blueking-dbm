@@ -11,7 +11,10 @@
 package mysqlutil_test
 
 import (
+	"os"
 	"path"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +149,116 @@ func TestCheckMyExecuteErrFileNameLen(t *testing.T) {
 	schemaFile := schema + ".sql." + newDB + ".new"
 	if err := mysqlutil.CheckMyExecuteErrFileNameLen(schemaFile, newDB); err == nil {
 		t.Fatal("expected error for long open-area schema err file name")
+	}
+}
+
+func TestBuildLoadSQLArgs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		exec     mysqlutil.ExecuteSqlAtLocal
+		db       string
+		wantBin  string
+		wantArgs []string
+	}{
+		{
+			name: "tcp full options with dollar db",
+			exec: mysqlutil.ExecuteSqlAtLocal{
+				MySQLBinPath: "/usr/bin/mysql",
+				IsForce:      true,
+				User:         "admin",
+				Password:     "p w$d'1",
+				Host:         "127.0.0.1",
+				Port:         3306,
+				Charset:      "utf8mb4",
+				InitCommand:  "SET SESSION tc_admin=1",
+			},
+			db:      "_coding$auth_isasx_xas3",
+			wantBin: "/usr/bin/mysql",
+			wantArgs: []string{
+				"-f", "--safe_updates=0", "-u", "admin", "-pp w$d'1",
+				"-h127.0.0.1", "-P", "3306",
+				"--default-character-set=utf8mb4",
+				"--init-command=SET SESSION tc_admin=1",
+				"-vvv", "_coding$auth_isasx_xas3",
+			},
+		},
+		{
+			name: "socket whitespace db and empty password omitted",
+			exec: mysqlutil.ExecuteSqlAtLocal{
+				User:   "root",
+				Socket: "/tmp/mysql.sock",
+			},
+			db:      " ",
+			wantBin: cst.MySQLClientPath,
+			wantArgs: []string{
+				"--safe_updates=0", "-u", "root",
+				"--socket=/tmp/mysql.sock",
+				"-vvv",
+			},
+		},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gotBin, gotArgs := tt.exec.BuildLoadSQLArgs(tt.db)
+			if gotBin != tt.wantBin {
+				t.Fatalf("bin = %q, want %q", gotBin, tt.wantBin)
+			}
+			if !reflect.DeepEqual(gotArgs, tt.wantArgs) {
+				t.Fatalf("args = %#v, want %#v", gotArgs, tt.wantArgs)
+			}
+		})
+	}
+}
+
+func TestExecuteSqlByMySQLClientOneArgsAndStdin(t *testing.T) {
+	dir := t.TempDir()
+	// 假 mysql 脚本：把参数和 stdin 原样写入 out.txt，用于验证不经 shell 展开。
+	outFile := filepath.Join(dir, "out.txt")
+	fakeBin := filepath.Join(dir, "fake_mysql.sh")
+	script := "#!/bin/sh\n{\n  for a in \"$@\"; do printf 'ARG:%s\\n' \"$a\"; done\n  printf 'STDIN:'\n  cat\n} > \"" + outFile + "\"\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	sqlName := "has space$1.sql"
+	sqlBody := "SELECT 1;\n"
+	if err := os.WriteFile(filepath.Join(dir, sqlName), []byte(sqlBody), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	e := mysqlutil.ExecuteSqlAtLocal{
+		MySQLBinPath: fakeBin,
+		WorkDir:      dir,
+		User:         "admin",
+		Password:     "pass with space",
+		Host:         "127.0.0.1",
+		Port:         3306,
+	}
+	dbName := "_coding$auth"
+	if err := e.ExecuteSqlByMySQLClientOne(sqlName, dbName, true); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(got)
+	if !strings.Contains(content, "ARG:"+dbName+"\n") {
+		t.Fatalf("db arg should not be expanded by shell, got:\n%s", content)
+	}
+	if !strings.Contains(content, "ARG:-ppass with space\n") {
+		t.Fatalf("password arg should be passed verbatim, got:\n%s", content)
+	}
+	if !strings.Contains(content, "STDIN:"+sqlBody) {
+		t.Fatalf("stdin content mismatch, got:\n%s", content)
+	}
+
+	// 文件不存在时应在 open 阶段直接报错，不触发子进程执行。
+	err = e.ExecuteSqlByMySQLClientOne("missing.sql", dbName, true)
+	if err == nil || !strings.Contains(err.Error(), "打开SQL文件失败") {
+		t.Fatalf("expected open file error, got: %v", err)
 	}
 }
