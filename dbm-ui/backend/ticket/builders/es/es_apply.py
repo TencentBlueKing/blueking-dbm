@@ -148,7 +148,9 @@ class EsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es)
+@builders.BuilderFactory.register(
+    TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es, resource_apply_v2=True
+)
 class EsApplyFlowBuilder(BaseEsTicketFlowBuilder):
     serializer = EsApplyDetailSerializer
     inner_flow_builder = EsApplyFlowParamBuilder

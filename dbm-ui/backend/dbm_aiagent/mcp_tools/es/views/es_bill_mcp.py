@@ -60,7 +60,16 @@ class EsBillMcpToolsViewSet(McpToolsViewSet):
     default_permission_class = [RejectPermission()]
 
     @mcp_tools_api_decorator(
-        description=str(_("ES集群部署单据")),
+        description=str(
+            _(
+                "ES集群部署单据，支持资源池部署包含 master、hot、cold、client 的新集群。"
+                "重要规则："
+                "1.master 至少3个且为奇数，hot/cold 至少存在1个；"
+                "2.bk_cloud_region：用户说'随机'或不指定时用'default'，否则用实际云地域（如 ap-guangzhou）；"
+                "bk_cloud_zone_list 为云可用区列表，不指定时为空列表；"
+                "3.域名格式：es.{cluster_name}.{db_app_abbr}.db。"
+            )
+        ),
         request_slz=SubmitBillEsApplyInputSerializer,
         response_slz=SubmitBillOutputSerializer,
         tags=[DBMMCPTags.READ, DBMMCPTags.WRITE],
@@ -75,7 +84,10 @@ class EsBillMcpToolsViewSet(McpToolsViewSet):
         db_app_abbr = validated_params["db_app_abbr"]
         version = validated_params["version"]
         http_port = validated_params.get("http_port", 9200)
-        city_code = validated_params["city_code"]
+        city_code = validated_params.get("city_code", "")
+        bk_cloud_region = validated_params.get("bk_cloud_region", "default")
+        bk_cloud_zone_list = validated_params.get("bk_cloud_zone_list") or []
+        region = validated_params.get("region", "default")
         cluster_alias = validated_params.get("cluster_alias", "")
         bk_cloud_id = validated_params.get("bk_cloud_id", 0)
         disaster_tolerance_level = validated_params.get("disaster_tolerance_level", "MAX_EACH_ZONE_EQUAL")
@@ -88,6 +100,9 @@ class EsBillMcpToolsViewSet(McpToolsViewSet):
             version=version,
             http_port=http_port,
             city_code=city_code,
+            bk_cloud_region=bk_cloud_region,
+            bk_cloud_zone_list=bk_cloud_zone_list,
+            region=region,
             cluster_alias=cluster_alias,
             bk_cloud_id=bk_cloud_id,
             disaster_tolerance_level=disaster_tolerance_level,

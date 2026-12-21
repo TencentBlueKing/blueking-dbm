@@ -53,6 +53,8 @@ class EsFlow(object):
             self.http_port = data.get("http_port")
             self.bk_cloud_id = data.get("bk_cloud_id")
             self.city_code = data.get("city_code")
+            self.bk_cloud_region = data.get("bk_cloud_region") or ""
+            self.bk_cloud_zone_list = data.get("bk_cloud_zone_list") or []
             self.disaster_tolerance_level = data.get("disaster_tolerance_level")
 
             # 从dbconfig获取配置信息
@@ -75,6 +77,8 @@ class EsFlow(object):
             cluster = Cluster.objects.get(id=self.cluster_id)
             self.cluster_name = cluster.name
             self.city_code = cluster.region
+            self.bk_cloud_region = cluster.bk_cloud_region or ""
+            self.bk_cloud_zone_list = cluster.cloud_zone_list or []
             masters = StorageInstance.objects.filter(cluster=cluster, instance_role=InstanceRole.ES_MASTER)
             if not masters:
                 logger.info("found 0 master node")
@@ -139,6 +143,8 @@ class EsFlow(object):
             "plugin_list": self.plugin_list,
             "resource_spec": self.resource_spec,
             "city_code": self.city_code,
+            "bk_cloud_region": self.bk_cloud_region,
+            "bk_cloud_zone_list": self.bk_cloud_zone_list,
             "disaster_tolerance_level": self.disaster_tolerance_level,
         }
         return flow_data
