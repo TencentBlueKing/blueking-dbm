@@ -28,10 +28,7 @@
       multiple
       multiple-mode="tag"
       :placeholder="placeholderText"
-      :remote-method="handleRemoteMethod"
-      :scroll-loading="loading"
-      @change="handleChange"
-      @scroll-end="handleScrollEnd">
+      @change="handleChange">
       <DbOption
         v-for="item in options"
         :key="item.id"
@@ -74,17 +71,10 @@
   const { t } = useI18n();
 
   const formItemRef = ref<InstanceType<typeof FormItemWithHint>>();
-  const searchKeyword = ref('');
   const initialOptions = shallowRef<{ id: number; name: string }[]>([]);
   const clusterList = shallowRef<ServiceReturnType<typeof getVictoriametricsSelectStorageSourceClusters>['results']>(
     [],
   );
-  const isAppend = ref(false);
-  const pagination = reactive({
-    count: 0,
-    limit: 20,
-    offset: 0,
-  });
 
   const isDisabled = computed(() => props.disabled || !props.k8sClusterName);
   const placeholderText = computed(() => props.placeholder || t('请选择存储来源集群'));
@@ -104,45 +94,21 @@
   const { loading, run: fetchClusterList } = useRequest(getVictoriametricsSelectStorageSourceClusters, {
     manual: true,
     onSuccess(data) {
-      pagination.count = data.count;
-      clusterList.value = isAppend.value ? [...clusterList.value, ...data.results] : data.results;
+      clusterList.value = data.results;
     },
   });
 
-  const loadOptions = (append = false) => {
+  const loadOptions = () => {
     if (isDisabled.value) {
       clusterList.value = [];
-      pagination.count = 0;
-      pagination.offset = 0;
       return;
     }
-    if (!append) {
-      pagination.offset = 0;
-      clusterList.value = [];
-    }
-    isAppend.value = append;
     fetchClusterList({
       bk_biz_id: props.bizId || window.PROJECT_CONFIG.BIZ_ID,
       enabled_only: true,
       k8s_cluster_name: props.k8sClusterName || undefined,
-      keyword: searchKeyword.value || undefined,
-      limit: pagination.limit,
-      offset: pagination.offset,
+      limit: -1,
     });
-  };
-
-  const handleRemoteMethod = (keyword: string) => {
-    searchKeyword.value = keyword.trim();
-    loadOptions();
-  };
-
-  const handleScrollEnd = () => {
-    const nextOffset = pagination.offset + pagination.limit;
-    if (loading.value || nextOffset >= pagination.count) {
-      return;
-    }
-    pagination.offset = nextOffset;
-    loadOptions(true);
   };
 
   const handleChange = (value: number[]) => {
