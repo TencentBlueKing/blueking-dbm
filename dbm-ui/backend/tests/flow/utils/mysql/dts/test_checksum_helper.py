@@ -527,8 +527,11 @@ class DtsChecksumPayloadTest(SimpleTestCase):
             "table_patterns": ["*"],
             "ignore_tables": [],
             "runtime_hour": 48,
-            "repl_table": "checksum_967",
+            "uid": 967,
             "dts_mode": True,
+            "dts_master_addr": "127.0.0.2:12345",
+            "dts_task_name": "demo-task",
+            "dts_source_name_list": ["demo-source1", "demo-source2"],
         }
         return obj.get_checksum_payload(
             trans_data={"master_access_slave_user": "u", "master_access_slave_password": "p"}

@@ -99,8 +99,9 @@ class MySQLCheckSlaveDelayProbeService(BkJobService):
                 slave_file_num = slave_info["Relay_Master_Log_File"].strip().split(".")[-1]
                 file_delay = int(master_file_num) - int(slave_file_num)
 
-                if slave_delay > kwargs["slave_delay_threshold"] or (file_delay > kwargs["check_file_delay"] >= 0):
+                if kwargs["slave_delay_threshold"] < slave_delay or (file_delay > kwargs["check_file_delay"] >= 0):
                     self.log_info(_("从库延迟过大: 延迟文件个数: {} 延迟位点: {}".format(file_delay, slave_delay)))
+                    return True
                 else:
                     self.log_info(_("当前从库延迟: 延迟文件个数: {} 延迟位点: {}".format(file_delay, slave_delay)))
                     self.finish_schedule()

@@ -2,7 +2,7 @@ use crate::config;
 use crate::db::version::{Dialect, Product};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 use sqlx::pool::PoolConnection;
-use sqlx::{ConnectOptions, MySql, Pool};
+use sqlx::{AssertSqlSafe, ConnectOptions, MySql, Pool};
 use std::fmt::Formatter;
 use std::time::Duration;
 use tracing::{debug, error, info, instrument};
@@ -134,6 +134,34 @@ impl WrapPool {
             dts_master_addr: self.dts_master_addr.clone(),
             dts_task: self.dts_task.clone(),
         })
+    }
+
+    /// 需要同步给下游的 DDL：临时打开 binlog，执行完恢复 sql_log_bin=0。
+    ///
+    /// 池连接在 after_connect 里统一关了 binlog，结果表的数据写入不该复制；
+    /// 但结果库表 DDL 必须写 binlog 复制到下游。
+    ///
+    /// 典型场景：A→B→C 链式复制，校验 A-B 时 B 上建结果库表若不写 binlog，
+    /// B→C 同步到该表的行事件时 C 上没有这张表，会直接报
+    /// `Table 'infodba_schema.checksum_xxx' doesn't exist` 导致 B-C 复制失败。
+    pub async fn exec_ddl_with_binlog(&self, sql: &str) -> anyhow::Result<()> {
+        let mut conn = self.pool.acquire().await?;
+        sqlx::query("SET SESSION sql_log_bin = 1")
+            .execute(&mut *conn)
+            .await?;
+        let res = sqlx::query(AssertSqlSafe(sql.to_string()))
+            .execute(&mut *conn)
+            .await;
+        // 恢复失败就把连接丢掉，防止 sql_log_bin=1 的连接回到池里
+        if sqlx::query("SET SESSION sql_log_bin = 0")
+            .execute(&mut *conn)
+            .await
+            .is_err()
+        {
+            conn.close_on_drop();
+        }
+        res?;
+        Ok(())
     }
 }
 

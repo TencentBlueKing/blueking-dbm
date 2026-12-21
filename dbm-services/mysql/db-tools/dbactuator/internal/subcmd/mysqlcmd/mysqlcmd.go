@@ -12,6 +12,8 @@
 package mysqlcmd
 
 import (
+	"dbm-services/mysql/db-tools/dbactuator/internal/subcmd/mysqlcmd/checksum"
+
 	"github.com/spf13/cobra"
 
 	"dbm-services/mysql/db-tools/dbactuator/internal/subcmd"
@@ -45,7 +47,9 @@ func NewMysqlCommand() *cobra.Command {
 				PtTableSyncCommand(),
 				ParseBinlogTimeCommand(),
 				// FlashbackBinlogCommand(),
-				NewPtTableChecksumCommand(),
+				checksum.NewPtTableChecksumCommand(), // 灰度兼容, 临时保留
+				checksum.NewChecksumGoCommand(),
+				checksum.NewChecksumRsCommand(),
 				NewInstallNewDbBackupCommand(), // 回档备份在用
 				ClearInstanceConfigCommand(),
 				NewExecPartitionSQLCommand(),

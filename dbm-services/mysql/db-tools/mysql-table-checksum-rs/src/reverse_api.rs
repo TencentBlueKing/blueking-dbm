@@ -114,7 +114,10 @@ mod tests {
 
     #[test]
     fn normalize_addr_with_and_without_cloud_id() {
-        assert_eq!(normalize_addr("192.168.0.1:8080").unwrap(), "192.168.0.1:8080");
+        assert_eq!(
+            normalize_addr("192.168.0.1:8080").unwrap(),
+            "192.168.0.1:8080"
+        );
         assert_eq!(
             normalize_addr("0:192.168.221.129:14444").unwrap(),
             "192.168.221.129:14444"

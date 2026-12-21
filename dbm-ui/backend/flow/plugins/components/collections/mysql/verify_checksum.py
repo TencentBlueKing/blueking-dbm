@@ -12,7 +12,7 @@ from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 
 from backend.components import DRSApi
-from backend.flow.consts import INFODBA_SCHEMA
+from backend.flow.consts import CHECKSUM_SKIP_REASON_MAP, INFODBA_SCHEMA
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.ticket.builders.common.constants import MYSQL_CHECKSUM_TABLE
 
@@ -44,6 +44,8 @@ class VerifyChecksumService(BaseService):
             slave_address = t["slave"]
             is_exist_checksum_history = True
             checksum_history_cnt = checksum_history_diff_cnt = 0
+            checksum_history_diff_rows = []
+            checksum_history_skip_rows = []
 
             # 判断checksum_history表是否存在
             is_table_cmd = (
@@ -78,10 +80,19 @@ class VerifyChecksumService(BaseService):
                     f" master_ip = '0.0.0.0')"
                 ),
                 (
-                    f"select count(distinct db, tbl,chunk) as cnt from {INFODBA_SCHEMA}.checksum"
-                    " where (this_crc <> master_crc or this_cnt <> master_cnt)"
-                    "and ts > date_sub(now(), interval 14 day)"
+                    f"select db, tbl, count(distinct chunk) as diff_cnt from {INFODBA_SCHEMA}.checksum"
+                    " where (this_crc <> master_crc or this_cnt <> master_cnt) and this_cnt >= 0"
+                    " and ts > date_sub(now(), interval 14 day)"
                     f" and master_ip = '{master_ip}' and master_port = {master_port}"
+                    " group by db, tbl order by db, tbl"
+                ),
+                # 仅 checksum-rs 有意义：跳过表会写 this_cnt < 0（-1 ~ -5 表示跳过原因），
+                # checksum-go 不写负值；这类表没真正校验，按不一致处理
+                (
+                    f"select distinct db, tbl, this_cnt as skip_code from {INFODBA_SCHEMA}.checksum"
+                    " where ts > date_sub(now(), interval 14 day)"
+                    f" and master_ip = '{master_ip}' and master_port = {master_port}"
+                    " and this_cnt < 0"
                 ),
             ]
             if is_exist_checksum_history:
@@ -95,10 +106,20 @@ class VerifyChecksumService(BaseService):
                 )
                 check_cmds.append(
                     (
-                        f"select count(distinct db, tbl,chunk) as cnt from {INFODBA_SCHEMA}.{MYSQL_CHECKSUM_TABLE}"
-                        " where (this_crc <> master_crc or this_cnt <> master_cnt)"
+                        f"select db, tbl, count(distinct chunk) as diff_cnt from {INFODBA_SCHEMA}.{MYSQL_CHECKSUM_TABLE}"
+                        " where (this_crc <> master_crc or this_cnt <> master_cnt) and this_cnt >= 0"
                         " and ts > date_sub(now(), interval 14 day)"
                         f" and master_ip = '{master_ip}' and master_port = {master_port}"
+                        " group by db, tbl order by db, tbl"
+                    )
+                )
+                # 仅 checksum-rs 有意义：从归档表解析跳过表及原因
+                check_cmds.append(
+                    (
+                        f"select distinct db, tbl, this_cnt as skip_code from {INFODBA_SCHEMA}.{MYSQL_CHECKSUM_TABLE}"
+                        " where ts > date_sub(now(), interval 14 day)"
+                        f" and master_ip = '{master_ip}' and master_port = {master_port}"
+                        " and this_cnt < 0"
                     )
                 )
 
@@ -131,10 +152,16 @@ class VerifyChecksumService(BaseService):
                     break
             else:
                 checksum_cnt = int(res[0]["cmd_results"][0]["table_data"][0]["cnt"])
-                checksum_diff_cnt = int(res[0]["cmd_results"][1]["table_data"][0]["cnt"])
+                checksum_diff_rows = res[0]["cmd_results"][1]["table_data"]
+                # 仅 checksum-rs 有跳过表；checksum-go 这里为空
+                checksum_skip_rows = res[0]["cmd_results"][2]["table_data"]
                 if is_exist_checksum_history:
-                    checksum_history_cnt = int(res[0]["cmd_results"][2]["table_data"][0]["cnt"])
-                    checksum_history_diff_cnt = int(res[0]["cmd_results"][3]["table_data"][0]["cnt"])
+                    checksum_history_cnt = int(res[0]["cmd_results"][3]["table_data"][0]["cnt"])
+                    checksum_history_diff_rows = res[0]["cmd_results"][4]["table_data"]
+                    checksum_history_skip_rows = res[0]["cmd_results"][5]["table_data"]
+
+                checksum_diff_cnt = self._calc_diff_cnt(checksum_diff_rows, checksum_skip_rows)
+                checksum_history_diff_cnt = self._calc_diff_cnt(checksum_history_diff_rows, checksum_history_skip_rows)
 
                 if checksum_cnt == 0 and checksum_history_cnt == 0:
                     if skip_if_no_records:
@@ -146,7 +173,17 @@ class VerifyChecksumService(BaseService):
                 elif checksum_diff_cnt > allow_diff_cnt or (
                     checksum_cnt == 0 and checksum_history_diff_cnt > allow_diff_cnt
                 ):
-                    error_message_list.append(f"This node [{slave_address}] has diff chuck in the last 14 days")
+                    diff_rows = checksum_diff_rows if checksum_cnt > 0 else checksum_history_diff_rows
+                    # 仅 checksum-rs 可能有跳过表记录，checksum-go 为空
+                    skip_rows = checksum_skip_rows if checksum_cnt > 0 else checksum_history_skip_rows
+                    msg = f"This node [{slave_address}] has diff chuck in the last 14 days"
+                    diff_details = self._format_diff_rows(diff_rows)
+                    if diff_details:
+                        msg += f"; inconsistent tables: {diff_details}"
+                    skip_details = self._format_skip_rows(skip_rows)
+                    if skip_details:
+                        msg += f"; skipped tables: {skip_details}"
+                    error_message_list.append(msg)
                 else:
                     self.log_info(f"The node [{slave_address}] passed the checkpoint [verify-checksum] !")
 
@@ -156,6 +193,25 @@ class VerifyChecksumService(BaseService):
             return False
 
         return True
+
+    @staticmethod
+    def _calc_diff_cnt(diff_rows, skip_rows):
+        skip_tables = {(row["db"], row["tbl"]) for row in skip_rows}
+        return sum(int(row["diff_cnt"]) for row in diff_rows) + len(skip_tables)
+
+    @staticmethod
+    def _format_diff_rows(diff_rows):
+        return ", ".join(f"{row['db']}.{row['tbl']}({row['diff_cnt']} chunks)" for row in diff_rows)
+
+    @staticmethod
+    def _format_skip_rows(skip_rows):
+        """仅 checksum-rs 有意义：把负值 this_cnt 解析成跳过原因"""
+        details = []
+        for row in skip_rows:
+            code = int(row["skip_code"])
+            reason = CHECKSUM_SKIP_REASON_MAP.get(code, _("未知原因({})").format(code))
+            details.append(f"{row['db']}.{row['tbl']}({reason})")
+        return ", ".join(details)
 
 
 class VerifyChecksumComponent(Component):

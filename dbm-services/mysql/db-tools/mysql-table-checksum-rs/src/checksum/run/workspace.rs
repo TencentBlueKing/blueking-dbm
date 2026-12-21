@@ -57,6 +57,10 @@ fn instance_roles<'a>(
 /// 每个 target：CREATE TABLE IF NOT EXISTS result_tbl
 ///
 /// chunk_iter 已迁移到 SQLite，在 create_sqlite_pool() 中初始化。
+///
+/// 注意：建库/建表 DDL 必须写 binlog（`exec_ddl_with_binlog`）。A→B→C 链式
+/// 复制下校验 A-B，结果库表若不写 binlog，B→C 同步到该表的行事件时下游缺表，
+/// 会直接导致 B-C 复制失败。
 #[instrument(skip_all, ret(level = "debug"), err)]
 pub(super) async fn ensure_workspace(
     source_wp: &db::WrapPool,
@@ -88,8 +92,7 @@ async fn create_workspace_db(
 ) -> Result<()> {
     let sql = format!("CREATE DATABASE IF NOT EXISTS `{db_name}`");
     for (role, wp) in instance_roles(source_wp, target_wps) {
-        sqlx::query(AssertSqlSafe(sql.clone()))
-            .execute(&wp.pool)
+        wp.exec_ddl_with_binlog(&sql)
             .await
             .inspect(|_| {
                 info!(
@@ -176,6 +179,7 @@ fn result_table_ddl(db_name: &str, result_tbl: &str) -> String {
   `master_cnt` int DEFAULT NULL,
   `ts` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`master_ip`,`master_port`,`db`,`tbl`,`chunk`),
+  KEY `db_tbl_chunk` (`db`,`tbl`,`chunk`),
   KEY `ts_db_tbl` (`ts`,`db`,`tbl`)
 ) ENGINE=InnoDB"
     )
@@ -184,8 +188,7 @@ fn result_table_ddl(db_name: &str, result_tbl: &str) -> String {
 /// 在单个实例上建结果表。
 async fn create_result_table(wp: &db::WrapPool, role: InstanceRole) -> Result<()> {
     let ws = &config::CHECKSUM_CONFIG().workspace;
-    sqlx::query(AssertSqlSafe(result_table_ddl(&ws.db, &ws.result_tbl)))
-        .execute(&wp.pool)
+    wp.exec_ddl_with_binlog(&result_table_ddl(&ws.db, &ws.result_tbl))
         .await
         .inspect(|_| {
             info!(

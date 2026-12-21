@@ -66,6 +66,9 @@ def mysql_dts_checksum_subflow(
                 bk_biz_id=inp.bk_biz_id,
                 created_by=inp.creator,
                 checksum_info=checksum_info,
+                dts_master_addr=inp.master_addr,
+                dts_task_name=inp.task_name,
+                dts_source_name_list=inp.source_name_list,
             )
         ),
     )

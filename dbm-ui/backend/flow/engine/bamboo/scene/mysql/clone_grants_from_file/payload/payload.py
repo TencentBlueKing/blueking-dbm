@@ -8,11 +8,16 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import logging
+
+from backend.components import DRSApi
 from backend.db_meta.enums import MachineType
 from backend.db_meta.models import Machine, ProxyInstance, StorageInstance
 from backend.flow.consts import TDBCTL_USER, DBActuatorActionEnum, DBActuatorTypeEnum
 from backend.flow.utils.mysql.act_payload.base.payload_base import PayloadBase
 from backend.flow.utils.mysql.act_payload.mixed.account_mixed.mysql_account_mixed import MySQLAccountMixed
+
+logger = logging.getLogger("root")
 
 
 class CloneGrantsFromFilePayload(PayloadBase, MySQLAccountMixed):
@@ -60,6 +65,27 @@ class CloneGrantsFromFilePayload(PayloadBase, MySQLAccountMixed):
         }
 
     def on_dest(self, **kwargs):
+        try:
+            res = DRSApi.rpc(
+                {
+                    "addresses": ["{}:{}".format(self.cluster["source_ip"], self.cluster["source_port"])],
+                    "cmds": ["select @@version as version"],
+                    "force": False,
+                    "bk_cloud_id": self.bk_cloud_id,
+                }
+            )
+            if res[0]["error_msg"]:
+                logger.error(f"get source version failed: {res[0]['error_msg']}")
+                raise Exception(f"{res[0]['error_msg']}")
+            if res[0]["cmd_results"][0]["error_msg"]:
+                logger.error(f"get source version failed: {res[0]['cmd_results'][0]['error_msg']}")
+                raise Exception(f"{res[0]['cmd_results'][0]['error_msg']}")
+
+            source_raw_version = res[0]["cmd_results"][0]["table_data"][0]["version"]
+            logger.info(f"source raw version: {source_raw_version}")
+        except Exception as e:  # noqa
+            raise Exception(f"get source version failed: {e}") from e
+
         is_spider = self.cluster.get("is_spider", False)
         if is_spider:
             db_type = DBActuatorTypeEnum.Spider.value
@@ -93,7 +119,7 @@ class CloneGrantsFromFilePayload(PayloadBase, MySQLAccountMixed):
                     "system_users": system_users,
                     "source_ip": self.cluster["source_ip"],
                     "source_port": int(self.cluster["source_port"]),
-                    "source_raw_version": self.cluster["source_raw_version"],
+                    "source_raw_version": source_raw_version,
                     "source_priv_file_path": self.cluster["source_priv_file_path"],
                     "target_ip": kwargs["ip"],
                     "target_port": int(self.cluster["dest_port"]),

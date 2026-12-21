@@ -51,8 +51,12 @@ fn result_sql(db: &str, tbl: &str) -> String {
 /// `native` 模式下分块按索引真实方向进行，边界不是升序语义；pt-table-sync
 /// 会按升序拼 WHERE，拿去做修复会算错行。因此追加 `:native` 后缀显式标记。
 /// 跳过表的记录没有索引名（空串），不追加。
-fn result_chunk_index(raw: &str, order: config::IndexOrder) -> String {
-    if raw.is_empty() {
+///
+/// 单 chunk（无上下界）也必须写空串：与 pt-table-checksum 的 one_nibble 行为
+/// 一致，pt-table-sync 才会走整表修复；若写了索引名却没有边界，
+/// `diff_where` 拼不出 WHERE 会直接 die "Invalid checksum diff"。
+fn result_chunk_index(raw: &str, order: config::IndexOrder, has_bound: bool) -> String {
+    if raw.is_empty() || !has_bound {
         return String::new();
     }
     match order {
@@ -101,6 +105,7 @@ where
     .bind(result_chunk_index(
         &p.chunk_index,
         config::CHECKSUM_CONFIG().index_order,
+        p.lower_bound.is_some() || p.upper_bound.is_some(),
     )) // 7. chunk_index
     .bind(pt_lower) // 8. lower_boundary
     .bind(pt_upper) // 9. upper_boundary
@@ -249,7 +254,7 @@ mod tests {
     #[test]
     fn force_asc_keeps_raw_index_name() {
         assert_eq!(
-            result_chunk_index("PRIMARY", config::IndexOrder::ForceAsc),
+            result_chunk_index("PRIMARY", config::IndexOrder::ForceAsc, true),
             "PRIMARY"
         );
     }
@@ -257,7 +262,7 @@ mod tests {
     #[test]
     fn native_appends_suffix() {
         assert_eq!(
-            result_chunk_index("PRIMARY", config::IndexOrder::Native),
+            result_chunk_index("PRIMARY", config::IndexOrder::Native, true),
             "PRIMARY:native"
         );
     }
@@ -265,7 +270,24 @@ mod tests {
     #[test]
     fn skip_record_gets_no_suffix() {
         // 跳过表的记录 chunk_index 是空串，两种模式都不该变成 ":native"
-        assert_eq!(result_chunk_index("", config::IndexOrder::Native), "");
-        assert_eq!(result_chunk_index("", config::IndexOrder::ForceAsc), "");
+        assert_eq!(result_chunk_index("", config::IndexOrder::Native, true), "");
+        assert_eq!(
+            result_chunk_index("", config::IndexOrder::ForceAsc, true),
+            ""
+        );
+    }
+
+    #[test]
+    fn one_chunk_without_bound_gets_empty_index() {
+        // 单 chunk 没有上下界时索引名必须留空，否则 pt-table-sync 的
+        // diff_where 拼不出 WHERE 会 die "Invalid checksum diff"
+        assert_eq!(
+            result_chunk_index("PRIMARY", config::IndexOrder::ForceAsc, false),
+            ""
+        );
+        assert_eq!(
+            result_chunk_index("PRIMARY", config::IndexOrder::Native, false),
+            ""
+        );
     }
 }
