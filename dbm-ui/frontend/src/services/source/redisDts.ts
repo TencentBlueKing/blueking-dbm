@@ -23,11 +23,26 @@ export function getRedisDTSHistoryJobs(params: {
   cluster_name?: string;
   end_time?: string;
   id?: number;
-  page?: number;
-  page_size?: number;
+  limit?: number;
+  offset?: number;
   start_time?: string;
 }) {
-  return http.post<{ jobs: RedisDSTHistoryJobModel[]; total_cnt: number }>(`${getRootPath()}/history_jobs/`, params);
+  const { limit, offset = 0, ...rest } = params;
+  // 后端按 page/page_size 分页，列表统一用 limit/offset，在 service 层完成转换
+  const requestParams =
+    limit === undefined
+      ? rest
+      : {
+          ...rest,
+          page: limit > 0 ? Math.floor(offset / limit) + 1 : 1,
+          page_size: limit,
+        };
+  return http
+    .post<{ jobs: RedisDSTHistoryJobModel[]; total_cnt: number }>(`${getRootPath()}/history_jobs/`, requestParams)
+    .then((data) => ({
+      count: data.total_cnt,
+      results: data.jobs.map((item) => new RedisDSTHistoryJobModel(item)),
+    }));
 }
 
 /**

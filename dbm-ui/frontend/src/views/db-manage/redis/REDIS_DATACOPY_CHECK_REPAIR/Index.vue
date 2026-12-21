@@ -15,10 +15,10 @@
   <SmartAction :offset-target="getSmartActionOffsetTarget">
     <DbForm
       ref="form"
-      class="redis-datacopy-check-repair toolbox-form mt-16"
+      class="redis-datacopy-check-repair toolbox-form"
       form-type="vertical"
       :model="formData">
-      <BkFormItem :label="t('基础信息')">
+      <DbFormItem :label="t('基础信息')">
         <EditableTable
           ref="editableTable"
           class="mt-16 mb-16"
@@ -30,7 +30,18 @@
               :label="t('关联单据')"
               readonly
               :width="200">
-              <EditableBlock style="color: #3a84ff">{{ item.bill_id }}</EditableBlock>
+              <EditableBlock style="color: #3a84ff">
+                <RouterLink
+                  target="_blank"
+                  :to="{
+                    name: 'bizTicketManage',
+                    params: {
+                      ticketId: item.bill_id,
+                    },
+                  }">
+                  {{ item.bill_id }}
+                </RouterLink>
+              </EditableBlock>
             </EditableColumn>
             <EditableColumn
               :label="t('源集群')"
@@ -38,9 +49,6 @@
               :width="300">
               <EditableBlock>{{ item.src_cluster }}</EditableBlock>
             </EditableColumn>
-            <InstanceSelectColumn
-              v-model="item.src_instances"
-              :src-cluster="item.src_cluster" />
             <EditableColumn
               :label="t('目标集群')"
               readonly
@@ -51,9 +59,11 @@
               v-model="item.key_white_regex"
               field="key_white_regex"
               :label="t('包含 Key')"
+              required
               @batch-edit="handleColumnBatchEdit">
             </RegexKeysColumn>
             <RegexKeysColumn
+              v-if="isBlackKeyEditable"
               v-model="item.key_black_regex"
               field="key_black_regex"
               :label="t('排除 Key')"
@@ -61,16 +71,16 @@
             </RegexKeysColumn>
           </EditableRow>
         </EditableTable>
-      </BkFormItem>
-      <BkFormItem
+      </DbFormItem>
+      <DbFormItem
         :label="t('执行模式')"
         property="execute_mode"
         required>
         <ModeRadio
           v-model="formData.execute_mode"
           :list="ExecuteModeList" />
-      </BkFormItem>
-      <BkFormItem
+      </DbFormItem>
+      <DbFormItem
         v-if="formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION"
         :label="t('指定执行时间')"
         property="specified_execution_time"
@@ -79,40 +89,7 @@
           v-model="formData.specified_execution_time"
           class="date-picker"
           type="datetime" />
-      </BkFormItem>
-      <DbFormItem
-        :label="t('指定停止时间')"
-        property="check_stop_time"
-        required
-        :rules="checkStopTimeRules">
-        <BkDatePicker
-          v-model="formData.check_stop_time"
-          class="date-picker"
-          :disabled="formData.keep_check_and_repair"
-          type="datetime" />
-        <BkCheckbox
-          v-model="formData.keep_check_and_repair"
-          class="ml-12">
-          {{ t('一直保持校验修复') }}
-        </BkCheckbox>
       </DbFormItem>
-      <BkFormItem
-        :label="t('修复数据')"
-        property="data_repair_enabled"
-        required>
-        <BkSwitcher
-          v-model="formData.data_repair_enabled"
-          style="width: 28px"
-          theme="primary" />
-      </BkFormItem>
-      <BkFormItem
-        :label="t('修复数据')"
-        property="repair_mode"
-        required>
-        <ModeRadio
-          v-model="formData.repair_mode"
-          :list="RepairModeList" />
-      </BkFormItem>
       <TicketPayload v-model="formData.payload" />
     </DbForm>
     <template #action>
@@ -135,9 +112,11 @@
   import dayjs from 'dayjs';
   import { useI18n } from 'vue-i18n';
 
+  import { CopyModes } from '@services/model/redis/redis-dst-history-job';
   import { type Redis } from '@services/model/ticket/ticket';
   import { getRedisDTSHistoryJobs } from '@services/source/redisDts';
-  import { ExecuteModes, RepairModes } from '@services/types';
+  import { getTicketDetails } from '@services/source/ticket';
+  import { ExecuteModes } from '@services/types';
 
   import { useCreateTicket, useTicketDetail } from '@hooks';
 
@@ -151,7 +130,6 @@
 
   import { messageError } from '@utils';
 
-  import InstanceSelectColumn from './components/InstanceSelectColumn.vue';
   import ModeRadio from './components/ModeRadio.vue';
 
   interface IDataRow {
@@ -160,17 +138,18 @@
     key_black_regex: string[]; // 排除key
     key_white_regex: string[]; // 包含key
     src_cluster: string; // 源集群,来自于数据复制记录
-    src_instances: string[]; // 源实例列表
   }
 
-  // 自动执行时停止时间不能早于当前时间，定时执行时不能早于指定执行时间；后端字段非必填不保证拦截，前端在 checkStopTimeRules 校验
+  // 仅业务内、跨业务、业务内至第三方三种复制方向允许填写排除 Key
+  const BLACK_KEY_COPY_MODES: CopyModes[] = [
+    CopyModes.INTRA_BISNESS,
+    CopyModes.CROSS_BISNESS,
+    CopyModes.INTRA_TO_THIRD,
+  ];
+
   const createDefaultFormData = () => ({
-    check_stop_time: new Date(),
-    data_repair_enabled: true,
-    execute_mode: ExecuteModes.SCHEDULED_EXECUTION,
-    keep_check_and_repair: true,
+    execute_mode: ExecuteModes.AUTO_EXECUTION,
     payload: createTicketPayload(),
-    repair_mode: RepairModes.AUTO_REPAIR,
     specified_execution_time: new Date(),
     tableData: [] as IDataRow[],
   });
@@ -179,34 +158,59 @@
   const route = useRoute();
   const router = useRouter();
 
+  // 关联复制记录的复制方向；拿不到时按允许填写处理，由后端校验兜底
+  const copyType = ref<CopyModes>();
+  const isBlackKeyEditable = computed(() => !copyType.value || BLACK_KEY_COPY_MODES.includes(copyType.value));
+
+  // 新单据详情直接返回 dts_copy_type；历史单据缺失时通过关联复制单号查询复制单据详情
+  const setCopyTypeFromTicket = (info: Redis.DatacopyCheckRepair['infos'][0]) => {
+    if (info.dts_copy_type) {
+      copyType.value = info.dts_copy_type as CopyModes;
+      return;
+    }
+    getTicketDetails({ id: info.bill_id }, { cache: 1000, permission: 'catch' })
+      .then((relatedTicket) => {
+        const detail = relatedTicket.details as Redis.ClusterDataCopy;
+        if (detail?.dts_copy_type) {
+          copyType.value = detail.dts_copy_type as CopyModes;
+        }
+      })
+      .catch(() => {
+        // 获取失败保持未知，按可填写处理并由后端校验兜底
+      });
+  };
+
   // 单据克隆
   useTicketDetail<Redis.DatacopyCheckRepair>(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR, {
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
       const { infos } = details;
       const info = infos[0];
+      if (!info) {
+        return;
+      }
       Object.assign(formData, {
-        check_stop_time: dayjs(details.check_stop_time).toDate(),
-        data_repair_enabled: details.data_repair_enabled,
         execute_mode: details.execute_mode,
-        keep_check_and_repair: details.keep_check_and_repair,
         payload: createTicketPayload(ticketDetail),
-        repair_mode: details.repair_mode,
-        specified_execution_time: dayjs(details.specified_execution_time).toDate(),
+        specified_execution_time: details.specified_execution_time
+          ? dayjs(details.specified_execution_time).toDate()
+          : new Date(),
         tableData: [
           {
-            ...infos[0],
+            bill_id: info.bill_id,
+            dst_cluster: info.dst_cluster,
             key_black_regex: info.key_black_regex === '' ? [] : info.key_black_regex.split('\n'),
             key_white_regex: info.key_white_regex === '' ? [] : info.key_white_regex.split('\n'),
+            src_cluster: info.src_cluster,
           },
         ],
       });
+      setCopyTypeFromTicket(info);
+      saveInitialFormData();
     },
   });
 
   const { loading: isSubmitting, run: createTicketRun } = useCreateTicket<{
-    check_stop_time: string; // 校验终止时间,
-    data_repair_enabled: boolean; // 是否修复数据
     execute_mode: string;
     infos: [
       {
@@ -215,13 +219,18 @@
         key_black_regex: string; // 排除key
         key_white_regex: string; // 包含key
         src_cluster: string; // 源集群,来自于数据复制记录
-        src_instances: string[]; // 源实例列表
       },
     ];
-    keep_check_and_repair: boolean; // 是否一直保持校验
-    repair_mode: string;
-    specified_execution_time: string; // 定时执行,指定执行时间
-  }>(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR);
+    specified_execution_time?: string; // 定时执行,指定执行时间
+  }>(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR, {
+    onSuccess() {
+      // 提单成功后恢复到页面初始状态（原始 Key、默认执行模式与时间、未填写备注）
+      resetToInitialFormData();
+      nextTick(() => {
+        editableTableRef.value?.clearValidate();
+      });
+    },
+  });
 
   const editableTableRef = useTemplateRef('editableTable');
 
@@ -240,42 +249,31 @@
     },
   ];
 
-  const RepairModeList = [
-    {
-      icon: 'manual-2',
-      label: RepairModes.MANUAL_CONFIRM,
-      subTitle: t('校验检查完成后，需人工确认后，方可执行修复动作'),
-      title: t('人工确认'),
-    },
-    {
-      icon: 'clock',
-      label: RepairModes.AUTO_REPAIR,
-      subTitle: t('校验检查完成后，将自动修复数据'),
-      title: t('自动修复'),
-    },
-  ];
-
   const formData = reactive(createDefaultFormData());
 
-  // 勾选「一直保持校验修复」时不提交停止时间，不校验
-  const checkStopTimeRules = [
-    {
-      message: t('停止时间不能早于当前时间'),
-      trigger: 'change',
-      validator: (value: Date) =>
-        formData.keep_check_and_repair ||
-        formData.execute_mode !== ExecuteModes.AUTO_EXECUTION ||
-        dayjs(value).isAfter(dayjs()),
-    },
-    {
-      message: t('停止时间不能早于指定执行时间'),
-      trigger: 'change',
-      validator: (value: Date) =>
-        formData.keep_check_and_repair ||
-        formData.execute_mode !== ExecuteModes.SCHEDULED_EXECUTION ||
-        dayjs(value).isAfter(dayjs(formData.specified_execution_time)),
-    },
-  ];
+  // 记录进入页面（或克隆回填）后的初始表单数据，提单成功后恢复到未修改状态
+  let initialFormData: ReturnType<typeof createDefaultFormData> | null = null;
+
+  const cloneFormData = (data: ReturnType<typeof createDefaultFormData>) => ({
+    execute_mode: data.execute_mode,
+    payload: { ...data.payload },
+    specified_execution_time: new Date(data.specified_execution_time),
+    tableData: data.tableData.map((item) => ({
+      ...item,
+      key_black_regex: [...item.key_black_regex],
+      key_white_regex: [...item.key_white_regex],
+    })),
+  });
+
+  const saveInitialFormData = () => {
+    initialFormData = cloneFormData(formData);
+  };
+
+  const resetToInitialFormData = () => {
+    if (initialFormData) {
+      Object.assign(formData, cloneFormData(initialFormData));
+    }
+  };
 
   const formRef = useTemplateRef('form');
 
@@ -297,30 +295,35 @@
       const info = formData.tableData[0];
       createTicketRun({
         details: {
-          check_stop_time: formData.keep_check_and_repair ? '' : formatDatetime(formData.check_stop_time),
-          data_repair_enabled: formData.data_repair_enabled,
           execute_mode: formData.execute_mode,
           infos: [
             {
-              ...info,
-              key_black_regex: info.key_black_regex.join('\n'),
+              bill_id: info.bill_id,
+              dst_cluster: info.dst_cluster,
+              key_black_regex: isBlackKeyEditable.value ? info.key_black_regex.join('\n') : '',
               key_white_regex: info.key_white_regex.join('\n'),
+              src_cluster: info.src_cluster,
             },
           ],
-          keep_check_and_repair: formData.keep_check_and_repair,
-          repair_mode: formData.repair_mode,
-          specified_execution_time:
-            formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION
-              ? formatDatetime(formData.specified_execution_time)
-              : '',
+          ...(formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION
+            ? { specified_execution_time: formatDatetime(formData.specified_execution_time) }
+            : {}),
         },
         ...formData.payload,
       });
     });
   };
 
-  // 重置
+  // 重置（复制方向来自关联记录，不随表单重置；已加载记录时恢复为初始未修改状态）
   const handleReset = () => {
+    if (initialFormData) {
+      resetToInitialFormData();
+      nextTick(() => {
+        editableTableRef.value?.clearValidate();
+      });
+      return;
+    }
+    copyType.value = undefined;
     Object.assign(formData, createDefaultFormData());
   };
 
@@ -333,29 +336,30 @@
     }
     getRedisDTSHistoryJobs({
       id: jobId,
-    })
-      .then((result) => {
-        if (result.jobs.length > 0) {
-          const item = result.jobs[0];
-          formData.tableData = [
-            {
-              bill_id: item.bill_id,
-              dst_cluster: item.dst_cluster,
-              key_black_regex: item.key_black_regex === '' ? [] : item.key_black_regex.split('\n'),
-              key_white_regex: item.key_white_regex === '' ? [] : item.key_white_regex.split('\n'),
-              src_cluster: item.src_cluster,
-              src_instances: [],
-            },
-          ];
-        }
-      })
-      .catch(() => {
-        // 请求层已提示错误，这里只吞掉 rejection，表格保持为空，提交时有空表提示
-      });
+    }).then((result) => {
+      if (result.results.length > 0) {
+        const item = result.results[0];
+        copyType.value = item.dts_copy_type;
+        formData.tableData = [
+          {
+            bill_id: item.bill_id,
+            dst_cluster: item.dst_cluster,
+            key_black_regex: item.key_black_regex === '' ? [] : item.key_black_regex.split('\n'),
+            key_white_regex: item.key_white_regex === '' ? [] : item.key_white_regex.split('\n'),
+            src_cluster: item.src_cluster,
+          },
+        ];
+        saveInitialFormData();
+      }
+    });
   });
 
   defineExpose({
     routerBack() {
+      if (route.query.from) {
+        router.back();
+        return;
+      }
       router.push({
         name: 'RedisToolboxIndex',
       });
@@ -368,5 +372,9 @@
     padding: 24px;
     overflow: hidden;
     background-color: #fff;
+  }
+
+  :deep(.smart-action-bottom-placeholder) {
+    padding: 0 24px;
   }
 </style>

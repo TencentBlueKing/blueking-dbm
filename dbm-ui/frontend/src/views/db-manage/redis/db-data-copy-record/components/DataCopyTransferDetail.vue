@@ -79,29 +79,13 @@
                 <div class="column-item">
                   <div class="title">{{ t('包含 Key') }}：</div>
                   <div class="content">
-                    <span v-if="whiteRegexs.length === 0">--</span>
-                    <template v-else>
-                      <KeyTags :data="whiteRegexs" />
-                      <!-- <DbTag
-                        v-for="(tag, index) in whiteRegexs"
-                        :key="index">
-                        {{ tag }}
-                      </DbTag> -->
-                    </template>
+                    <TagBlock :data="whiteRegexs" />
                   </div>
                 </div>
                 <div class="column-item">
                   <div class="title">{{ t('忽略 key') }}：</div>
                   <div class="content">
-                    <span v-if="blackRegexs.length === 0">--</span>
-                    <template v-else>
-                      <KeyTags :data="blackRegexs" />
-                      <!-- <DbTag
-                        v-for="(tag, index) in blackRegexs"
-                        :key="index">
-                        {{ tag }}
-                      </DbTag> -->
-                    </template>
+                    <TagBlock :data="blackRegexs" />
                   </div>
                 </div>
               </div>
@@ -206,10 +190,11 @@
 
   import { useGlobalBizs } from '@stores';
 
+  import TagBlock from '@components/tag-block/Index.vue';
+
   import { encodeRegexp } from '@utils';
 
   import ExecuteStatus from './ExecuteStatus.vue';
-  import KeyTags from './KeyTags.vue';
 
   interface Props {
     data?: RedisDSTHistoryJobModel;
