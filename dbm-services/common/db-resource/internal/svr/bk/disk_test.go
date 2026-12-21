@@ -2,6 +2,10 @@ package bk
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -206,4 +210,193 @@ func TestExtractFirstJSONObjectRealWorldCase(t *testing.T) {
 	}
 
 	t.Logf("成功提取并解析JSON: CPU=%d, Mem=%d, Disk数量=%d", obj.Cpu, obj.Mem, len(obj.Disk))
+}
+
+// mockSysBlockDisk 描述用于测试 get_block_info.sh 的虚拟块设备。
+type mockSysBlockDisk struct {
+	name       string
+	rotational string
+	sizeSector string
+	serial     string
+	parts      map[string]string // 分区名 -> 扇区数
+}
+
+func runGetBlockInfoScript(t *testing.T, disks []mockSysBlockDisk, dfOutput string) ShellResCollection {
+	t.Helper()
+
+	tmpDir := t.TempDir()
+	sysBlockDir := filepath.Join(tmpDir, "sys_block")
+	binDir := filepath.Join(tmpDir, "bin")
+	if err := os.MkdirAll(sysBlockDir, 0o755); err != nil {
+		t.Fatalf("create sysBlockDir: %v", err)
+	}
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatalf("create binDir: %v", err)
+	}
+
+	for _, d := range disks {
+		diskDir := filepath.Join(sysBlockDir, d.name)
+		if err := os.MkdirAll(filepath.Join(diskDir, "queue"), 0o755); err != nil {
+			t.Fatalf("create disk queue dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(diskDir, "queue", "rotational"), []byte(d.rotational+"\n"), 0o644); err != nil {
+			t.Fatalf("write rotational: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(diskDir, "size"), []byte(d.sizeSector+"\n"), 0o644); err != nil {
+			t.Fatalf("write disk size: %v", err)
+		}
+		if d.serial != "" {
+			if err := os.WriteFile(filepath.Join(diskDir, "serial"), []byte(d.serial+"\n"), 0o644); err != nil {
+				t.Fatalf("write serial: %v", err)
+			}
+		}
+		for partName, partSize := range d.parts {
+			partDir := filepath.Join(diskDir, partName)
+			if err := os.MkdirAll(partDir, 0o755); err != nil {
+				t.Fatalf("create part dir: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(partDir, "partition"), []byte("1\n"), 0o644); err != nil {
+				t.Fatalf("write partition marker: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(partDir, "size"), []byte(partSize+"\n"), 0o644); err != nil {
+				t.Fatalf("write part size: %v", err)
+			}
+		}
+	}
+
+	dfScript := filepath.Join(binDir, "df")
+	if err := os.WriteFile(dfScript, []byte("#!/bin/sh\ncat <<'EOF'\n"+dfOutput+"\nEOF\n"), 0o755); err != nil {
+		t.Fatalf("write mock df: %v", err)
+	}
+	curlScript := filepath.Join(binDir, "curl")
+	if err := os.WriteFile(curlScript, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write mock curl: %v", err)
+	}
+
+	cmd := exec.Command("bash", "get_block_info.sh")
+	cmd.Env = append(os.Environ(),
+		"SYSBLOCK_DIR="+sysBlockDir,
+		"PATH="+binDir+":"+os.Getenv("PATH"),
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("run get_block_info.sh failed: %v", err)
+	}
+
+	var got ShellResCollection
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal script output failed: %v\noutput: %s", err, string(out))
+	}
+	return got
+}
+
+func TestGetBlockInfoScript(t *testing.T) {
+	// 1GB = 2097152 sectors (512B each)
+	const sectorPerGB = 2097152
+	tests := []struct {
+		name     string
+		disks    []mockSysBlockDisk
+		dfOutput string
+		want     []DiskInfo
+	}{
+		{
+			name: "整盘已挂载且存在未挂载残留分区时仅采集整盘",
+			disks: []mockSysBlockDisk{
+				{
+					name:       "vdb",
+					rotational: "1",
+					sizeSector: "7500000000", // 3576 GB
+					serial:     "ldisk-48u71g16",
+					parts: map[string]string{
+						"vdb1": "3280000000", // 1564 GB
+						"vdb2": "4218000000", // 2011 GB
+					},
+				},
+			},
+			dfOutput: `Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vda1      ext4   50G   10G   38G  21% /
+/dev/vdb       ext4  3.5T   69M  3.3T   1% /data`,
+			want: []DiskInfo{
+				{
+					MountPoint: "/data",
+					DiskDetail: DiskDetail{
+						Size:     7500000000 * 512 / 1024 / 1024 / 1024,
+						FileType: "ext4",
+						DiskType: "HDD",
+						DiskId:   "ldisk-48u71g16",
+					},
+				},
+			},
+		},
+		{
+			name: "整盘未挂载时正常采集各个已挂载分区",
+			disks: []mockSysBlockDisk{
+				{
+					name:       "vdb",
+					rotational: "1",
+					sizeSector: "629145600",
+					serial:     "ldisk-normal",
+					parts: map[string]string{
+						"vdb1": "209715200", // 100 GB
+						"vdb2": "419430400", // 200 GB
+					},
+				},
+			},
+			dfOutput: `Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vdb1      xfs   100G   1G   99G   1% /data
+/dev/vdb2      ext4  200G   2G  198G   1% /data1`,
+			want: []DiskInfo{
+				{
+					MountPoint: "/data",
+					DiskDetail: DiskDetail{Size: 100, FileType: "xfs", DiskType: "HDD", DiskId: "ldisk-normal"},
+				},
+				{
+					MountPoint: "/data1",
+					DiskDetail: DiskDetail{Size: 200, FileType: "ext4", DiskType: "HDD", DiskId: "ldisk-normal"},
+				},
+			},
+		},
+		{
+			name: "设备名前缀重叠与diskId不跨盘泄漏",
+			disks: []mockSysBlockDisk{
+				{
+					name:       "vdb",
+					rotational: "0",
+					sizeSector: "419430400",
+					serial:     "ldisk-first",
+					parts: map[string]string{
+						"vdb1":  "209715200", // 100 GB
+						"vdb10": "209715200", // 未挂载
+					},
+				},
+				{
+					name:       "vdc",
+					rotational: "1",
+					sizeSector: "629145600", // 300 GB, 无 serial
+				},
+			},
+			dfOutput: `Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vdb1      ext4  100G   1G   99G   1% /data
+/dev/vdc       xfs   300G   1G  299G   1% /data2`,
+			want: []DiskInfo{
+				{
+					MountPoint: "/data",
+					DiskDetail: DiskDetail{Size: 209715200 / sectorPerGB, FileType: "ext4", DiskType: "SSD", DiskId: "ldisk-first"},
+				},
+				{
+					MountPoint: "/data2",
+					DiskDetail: DiskDetail{Size: 629145600 / sectorPerGB, FileType: "xfs", DiskType: "HDD", DiskId: ""},
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runGetBlockInfoScript(t, tt.disks, tt.dfOutput)
+			if !reflect.DeepEqual(got.Disk, tt.want) {
+				t.Errorf("disk mismatch:\ngot:  %+v\nwant: %+v", got.Disk, tt.want)
+			}
+		})
+	}
 }
