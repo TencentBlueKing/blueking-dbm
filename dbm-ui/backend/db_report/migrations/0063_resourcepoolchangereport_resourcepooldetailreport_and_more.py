@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("db_report", "0061_mysqlconfigconsistencyreport"),
+        ("db_report", "0062_mysqlconfigaiinspect_score_score_detail"),
     ]
 
     operations = [
