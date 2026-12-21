@@ -5,6 +5,8 @@
 
 两个功能共用一次 `processlist` 查询，执行顺序是 `采集快照 -> kill`，保证被 kill 的请求一定留下了现场。
 
+`scene-snapshot` 默认配置了 `delay_random: 0`（与 `schedule` 同级的采集项选项）。mysql-monitor 每轮默认会随机等待 0~5 秒让多实例错峰，配置为 `0` 后每次调度到点立即执行，避免延迟错过现场。
+
 ### snapshot 落盘位置
 主要解决的场景：慢查询还没来得及写进 slowlog，实例就已经被打挂/重启了，事后连 SQL 都拿不到。
 
