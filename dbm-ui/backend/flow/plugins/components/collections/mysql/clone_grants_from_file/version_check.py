@@ -20,11 +20,12 @@ from backend.flow.plugins.components.collections.common.base_service import Base
 class CloneGrantsVersionCheckService(BaseService):
     def _execute(self, data, parent_data):
         kwargs = data.get_one_of_inputs("kwargs")
-
-        source_raw_version = kwargs["source_raw_version"]
+        source_address = kwargs["source_address"]
         dest_addresses = kwargs["dest_addresses"]
         bk_cloud_id = kwargs["bk_cloud_id"]
         is_spider = kwargs["is_spider"]
+
+        source_raw_version = self._get_source_version(bk_cloud_id, source_address)
 
         if is_spider:
             source_main_version = self._get_spider_main_version(source_raw_version)
@@ -65,6 +66,30 @@ class CloneGrantsVersionCheckService(BaseService):
             return False
 
         return True
+
+    def _get_source_version(self, bk_cloud_id, source_address):
+        try:
+            res = DRSApi.rpc(
+                {
+                    "addresses": [source_address],
+                    "cmds": ["select @@version as version"],
+                    "force": False,
+                    "bk_cloud_id": bk_cloud_id,
+                }
+            )
+            if res[0]["error_msg"]:
+                self.log_error(f"get source version failed: {res[0]['error_msg']}")
+                raise Exception(f"{res[0]['error_msg']}")
+            if res[0]["cmd_results"][0]["error_msg"]:
+                self.log_error(f"get source version failed: {res[0]['cmd_results'][0]['error_msg']}")
+                raise Exception(f"{res[0]['cmd_results'][0]['error_msg']}")
+
+            source_raw_version = res[0]["cmd_results"][0]["table_data"][0]["version"]
+            self.log_info(f"source raw version: {source_raw_version}")
+        except Exception as e:  # noqa
+            raise Exception(f"get source version failed: {e}") from e
+
+        return source_raw_version
 
     @staticmethod
     def _get_spider_main_version(raw_version: str) -> int:

@@ -17,7 +17,6 @@ from typing import Dict
 
 from django.utils.translation import gettext as _
 
-from backend.components import DRSApi
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import MachineType
 from backend.db_meta.models import Machine
@@ -55,34 +54,13 @@ def mysql_clone_grants_from_file_subflow(
 
     is_spider = Machine.objects.get(ip=source_ip, bk_cloud_id=bk_cloud_id).machine_type == MachineType.SPIDER.value
 
-    try:
-        res = DRSApi.rpc(
-            {
-                "addresses": [source_address],
-                "cmds": ["select @@version as version"],
-                "force": False,
-                "bk_cloud_id": bk_cloud_id,
-            }
-        )
-        if res[0]["error_msg"]:
-            logger.error(f"check source version failed: {res[0]['error_msg']}")
-            raise Exception(f"{res[0]['error_msg']}")
-        if res[0]["cmd_results"][0]["error_msg"]:
-            logger.error(f"check source version failed: {res[0]['cmd_results'][0]['error_msg']}")
-            raise Exception(f"{res[0]['cmd_results'][0]['error_msg']}")
-
-        source_raw_version = res[0]["cmd_results"][0]["table_data"][0]["version"]
-        logger.info(f"source raw version: {source_raw_version}")
-    except Exception as e:  # noqa
-        raise Exception(f"check source version failed: {e}") from e
-
     pipe = SubBuilder(root_id=root_id, data=data)
 
     pipe.add_act(
         act_name=_("版本号检查"),
         act_component_code=CloneGrantsVersionCheckComponent.code,
         kwargs={
-            "source_raw_version": source_raw_version,
+            "source_address": source_address,
             "dest_addresses": dest_addresses,
             "bk_cloud_id": bk_cloud_id,
             "is_spider": is_spider,
@@ -167,7 +145,6 @@ def mysql_clone_grants_from_file_subflow(
                             "source_port": source_port,
                             "dest_port": dest_port,
                             "source_priv_file_path": source_priv_file_path,
-                            "source_raw_version": source_raw_version,
                             "action": action.value,
                             "is_spider": is_spider,
                         },

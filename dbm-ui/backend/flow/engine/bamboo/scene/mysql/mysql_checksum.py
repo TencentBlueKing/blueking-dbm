@@ -16,20 +16,26 @@ from typing import Dict
 
 from django.utils.translation import gettext as _
 
+from backend.configuration.helpers import mysql_checksum_serial
 from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.models import Cluster
-from backend.flow.consts import DBA_ROOT_USER, MAX_LONG_JOB_TIMEOUT, CHECKSUM_TABlE_PREFIX
+from backend.flow.consts import DBA_ROOT_USER, MAX_LONG_JOB_TIMEOUT
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.departs import DeployPeripheralToolsDepart
 from backend.flow.engine.bamboo.scene.mysql.deploy_peripheraltools.subflow import (
     standardize_mysql_cluster_by_cluster_subflow,
 )
+from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_wait_catchup_subflow import mysql_dts_wait_catchup_subflow
 from backend.flow.plugins.components.collections.mysql.exec_actuator_script import ExecuteDBActuatorScriptComponent
+from backend.flow.plugins.components.collections.mysql.mysql_check_slave_delay_probe import (
+    MySQLCheckSlaveDelayProbeComponent,
+)
 from backend.flow.plugins.components.collections.mysql.mysql_checksum_report import MysqlChecksumReportComponent
 from backend.flow.plugins.components.collections.mysql.mysql_master_slave_relationship_check import (
     MysqlMasterSlaveRelationshipCheckServiceComponent,
 )
-from backend.flow.utils.mysql.mysql_act_dataclass import ExecActuatorKwargs
+from backend.flow.utils.mysql.dts.context import MysqlDtsWaitCatchupSubflowInput
+from backend.flow.utils.mysql.mysql_act_dataclass import CheckSlaveStatusKwargs, ExecActuatorKwargs
 from backend.flow.utils.mysql.mysql_act_playload import MysqlActPayload
 from backend.flow.utils.mysql.mysql_context_dataclass import MysqlChecksumContext
 
@@ -50,6 +56,9 @@ class MysqlChecksumFlow(object):
     "is_sync_non_innodb": true,
     "runtime_hour": 48,
     "dts_mode": false,
+    "dts_master_addr": "ip:port"
+    "dts_task_name": "",
+    "dts_source_name_list": []
     "infos": [
         {
             "cluster_id": 2,
@@ -83,6 +92,9 @@ class MysqlChecksumFlow(object):
         （6）每个从库生成一份校验报告（如果数据不一致，生成修复单据）
         """
         dts_mode = self.data.get("dts_mode", False)
+        dts_master_addr = self.data.get("dts_master_addr", None)
+        if dts_mode and not dts_master_addr:
+            raise Exception("need dts_master_addr in dts_mode checksum")
 
         cluster_ids = [i["cluster_id"] for i in self.data["infos"]]
         checksum_pipeline = Builder(
@@ -92,12 +104,16 @@ class MysqlChecksumFlow(object):
 
         bk_biz_id = 0
         cloud_cluster_map = {}
+        cluster_checksum_serial_map = {}
         for cluster_obj in Cluster.objects.filter(pk__in=cluster_ids):
             bk_biz_id = cluster_obj.bk_biz_id
             if cluster_obj.bk_cloud_id not in cloud_cluster_map:
                 cloud_cluster_map[cluster_obj.bk_cloud_id] = set()
 
             cloud_cluster_map[cluster_obj.bk_cloud_id].add(cluster_obj.pk)
+            cluster_checksum_serial_map[cluster_obj.pk] = mysql_checksum_serial(
+                bk_biz_id=bk_biz_id, cluster_id=cluster_obj.pk, immute_domain=cluster_obj.immute_domain
+            )
 
         standardize_subs = []
         for bk_cloud_id, cluster_ids_set in cloud_cluster_map.items():
@@ -136,10 +152,7 @@ class MysqlChecksumFlow(object):
             raise Exception("duplicate master found: {}".format(dup_masters))
 
         for info in self.data["infos"]:
-            if "repl_table" not in info or not info["repl_table"]:
-                info["repl_table"] = f"{CHECKSUM_TABlE_PREFIX}{self.data['uid']}"
-            else:
-                info["repl_table"] = info["repl_table"].strip()
+            info["checksum_serial"] = cluster_checksum_serial_map[info["cluster_id"]]
 
             cluster = Cluster.objects.get(id=info["cluster_id"])
             bk_cloud_id = cluster.bk_cloud_id
@@ -160,6 +173,41 @@ class MysqlChecksumFlow(object):
                     kwargs={},
                 )
 
+            if info["checksum_serial"] == "checksum-rs":
+                if dts_mode:
+                    sub_pipeline.add_sub_pipeline(
+                        sub_flow=mysql_dts_wait_catchup_subflow(
+                            MysqlDtsWaitCatchupSubflowInput(
+                                root_id=self.root_id,
+                                bk_biz_id=bk_biz_id,
+                                master_addr=self.data["dts_master_addr"],
+                                task_name=self.data["dts_task_name"],
+                                bk_cloud_id=int(bk_cloud_id),
+                                source_name_list=self.data["dts_source_name_list"],
+                                creator=self.data["created_by"],
+                            )
+                        ).build_sub_process(sub_name=_("等待 dts 同步跟进: {}".format(self.data["dts_master_addr"])))
+                    )
+                else:
+                    wait_for_slaves_acts = []
+                    for slave in info["slaves"]:
+                        wait_for_slaves_acts.append(
+                            {
+                                "act_name": _("等待同步跟进: {}:{}".format(slave["ip"], slave["port"])),
+                                "act_component_code": MySQLCheckSlaveDelayProbeComponent.code,
+                                "kwargs": asdict(
+                                    CheckSlaveStatusKwargs(
+                                        bk_cloud_id=bk_cloud_id,
+                                        instance_ip=slave["ip"],
+                                        instance_port=slave["port"],
+                                        slave_delay_threshold=1000000,
+                                        check_file_delay=1,
+                                    )
+                                ),
+                            }
+                        )
+                    sub_pipeline.add_parallel_acts(acts_list=wait_for_slaves_acts)
+
             sub_pipeline.add_act(
                 act_name=_("actuator执行checksum"),
                 act_component_code=ExecuteDBActuatorScriptComponent.code,
@@ -176,7 +224,6 @@ class MysqlChecksumFlow(object):
             )
 
             if not dts_mode:
-
                 # 每个slave生成一个校验报告
                 inner_pipelines = []
                 for slave in info["slaves"]:
@@ -186,13 +233,11 @@ class MysqlChecksumFlow(object):
                         "master_ip": info["master"]["ip"],
                         "master_port": info["master"]["port"],
                     }
-                    inner_pipeline = SubBuilder(
-                        root_id=self.root_id, data={**inner_data, **info, **sub_data}  # , **ran_str_obj}
-                    )
+                    inner_pipeline = SubBuilder(root_id=self.root_id, data={**inner_data, **info, **sub_data})
                     inner_pipeline.add_act(
                         act_name=_("生成校验报告"),
                         act_component_code=MysqlChecksumReportComponent.code,
-                        kwargs={"bk_cloud_id": bk_cloud_id, "repl_table": info["repl_table"]},
+                        kwargs={"bk_cloud_id": bk_cloud_id},
                     )
                     inner_pipelines.append(
                         inner_pipeline.build_sub_process(

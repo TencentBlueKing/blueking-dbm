@@ -1,4 +1,4 @@
-package mysql
+package checksum
 
 import (
 	"bytes"
@@ -24,16 +24,18 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// PtTableChecksumComp 数据校验基本结构
-type PtTableChecksumComp struct {
+// ChecksumGoComp 数据校验基本结构
+// noinspection GoNameStartsWithPackageName
+type ChecksumGoComp struct {
 	GeneralParam *components.GeneralParam `json:"general"`
-	Params       *PtTableChecksumParam    `json:"extend"`
-	PtTableChecksumCtx
+	Params       *ChecksumGoParam         `json:"extend"`
+	ChecksumGoCtx
 	tools *tools.ToolSet
 }
 
-// PtTableChecksumParam godoc
-type PtTableChecksumParam struct {
+// ChecksumGoParam
+// noinspection GoNameStartsWithPackageName
+type ChecksumGoParam struct {
 	BkBizId        int64       `json:"bk_biz_id"`       // 业务 id
 	ClusterId      int64       `json:"cluster_id"`      // 集群 id
 	ImmuteDomain   string      `json:"immute_domain"`   // 集群域名
@@ -60,14 +62,15 @@ type SlaveInfo struct {
 	Port int    `json:"port"` // slave port
 }
 
-// PtTableChecksumCtx 上下文信息
-type PtTableChecksumCtx struct {
+// ChecksumGoCtx
+// noinspection GoNameStartsWithPackageName
+type ChecksumGoCtx struct {
 	uid     string
 	cfgFile string
 	dbh     *sqlx.DB
 }
 
-func (c *PtTableChecksumComp) CleanLegacy() error {
+func (c *ChecksumGoComp) CleanLegacy() error {
 	conn, err := c.dbh.Connx(context.Background())
 	if err != nil {
 		return err
@@ -100,7 +103,7 @@ func (c *PtTableChecksumComp) CleanLegacy() error {
 // Precheck 预检查
 // master, slaves 连接
 // 依赖文件存在
-func (c *PtTableChecksumComp) Precheck() (err error) {
+func (c *ChecksumGoComp) Precheck() (err error) {
 	_, err = native.InsObject{
 		Host: c.Params.MasterIp,
 		Port: c.Params.MasterPort,
@@ -144,7 +147,7 @@ func (c *PtTableChecksumComp) Precheck() (err error) {
 }
 
 // Init 连接 master
-func (c *PtTableChecksumComp) Init(uid string) (err error) {
+func (c *ChecksumGoComp) Init(uid string) (err error) {
 	c.uid = uid
 
 	dsn := fmt.Sprintf(
@@ -164,7 +167,7 @@ func (c *PtTableChecksumComp) Init(uid string) (err error) {
 }
 
 // GenerateConfigFile 生成 mysql-table-checksum 配置文件
-func (c *PtTableChecksumComp) GenerateConfigFile() (err error) {
+func (c *ChecksumGoComp) GenerateConfigFile() (err error) {
 	logDir := path.Join(cst.ChecksumInstallPath, "logs")
 
 	cfg := checksum.NewRuntimeConfig(
@@ -219,7 +222,7 @@ func (c *PtTableChecksumComp) GenerateConfigFile() (err error) {
 const slaveStatusWatchInterval = 5 * time.Second
 
 // DoChecksum 跑 demand 校验，非 DtsMode 时并行监控 slave 复制；复制异常则 cancel 子进程。
-func (c *PtTableChecksumComp) DoChecksum() (err error) {
+func (c *ChecksumGoComp) DoChecksum() (err error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -252,7 +255,7 @@ func (c *PtTableChecksumComp) DoChecksum() (err error) {
 	}
 }
 
-func (c *PtTableChecksumComp) watchSlaveStatus(
+func (c *ChecksumGoComp) watchSlaveStatus(
 	ctx context.Context, cancel context.CancelFunc, errCh chan<- error,
 ) {
 	ticker := time.NewTicker(slaveStatusWatchInterval)
@@ -275,7 +278,7 @@ func (c *PtTableChecksumComp) watchSlaveStatus(
 	}
 }
 
-func (c *PtTableChecksumComp) doChecksumCtx(ctx context.Context) (err error) {
+func (c *ChecksumGoComp) doChecksumCtx(ctx context.Context) (err error) {
 	mysqlTableChecksumPath, err := c.tools.Get(tools.ToolMysqlTableChecksum)
 	if err != nil {
 		logger.Error("get %s failed: %s", tools.ToolMysqlTableChecksum, err.Error())
@@ -316,11 +319,11 @@ func (c *PtTableChecksumComp) doChecksumCtx(ctx context.Context) (err error) {
 	return nil
 }
 
-func (c *PtTableChecksumComp) doChecksum() (err error) {
+func (c *ChecksumGoComp) doChecksum() (err error) {
 	return c.doChecksumCtx(context.Background())
 }
 
-func (c *PtTableChecksumComp) checkSlaveStatus() (err error) {
+func (c *ChecksumGoComp) checkSlaveStatus() (err error) {
 	var dbCollection []*native.DbWorker
 	defer func() {
 		for _, db := range dbCollection {
@@ -359,14 +362,14 @@ func (c *PtTableChecksumComp) checkSlaveStatus() (err error) {
 }
 
 // Example 样例
-func (c *PtTableChecksumComp) Example() interface{} {
-	comp := PtTableChecksumComp{
+func (c *ChecksumGoComp) Example() interface{} {
+	comp := ChecksumGoComp{
 		GeneralParam: &components.GeneralParam{
 			RuntimeAccountParam: components.RuntimeAccountParam{
 				MySQLAccountParam: common.AccountMonitorExample,
 			},
 		},
-		Params: &PtTableChecksumParam{
+		Params: &ChecksumGoParam{
 			BkBizId:        1,
 			ClusterId:      1,
 			ImmuteDomain:   "example.db.com",
@@ -393,7 +396,7 @@ func (c *PtTableChecksumComp) Example() interface{} {
 			},
 			SystemDbs: []string{native.INFODBA_SCHEMA, native.TEST_DB, "mysql"},
 		},
-		PtTableChecksumCtx: PtTableChecksumCtx{},
+		ChecksumGoCtx: ChecksumGoCtx{},
 	}
 	return comp
 }

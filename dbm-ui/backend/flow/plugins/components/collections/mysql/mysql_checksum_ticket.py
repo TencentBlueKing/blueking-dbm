@@ -36,6 +36,7 @@ class MySQLCheckSumTicket(BaseService):
             checksum_time = checksum_time + timedelta(days=1)
         checksum_time_str = checksum_time.strftime("%Y-%m-%d %H:%M:%S%z")
         self.log_info(_("生成check单据,check开始执行时间为: {}").format(checksum_time_str))
+
         checksum_info = kwargs["checksum_info"]
         checksum_info["details"]["timing"] = checksum_time_str
         checksum_info["details"]["trigger_time"] = checksum_time_str
@@ -44,6 +45,10 @@ class MySQLCheckSumTicket(BaseService):
         checksum_info["details"]["skip_timer"] = False
 
         details = checksum_info["details"]
+        details["dts_master_addr"] = kwargs.get("dts_master_addr")
+        details["dts_task_name"] = kwargs.get("dts_task_name")
+        details["dts_source_name_list"] = kwargs.get("dts_source_name_list")
+
         restore_ticket = Ticket.objects.get(id=kwargs["uid"])
         checksum_ticket = Ticket.create_ticket(
             ticket_type=checksum_info["ticket_type"],

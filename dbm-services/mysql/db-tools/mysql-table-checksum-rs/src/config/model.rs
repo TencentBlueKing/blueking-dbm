@@ -59,6 +59,7 @@ pub struct ChecksumConfig {
     ///              只在 `*_history` 写一行标记记录（DBHA 切换前置检查要求最近有成功结果）
     /// resume     - 断点续跑：中断后从上次位置继续
     /// with_crc   - 是否计算 CRC 校验和（关闭则仅比对行数）
+    /// with_jitter_sleep - 启动时是否做错峰 sleep（默认 true；false 时立即开始校验）
     /// keep_all_result - 结果表是否记录一致的（默认 false 只记录不一致）
     /// keep_iter_db - 完成后是否保留 SQLite iter db（默认 false，调试用；
     ///               auto_renew=true 时强制保留，否则 auto_renew 无法生效）
@@ -84,6 +85,7 @@ pub struct ChecksumConfig {
     pub resume: bool,
     pub auto_renew: bool,
     pub with_crc: bool,
+    pub with_jitter_sleep: bool,
     pub keep_all_result: bool,
     pub keep_iter_db: bool,
     pub synced: bool,
@@ -162,6 +164,7 @@ impl Default for ChecksumConfig {
             resume: false,
             auto_renew: false,
             with_crc: true,
+            with_jitter_sleep: true,
             keep_all_result: false,
             keep_iter_db: false,
             synced: true,

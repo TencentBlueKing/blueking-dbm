@@ -462,6 +462,9 @@ class MysqlCheckSumKwargs:
     bk_biz_id: int
     created_by: str
     checksum_info: dict = None
+    dts_master_addr: str = None
+    dts_task_name: str = None
+    dts_source_name_list: list[str] = None
     # 默认 False：关联节点 PENDING，inner 结束后由 DeliveryFlow 跑成成功，与主从迁移一致。
     # 显式 True 会在 inner 仍 RUNNING 时插入 SUCCEEDED DELIVERY，劫持 current_flow()。
     related_ticket_done: bool = False

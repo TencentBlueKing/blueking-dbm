@@ -34,6 +34,10 @@ keep_all_result: false
 # 默认: false
 keep_iter_db: false
 
+# 启动时是否做错峰 sleep（同组实例串行错开 3~4 分钟，避免 cron 同时拉起整批实例压主从）
+# 默认: true
+with_jitter_sleep: true
+
 # 源和目标是否有同步关系（true 时执行快照对齐）
 # 默认: true
 synced: true

@@ -14,6 +14,7 @@ from django.utils.translation import gettext as gettext_runtime
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend import env
 from backend.db_meta.enums import ClusterType, TenDBClusterSpiderRole
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import Cluster, Machine, MysqlDtsCluster, Spec
@@ -510,6 +511,9 @@ def _get_dts_master_spec_id() -> int:
     master 只需向资源池表达 cpu/mem 诉求，故按固定规格承载：
     该规格不启用（enable=False），不出现在前端规格列表中，也不影响任何按规格ID申请的单据。
     """
+    if env.TEST_DTS_MASTER_SPEC_ID:
+        return env.TEST_DTS_MASTER_SPEC_ID
+
     spec, created = Spec.objects.get_or_create(
         spec_name=DTS_MASTER_SPEC_NAME,
         spec_cluster_type=SpecClusterType.MySQL.value,
