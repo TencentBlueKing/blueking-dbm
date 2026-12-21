@@ -239,6 +239,11 @@ class SQLHandler(object):
         @param files: sql文件名列表
         @param execute_objects: sql执行体信息，line_id 由后端按行序补齐
         """
+        # 与 grammar_check 相同：拼成制品库对象路径后归一化，必须落在本业务目录
+        base_path = BKREPO_SQLFILE_PATH.format(biz=self.bk_biz_id)
+        sql_paths = resolve_sql_file_repo_paths([os.path.join(path, file_name) for file_name in files], base_path)
+        path = os.path.split(sql_paths[0])[0]
+        files = [os.path.split(sql_path)[1] for sql_path in sql_paths]
         params = {"bk_biz_id": self.bk_biz_id, "path": path, "files": files}
         if execute_objects:
             for index, execute in enumerate(execute_objects):
