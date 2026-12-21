@@ -132,7 +132,8 @@ class MySQLMigrateSingleFlow(object):
             self.data["bk_new_orphan"] = copy.deepcopy(self.data["bk_new_orphan"][0])
             self.data["backup_source"] = self.ticket_data["backup_source"]
             self.data["orphan_restore_type"] = self.ticket_data["orphan_restore_type"]
-
+            # failover 故障迁移 instance 实例迁移 machine 整机迁移
+            self.data["migrate_type"] = self.ticket_data["migrate_type"]
             self.data["new_orphan_ip"] = self.data["bk_new_orphan"]["ip"]
             self.data["new_orphan_port"] = master_model.port
             self.data["orphan_ip"] = master_model.machine.ip
@@ -373,7 +374,7 @@ class MySQLMigrateSingleFlow(object):
                 switch_sub_pipeline.add_sub_pipeline(
                     sub_flow=single_migrate_switch_sub_flow(
                         root_id=self.root_id,
-                        ticket_data=self.ticket_data,
+                        ticket_data=self.data,
                         orphan_restore_type=self.data["orphan_restore_type"],
                         cluster=cluster_model,
                         old_orphan_ip=master_model.machine.ip,

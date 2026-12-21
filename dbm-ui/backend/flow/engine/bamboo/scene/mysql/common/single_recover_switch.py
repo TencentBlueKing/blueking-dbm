@@ -45,7 +45,7 @@ def single_migrate_switch_sub_flow(
     domains: list,
 ):
     """"""
-    #  todo tendbSingle 切换过程:
+    #  tendbSingle 切换过程:
     #  1. 克隆权限(故障迁移跳过)
     #  2. 设置原实例为readonly (故障迁移跳过)
     #  3. 添加新节点域名
@@ -60,11 +60,9 @@ def single_migrate_switch_sub_flow(
     old_orphan = "{}{}{}".format(old_orphan_ip, IP_PORT_DIVIDER, old_orphan_storage.port)
     new_orphan = "{}{}{}".format(new_orphan_ip, IP_PORT_DIVIDER, old_orphan_storage.port)
     sub_pipeline = SubBuilder(root_id=root_id, data=copy.deepcopy(ticket_data))
-
-    # if orphan_restore_type not in [
-    #     TendbSingleRestoreType.RESTORE_WITH_STRUCT,
-    #     TendbSingleRestoreType.RESTORE_WITH_DATA,
-    # ]:
+    normal_migrate = True
+    if ticket_data.get("migrate_type", "") == "failover":
+        normal_migrate = False
     sub_pipeline.add_act(
         act_name=_("下发db-actuator介质"),
         act_component_code=TransFileComponent.code,
@@ -102,32 +100,32 @@ def single_migrate_switch_sub_flow(
             ),
         )
 
-    if len(clone_data) > 0:
-        for ele in clone_data:
-            sub_pipeline.add_sub_pipeline(
-                sub_flow=mysql_clone_grants_from_file_subflow(
-                    root_id=root_id,
-                    data=copy.deepcopy(ticket_data),
-                    bk_cloud_id=cluster.bk_cloud_id,
-                    bk_biz_id=cluster.bk_biz_id,
-                    source_address=ele["source"],
-                    dest_addresses=[new_orphan],
+    if normal_migrate:
+        if len(clone_data) > 0:
+            for ele in clone_data:
+                sub_pipeline.add_sub_pipeline(
+                    sub_flow=mysql_clone_grants_from_file_subflow(
+                        root_id=root_id,
+                        data=copy.deepcopy(ticket_data),
+                        bk_cloud_id=cluster.bk_cloud_id,
+                        bk_biz_id=cluster.bk_biz_id,
+                        source_address=ele["source"],
+                        dest_addresses=[new_orphan],
+                    )
                 )
-            )
 
-    sub_pipeline.add_act(
-        act_name=_("源节点{} set global read_only=ON ").format(old_orphan_storage.ip_port),
-        act_component_code=MySQLExecuteRdsComponent.code,
-        kwargs=asdict(
-            ExecuteRdsKwargs(
-                bk_cloud_id=cluster.bk_cloud_id,
-                instance_ip=old_orphan_storage.machine.ip,
-                instance_port=old_orphan_storage.port,
-                sqls=["set global read_only=ON"],
-            )
-        ),
-    )
-
+        sub_pipeline.add_act(
+            act_name=_("源节点{} set global read_only=ON ").format(old_orphan_storage.ip_port),
+            act_component_code=MySQLExecuteRdsComponent.code,
+            kwargs=asdict(
+                ExecuteRdsKwargs(
+                    bk_cloud_id=cluster.bk_cloud_id,
+                    instance_ip=old_orphan_storage.machine.ip,
+                    instance_port=old_orphan_storage.port,
+                    sqls=["set global read_only=ON"],
+                )
+            ),
+        )
     if orphan_restore_type in [
         TendbSingleRestoreType.REPLICATE_WITH_STRUCT,
         TendbSingleRestoreType.REPLICATE_WITH_DATA,
@@ -178,7 +176,6 @@ def single_migrate_switch_sub_flow(
             )
         ),
     )
-
     if orphan_restore_type in [
         TendbSingleRestoreType.REPLICATE_WITH_STRUCT,
         TendbSingleRestoreType.REPLICATE_WITH_DATA,
@@ -196,11 +193,7 @@ def single_migrate_switch_sub_flow(
                 )
             ),
         )
-    # todo 停止旧实例
-    # if orphan_restore_type not in [
-    #     TendbSingleRestoreType.RESTORE_WITH_STRUCT,
-    #     TendbSingleRestoreType.RESTORE_WITH_DATA,
-    # ]:
+
     # 设置恢复任务参数
     exec_act_kwargs = ExecActuatorKwargs(
         bk_cloud_id=cluster.bk_cloud_id,
