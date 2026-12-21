@@ -71,8 +71,13 @@ var Cfg = Configuration{
 				ClusterLevelSwitchMaxClusterNum:  32,
 				ClusterLevelSwitchMaxInstanceNum: 64,
 				DbmApiMaxConcurrentRequests:      8,
-				SwitchLogWriteTimeout:            1 * time.Second,
 				DbConnectTimeout:                 10 * time.Second,
+				SwitchLogWriteTimeout:            1 * time.Second,
+				SwitchLogOpenCheckTimeout:        10 * time.Second,
+				SwitchLogBatchSize:               64,
+				SwitchLogFlushInterval:           200 * time.Millisecond,
+				SwitchLogQueueSize:               64000,
+				SwitchLogCloseTimeout:            60 * time.Second,
 				ClusterLockTimeout:               60 * time.Second,
 				EnableCacheStatusSync:            true,
 				CacheStatusSyncTimeout:           5 * time.Second,
@@ -147,8 +152,13 @@ type SwitchFlowCommonConfig struct {
 	HostLevelSwitchMaxInstanceNum    int           `yaml:"hostLevelSwitchMaxInstanceNum"    mapstructure:"hostLevelSwitchMaxInstanceNum"`
 	ClusterLevelSwitchMaxClusterNum  int           `yaml:"clusterLevelSwitchMaxClusterNum"  mapstructure:"clusterLevelSwitchMaxClusterNum"`
 	ClusterLevelSwitchMaxInstanceNum int           `yaml:"clusterLevelSwitchMaxInstanceNum" mapstructure:"clusterLevelSwitchMaxInstanceNum"`
-	SwitchLogWriteTimeout            time.Duration `yaml:"switchLogWriteTimeout"            mapstructure:"switchLogWriteTimeout"`
 	DbConnectTimeout                 time.Duration `yaml:"dbConnectTimeout"                 mapstructure:"dbConnectTimeout"`
+	SwitchLogWriteTimeout            time.Duration `yaml:"switchLogWriteTimeout"            mapstructure:"switchLogWriteTimeout"`
+	SwitchLogOpenCheckTimeout        time.Duration `yaml:"switchLogOpenCheckTimeout"        mapstructure:"switchLogOpenCheckTimeout"`
+	SwitchLogBatchSize               int           `yaml:"switchLogBatchSize"               mapstructure:"switchLogBatchSize"`
+	SwitchLogFlushInterval           time.Duration `yaml:"switchLogFlushInterval"           mapstructure:"switchLogFlushInterval"`
+	SwitchLogQueueSize               int           `yaml:"switchLogQueueSize"               mapstructure:"switchLogQueueSize"`
+	SwitchLogCloseTimeout            time.Duration `yaml:"switchLogCloseTimeout"            mapstructure:"switchLogCloseTimeout"`
 	ClusterLockTimeout               time.Duration `yaml:"clusterLockTimeout"               mapstructure:"clusterLockTimeout"`
 	EnableCacheStatusSync            bool          `yaml:"enableCacheStatusSync"            mapstructure:"enableCacheStatusSync"`
 	CacheStatusSyncTimeout           time.Duration `yaml:"cacheStatusSyncTimeout"           mapstructure:"cacheStatusSyncTimeout"`

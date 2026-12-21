@@ -56,8 +56,12 @@ const (
 	switchLogDefaultFlushInterval = 200 * time.Millisecond
 	// switchLogDefaultQueueSize caps the buffer. Records beyond it are dropped instead of
 	// blocking the switching flow. A record is roughly a few hundred bytes (the struct itself
-	// plus its content string), so the cap costs about 2MB in the worst case.
-	switchLogDefaultQueueSize = 4096
+	// plus its content string), so the cap costs about 32MB in the worst case.
+	switchLogDefaultQueueSize = 64000
+	// switchLogDefaultCloseTimeout caps how long Close waits for the flusher to drain.
+	// Per-batch write timeouts can add up to minutes with a full buffer, so a global bound
+	// keeps switch completion and shutdown from hanging on a slow database.
+	switchLogDefaultCloseTimeout = 60 * time.Second
 )
 
 // LogToDbHandler writes switch log to database.
@@ -103,6 +107,8 @@ type LogToDbHandler struct {
 	connectTimeout time.Duration
 	// the timeout for checking if the switch log table exists
 	openCheckTimeout time.Duration
+	// closeTimeout bounds how long Close waits for buffered records to be drained
+	closeTimeout time.Duration
 
 	// batchSize triggers a flush as soon as the buffer reaches it
 	batchSize int
@@ -132,10 +138,27 @@ func NewLogToDbHandler(
 		writeTimeout:     writeTimeout,
 		connectTimeout:   connectTimeout,
 		openCheckTimeout: openCheckTimeout,
+		closeTimeout:     switchLogDefaultCloseTimeout,
 		batchSize:        switchLogDefaultBatchSize,
 		flushInterval:    switchLogDefaultFlushInterval,
 		queueSize:        switchLogDefaultQueueSize,
 	}
+}
+
+// positiveInt returns fallback when value is not positive.
+func positiveInt(value, fallback int) int {
+	if value <= 0 {
+		return fallback
+	}
+	return value
+}
+
+// positiveDuration returns fallback when value is not positive.
+func positiveDuration(value, fallback time.Duration) time.Duration {
+	if value <= 0 {
+		return fallback
+	}
+	return value
 }
 
 // NewLogToDbHandlerFromConfig creates a LogToDbHandler from config
@@ -146,27 +169,21 @@ func NewLogToDbHandlerFromConfig() (*LogToDbHandler, error) {
 	}
 
 	hdl := &LogToDbHandler{
-		Proto:         epoint.Proto,
-		Ip:            epoint.Host,
-		Port:          epoint.Port,
-		User:          config.Cfg.Storage.User,
-		Passwd:        config.Cfg.Storage.Password,
-		batchSize:     switchLogDefaultBatchSize,
-		flushInterval: switchLogDefaultFlushInterval,
-		queueSize:     switchLogDefaultQueueSize,
+		Proto:  epoint.Proto,
+		Ip:     epoint.Host,
+		Port:   epoint.Port,
+		User:   config.Cfg.Storage.User,
+		Passwd: config.Cfg.Storage.Password,
 	}
 
-	hdl.writeTimeout = config.Cfg.Workflow.SwitchFlow.Common.SwitchLogWriteTimeout
-	if hdl.writeTimeout <= 0 {
-		hdl.writeTimeout = SwitchLogDefaultDbWriteTimeout
-	}
-
-	hdl.connectTimeout = config.Cfg.Workflow.SwitchFlow.Common.DbConnectTimeout
-	if hdl.connectTimeout <= 0 {
-		hdl.connectTimeout = SwitchLogDefaultDbConnectTimeout
-	}
-
-	hdl.openCheckTimeout = SwitchLogDefaultDbOpenCheckTimeout
+	commonCfg := config.Cfg.Workflow.SwitchFlow.Common
+	hdl.writeTimeout = positiveDuration(commonCfg.SwitchLogWriteTimeout, SwitchLogDefaultDbWriteTimeout)
+	hdl.connectTimeout = positiveDuration(commonCfg.DbConnectTimeout, SwitchLogDefaultDbConnectTimeout)
+	hdl.openCheckTimeout = positiveDuration(commonCfg.SwitchLogOpenCheckTimeout, SwitchLogDefaultDbOpenCheckTimeout)
+	hdl.batchSize = positiveInt(commonCfg.SwitchLogBatchSize, switchLogDefaultBatchSize)
+	hdl.flushInterval = positiveDuration(commonCfg.SwitchLogFlushInterval, switchLogDefaultFlushInterval)
+	hdl.queueSize = positiveInt(commonCfg.SwitchLogQueueSize, switchLogDefaultQueueSize)
+	hdl.closeTimeout = positiveDuration(commonCfg.SwitchLogCloseTimeout, switchLogDefaultCloseTimeout)
 
 	return hdl, nil
 }
@@ -263,6 +280,9 @@ func (hdl *LogToDbHandler) startFlusher() {
 	if hdl.queueSize <= 0 {
 		hdl.queueSize = switchLogDefaultQueueSize
 	}
+	if hdl.closeTimeout <= 0 {
+		hdl.closeTimeout = switchLogDefaultCloseTimeout
+	}
 
 	hdl.buf = nil
 	hdl.closed = false
@@ -284,12 +304,29 @@ func (hdl *LogToDbHandler) Close() {
 	}
 	hdl.closed = true
 	closeC := hdl.closeC
+	closeTimeout := hdl.closeTimeout
 	hdl.mu.Unlock()
 
-	// stop the flusher only after it has written the remaining records
+	// stop the flusher only after it has written the remaining records, but bound the
+	// total wait so a hung database cannot block switch completion or shutdown forever
 	if closeC != nil {
 		close(closeC)
-		hdl.flusherWg.Wait()
+		if closeTimeout <= 0 {
+			closeTimeout = switchLogDefaultCloseTimeout
+		}
+		flusherDone := make(chan struct{})
+		go func() {
+			hdl.flusherWg.Wait()
+			close(flusherDone)
+		}()
+		timer := time.NewTimer(closeTimeout)
+		select {
+		case <-flusherDone:
+		case <-timer.C:
+			logger.Warn("switch log flusher drain timed out, mysql: %s:%d, timeout: %s, buffered records may be lost",
+				hdl.Ip, hdl.Port, closeTimeout)
+		}
+		timer.Stop()
 	}
 
 	hdl.writeMu.Lock()
@@ -344,7 +381,8 @@ func (hdl *LogToDbHandler) Append(record *hamodel.DbSwitchingLog) error {
 		hdl.mu.Unlock()
 		dropped := hdl.droppedCnt.Add(1)
 		return gerrors.Newf(gerrors.Failure,
-			"switch log buffer is full(%d), record dropped, dropped total: %d", hdl.queueSize, dropped)
+			"switch log buffer is full, record dropped, buffer size: %d, dropped total: %d",
+			hdl.queueSize, dropped)
 	}
 	hdl.buf = append(hdl.buf, record)
 	reachBatchSize := len(hdl.buf) >= hdl.batchSize
