@@ -377,8 +377,7 @@ class ListModuleSerializer(ListClusterSerializer):
 
 
 class AlarmStrategySerializer(serializers.Serializer):
-    bk_biz_id = serializers.IntegerField(help_text=_("业务id"), default=env.DBA_APP_BK_BIZ_ID)
-    monitor_policy_id = serializers.IntegerField(help_text=_("监控策略id"))
+    monitor_policy_id = serializers.IntegerField(help_text=_("监控策略id"), min_value=1)
 
 
 class AlarmCallBackDataSerializer(serializers.Serializer):

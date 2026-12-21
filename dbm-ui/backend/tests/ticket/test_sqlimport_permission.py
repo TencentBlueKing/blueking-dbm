@@ -15,6 +15,9 @@ import pytest
 from rest_framework.exceptions import ValidationError
 
 from backend.db_services.mysql.sql_import.handlers import SQLHandler
+from backend.db_services.mysql.sql_import.mock_data import SQL_SEMANTIC_CHECK_REQUEST_DATA
+from backend.db_services.mysql.sql_import.serializers import SQLSemanticCheckSerializer
+from backend.db_services.mysql.sql_import.views import SQLImportViewSet
 from backend.iam_app.handlers.drf_perm.ticket import CreateTicketOneResourcePermission
 from backend.ticket.constants import TicketType
 
@@ -58,11 +61,28 @@ class TestSqlImportTicketPermission:
 
         assert permission.get_instance_ids(request, _fake_view("batch_create_ticket")) == [1, 2, 3]
 
-    def test_semantic_check_uses_request_cluster_ids_directly(self):
-        permission = CreateTicketOneResourcePermission(TicketType.MYSQL_IMPORT_SQLFILE)
-        request = SimpleNamespace(data={"cluster_ids": [11, 12], "charset": "utf8"})
+    @pytest.mark.parametrize("cluster_type", ["mysql", "tendbcluster"])
+    @patch.object(SQLHandler, "get_semantic_global_data")
+    def test_semantic_check_uses_validated_cluster_ids(self, get_data, cluster_type):
+        data = {
+            **SQL_SEMANTIC_CHECK_REQUEST_DATA,
+            "cluster_type": cluster_type,
+            "ticket_type": f"{cluster_type.upper()}_IMPORT_SQLFILE",
+            "ticket_mode": {"mode": "manual"},
+            "cluster_ids": ["11", 12],
+            "root_id": "ignored",
+            "details": {"cluster_ids": [13]},
+        }
+        request = SimpleNamespace(method="POST", data=data)
+        view = SQLImportViewSet(request=request, serializer_class=SQLSemanticCheckSerializer)
+        view.action = "semantic_check"
+        permission = view._get_custom_permissions()[0]
+        assert permission.get_instance_ids(request, view) == view.sql_params["cluster_ids"] == [11, 12]
+        get_data.assert_not_called()
 
-        assert permission.get_instance_ids(request, _fake_view("semantic_check")) == [11, 12]
+    def test_semantic_check_requires_clusters(self):
+        with pytest.raises(ValidationError):
+            SQLSemanticCheckSerializer().fields["cluster_ids"].run_validation([])
 
     def test_missing_root_id_on_create_raises_validation_error(self):
         permission = CreateTicketOneResourcePermission(TicketType.MYSQL_IMPORT_SQLFILE)

@@ -15,6 +15,7 @@ from typing import Dict, List
 
 from django.db.models import Q
 from django.utils.translation import gettext as _
+from rest_framework.generics import get_object_or_404
 
 from backend.components.mysql_partition.client import DBPartitionApi
 from backend.db_meta.enums import ClusterType
@@ -62,7 +63,7 @@ class ClusterDetailPermission(ResourceActionPermission):
     def instance_ids_getter(self, request, view):
         # 从获取到集群ID后，决定动作和资源类型
         cluster_id = self.get_key_id(request, view, key="cluster_id")
-        cluster = Cluster.objects.get(id=cluster_id)
+        cluster = get_object_or_404(Cluster, id=cluster_id)
         if view.action == "get_password":
             self.actions = [ActionEnum.cluster_type_to_action(cluster.cluster_type, action_key="ACCESS_ENTRY_VIEW")]
         else:
