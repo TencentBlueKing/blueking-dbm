@@ -188,7 +188,22 @@ class SubmitBillEsApplyInputSerializer(serializers.Serializer):
     http_port = serializers.IntegerField(
         help_text=_("端口，范围 1-65535，默认 9200"), min_value=1, max_value=65535, required=False, default=ES_DEFAULT_PORT
     )
-    city_code = serializers.CharField(help_text=_("城市代码，如 default、上海、深圳等"))
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-guangzhou；用户说随机或不指定时用 default"),
+        required=False,
+        allow_blank=True,
+        default="default",
+    )
+    bk_cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_("云可用区列表，如 ['ap-guangzhou-3']；空列表表示随机"),
+        required=False,
+        default=list,
+    )
+    city_code = serializers.CharField(help_text=_("城市代码（已废弃，兼容保留）"), required=False, allow_blank=True, default="")
+    region = serializers.CharField(
+        help_text=_("区域（已废弃，兼容保留），默认 default"), required=False, allow_blank=True, default="default"
+    )
     cluster_alias = serializers.CharField(help_text=_("集群别名，默认空字符串"), required=False, allow_blank=True, default="")
     bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID，非负整数，默认 0"), min_value=0, required=False, default=0)
     disaster_tolerance_level = serializers.ChoiceField(
@@ -217,14 +232,35 @@ class SubmitBillEsApplyInputSerializer(serializers.Serializer):
         return value
 
     def validate_city_code(self, value):
-        value = value.strip()
-        if not value:
-            raise serializers.ValidationError(_("city_code不能为空"))
-        return value
+        return (value or "").strip()
 
     def validate(self, attrs):
-        _validate_resource_spec(attrs["resource_spec"])
+        city_code = (attrs.get("city_code") or "").strip()
+        if city_code and city_code != "default":
+            raise serializers.ValidationError(_("city_code参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+        region = (attrs.get("region") or "").strip()
+        if region and region != "default":
+            raise serializers.ValidationError(_("region参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+        bk_cloud_region = (attrs.get("bk_cloud_region") or "default").strip() or "default"
+        bk_cloud_zone_list = [
+            zone.strip() for zone in (attrs.get("bk_cloud_zone_list") or []) if zone and zone.strip()
+        ]
+        if bk_cloud_zone_list and bk_cloud_region == "default":
+            raise serializers.ValidationError(_("指定bk_cloud_zone_list时必须同时指定非default的bk_cloud_region"))
+        attrs["city_code"] = "" if city_code == "default" else city_code
+        attrs["bk_cloud_region"] = bk_cloud_region
+        attrs["bk_cloud_zone_list"] = bk_cloud_zone_list
+
         spec = attrs["resource_spec"]
+        has_manual_hosts = isinstance(spec, dict) and any(
+            isinstance(role_spec, dict) and role_spec.get("hosts") for role_spec in spec.values()
+        )
+        if has_manual_hosts and (bk_cloud_region != "default" or bk_cloud_zone_list):
+            raise serializers.ValidationError(_("手工指定主机时不支持指定bk_cloud_region或bk_cloud_zone_list，请留空或设为default"))
+
+        _validate_resource_spec(spec)
         master_count = spec.get("master", {}).get("count", 0)
         if master_count < 3 or (master_count & 1) == 0:
             raise serializers.ValidationError(_("master节点数量必须为>=3的奇数，请保证master至少3台且为奇数"))

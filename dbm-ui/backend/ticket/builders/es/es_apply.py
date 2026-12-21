@@ -22,6 +22,7 @@ from backend.db_services.dbbase.constants import ES_DEFAULT_PORT
 from backend.flow.engine.controller.es import EsController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
+from backend.ticket.builders.common.base import set_cloud_zone_list
 from backend.ticket.builders.common.bigdata import BaseEsTicketFlowBuilder, BigDataApplyDetailsSerializer
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
@@ -113,6 +114,8 @@ class EsApplyFlowParamBuilder(builders.FlowParamBuilder):
             "uid": 346
         }
         """
+        # 补充云可用区数据
+        set_cloud_zone_list(self.ticket_data, role=BigDataRole.Es.MASTER.value, ticket_type=self.ticket.ticket_type)
         self.ticket_data.update(
             {
                 "username": get_random_string(8),
@@ -146,7 +149,9 @@ class EsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es)
+@builders.BuilderFactory.register(
+    TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es, resource_apply_v2=True
+)
 class EsApplyFlowBuilder(BaseEsTicketFlowBuilder):
     serializer = EsApplyDetailSerializer
     inner_flow_builder = EsApplyFlowParamBuilder
