@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -125,34 +127,86 @@ func BuildExecuteErrFileBase(sqlfile, db string) string {
 	return fmt.Sprintf("%s.%s.err", base, db)
 }
 
-// ExecuteSqlByMySQLClientOne 使用本地mysqlclient 去执行sql
-//
-//	@receiver e
-//	@receiver sqlfile
-//	@receiver targetdbs
-//	@return err
+// BuildLoadSQLArgs 构造本地 mysql client 的可执行路径与参数列表（不经过 shell 解析）。
+// 密码作为独立 -p 参数传入，避免被 bash 展开或截断；日志输出前应经 formatSanitizedCommand 脱敏。
+func (e ExecuteSqlAtLocal) BuildLoadSQLArgs(db string) (bin string, args []string) {
+	bin = e.MySQLBinPath
+	if util.StrIsEmpty(bin) {
+		bin = cst.MySQLClientPath
+	}
+	if e.IsForce {
+		args = append(args, "-f")
+	}
+	args = append(args, "--safe_updates=0", "-u", e.User)
+	if !util.StrIsEmpty(e.Password) {
+		args = append(args, "-p"+e.Password)
+	}
+	if util.StrIsEmpty(e.Socket) {
+		args = append(args, "-h"+e.Host, "-P", strconv.Itoa(e.Port))
+	} else {
+		args = append(args, "--socket="+e.Socket)
+	}
+	if !util.StrIsEmpty(e.Charset) {
+		args = append(args, "--default-character-set="+e.Charset)
+	}
+	if !util.StrIsEmpty(e.InitCommand) {
+		args = append(args, "--init-command="+e.InitCommand)
+	}
+	args = append(args, "-vvv")
+	if trimmedDB := strings.TrimSpace(db); trimmedDB != "" {
+		args = append(args, trimmedDB)
+	}
+	return bin, args
+}
+
+// formatSanitizedCommand 将可执行路径与参数格式化为脱敏日志串（参数级脱敏，兼容含空格密码）。
+func formatSanitizedCommand(bin string, args []string) string {
+	safe := make([]string, 0, len(args)+1)
+	safe = append(safe, bin)
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-p") && len(arg) > 2 {
+			safe = append(safe, "-pxxxx")
+			continue
+		}
+		safe = append(safe, arg)
+	}
+	return strings.Join(safe, " ")
+}
+
+// resolveSQLFilePath 解析 SQL 文件路径；已为绝对路径时直接返回，否则相对 workDir 拼接。
+func resolveSQLFilePath(workDir, sqlfile string) string {
+	if filepath.IsAbs(sqlfile) {
+		return filepath.Clean(sqlfile)
+	}
+	return path.Join(workDir, sqlfile)
+}
+
+// ExecuteSqlByMySQLClientOne 使用本地 mysql client 通过标准 os/exec 参数数组和 stdin 执行 SQL 文件。
+// 文件在发出 exec_db_begin marker 之前打开，打开失败直接返回错误，保证 begin/end marker 严格成对。
 func (e ExecuteSqlAtLocal) ExecuteSqlByMySQLClientOne(sqlfile string, db string, report bool) (err error) {
 	if err = e.requireWorkDir(); err != nil {
 		return err
 	}
-	command := e.CreateLoadSQLCommand()
-	command = command + " " + db + "<" + path.Join(e.WorkDir, sqlfile)
+	sqlPath := resolveSQLFilePath(e.WorkDir, sqlfile)
+	sqlFd, err := os.Open(sqlPath)
+	if err != nil {
+		return errors.Wrapf(err, "打开SQL文件失败: %s", sqlPath)
+	}
+	defer sqlFd.Close()
+
+	bin, args := e.BuildLoadSQLArgs(db)
 	e.ErrFile = path.Join(e.WorkDir, BuildExecuteErrFileBase(sqlfile, db)) // 删除原有的时间戳方便调用方拼接
-	logger.Info("Run sql file %s", mysqlcomm.ClearSensitiveInformation(command))
 
 	// 通过 marker 协议向 stdout 发出 begin/end 事件，便于上游 (dbm-ui backend)
 	// 解析 log_content 切分出每个 db 的执行边界。详见 pkg/util/marker。
 	marker.Emit(marker.Event{Event: marker.EventExecDBBegin, DB: db})
-	err = e.ExecuteCommand(command, report)
+	err = e.ExecuteCommandArgs(bin, args, sqlFd, report)
 	endEv := marker.Event{Event: marker.EventExecDBEnd, DB: db}
 	if err != nil {
 		endEv.Err = err.Error()
 	}
 	marker.Emit(endEv)
-	if err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 // TestConnectionByMySQLClient TODO
@@ -170,16 +224,24 @@ func (e ExecuteSqlAtLocal) TestConnectionByMySQLClient(db string, report bool) (
 	return nil
 }
 
-// ExecuteCommand TODO
+// ExecuteCommand 通过 /bin/bash -c 执行命令并将 stderr 落盘到 e.ErrFile。
 func (e ExecuteSqlAtLocal) ExecuteCommand(command string, report bool) (err error) {
-	var stderrBuf bytes.Buffer
-	var errStdout, errStderr error
-	logger.Info("The Command Is %s", mysqlcomm.ClearSensitiveInformation(command))
 	cmd := exec.Command("/bin/bash", "-c", command)
-	stdoutIn, _ := cmd.StdoutPipe()
-	stderrIn, _ := cmd.StderrPipe()
+	return e.runCmdWithErrFile(cmd, mysqlcomm.ClearSensitiveInformation(command))
+}
 
-	// 写入error 文件
+// ExecuteCommandArgs 直接通过可执行文件与参数切片启动进程（不经 shell 解析），并支持传入 stdin。
+func (e ExecuteSqlAtLocal) ExecuteCommandArgs(bin string, args []string, stdin io.Reader, report bool) (err error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Stdin = stdin
+	return e.runCmdWithErrFile(cmd, formatSanitizedCommand(bin, args))
+}
+
+// runCmdWithErrFile 统一执行命令、透传 stdout 并把 stderr 同时写入内存缓冲和 e.ErrFile。
+func (e ExecuteSqlAtLocal) runCmdWithErrFile(cmd *exec.Cmd, sanitizedCmd string) (err error) {
+	var stderrBuf bytes.Buffer
+	logger.Info("The Command Is %s", sanitizedCmd)
+
 	ef, errO := os.OpenFile(e.ErrFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if errO != nil {
 		logger.Error("打开错误日志失败! %s", errO.Error())
@@ -187,49 +249,14 @@ func (e ExecuteSqlAtLocal) ExecuteCommand(command string, report bool) (err erro
 	}
 	defer ef.Close()
 	defer ef.Sync()
-	// 标准输出复制一份到错误文件中
-	stdout := io.MultiWriter(os.Stdout)
-	// stdout := io.MultiWriter(os.Stdout, ef)
-	// 错误不输出控制台 去掉os.Stderr
-	// stderr := io.MultiWriter(os.Stderr, &stderrBuf, ef)
-	stderr := io.MultiWriter(&stderrBuf, ef)
-	if !report {
-		stderr = io.MultiWriter(&stderrBuf, ef)
+
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = io.MultiWriter(&stderrBuf, ef)
+
+	if err = cmd.Run(); err != nil {
+		logger.Error("exec failed:%s,stderr: %s", err.Error(), stderrBuf.String())
+		return err
 	}
-
-	if err = cmd.Start(); err != nil {
-		logger.Error("start command failed:%s", err.Error())
-		return
-	}
-
-	var wg sync.WaitGroup
-	wg.Add(1)
-
-	go func() {
-		_, errStdout = io.Copy(stdout, stdoutIn)
-		wg.Done()
-	}()
-
-	// 管道stderrIn输出到stderr。stderr又写到&stderrBuf、ef
-	_, errStderr = io.Copy(stderr, stderrIn)
-
-	wg.Wait()
-
-	// Start 成功后必须 Wait，避免 capture 失败时留下残留进程
-	waitErr := cmd.Wait()
-	if errStdout != nil || errStderr != nil {
-		logger.Error("failed to capture stdout or stderr\n")
-		return errors.Errorf(
-			"failed to capture stdout or stderr: stdout=%v, stderr=%v, wait=%v",
-			errStdout, errStderr, waitErr,
-		)
-	}
-	if waitErr != nil {
-		errStr := string(stderrBuf.Bytes())
-		logger.Error("exec failed:%s,stderr: %s", waitErr.Error(), errStr)
-		return waitErr
-	}
-
 	return nil
 }
 

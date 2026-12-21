@@ -11,8 +11,14 @@
 package mysql
 
 import (
+	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -251,5 +257,194 @@ func newTcIsPrimaryComp(db *sql.DB, port int) *ExecuteSQLFileComp {
 			ports:   []int{port},
 			dbConns: map[Port]*native.DbWorker{port: {Db: db}},
 		},
+	}
+}
+
+func TestResolveBlockingMapForServer(t *testing.T) {
+	t.Parallel()
+	logical := map[string][]string{"app": {"orders"}, "app_1": {"items"}}
+
+	// Spider 节点保留逻辑库名，不会误把 app_1 当成 app 的分片。
+	gotSpider := resolveBlockingMapForServer(native.Server{ServerName: "SPIDER0"}, logical)
+	if len(gotSpider["app"]) != 1 || len(gotSpider["app_1"]) != 1 {
+		t.Fatalf("spider node should keep logical db names, got %v", gotSpider)
+	}
+
+	gotMaster := resolveBlockingMapForServer(native.Server{ServerName: "SPT3"}, logical)
+	if len(gotMaster["app_3"]) != 1 || len(gotMaster["app_1_3"]) != 1 {
+		t.Fatalf("master shard SPT3 should map to _3, got %v", gotMaster)
+	}
+
+	gotSlave := resolveBlockingMapForServer(native.Server{ServerName: "SPT_SLAVE2"}, logical)
+	if len(gotSlave["app_2"]) != 1 || len(gotSlave["app_1_2"]) != 1 {
+		t.Fatalf("slave shard SPT_SLAVE2 should map to _2, got %v", gotSlave)
+	}
+}
+
+func TestMatchBlockingProcesslist(t *testing.T) {
+	t.Parallel()
+	mk := func(id uint64, db, info string) native.SelectProcessListResp {
+		return native.SelectProcessListResp{
+			ID:   id,
+			User: "app",
+			DB:   sql.NullString{String: db, Valid: db != ""},
+			Time: "75",
+			Info: sql.NullString{String: info, Valid: true},
+		}
+	}
+	tableMap := map[string][]string{
+		"db1":   {"order", "user", "t", "t1.t3"},
+		"db2_0": {"item"},
+	}
+	plcs := []native.SelectProcessListResp{
+		mk(1, "db1", "SELECT * FROM order_detail WHERE id = 1"),                       // 前缀表名，不误报
+		mk(2, "db1", "SELECT id FROM audit WHERE note = 'test'"),                      // 短表名 t 不命中 SELECT/audit
+		mk(3, "db1", "SELECT * FROM USER WHERE id = 2"),                               // 大小写命中 user
+		mk(4, "other", "SELECT * FROM `order` WHERE id = 3"),                          // 异库同名表，不误报
+		mk(5, "other", "SELECT * FROM db1.`order` WHERE id = 4"),                      // 异库显式引用，命中
+		mk(6, "", "SELECT * FROM `t1.t3`"),                                            // 空 DB 保守匹配 + 含点表名
+		mk(7, "db2_0", "SELECT * FROM item WHERE a = 1 AND b = 2"),                    // 分片库精确命中
+		mk(8, "db2_bak", "SELECT * FROM item WHERE a = 1"),                            // 无关库，不误报
+		mk(9, "db1", "SELECT * FROM `order`, `user` WHERE "+strings.Repeat("x", 600)), // 单条去重 + 截断
+	}
+	errs := matchBlockingProcesslist(plcs, tableMap)
+	if len(errs) != 5 {
+		t.Fatalf("expected 5 blocking errors (ids 3,5,6,7,9), got %d: %v", len(errs), errs)
+	}
+	for _, want := range []string{"id=3,", "id=5,", "id=6,", "id=7,", "id=9,"} {
+		found := false
+		for _, err := range errs {
+			if strings.Contains(err.Error(), want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("expected error containing %s, got %v", want, errs)
+		}
+	}
+	if !strings.Contains(errs[4].Error(), "...") {
+		t.Fatalf("long SQL should be truncated, got %s", errs[4].Error())
+	}
+}
+
+func TestCheckBlockingTablesContextTimeout(t *testing.T) {
+	t.Parallel()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	mock.ExpectExec("SET lock_wait_timeout = 1;").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("unlock tables;").WillReturnResult(sqlmock.NewResult(0, 0))
+
+	// 构造已取消的 ctx（先于 lock_wait_timeout 检查时直接触发 conn 取消或批次取消）。
+	ctx, cancel := context.WithCancel(context.Background())
+	comp := &ExecuteSQLFileComp{}
+	// 直接用正常 ctx 建连后取消，再在批处理里触发 ctx.Err()。
+	cancel()
+	gotErr := comp.checkBlockingTables(ctx, db, map[string][]string{"db1": {"t1"}})
+	if !errors.Is(gotErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", gotErr)
+	}
+}
+
+func TestHashFilteredSQLFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "sample.sql")
+	content := "-- comment\n\n/*!50600 SET ddl_execute_by_ctl=1*/;\nALTER TABLE t1 ADD c1 INT;\n\nSELECT 1;\n"
+	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rawFiltered, err := readFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(rawFiltered)
+	want := hex.EncodeToString(sum[:])
+
+	got, err := hashFilteredSQLFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("hashFilteredSQLFile = %s, want %s", got, want)
+	}
+}
+
+func TestPrependLineIfAbsent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	// 1) 带 UTF-8 BOM 且单行无末尾换行 + 文件名含空格
+	p := filepath.Join(dir, "has space.sql")
+	if err := os.WriteFile(p, []byte("\xef\xbb\xbfALTER TABLE t1 ADD c1 INT;"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := prependLineIfAbsent(p, ddlExecuteByCtlHeader); err != nil {
+		t.Fatalf("first prepend failed: %v", err)
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ddlExecuteByCtlHeader + "\nALTER TABLE t1 ADD c1 INT;"
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", string(got), want)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0640 {
+		t.Fatalf("file perm changed: got %o, want 0640", info.Mode().Perm())
+	}
+
+	// 2) 重复调用应幂等
+	if err := prependLineIfAbsent(p, ddlExecuteByCtlHeader); err != nil {
+		t.Fatalf("second prepend failed: %v", err)
+	}
+	got2, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got2) != want {
+		t.Fatalf("prepend not idempotent: got %q, want %q", string(got2), want)
+	}
+
+	// 3) 空文件
+	emptyPath := filepath.Join(dir, "empty.sql")
+	if err := os.WriteFile(emptyPath, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := prependLineIfAbsent(emptyPath, ddlExecuteByCtlHeader); err != nil {
+		t.Fatalf("empty file prepend failed: %v", err)
+	}
+	gotEmpty, err := os.ReadFile(emptyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotEmpty) != ddlExecuteByCtlHeader+"\n" {
+		t.Fatalf("empty file got %q", string(gotEmpty))
+	}
+}
+
+func TestFormatPendingExecItems(t *testing.T) {
+	t.Parallel()
+	if got := formatPendingExecItems(nil, 2); got != "无" {
+		t.Fatalf("empty got %q", got)
+	}
+	items := []sqlExecPlanItem{
+		{sqlFile: "a.sql", dbName: "db1"},
+		{sqlFile: "b.sql", dbName: "db2"},
+		{sqlFile: "c.sql", dbName: "db3"},
+	}
+	if got := formatPendingExecItems(items[:2], 2); got != "a.sql@db1, b.sql@db2" {
+		t.Fatalf("exact limit got %q", got)
+	}
+	if got := formatPendingExecItems(items, 2); got != "a.sql@db1, b.sql@db2 ... 等共 3 项" {
+		t.Fatalf("truncated got %q", got)
 	}
 }

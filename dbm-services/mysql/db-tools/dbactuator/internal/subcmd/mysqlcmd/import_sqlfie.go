@@ -81,7 +81,7 @@ func (d *ExecSQLFileAct) Run() (err error) {
 		{
 			FunName: "执行前预处理",
 			Func: func() error {
-				if d.Payload.Params.IsSpider {
+				if d.Payload.Params.IsSpider && !d.Payload.Params.JustCheckDDLBlock {
 					return d.Payload.OpenDdlExecuteByCtl()
 				}
 				logger.Info("无需预处理，跳过")

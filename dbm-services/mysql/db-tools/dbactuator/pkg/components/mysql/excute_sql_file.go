@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -261,6 +262,7 @@ func (e *ExecuteSQLFileComp) CheckSQLFileExist() (err error) {
 	return errors.Join(errs...)
 }
 
+// checkDuplicateFileInObjects 使用流式 SHA-256 校验单行 ExecuteSQLFileObj 内是否存在内容重复的 SQL 文件。
 func (e ExecuteSQLFileComp) checkDuplicateFileInObjects() (err error) {
 	for _, f := range e.Params.ExecuteObjects {
 		// 如果文件只有一个，则跳过
@@ -271,13 +273,11 @@ func (e ExecuteSQLFileComp) checkDuplicateFileInObjects() (err error) {
 		hashMap := make(map[string]string) // hash => 文件名
 		for _, sqlFile := range f.SQLFiles {
 			filePath := path.Join(e.taskdir, sqlFile)
-			fileContent, err := readFile(filePath)
+			hashsum, err := hashFilteredSQLFile(filePath)
 			if err != nil {
 				logger.Error("读取SQL文件%s失败:%s", filePath, err.Error())
 				return err
 			}
-			sum := sha256.Sum256(fileContent)
-			hashsum := hex.EncodeToString(sum[:])
 			if existFile, ok := hashMap[hashsum]; ok {
 				return fmt.Errorf("文件内容重复, 文件: %s 和 %s 的hash相同, 请检查", sqlFile, existFile)
 			}
@@ -287,6 +287,44 @@ func (e ExecuteSQLFileComp) checkDuplicateFileInObjects() (err error) {
 	return nil
 }
 
+// sqlFileTableOp 表示 SQL 文件中解析出的一条 USE 或 ALTER TABLE 操作。
+type sqlFileTableOp struct {
+	isUse bool
+	db    string
+	table string
+}
+
+// parseSQLFileTableOps 读取并解析单个 SQL 文件中的 USE/ALTER TABLE 操作序列。
+func parseSQLFileTableOps(filePath string) ([]sqlFileTableOp, error) {
+	fileContent, err := readFile(filePath)
+	if err != nil {
+		logger.Error("读取文件%s失败:%s", filePath, err.Error())
+		return nil, err
+	}
+	sqlLines, err := ghost.ParseSQLFile(string(fileContent))
+	if err != nil {
+		logger.Error("解析sql文件%s失败:%s", filePath, err.Error())
+		return nil, err
+	}
+	var ops []sqlFileTableOp
+	for _, sqlLine := range sqlLines {
+		if isUseDb, thedb := ghost.IsUseDb(sqlLine); isUseDb {
+			ops = append(ops, sqlFileTableOp{isUse: true, db: thedb})
+			continue
+		}
+		if isAlter, _ := ghost.IsAlterSQL(sqlLine); isAlter {
+			db, tb, parseErr := ghost.ParseSqlSchemaInfo(sqlLine)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			ops = append(ops, sqlFileTableOp{db: db, table: tb})
+		}
+	}
+	return ops, nil
+}
+
+// parseBlockingTables 解析本次待执行 SQL 中涉及 ALTER TABLE 的目标库表映射。
+// 每个 SQL 文件仅读取和做一次 AST 解析，再按目标库在内存中回放操作序列。
 func (e *ExecuteSQLFileComp) parseBlockingTables(port int) (blockingTableMap map[string][]string, err error) {
 	blockingTableMap = make(map[string][]string)
 	alldbs, err := e.dbConns[port].ShowDatabases()
@@ -294,7 +332,8 @@ func (e *ExecuteSQLFileComp) parseBlockingTables(port int) (blockingTableMap map
 		logger.Error("获取实例db list失败:%s", err.Error())
 		return nil, err
 	}
-	dbsExcluesysdbs := util.FilterOutStringSlice(alldbs, computil.GetGcsSystemDatabasesIgnoreTest("5.7"))
+	dbsExcluesysdbs := util.FilterOutStringSlice(alldbs, computil.GetGcsSystemDatabasesIgnoreTest(e.vermap[port]))
+	opsCache := make(map[string][]sqlFileTableOp)
 	for _, f := range e.Params.ExecuteObjects {
 		var realexcutedbs, intentionDbs, ignoreDbs []string
 		// 获得目标库 因为是通配符 所以需要获取完整名称
@@ -312,40 +351,26 @@ func (e *ExecuteSQLFileComp) parseBlockingTables(port int) (blockingTableMap map
 		if len(realexcutedbs) == 0 {
 			return nil, fmt.Errorf("没有适配到任何需要变更的db,可能db不存在请检查")
 		}
-		for _, dbName := range realexcutedbs {
-			for _, sqlFile := range f.SQLFiles {
-				var fileContent []byte
-				fileContent, err = readFile(path.Join(e.taskdir, sqlFile))
+		for _, sqlFile := range f.SQLFiles {
+			ops, cached := opsCache[sqlFile]
+			if !cached {
+				ops, err = parseSQLFileTableOps(path.Join(e.taskdir, sqlFile))
 				if err != nil {
-					logger.Error("读取文件%s失败:%s", path.Join(e.taskdir, sqlFile), err.Error())
 					return nil, err
 				}
-				var sqlLines []string
-				sqlLines, err = ghost.ParseSQLFile(string(fileContent))
-				if err != nil {
-					logger.Error("解析sql文件%s失败:%s", sqlFile, err.Error())
-					return nil, err
-				}
-				var realdb string
-				realdb = dbName
-				for _, sqlLine := range sqlLines {
-					var db, tb string
-					isUseDb, thedb := ghost.IsUseDb(sqlLine)
-					if isUseDb {
-						realdb = thedb
+				opsCache[sqlFile] = ops
+			}
+			for _, dbName := range realexcutedbs {
+				realdb := dbName
+				for _, op := range ops {
+					if op.isUse {
+						realdb = op.db
 						continue
 					}
-					isAlter, _ := ghost.IsAlterSQL(sqlLine)
-					if isAlter {
-						db, tb, err = ghost.ParseSqlSchemaInfo(sqlLine)
-						if err != nil {
-							return nil, err
-						}
-						if lo.IsNotEmpty(db) {
-							realdb = db
-						}
-						blockingTableMap[realdb] = append(blockingTableMap[realdb], tb)
+					if lo.IsNotEmpty(op.db) {
+						realdb = op.db
 					}
+					blockingTableMap[realdb] = append(blockingTableMap[realdb], op.table)
 				}
 			}
 		}
@@ -353,15 +378,14 @@ func (e *ExecuteSQLFileComp) parseBlockingTables(port int) (blockingTableMap map
 	return blockingTableMap, nil
 }
 
-// readFile 按行读取并过滤--开头的行
-func readFile(file string) (content []byte, err error) {
+// forEachFilteredSQLLine 按行流式读取 SQL 文件，跳过空行、/*! 和 -- 开头行。
+func forEachFilteredSQLLine(file string, fn func(line string)) error {
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
 
-	var filtered []string
 	var buf []byte
 	reader := bufio.NewReader(f)
 	for {
@@ -371,57 +395,104 @@ func readFile(file string) (content []byte, err error) {
 				break
 			}
 			logger.Error("read Line Error %s", err.Error())
-			return nil, err
+			return err
 		}
 		buf = append(buf, line...)
 		if isPrefix {
 			continue
 		}
-		bs := buf
-		buf = []byte{}
-		lineStr := string(bs)
+		lineStr := string(buf)
+		buf = buf[:0]
 		trimmed := strings.TrimSpace(lineStr)
 		if trimmed == "" || strings.HasPrefix(trimmed, "/*!") || strings.HasPrefix(trimmed, "--") {
 			continue
 		}
-		filtered = append(filtered, lineStr)
+		fn(lineStr)
+	}
+	return nil
+}
+
+// readFile 按行读取并过滤空行、/*! 和 -- 开头的行。
+func readFile(file string) (content []byte, err error) {
+	var filtered []string
+	if err = forEachFilteredSQLLine(file, func(line string) {
+		filtered = append(filtered, line)
+	}); err != nil {
+		return nil, err
 	}
 	return []byte(strings.Join(filtered, "\n")), nil
 }
 
-// CheckBlockingDDLPcls check ddl blocking at spider
+// hashFilteredSQLFile 流式计算过滤后 SQL 文件内容的 SHA-256（结果与 readFile + sha256.Sum256 一致）。
+func hashFilteredSQLFile(file string) (string, error) {
+	h := sha256.New()
+	first := true
+	err := forEachFilteredSQLLine(file, func(line string) {
+		if !first {
+			_, _ = h.Write([]byte("\n"))
+		}
+		first = false
+		_, _ = h.Write([]byte(line))
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// CheckBlockingDDLPcls 检查各个端口对应的 Spider 及后端分片是否存在可能阻塞 DDL 的活跃查询或锁。
 func (e *ExecuteSQLFileComp) CheckBlockingDDLPcls() (err error) {
 	defer e.closeDb()
 	for _, port := range e.ports {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		done := make(chan error, 1)
-		go func() {
-			done <- e.checkBlockingAtSpiderOne(port)
-		}()
-		select {
-		case err = <-done:
-			if err != nil {
-				logger.Error("check ddl blocking at %s:%d failed: %s", e.Params.Host, port, err.Error())
-				return err
-			}
-		case <-ctx.Done():
-			logger.Error("check ddl blocking at %s:%d timeout", e.Params.Host, port)
-			return fmt.Errorf("check ddl blocking at %s:%d timeout", e.Params.Host, port)
+		if err = e.checkBlockingDDLPclsOne(port); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// checkBlockingAtSpiderOne Slave check may blocking tables at spider slave
-func (e *ExecuteSQLFileComp) checkBlockingAtSpiderOne(port int) (err error) {
+// checkBlockingDDLPclsOne 对单个端口执行带 30 分钟超时控制的 DDL 阻塞检查，避免循环内 defer cancel 堆积。
+func (e *ExecuteSQLFileComp) checkBlockingDDLPclsOne(port int) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	if err := e.checkBlockingAtSpiderOne(ctx, port); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			logger.Error("check ddl blocking at %s:%d timeout: %s", e.Params.Host, port, err.Error())
+			return fmt.Errorf("check ddl blocking at %s:%d timeout: %w", e.Params.Host, port, err)
+		}
+		logger.Error("check ddl blocking at %s:%d failed: %s", e.Params.Host, port, err.Error())
+		return err
+	}
+	return nil
+}
+
+// resolveBlockingMapForServer 按节点角色把逻辑库名映射为该节点实际使用的库名：
+// SPT/SPT_SLAVE 分片节点使用 {db}_{shardNum}，Spider 节点保持逻辑库名。
+func resolveBlockingMapForServer(svr native.Server, logicalMap map[string][]string) map[string][]string {
+	var shardNum string
+	switch {
+	case native.SvrNameIsMasterShard(svr.ServerName):
+		shardNum = native.GetShardNumberFromMasterServerName(svr.ServerName)
+	case native.SvrNameIsSlaveShard(svr.ServerName):
+		shardNum = native.GetShardNumberFromSlaveServerName(svr.ServerName)
+	default:
+		return logicalMap
+	}
+	shardMap := make(map[string][]string, len(logicalMap))
+	for db, tables := range logicalMap {
+		shardMap[ghost.BuildShardDbName(db, shardNum)] = tables
+	}
+	return shardMap
+}
+
+// checkBlockingAtSpiderOne 并发检查所有节点 processlist（全量聚合错误），再串行对 slave/运维节点试锁。
+func (e *ExecuteSQLFileComp) checkBlockingAtSpiderOne(ctx context.Context, port int) error {
 	blockingTableMap, err := e.parseBlockingTables(port)
 	if err != nil {
 		return err
 	}
 	tdbctlConn := &native.TdbctlDbWork{DbWorker: *e.dbConns[port]}
-	var svrs []native.Server
-	svrs, err = tdbctlConn.GetBlockingCheckNode()
+	svrs, err := tdbctlConn.GetBlockingCheckNode()
 	if err != nil {
 		logger.Error("GetBlockingCheckNode failed:%s", err.Error())
 		return err
@@ -429,43 +500,58 @@ func (e *ExecuteSQLFileComp) checkBlockingAtSpiderOne(port int) (err error) {
 	if len(svrs) == 0 {
 		return fmt.Errorf("没有找到检查节点,请检查集群中控路由是否正确")
 	}
-	ctrl := make(chan struct{}, 10)
-	errChan := make(chan error)
-	wg := sync.WaitGroup{}
+
+	sem := make(chan struct{}, 10)
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+	)
+	appendErr := func(targetErr error) {
+		mu.Lock()
+		errs = append(errs, targetErr)
+		mu.Unlock()
+	}
+
+loop:
 	for _, svr := range svrs {
-		conn, errc := svr.Opendb("")
-		if errc != nil {
-			logger.Error("Connect %s failed:%s", svr.ServerName, errc.Error())
-			return errc
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			appendErr(ctx.Err())
+			break loop
 		}
 		wg.Add(1)
-		ctrl <- struct{}{}
-		go func(gconn *sql.DB) {
-			defer func() { <-ctrl; wg.Done() }()
-			err = e.checkBlockingFromProcesslist(gconn, blockingTableMap)
-			if err != nil {
-				errChan <- fmt.Errorf("检查实例%s: %s:%d 存在阻塞风险:%s,手动解决后可重试", svr.ServerName, svr.Host, svr.Port, err.Error())
+		go func(node native.Server) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			conn, errc := node.Opendb("")
+			if errc != nil {
+				logger.Error("Connect %s failed:%s", node.ServerName, errc.Error())
+				appendErr(fmt.Errorf("连接实例%s: %s:%d 失败:%s", node.ServerName, node.Host, node.Port, errc.Error()))
+				return
 			}
-		}(conn)
+			defer conn.Close()
+
+			nodeMap := resolveBlockingMapForServer(node, blockingTableMap)
+			if qerr := e.checkBlockingFromProcesslist(ctx, conn, nodeMap); qerr != nil {
+				appendErr(fmt.Errorf("检查实例%s: %s:%d 存在阻塞风险:%s,手动解决后可重试", node.ServerName, node.Host, node.Port, qerr.Error()))
+			}
+		}(svr)
 	}
-	go func() {
-		wg.Wait()
-		close(errChan)
-	}()
-	errs := make([]error, 0)
-	for err := range errChan {
-		errs = append(errs, err)
-	}
+	wg.Wait()
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	// 对spider slave 进一步的检查
+
+	// 对 spider slave 及运维临时节点进一步的试锁检查，按 host:port 去重避免重复检查。
 	checkSpiderSvrs, err := tdbctlConn.GetSlaveSpiderNodes()
 	if err != nil {
 		logger.Error("GetSlaveSpiderNodes failed:%s", err.Error())
 		return err
 	}
-	// 加入检查临时节点，临时节点在中控没有特征，只能外部传入进来
 	if mntSpiders, ok := e.Params.MntSpiderInstance[port]; ok {
 		for _, mntSpider := range mntSpiders {
 			mntSvr, errx := tdbctlConn.GetSpiderNode(mntSpider.Host, mntSpider.Port)
@@ -476,22 +562,112 @@ func (e *ExecuteSQLFileComp) checkBlockingAtSpiderOne(port int) (err error) {
 			checkSpiderSvrs = append(checkSpiderSvrs, mntSvr)
 		}
 	}
+	seenNodes := make(map[string]struct{}, len(checkSpiderSvrs))
 	for _, svr := range checkSpiderSvrs {
-		conn, errc := svr.Opendb("")
-		if errc != nil {
-			logger.Error("Connect %s failed:%s", svr.ServerName, errc.Error())
-			return errc
+		key := fmt.Sprintf("%s:%d", svr.Host, svr.Port)
+		if _, dup := seenNodes[key]; dup {
+			continue
 		}
-		err = e.checkBlockingTables(conn, blockingTableMap)
-		if err != nil {
-			return fmt.Errorf("检查实例%s: %s:%d 存在阻塞风险:%s,手动解决后可重试", svr.ServerName, svr.Host, svr.Port, err.Error())
+		seenNodes[key] = struct{}{}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = func(node native.Server) error {
+			conn, errc := node.Opendb("")
+			if errc != nil {
+				logger.Error("Connect %s failed:%s", node.ServerName, errc.Error())
+				return errc
+			}
+			defer conn.Close()
+			if lockErr := e.checkBlockingTables(ctx, conn, blockingTableMap); lockErr != nil {
+				return fmt.Errorf("检查实例%s: %s:%d 存在阻塞风险:%s,手动解决后可重试", node.ServerName, node.Host, node.Port, lockErr.Error())
+			}
+			return nil
+		}(svr); err != nil {
+			return err
 		}
 	}
-	return err
+	return nil
 }
 
-func (e *ExecuteSQLFileComp) checkBlockingFromProcesslist(db *sql.DB, blockingTableMap map[string][]string) (
-	err error) {
+// buildIdentBoundaryRegexp 构造忽略大小写、按 MySQL 标识符边界匹配的正则，兼容反引号与含点名称。
+func buildIdentBoundaryRegexp(ident string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_$])` + regexp.QuoteMeta(ident) + `(?:$|[^a-zA-Z0-9_$])`)
+}
+
+// truncateRunes 按 Unicode 字符数截断过长 SQL 摘要，避免截断多字节字符。
+func truncateRunes(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes]) + "..."
+}
+
+type blockingDBMatcher struct {
+	db     string
+	dbRe   *regexp.Regexp
+	tblRes []*regexp.Regexp
+}
+
+// matchBlockingProcesslist 按标识符边界正则与 pl.DB 三场景匹配阻塞查询，每条连接仅报告一次。
+func matchBlockingProcesslist(plcs []native.SelectProcessListResp, nodeBlockingMap map[string][]string) []error {
+	matchers := make([]blockingDBMatcher, 0, len(nodeBlockingMap))
+	for db, tables := range nodeBlockingMap {
+		uniqTables := lo.Uniq(tables)
+		if len(uniqTables) == 0 {
+			continue
+		}
+		tblRes := make([]*regexp.Regexp, 0, len(uniqTables))
+		for _, tb := range uniqTables {
+			tblRes = append(tblRes, buildIdentBoundaryRegexp(tb))
+		}
+		matchers = append(matchers, blockingDBMatcher{
+			db:     db,
+			dbRe:   buildIdentBoundaryRegexp(db),
+			tblRes: tblRes,
+		})
+	}
+	var errs []error
+	for _, pl := range plcs {
+		if !pl.Info.Valid {
+			continue
+		}
+		sqlText := pl.Info.String
+		plDB := ""
+		if pl.DB.Valid {
+			plDB = strings.TrimSpace(pl.DB.String)
+		}
+		matched := false
+		for _, m := range matchers {
+			if plDB != "" && !strings.EqualFold(plDB, m.db) {
+				// 异库连接仅在 SQL 显式引用目标库名时才继续检查表名。
+				if !m.dbRe.MatchString(sqlText) {
+					continue
+				}
+			}
+			for _, tbRe := range m.tblRes {
+				if tbRe.MatchString(sqlText) {
+					errs = append(errs, fmt.Errorf(
+						"the processlist [id=%d, user=%s, db=%s, time=%ss, info=%s] is blocking ddl, please resolve it first",
+						pl.ID, pl.User, plDB, pl.Time, truncateRunes(sqlText, 500),
+					))
+					matched = true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+	}
+	return errs
+}
+
+// checkBlockingFromProcesslist 查询节点上运行超过 60s 的活跃查询并匹配待变更库表。
+func (e *ExecuteSQLFileComp) checkBlockingFromProcesslist(
+	ctx context.Context, db *sql.DB, blockingTableMap map[string][]string,
+) (err error) {
 	var userExcluded = []string{"repl", "system user", "event_scheduler"}
 	var plcs []native.SelectProcessListResp
 
@@ -505,45 +681,42 @@ func (e *ExecuteSQLFileComp) checkBlockingFromProcesslist(db *sql.DB, blockingTa
 		logger.Error("查询实例%s的processlist失败:%s", e.Params.Host, err.Error())
 		return err
 	}
-	err = udb.Select(&plcs, query, args...)
+	err = udb.SelectContext(ctx, &plcs, query, args...)
 	if err != nil {
 		return err
 	}
-	var errs []error
-	for _, pl := range plcs {
-		if !pl.Info.Valid {
-			continue
-		}
-		for _, tables := range blockingTableMap {
-			for _, tb := range tables {
-				if strings.Contains(pl.Info.String, tb) {
-					errs = append(errs, fmt.Errorf("the processlist [%s] is blocking ddl, please resolve it first", pl.Info.String))
-				}
-			}
-		}
-
-	}
-	return errors.Join(errs...)
+	return errors.Join(matchBlockingProcesslist(plcs, blockingTableMap)...)
 }
 
-func (e *ExecuteSQLFileComp) checkBlockingTables(db *sql.DB, blockingTableMap map[string][]string) (err error) {
-	conn, err := db.Conn(context.Background())
+// unlockTables 使用独立短超时 context 执行解锁，避免主 ctx 已超时取消时无法释放表锁。
+func unlockTables(conn *sql.Conn) {
+	unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// nolint
+	_, _ = conn.ExecContext(unlockCtx, "unlock tables;")
+}
+
+// checkBlockingTables 在目标节点上以 1s 锁超时分批执行 FLUSH TABLE ... WITH READ LOCK 试锁。
+func (e *ExecuteSQLFileComp) checkBlockingTables(
+	ctx context.Context, db *sql.DB, blockingTableMap map[string][]string,
+) (err error) {
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
+	// 先注册 Close 再注册 unlockTables，确保 LIFO 退出顺序为：先解锁、后归还连接。
 	defer conn.Close()
 	// 设置锁超时时间
-	_, err = conn.ExecContext(context.Background(), "SET lock_wait_timeout = 1;")
+	_, err = conn.ExecContext(ctx, "SET lock_wait_timeout = 1;")
 	if err != nil {
 		logger.Error("设置锁超时时间失败:%s", err.Error())
 		return err
 	}
-	// nolint
-	defer conn.ExecContext(context.Background(), "unlock tables;")
+	defer unlockTables(conn)
 	logger.Info("blockingTableMap %v", blockingTableMap)
 	// 首次检查
 	var errs []error
-	for db, blockingTable := range blockingTableMap {
+	for dbName, blockingTable := range blockingTableMap {
 		checkTables := lo.Uniq(blockingTable)
 		chunkSize := 10
 		if len(checkTables) >= 1000 {
@@ -553,16 +726,21 @@ func (e *ExecuteSQLFileComp) checkBlockingTables(db *sql.DB, blockingTableMap ma
 			if len(tbs) == 0 {
 				continue
 			}
-			_, err = conn.ExecContext(context.Background(), buildLockMoreTables(db, tbs))
+			if err = ctx.Err(); err != nil {
+				return err
+			}
+			_, err = conn.ExecContext(ctx, buildLockMoreTables(dbName, tbs))
 			if err != nil && cmutil.NewMySQLError(err).Code != 1146 { // Table xxx  doesn't exist 忽略
 				if chunkSize == 100 {
-					// nolint
-					conn.ExecContext(context.Background(), "unlock tables;")
+					unlockTables(conn)
 					for _, ltbs := range lo.Chunk(tbs, 10) {
-						_, err = conn.ExecContext(context.Background(), buildLockMoreTables(db, ltbs))
+						if err = ctx.Err(); err != nil {
+							return err
+						}
+						_, err = conn.ExecContext(ctx, buildLockMoreTables(dbName, ltbs))
 						if err != nil && cmutil.NewMySQLError(err).Code != 1146 { // Table xxx  doesn't exist 忽略
-							logger.Error("这些表%v存在活跃查询,可能会阻塞DDL的执行:%s", tbs, err.Error())
-							errs = append(errs, fmt.Errorf("这些表%v存在活跃查询,可能会阻塞DDL的执行:%s", tbs, err.Error()))
+							logger.Error("这些表%v存在活跃查询,可能会阻塞DDL的执行:%s", ltbs, err.Error())
+							errs = append(errs, fmt.Errorf("这些表%v存在活跃查询,可能会阻塞DDL的执行:%s", ltbs, err.Error()))
 						}
 					}
 				} else {
@@ -570,8 +748,7 @@ func (e *ExecuteSQLFileComp) checkBlockingTables(db *sql.DB, blockingTableMap ma
 					errs = append(errs, fmt.Errorf("这些表%v存在活跃查询,可能会阻塞DDL的执行:%s", tbs, err.Error()))
 				}
 			}
-			// nolint 解锁
-			conn.ExecContext(context.Background(), "unlock tables;")
+			unlockTables(conn)
 		}
 	}
 	return errors.Join(errs...)
@@ -626,7 +803,7 @@ func (e *ExecuteSQLFileComp) checkDuplicateObjects(port int) (err error) {
 				duplicatedbs := lo.Intersect(baseObjdbs, nextObjdbs)
 				if len(duplicatedbs) > 0 {
 					errs = append(errs, fmt.Errorf("第%d行和第%d行存在变相同的db:%v,该文件会变更多次%v,", baseObj.LineId, nextObj.LineId, duplicatedbs,
-						duplicatedbs))
+						duplicateFiles))
 				}
 			}
 		}
@@ -634,9 +811,13 @@ func (e *ExecuteSQLFileComp) checkDuplicateObjects(port int) (err error) {
 	return errors.Join(errs...)
 }
 
-// Init init
+// Init 初始化任务目录、各端口 DB 连接及实例元数据（版本、字符集、socket）。
 func (e *ExecuteSQLFileComp) Init() (err error) {
 	e.cleanHistorySQLDir()
+	e.taskdir = strings.TrimSpace(e.Params.FilePath)
+	if e.taskdir == "" {
+		e.taskdir = cst.BK_PKG_INSTALL_PATH
+	}
 	e.ports = make([]int, len(e.Params.Ports))
 	e.dbConns = make(map[int]*native.DbWorker)
 	e.vermap = make(map[int]string)
@@ -680,10 +861,6 @@ func (e *ExecuteSQLFileComp) Init() (err error) {
 		e.vermap[port] = ver
 		e.socketmap[port] = socket
 		e.charsetmap[port] = charset
-		e.taskdir = strings.TrimSpace(e.Params.FilePath)
-		if e.taskdir == "" {
-			e.taskdir = cst.BK_PKG_INSTALL_PATH
-		}
 	}
 	return nil
 }
@@ -697,10 +874,12 @@ func (e *ExecuteSQLFileComp) OutputCtx() error {
 	return components.PrintOutputCtx(result)
 }
 
-// Execute execute
+// Execute 逐端口执行 SQL 文件导入，并打印端口级进度。
 func (e *ExecuteSQLFileComp) Execute() (err error) {
 	defer e.closeDb()
-	for _, port := range e.ports {
+	totalPorts := len(e.ports)
+	for i, port := range e.ports {
+		logger.Info("[端口进度 %d/%d] 开始在 %s:%d 执行 SQL 导入", i+1, totalPorts, e.Params.Host, port)
 		if err = e.executeOne(port); err != nil {
 			logger.Error("execute at %d failed: %s", port, err.Error())
 			return err
@@ -719,29 +898,127 @@ func (e *ExecuteSQLFileComp) closeDb() {
 	}
 }
 
-// OpenDdlExecuteByCtl tendbcluster变更时候 sed 之前考虑是否需要保留源文件
-// 此方法仅用于spider集群变更
-func (e *ExecuteSQLFileComp) OpenDdlExecuteByCtl() (err error) {
-	for _, f := range e.Params.ExecuteObjects {
-		for _, sqlFile := range f.SQLFiles {
-			stdout, err := osutil.StandardShellCommand(
-				false,
-				fmt.Sprintf(`sed -i '1 i\/*!50600 SET ddl_execute_by_ctl=1*/;' %s`, path.Join(e.taskdir, sqlFile)),
-			)
-			if err != nil {
-				logger.Error("sed insert ddl_execute_by_ctl failed %s,stdout:%s", err.Error(), stdout)
-				return err
-			}
-			logger.Info("sed at %s,stdout:%s", sqlFile, stdout)
+const ddlExecuteByCtlHeader = "/*!50600 SET ddl_execute_by_ctl=1*/;"
+
+// prependLineIfAbsent 在文件首行流式插入 headerLine（剥离头部 UTF-8 BOM，已存在则幂等跳过）。
+func prependLineIfAbsent(filePath, headerLine string) error {
+	src, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	info, err := src.Stat()
+	if err != nil {
+		return err
+	}
+
+	reader := bufio.NewReader(src)
+	firstLine, readErr := reader.ReadString('\n')
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return readErr
+	}
+	cleanFirstLine := strings.TrimPrefix(firstLine, "\xef\xbb\xbf")
+	if strings.TrimSpace(cleanFirstLine) == headerLine {
+		return nil
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(filePath), ".ddl_ctl_*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err = tmp.WriteString(headerLine + "\n"); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if cleanFirstLine != "" {
+		if _, err = tmp.WriteString(cleanFirstLine); err != nil {
+			_ = tmp.Close()
+			return err
 		}
 	}
-	return
+	if !errors.Is(readErr, io.EOF) {
+		if _, err = io.Copy(tmp, reader); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
+	if err = tmp.Chmod(info.Mode()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err = tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if err = src.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(tmpPath, filePath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
-// executeOne 执行导入SQL文件
-//
-//	@receiver e
-//	@return err
+// OpenDdlExecuteByCtl 在每个待执行 SQL 文件首行幂等插入 ddl_execute_by_ctl=1 开关。
+// 此方法仅用于 spider 集群变更，流式读写替代 shell sed 拼接。
+func (e *ExecuteSQLFileComp) OpenDdlExecuteByCtl() (err error) {
+	seen := make(map[string]struct{})
+	for _, f := range e.Params.ExecuteObjects {
+		for _, sqlFile := range f.SQLFiles {
+			if _, ok := seen[sqlFile]; ok {
+				continue
+			}
+			seen[sqlFile] = struct{}{}
+			filePath := path.Join(e.taskdir, sqlFile)
+			if err = prependLineIfAbsent(filePath, ddlExecuteByCtlHeader); err != nil {
+				logger.Error("prepend ddl_execute_by_ctl failed at %s:%s", sqlFile, err.Error())
+				return err
+			}
+			logger.Info("prepend ddl_execute_by_ctl at %s success", sqlFile)
+		}
+	}
+	return nil
+}
+
+type sqlExecPlanItem struct {
+	lineID  int
+	sqlFile string
+	dbName  string
+}
+
+// formatPendingExecItems 格式化未执行项预览，最多展示 maxDisplay 项。
+func formatPendingExecItems(pending []sqlExecPlanItem, maxDisplay int) string {
+	if len(pending) == 0 {
+		return "无"
+	}
+	limit := len(pending)
+	if maxDisplay > 0 && limit > maxDisplay {
+		limit = maxDisplay
+	}
+	parts := make([]string, 0, limit)
+	for _, item := range pending[:limit] {
+		parts = append(parts, fmt.Sprintf("%s@%s", item.sqlFile, item.dbName))
+	}
+	if len(pending) > limit {
+		return fmt.Sprintf("%s ... 等共 %d 项", strings.Join(parts, ", "), len(pending))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// executeOne 先展开全部变更对象形成有序执行计划，再按 文件×库 顺序执行并输出进度与汇总。
 func (e *ExecuteSQLFileComp) executeOne(port int) (err error) {
 	alldbs, err := e.dbConns[port].ShowDatabases()
 	if err != nil {
@@ -749,6 +1026,8 @@ func (e *ExecuteSQLFileComp) executeOne(port int) (err error) {
 		return err
 	}
 	dbsExcluesysdbs := util.FilterOutStringSlice(alldbs, computil.GetGcsSystemDatabasesIgnoreTest(e.vermap[port]))
+
+	var plan []sqlExecPlanItem
 	for _, f := range e.Params.ExecuteObjects {
 		var realexcutedbs, intentionDbs, ignoreDbs []string
 		// 获得目标库 因为是通配符 所以需要获取完整名称
@@ -766,38 +1045,77 @@ func (e *ExecuteSQLFileComp) executeOne(port int) (err error) {
 		if len(realexcutedbs) == 0 {
 			return fmt.Errorf("没有适配到任何db")
 		}
-		logger.Info("will real excute on %v", realexcutedbs)
-		client := mysqlutil.ExecuteSqlAtLocal{
-			IsForce:          e.Params.Force,
-			Charset:          e.charsetmap[port],
-			NeedShowWarnings: false,
-			Host:             e.Params.Host,
-			Port:             port,
-			Socket:           e.socketmap[port],
-			WorkDir:          e.taskdir,
-			User:             e.GeneralParam.RuntimeAccountParam.AdminUser,
-			Password:         e.GeneralParam.RuntimeAccountParam.AdminPwd,
-			InitCommand:      sessionTcAdminInitCommand(e.needSessionTcAdmin),
-		}
 		for _, sqlFile := range f.SQLFiles {
 			for _, dbName := range realexcutedbs {
-				start := time.Now()
-				err = client.ExecuteSqlByMySQLClientOne(sqlFile, dbName, true)
-				e.execResults = append(e.execResults, SQLFileExecResult{
-					Port:     port,
-					SQLFile:  sqlFile,
-					DBName:   dbName,
-					Duration: int(time.Since(start).Seconds()),
-					Success:  err == nil,
+				plan = append(plan, sqlExecPlanItem{
+					lineID:  f.LineId,
+					sqlFile: sqlFile,
+					dbName:  dbName,
 				})
-				if err != nil {
-					logger.Error("执行%s文件失败, db:%s :%s", sqlFile, dbName, err.Error())
-					return err
-				}
 			}
 		}
 	}
-	return err
+
+	total := len(plan)
+	portStart := time.Now()
+	logger.Info("[port=%d] 开始执行 SQL 导入: 共 %d 组变更对象, 累计 %d 个执行项 (文件×库)", port, len(e.Params.ExecuteObjects), total)
+
+	client := mysqlutil.ExecuteSqlAtLocal{
+		IsForce:          e.Params.Force,
+		Charset:          e.charsetmap[port],
+		NeedShowWarnings: false,
+		Host:             e.Params.Host,
+		Port:             port,
+		Socket:           e.socketmap[port],
+		WorkDir:          e.taskdir,
+		User:             e.GeneralParam.RuntimeAccountParam.AdminUser,
+		Password:         e.GeneralParam.RuntimeAccountParam.AdminPwd,
+		InitCommand:      sessionTcAdminInitCommand(e.needSessionTcAdmin),
+	}
+
+	succeeded := 0
+	for idx, item := range plan {
+		step := idx + 1
+		pendingBefore := total - idx
+		logger.Info(
+			"[port=%d] [进度 %d/%d] 开始执行: line_id=%d, file=%s, db=%s (已完成: %d, 待执行: %d)",
+			port, step, total, item.lineID, item.sqlFile, item.dbName, succeeded, pendingBefore,
+		)
+		start := time.Now()
+		err = client.ExecuteSqlByMySQLClientOne(item.sqlFile, item.dbName, true)
+		durSec := int(time.Since(start).Seconds())
+		e.execResults = append(e.execResults, SQLFileExecResult{
+			Port:     port,
+			SQLFile:  item.sqlFile,
+			DBName:   item.dbName,
+			Duration: durSec,
+			Success:  err == nil,
+		})
+		if err != nil {
+			unexecuted := total - step
+			totalDur := int(time.Since(portStart).Seconds())
+			logger.Error(
+				"[port=%d] [进度 %d/%d] 执行失败: line_id=%d, file=%s, db=%s, 耗时=%ds, err=%s (已成功: %d, 失败: 1, 未执行: %d)",
+				port, step, total, item.lineID, item.sqlFile, item.dbName, durSec, err.Error(), succeeded, unexecuted,
+			)
+			logger.Error(
+				"[port=%d] SQL 导入中断: 总计 %d, 已成功 %d, 失败 1, 未执行 %d, 总耗时 %ds; 失败项: [line_id=%d %s@%s]; 未执行项(%d): %s",
+				port, total, succeeded, unexecuted, totalDur, item.lineID, item.sqlFile, item.dbName,
+				unexecuted, formatPendingExecItems(plan[idx+1:], 10),
+			)
+			return err
+		}
+		succeeded++
+		logger.Info(
+			"[port=%d] [进度 %d/%d] 执行成功: line_id=%d, file=%s, db=%s, 耗时=%ds (已成功: %d, 未执行: %d)",
+			port, step, total, item.lineID, item.sqlFile, item.dbName, durSec, succeeded, total-step,
+		)
+	}
+	logger.Info(
+		"[port=%d] SQL 导入完成: 总计 %d, 已成功 %d, 失败 0, 未执行 0, 总耗时 %ds",
+		port, total, succeeded, int(time.Since(portStart).Seconds()),
+	)
+	return nil
 }
 
 // Match 根据show databases 返回的实际db,匹配出dbname
