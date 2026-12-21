@@ -293,6 +293,8 @@ class MysqlDtsTransData:
     extra: dict[str, Any] = field(default_factory=dict)
     # dts-cutover PrintOutputCtx → write_payload_var 写入，供 cutover_meta 落库
     cutover_position: dict = field(default_factory=dict)
+    # MySQLCheckSumTicketComponent 创建关联校验单据后写入，供后续结果检查节点读取
+    auto_checksum_ticket_id: int = 0
 
     @staticmethod
     def get_cutover_position_var_name() -> str:
