@@ -21,6 +21,7 @@ from backend.db_meta.enums import ClusterType
 from backend.db_report.enums import ReportStateType
 
 ABNORMAL = ReportStateType.ABNORMAL.value
+WARNING = ReportStateType.WARNING.value
 NORMAL = ReportStateType.NORMAL.value
 FAKE_PASSWORD = "FakePass_For_Test_Only"
 COMPONENTS = "backend.flow.plugins.components.collections.redis.conf_check.components"

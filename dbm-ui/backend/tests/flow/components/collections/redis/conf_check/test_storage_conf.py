@@ -40,12 +40,16 @@ from backend.flow.plugins.components.collections.redis.conf_check.storage_conf_c
 from backend.flow.plugins.components.collections.redis.conf_check.storage_conf_parse import (
     DEFAULT_DIRECTIVE_RULES,
     DEFAULT_STORAGE_CONF_WHITELIST,
+    SEVERITY_ABNORMAL,
+    SEVERITY_NORMAL,
+    SEVERITY_WARNING,
     compare_directives,
     in_whitelist,
     join_directive_values,
     loads_b2_module,
     merge_directive_rules,
     normalize_directive_name,
+    normalize_severity,
     normalize_whitelist,
     parse_config_pairs,
     parse_disk_conf,
@@ -54,6 +58,8 @@ from backend.flow.plugins.components.collections.redis.conf_check.storage_conf_p
     parse_storage_host_block,
     parse_store_masters,
     resolve_expected_conf,
+    resolve_row_severity,
+    resolve_subcheck_severity,
     same_conf_value,
     same_conf_value_for,
     split_dbconfig_entries,
@@ -66,6 +72,7 @@ from .helpers import (
     HOST_TOOLS_AVAILABLE,
     NORMAL,
     SYSTEM_BASH,
+    WARNING,
     assert_msg,
     decode_section,
     encode_section,
@@ -1234,6 +1241,67 @@ _SCOPE_CASES = [
         ABNORMAL,
         ['save(dbconfig="", memory="", disk=<absent>)'],
     ),
+    (
+        "io_threads_warning_only",
+        "master",
+        {"dbconfig": {"port": "{{port}}", "io-threads": "4"}},
+        {"disk": _P + "io-threads 2\n", "mem": _mem(**{"io-threads": 2})},
+        {"whitelist": ["role", "io-threads"], "directive_rules": {"io-threads": {"severity": "warn"}}},
+        WARNING,
+        ["配置预警", "[conf] io-threads(dbconfig=4, memory=2, disk=2)", "![warn]"],
+    ),
+    (
+        "mixed_warning_and_abnormal_escalates",
+        "master",
+        dict(_TWEM, dbconfig={"port": "{{port}}", "io-threads": "4", "appendonly": "no"}),
+        {"disk": _P + "io-threads 2\nappendonly yes\n", "mem": _mem(**{"io-threads": 2, "appendonly": "yes"})},
+        {
+            "whitelist": ["role", "io-threads", "appendonly"],
+            "directive_rules": {"io-threads": {"severity": "warning"}},
+        },
+        ABNORMAL,
+        [
+            "配置异常",
+            "[conf] appendonly(dbconfig=no, memory=yes, disk=yes)",
+            "[warn][conf] io-threads(dbconfig=4, memory=2, disk=2)",
+        ],
+    ),
+    (
+        "loadmodule_warning_only",
+        "master",
+        {"modules": [_BLOOM_SO]},
+        {"disk": _CELL_DISK},
+        {"whitelist": ["role", "loadmodule"], "directive_rules": {"loadmodule": {"severity": "warning"}}},
+        WARNING,
+        ["配置预警", "[module]"],
+    ),
+    (
+        "role_warning_only",
+        "master",
+        {"dbconfig": {"port": "{{port}}"}},
+        {"repl": REDIS_SLAVE_INFO},
+        {"whitelist": ["role"], "directive_rules": {"role": {"severity": "warn"}}},
+        WARNING,
+        ["配置预警", "[role]"],
+    ),
+    (
+        "collection_error_overrides_warning_directives",
+        "master",
+        {"dbconfig": {"port": "{{port}}", "io-threads": "4"}},
+        {"disk_err": "conf_not_found"},
+        {"whitelist": ["io-threads"], "directive_rules": {"io-threads": {"severity": "warning"}}},
+        ABNORMAL,
+        ["配置异常", "[collect]"],
+    ),
+    (
+        "invalid_severity_defaults_abnormal",
+        "master",
+        {"dbconfig": {"port": "{{port}}", "io-threads": "4"}},
+        {"disk": _P + "io-threads 2\n", "mem": _mem(**{"io-threads": 2})},
+        {"whitelist": ["io-threads"], "directive_rules": {"io-threads": {"severity": "info"}}},
+        ABNORMAL,
+        ["配置异常", "io-threads(dbconfig=4, memory=2, disk=2)"],
+    ),
 ]
 
 
@@ -1397,3 +1465,96 @@ class TestStorageConfClusterContext:
         storage = next(p for p in prefetches if p.prefetch_through == "storageinstance_set")
         nested = [getattr(lookup, "prefetch_through", lookup) for lookup in storage.queryset._prefetch_related_lookups]
         assert "as_receiver" in nested
+
+
+class TestSeverityHelpers:
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("warn", SEVERITY_WARNING),
+            ("WARN", SEVERITY_WARNING),
+            (" warning ", SEVERITY_WARNING),
+            ("Warning", SEVERITY_WARNING),
+            ("abnormal", SEVERITY_ABNORMAL),
+            ("ABNORMAL", SEVERITY_ABNORMAL),
+            (None, SEVERITY_ABNORMAL),
+            ("", SEVERITY_ABNORMAL),
+            ("   ", SEVERITY_ABNORMAL),
+        ],
+    )
+    def test_normalize_severity_valid_and_empty(self, raw, expected):
+        with patch(
+            "backend.flow.plugins.components.collections.redis.conf_check.storage_conf_parse.logger"
+        ) as mock_log:
+            assert normalize_severity(raw) == expected
+            mock_log.warning.assert_not_called()
+
+    def test_normalize_severity_unrecognized_logs_and_defaults_abnormal(self):
+        with patch(
+            "backend.flow.plugins.components.collections.redis.conf_check.storage_conf_parse.logger"
+        ) as mock_log:
+            assert normalize_severity("info") == SEVERITY_ABNORMAL
+            mock_log.warning.assert_called_once()
+            assert "unrecognized severity" in mock_log.warning.call_args.args[0]
+
+    @pytest.mark.parametrize(
+        "severities,expected",
+        [
+            ([], SEVERITY_NORMAL),
+            ([SEVERITY_NORMAL], SEVERITY_NORMAL),
+            ([SEVERITY_WARNING], SEVERITY_WARNING),
+            ([SEVERITY_WARNING, "warn"], SEVERITY_WARNING),
+            ([SEVERITY_WARNING, SEVERITY_ABNORMAL], SEVERITY_ABNORMAL),
+            ([SEVERITY_ABNORMAL, SEVERITY_WARNING], SEVERITY_ABNORMAL),
+            ([SEVERITY_NORMAL, SEVERITY_WARNING], SEVERITY_WARNING),
+        ],
+    )
+    def test_resolve_row_severity(self, severities, expected):
+        assert resolve_row_severity(severities) == expected
+
+    def test_compare_directives_severity_and_alias(self):
+        expected = resolve_expected_conf(
+            {"io-threads": "4", "slowlog-log-slower-than": "10000", "timeout": "300"},
+            ip="1.1.1.1",
+            port=30000,
+            cluster_enabled=False,
+            whitelist=["io-threads", "slowlog-log-slower-than", "timeout"],
+        )
+        rules = {
+            "io-threads": {"severity": "warn"},
+            "commandlog-execution-slower-than": {"severity": "warning"},
+        }
+        drifts = compare_directives(
+            expected,
+            parse_disk_conf("io-threads 2\ncommandlog-execution-slower-than 5000\ntimeout 0\n"),
+            {"io-threads": "2", "commandlog-execution-slower-than": "5000", "timeout": "0"},
+            directive_rules=rules,
+        )
+        by_name = {d.name: d.severity for d in drifts}
+        assert by_name == {
+            "io-threads": SEVERITY_WARNING,
+            "slowlog-log-slower-than": SEVERITY_WARNING,
+            "timeout": SEVERITY_ABNORMAL,
+        }
+
+    def test_resolve_expected_conf_skips_role_in_directive_rules(self):
+        expected = resolve_expected_conf(
+            {"io-threads": "4"},
+            ip="1.1.1.1",
+            port=30000,
+            cluster_enabled=False,
+            whitelist=["*"],
+            directive_rules={
+                "role": {"severity": "warning", "expected": "master"},
+                "loadmodule": {"severity": "warn"},
+            },
+        )
+        assert "role" not in expected
+        assert "loadmodule" not in expected
+        assert expected == {"io-threads": ["4"]}
+
+    def test_resolve_subcheck_severity(self):
+        rules = {"role": {"severity": "warn"}, "loadmodule": {"severity": "WARNING"}}
+        assert resolve_subcheck_severity("role", rules) == SEVERITY_WARNING
+        assert resolve_subcheck_severity("loadmodule", rules) == SEVERITY_WARNING
+        assert resolve_subcheck_severity("role", None) == SEVERITY_ABNORMAL
