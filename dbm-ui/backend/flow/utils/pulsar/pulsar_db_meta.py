@@ -108,6 +108,11 @@ class PulsarDBMeta(object):
         # 部署pulsar，更新cmdb
         machines = self.__generate_machine()
         storage_instances = self.__generate_storage_instance()
+        bk_cloud_region = self.ticket_data.get("bk_cloud_region") or ""
+        legacy_city_code = (self.ticket_data.get("city_code") or "").strip()
+        if not bk_cloud_region and legacy_city_code == "default":
+            # 兼容发版前已提交的旧随机地域单据（仅有 city_code="default"），保留 region="default" 语义
+            bk_cloud_region = "default"
         cluster = {
             "bk_cloud_id": self.ticket_data["bk_cloud_id"],
             "bk_biz_id": self.ticket_data["bk_biz_id"],
@@ -118,8 +123,10 @@ class PulsarDBMeta(object):
             "storages": storage_instances,
             "creator": self.ticket_data["created_by"],
             "major_version": self.ticket_data["db_version"],
-            "region": self.ticket_data["city_code"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
+            "region": "" if bk_cloud_region else legacy_city_code,
+            "bk_cloud_region": bk_cloud_region,
+            "cloud_zone_list": self.ticket_data.get("bk_cloud_zone_list") or [],
         }
         with atomic():
             # 绑定事务更新cmdb

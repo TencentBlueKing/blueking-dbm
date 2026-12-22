@@ -15,8 +15,9 @@ from django.db import transaction
 
 from backend.db_meta import request_validator
 from backend.db_meta.api import common
+from backend.db_meta.api.cloud_region import resolve_logical_city, resolve_zone_list
 from backend.db_meta.enums import ClusterEntryType, ClusterPhase, ClusterStatus, ClusterType, InstanceRole
-from backend.db_meta.models import Cluster, ClusterEntry, StorageInstance
+from backend.db_meta.models import Cluster, ClusterEntry, Machine, StorageInstance
 from backend.flow.utils.pulsar.pulsar_module_operate import PulsarCCTopoOperator
 
 logger = logging.getLogger("root")
@@ -33,8 +34,10 @@ def create(
     db_module_id: int,
     storages: Optional[List] = None,
     creator: str = "",
-    region: str = "",
     disaster_tolerance_level: str = "",
+    region: str = "",
+    bk_cloud_region: str = "",
+    cloud_zone_list: Optional[List] = None,
 ):
     """
     注册 PULSAR 集群
@@ -43,6 +46,14 @@ def create(
     bk_biz_id = request_validator.validated_integer(bk_biz_id)
     immute_domain = request_validator.validated_domain(immute_domain)
     db_module_id = request_validator.validated_integer(db_module_id)
+    storages = request_validator.validated_storage_list(storages, allow_empty=False, allow_null=False)
+
+    # region/zone_list 兜底解析：按部署机器的实际逻辑城市/园区回填（随机地域时为 default）
+    # todo 全面改造完之后，需要清理这段代码
+    machines = Machine.objects.filter(
+        ip__in=[info["ip"] for info in storages],
+        bk_cloud_id=bk_cloud_id,
+    ).select_related("bk_city__logical_city")
 
     # 创建集群, 添加存储和接入实例
     cluster = Cluster.objects.create(
@@ -57,15 +68,18 @@ def create(
         status=ClusterStatus.NORMAL.value,
         major_version=major_version,
         bk_cloud_id=bk_cloud_id,
-        region=region,
         disaster_tolerance_level=disaster_tolerance_level,
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list if cloud_zone_list else [],
+        # todo 这是为了兼容没有改造好的扩容、替换单据，保留之前的计算申请资源的基本条件，后续会清理
+        region=resolve_logical_city(bk_cloud_region, machines) or region,
+        zone_list=resolve_zone_list(machines, cloud_zone_list),
     )
 
     cluster_entry = ClusterEntry.objects.create(
         cluster=cluster, cluster_entry_type=ClusterEntryType.DNS, entry=immute_domain, creator=creator
     )
 
-    storages = request_validator.validated_storage_list(storages, allow_empty=False, allow_null=False)
     storage_objs = common.filter_out_instance_obj(storages, StorageInstance.objects.all())
     cluster.storageinstance_set.add(*storage_objs)
 
