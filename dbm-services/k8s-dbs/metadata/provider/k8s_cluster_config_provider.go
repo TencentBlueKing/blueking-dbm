@@ -20,6 +20,7 @@ limitations under the License.
 package provider
 
 import (
+	"context"
 	"k8s-dbs/metadata/dbaccess"
 	metaentity "k8s-dbs/metadata/entity"
 	metamodel "k8s-dbs/metadata/model"
@@ -39,6 +40,7 @@ type K8sClusterConfigProvider interface {
 	UpdateConfig(entity *metaentity.K8sClusterConfigEntity) (uint64, error)
 	GetRegionsByVisibility(isPublic bool, bkBizID int) ([]*metaentity.RegionEntity, error)
 	ListConfigsByLimit(limit int) ([]*metaentity.K8sClusterConfigEntity, error)
+	ListActiveConfigs(ctx context.Context) ([]*metaentity.K8sClusterConfigEntity, error)
 }
 
 // K8sClusterConfigProviderImpl K8sClusterConfigProvider 具体实现
@@ -60,6 +62,22 @@ func GetK8sClusterConfigProvider(dbAccess dbaccess.K8sClusterConfigDbAccess) K8s
 		panic("K8sClusterConfigProvider instance is nil after initialization")
 	}
 	return k8sClusterConfigInstance
+}
+
+// ListActiveConfigs 完整读取有效 K8s 集群配置。
+func (k *K8sClusterConfigProviderImpl) ListActiveConfigs(ctx context.Context) (
+	[]*metaentity.K8sClusterConfigEntity,
+	error,
+) {
+	configs, err := k.dbAccess.ListActive(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list active k8s cluster configurations")
+	}
+	var entities []*metaentity.K8sClusterConfigEntity
+	if err := copier.Copy(&entities, configs); err != nil {
+		return nil, errors.Wrap(err, "failed to copy k8s cluster configurations")
+	}
+	return entities, nil
 }
 
 // ListConfigsByLimit list 查询实现

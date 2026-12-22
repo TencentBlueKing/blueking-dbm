@@ -26,8 +26,11 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/dynamic/dynamicinformer"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -35,58 +38,69 @@ import (
 func DoStart(
 	ctx context.Context,
 	resourceGVR schema.GroupVersionResource,
-	factory dynamicinformer.DynamicSharedInformerFactory,
+	client dynamic.Interface,
 	handler cache.ResourceEventHandler,
 	informerName string,
 ) error {
 	slog.Info(fmt.Sprintf("Starting %s Informer...", informerName), "resource", resourceGVR.String())
-	genericInformer := factory.ForResource(resourceGVR)
-	informer := genericInformer.Informer()
-	_, err := informer.AddEventHandler(handler)
-	// 添加事件处理器
+	resource := client.Resource(resourceGVR).Namespace(metav1.NamespaceAll)
+	informer, err := newRequestBoundInformer(ctx, &unstructured.Unstructured{},
+		func(ctx context.Context, options metav1.ListOptions) (runtime.Object, error) {
+			return resource.List(ctx, options)
+		}, resource.Watch, handler)
+
 	if err != nil {
 		return errors.Wrapf(err, "%s: failed to add event handler", informerName)
 	}
 
-	// 启动 informer（异步）
-	go informer.Run(ctx.Done())
+	return runSharedInformer(ctx, informer, informerName, 60*time.Second)
+}
 
-	// 设计缓存同步超时
-	syncCtx, syncCancel := context.WithTimeout(ctx, 60*time.Second)
-	defer syncCancel()
+type runnableInformer interface {
+	Run(<-chan struct{})
+	HasSynced() bool
+}
 
-	// 等待缓存同步
-	if !cache.WaitForCacheSync(syncCtx.Done(), informer.HasSynced) {
-		if errors.Is(syncCtx.Err(), context.DeadlineExceeded) {
-			return errors.Errorf("%s: cache sync timed out after 60 seconds (resource %s)", informerName, resourceGVR)
-		}
-		return errors.Wrapf(ctx.Err(), "%s context cancelled while waiting for cache sync", informerName)
-	}
-
-	slog.Info(fmt.Sprintf("%s Informer started and cache synced successfully", informerName),
-		"resource", resourceGVR.String())
-
-	// 健康检查 goroutine
+func runSharedInformer(ctx context.Context, informer runnableInformer, name string, syncTimeout time.Duration) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ticker.C:
-				if !informer.HasSynced() {
-					slog.Warn(fmt.Sprintf("%s cache lost sync", informerName),
-						"resource", resourceGVR.String(),
-					)
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
+		defer close(done)
+		defer cancel()
+		informer.Run(runCtx.Done())
+	}()
+	defer func() {
+		cancel()
+		<-done
 	}()
 
-	// 等待终止信号
-	<-ctx.Done()
-	slog.Info(fmt.Sprintf("Shutting down %s Informer...", informerName), "resource", resourceGVR.String())
-	return nil
+	syncCtx, syncCancel := context.WithTimeout(runCtx, syncTimeout)
+	defer syncCancel()
+	if !cache.WaitForCacheSync(syncCtx.Done(), informer.HasSynced) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(syncCtx.Err(), context.DeadlineExceeded) {
+			return errors.Errorf("%s: cache sync timed out after %s", name, syncTimeout)
+		}
+		return errors.Errorf("%s: informer exited before cache sync", name)
+	}
+	syncCancel()
+	slog.Info("Informer started and cache synced", "informer", name)
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-runCtx.Done():
+			if ctx.Err() == nil {
+				return errors.Errorf("%s: informer exited unexpectedly", name)
+			}
+			slog.Info("Shutting down informer", "informer", name)
+			return nil
+		case <-ticker.C:
+			if !informer.HasSynced() {
+				slog.Warn("Informer cache lost sync", "informer", name)
+			}
+		}
+	}
 }

@@ -39,11 +39,13 @@ import (
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/informers"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 )
 
-// ServiceInformer 使用 typed corev1 SharedInformerFactory 监听 K8s Service 变化
+// ServiceInformer 使用 typed corev1 client 和 SharedIndexInformer 监听 K8s Service 变化
 // 并将服务信息同步到 tb_k8s_cluster_service
 type ServiceInformer struct {
 	k8sClusterConfig       *metaentity.K8sClusterConfigEntity
@@ -64,54 +66,41 @@ func NewServiceInformer(
 	}
 }
 
-// Start 启动 ServiceInformer，使用 typed corev1 SharedInformerFactory
+// Start 启动 ServiceInformer 并等待退出。
 func (s *ServiceInformer) Start(ctx context.Context) error {
-	slog.Info("Starting ServiceInformer...", "k8sClusterName", s.k8sClusterConfig.ClusterName)
-
-	k8sClient, err := commutil.NewK8sClient(s.k8sClusterConfig)
+	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	k8sClient, err := commutil.NewK8sClientWithContext(connectCtx, s.k8sClusterConfig)
 	if err != nil {
 		return errors.Wrap(err, "failed to create k8s client")
 	}
+	return s.startWithClient(ctx, k8sClient.ClientSet)
+}
 
-	// 创建带 label 过滤的 typed SharedInformerFactory
+func (s *ServiceInformer) startWithClient(ctx context.Context, client kubernetes.Interface) error {
+	slog.Info("Starting ServiceInformer...", "k8sClusterName", s.k8sClusterConfig.ClusterName)
+
 	labelSelector := coreconst.ManagedBy + "=" + coreconst.Kubeblocks
-	factory := informers.NewSharedInformerFactoryWithOptions(
-		k8sClient.ClientSet,
-		30*time.Second,
-		informers.WithTweakListOptions(func(opts *metav1.ListOptions) {
-			opts.LabelSelector = labelSelector
-		}),
-	)
-
-	serviceInformer := factory.Core().V1().Services().Informer()
-
-	_, err = serviceInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc:    s.onAddOrUpdate,
-		UpdateFunc: func(_, newObj interface{}) { s.onAddOrUpdate(newObj) },
-		DeleteFunc: s.onDelete,
-	})
+	services := client.CoreV1().Services(metav1.NamespaceAll)
+	serviceInformer, err := newRequestBoundInformer(ctx, &corev1.Service{},
+		func(ctx context.Context, options metav1.ListOptions) (runtime.Object, error) {
+			options.LabelSelector = labelSelector
+			return services.List(ctx, options)
+		},
+		func(ctx context.Context, options metav1.ListOptions) (watch.Interface, error) {
+			options.LabelSelector = labelSelector
+			return services.Watch(ctx, options)
+		},
+		cache.ResourceEventHandlerFuncs{
+			AddFunc:    s.onAddOrUpdate,
+			UpdateFunc: func(_, newObj interface{}) { s.onAddOrUpdate(newObj) },
+			DeleteFunc: s.onDelete,
+		})
 	if err != nil {
 		return errors.Wrap(err, "failed to add event handler")
 	}
 
-	// 启动 informer
-	go serviceInformer.Run(ctx.Done())
-
-	// 等待缓存同步
-	syncCtx, syncCancel := context.WithTimeout(ctx, 60*time.Second)
-	defer syncCancel()
-
-	if !cache.WaitForCacheSync(syncCtx.Done(), serviceInformer.HasSynced) {
-		return errors.New("ServiceInformer cache sync timed out")
-	}
-
-	slog.Info("ServiceInformer started and cache synced",
-		"k8sClusterName", s.k8sClusterConfig.ClusterName)
-
-	// 等待终止信号
-	<-ctx.Done()
-	slog.Info("Shutting down ServiceInformer...", "k8sClusterName", s.k8sClusterConfig.ClusterName)
-	return nil
+	return runSharedInformer(ctx, serviceInformer, "ServiceInformer", 60*time.Second)
 }
 
 // onAddOrUpdate 处理 Service 创建和更新事件
