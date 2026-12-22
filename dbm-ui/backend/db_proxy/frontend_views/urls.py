@@ -12,8 +12,12 @@ specific language governing permissions and limitations under the License.
 from rest_framework.routers import DefaultRouter
 
 from backend.db_proxy.frontend_views.views import DBExtensionViewSet
+from backend.exec_host.views import ExecHostLeaseViewSet, ExecHostRegionGroupViewSet, ExecHostViewSet
 
 routers = DefaultRouter(trailing_slash=True)
 routers.register(r"", DBExtensionViewSet, basename="dbextension")
+routers.register(r"exechost", ExecHostViewSet, basename="exechost")
+routers.register(r"exechost_region_group", ExecHostRegionGroupViewSet, basename="exechost_region_group")
+routers.register(r"exechost_lease", ExecHostLeaseViewSet, basename="exechost_lease")
 
 urlpatterns = routers.urls

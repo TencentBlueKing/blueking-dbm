@@ -237,6 +237,7 @@ func (m *JobGenericManager) atomjobsMapperLoading() {
 		// 内存分析
 		m.atomJobMapper[atomsys.NewKeyStat().Name()] = atomsys.NewKeyStat
 		m.atomJobMapper[atomsys.NewKeyStatSetMaxmemoryPolicy().Name()] = atomsys.NewKeyStatSetMaxmemoryPolicy
+		m.atomJobMapper[atomsys.NewValueExtract().Name()] = atomsys.NewValueExtract
 
 	})
 }

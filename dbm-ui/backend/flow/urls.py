@@ -50,6 +50,7 @@ from backend.flow.views.es_reboot import RebootEsSceneApiView
 from backend.flow.views.es_replace import ReplaceEsSceneApiView
 from backend.flow.views.es_scale_up import ScaleUpEsSceneApiView
 from backend.flow.views.es_shrink import ShrinkEsSceneApiView
+from backend.flow.views.exec_host import ExecHostApplySceneApiView, ExecHostDestroySceneApiView
 from backend.flow.views.hdfs_apply import InstallHdfsSceneApiView
 from backend.flow.views.hdfs_destroy import DestroyHdfsSceneApiView
 from backend.flow.views.hdfs_disable import DisableHdfsSceneApiView
@@ -253,6 +254,7 @@ from backend.flow.views.redis_scene import (
     RedisFailoverDrillApiView,
     RedisInstallDbmonSceneApiView,
 )
+from backend.flow.views.redis_value_extract import RedisValueExtractSceneApiView
 from backend.flow.views.riak_apply import RiakApplySceneApiView
 from backend.flow.views.riak_destroy import RiakClusterDestroyApiView
 from backend.flow.views.riak_disable import RiakClusterDisableApiView
@@ -354,6 +356,7 @@ urlpatterns = [
     url(r"^scene/install_redis_cluster_apply$", InstallPredixyClusterSceneApiView.as_view()),
     url(r"^scene/install_redis_instance_apply$", InstallRedisInstanceSceneApiView.as_view()),
     url(r"^scene/redis_keys_extract$", RedisKeysExtractSceneApiView.as_view()),
+    url(r"^scene/redis_value_extract$", RedisValueExtractSceneApiView.as_view()),
     url(r"^scene/redis_keys_delete$", RedisKeysDeleteSceneApiView.as_view()),
     url(r"^scene/redis_backup$", RedisClusterBackupSceneApiView.as_view()),
     url(r"^scene/redis_open_close$", RedisClusterOpenCloseSceneApiView.as_view()),
@@ -697,4 +700,6 @@ urlpatterns = [
     url(r"^scene/delete_k8s_surrealdb$", DestroySurrealDBSceneApiView.as_view()),
     url(r"^scene/install_k8s_surrealdb_ha$", InstallK8sSurrealdbHASceneApiView.as_view()),
     url(r"^scene/mysql_dts_precheck$", MysqlDtsPrecheckSceneApiView.as_view()),
+    url(r"^scene/exec_host_apply$", ExecHostApplySceneApiView.as_view()),
+    url(r"^scene/exec_host_destroy$", ExecHostDestroySceneApiView.as_view()),
 ]

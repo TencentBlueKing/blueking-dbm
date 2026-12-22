@@ -28,6 +28,12 @@ export const toolboxMenuList: ToolboxTreeNode[] = [
         name: t('Key 操作'),
       },
       {
+        dbConsoleValue: 'redis.toolbox.valueExtract',
+        desc: t('从 Slave 导出 RDB 提取 Value'),
+        id: TicketTypes.REDIS_VALUES_EXTRACT,
+        name: t('提取 Value'),
+      },
+      {
         dbConsoleValue: 'redis.toolbox.webconsole',
         desc: t('连接集群执行只读指令'),
         id: 'RedisWebconsole',

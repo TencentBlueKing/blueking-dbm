@@ -87,10 +87,12 @@
   interface Props {
     id: string;
     showDelete?: boolean;
+    showKeyCount?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     showDelete: true,
+    showKeyCount: false,
   });
 
   const isShow = defineModel<boolean>({
@@ -115,74 +117,90 @@
     selected: [] as KeyFileItem[],
   });
 
-  const columns: PrimaryTableCol[] = [
-    {
-      colKey: 'row-select',
-      type: 'multiple',
-      width: 52,
-    },
-    {
-      colKey: 'name',
-      ellipsis: true,
-      title: t('目录'),
-    },
-    {
-      colKey: 'size_display',
-      title: t('大小'),
-      width: 100,
-    },
-    {
-      cell: (_, { row }) => {
-        const data = row as KeyFileItem;
-        return (
-          <div
-            v-overflow-tips={{
-              allowHTML: true,
-              content: `
+  const columns = computed<PrimaryTableCol[]>(() => {
+    const cols: PrimaryTableCol[] = [
+      {
+        colKey: 'row-select',
+        type: 'multiple',
+        width: 52,
+      },
+      {
+        colKey: 'name',
+        ellipsis: true,
+        title: t('目录'),
+      },
+      {
+        colKey: 'size_display',
+        title: t('大小'),
+        width: 100,
+      },
+    ];
+    if (props.showKeyCount) {
+      cols.push({
+        cell: (_, { row }) => {
+          const data = row as KeyFileItem;
+          return data.key_count == null ? '--' : `${data.key_count}`;
+        },
+        colKey: 'key_count',
+        minWidth: 100,
+        title: t('Key 数量'),
+      });
+    }
+    cols.push(
+      {
+        cell: (_, { row }) => {
+          const data = row as KeyFileItem;
+          return (
+            <div
+              v-overflow-tips={{
+                allowHTML: true,
+                content: `
               <p>${t('域名')}：${data.domain}</p>
               ${data.cluster_alias ? `<p>${'集群别名'}：${data.cluster_alias}</p>` : null}
             `,
-            }}
-            class='cluster-name text-overflow'>
-            <span>{data.domain}</span>
-            <br />
-            <span class='cluster-name-alias'>{data.cluster_alias}</span>
-          </div>
-        );
+              }}
+              class='cluster-name text-overflow'>
+              <span>{data.domain}</span>
+              <br />
+              <span class='cluster-name-alias'>{data.cluster_alias}</span>
+            </div>
+          );
+        },
+        colKey: 'files',
+        title: t('集群'),
       },
-      colKey: 'files',
-      title: t('集群'),
-    },
-    {
-      colKey: 'created_time',
-      title: t('提取时间'),
-      width: 150,
-    },
-    {
-      cell: (_, { row, rowIndex }) => (
-        <div>
-          <bk-button
-            class='mr-8'
-            loading={state.downloadLoadings[rowIndex]}
-            text
-            theme='primary'
-            onClick={() => handleDownloadFile(row as KeyFileItem, rowIndex)}>
-            {t('下载')}
-          </bk-button>
-          <bk-button
-            loading={state.fileLoadings[rowIndex]}
-            text
-            theme='primary'
-            onClick={() => getDownloadUrl(row as KeyFileItem, rowIndex)}>
-            {t('复制文件地址')}
-          </bk-button>
-        </div>
-      ),
-      colKey: 'row-operation',
-      title: t('操作'),
-      width: 200,
-    },
-  ];
+      {
+        colKey: 'created_time',
+        title: t('提取时间'),
+        width: 150,
+      },
+      {
+        cell: (_, { row, rowIndex }) => (
+          <div>
+            <bk-button
+              class='mr-8'
+              loading={state.downloadLoadings[rowIndex]}
+              text
+              theme='primary'
+              onClick={() => handleDownloadFile(row as KeyFileItem, rowIndex)}>
+              {t('下载')}
+            </bk-button>
+            <bk-button
+              loading={state.fileLoadings[rowIndex]}
+              text
+              theme='primary'
+              onClick={() => getDownloadUrl(row as KeyFileItem, rowIndex)}>
+              {t('复制文件地址')}
+            </bk-button>
+          </div>
+        ),
+        colKey: 'row-operation',
+        title: t('操作'),
+        width: 200,
+      },
+    );
+    return cols;
+  });
 
   const selectedRowKeys = ref<string[]>([]);
 

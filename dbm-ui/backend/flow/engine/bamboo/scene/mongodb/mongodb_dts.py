@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-MongoDB DTS。MongoShake collector 跑在执行机上，追平后停掉并回收。
+MongoDB DTS。MongoShake collector 跑在长期复用的 ExecHost 池机器上，任务只占/还槽位。
 
-ExecHost 三种来源：单据资源申请节点按规格申请并回填的主机、手填的业务空闲机（都在 infos[].exec_host），
-或复用已有执行机 infos[].exec_host_id。结束时释放引用，无其它流程引用且需回收时下架，
-并写入单据 recycle_hosts，单据成功后走标准主机回收单。
+执行机在流程开始时按源集群就近从池中分配；可选 infos[].exec_host_id 指定池内机器。
+结束时由流程终态释放槽位，执行机本身保留。
 介质 pkg_type=mongo-dts（mongo-dts.tar.gz，包内 collector.linux），下发到 /data/mongo-dts/install/。
 collector 的启动、追平（核验目标 durable checkpoint）、异常自动续跑、手动 hold 与切停由
 mongo-dbactuator 原子任务 mongoshake_collector（start_wait_stop）在单 Job 内执行；
@@ -22,8 +21,8 @@ from django.utils.translation import gettext as _
 
 from backend import env
 from backend.configuration.constants import DBType
-from backend.db_meta.models import Machine
-from backend.exec_host.models import ExecHost, ExecHostStatus
+from backend.exec_host.allocator import ExecHostAllocator
+from backend.exec_host.models import ExecHost, ExecHostLease, ExecHostScene, ExecHostStatus
 from backend.flow.consts import FAILED_STATES, SUCCEED_STATES, MediumEnum, MongoDBActuatorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
@@ -38,16 +37,9 @@ from backend.flow.plugins.components.collections.mongodb.mongo_dts_marker import
     MongoDtsMarkerComponent,
 )
 from backend.flow.plugins.components.collections.mysql.trans_flies import TransFileComponent
-from backend.flow.utils.exec_host import (
-    ExecHostDestroyInput,
-    ExecHostEnsureInput,
-    ExecHostTransData,
-    add_exec_host_destroy_acts,
-    add_exec_host_ensure_acts,
-    resolve_exec_host_from_row,
-)
 from backend.flow.utils.exec_host.ensure import EXEC_HOST_REGISTER_META, EXEC_HOST_RESOLVE_META
-from backend.flow.utils.exec_host.lease import DTS_ROOT_ID_TAG, DTS_ROOT_IDS_TAG, root_ids_from_tags
+from backend.flow.utils.exec_host.lease import root_ids_from_tags
+from backend.flow.utils.exec_host.resolve import resolve_exec_host_from_row
 from backend.flow.utils.mongodb.mongodb_dataclass import CommonContext
 from backend.flow.utils.mongodb.mongodb_repo import MongoDBCluster, MongoNode, MongoRepository
 from backend.flow.utils.mongodb.mongodb_util import MongoUtil
@@ -99,7 +91,7 @@ _ACTIVE_EXEC_HOST = (ExecHostStatus.DEPLOYING.value, ExecHostStatus.RUNNING.valu
 
 
 class MongoDBDtsFlow(object):
-    """在执行机上跑 MongoShake，追平后停掉 collector、删临时账号并按需销毁执行机。"""
+    """在执行机池机器上跑 MongoShake，追平后停掉 collector、删临时账号并释放槽位。"""
 
     def __init__(self, root_id: str, data: Optional[Dict]):
         self.root_id = root_id
@@ -373,315 +365,294 @@ class MongoDBDtsFlow(object):
         assert_mongoshake_supported_version(dst.major_version)
         # MongoShake 不会 shardCollection。是否已分片默认不检查，require_target_sharded 为真时才校验。
 
-        exec_host_id, exec_host_ip = resolve_exec_host_from_row(row, src.bk_cloud_id)
-        ident = self.dts_task_identity(self.root_id)
-        token = ident["token"]
-        collector_id = ident["collector_id"]
-        work_dir = ident["work_dir"]
-        exec_host_name = row.get("exec_host_name") or "mongodts-{}".format(token)
-        src_user, src_pwd = ident["src_user"], secrets.token_hex(16)
-        dst_user, dst_pwd = ident["dst_user"], secrets.token_hex(16)
-        source_connect_mode = normalize_source_connect_mode(row.get("source_connect_mode"))
-        stop_mode = normalize_stop_mode(row.get("stop_mode"))
-        source_urls, source_mongos, source_config, mongo_connect_mode = self._source_addrs(
-            src, src_user, src_pwd, source_connect_mode
-        )
-        target_url = self._target_url(dst, dst_user, dst_pwd)
-        full_port, incr_port = collector_http_ports(collector_id)
-        namespaces = row.get("namespaces") or []
-        transform_ns = (row.get("transform_namespace") or "").strip()
-        # 分片→分片且未做命名空间改写时，启动 MongoShake 前先通过 mongodb_shard_collections
-        # 执行 shardCollection（非 hashed 键按源端 chunk 边界预 split），不手动 moveChunk，由目标集群自动均衡。
-        pre_shard_target = src.is_sharded_cluster() and dst.is_sharded_cluster() and not transform_ns
-        conf = build_collector_conf(
-            collector_id=collector_id,
-            log_dir="{}/logs".format(work_dir),
-            source_urls=source_urls,
-            source_mongos_url=source_mongos,
-            source_config_url=source_config,
-            target_url=target_url,
-            namespace_white=namespace_list(namespaces),
-            transform_namespace=transform_ns,
-            full_http_port=full_port,
-            incr_http_port=incr_port,
-            mongo_connect_mode=mongo_connect_mode,
-            filter_orphan_document=src.is_sharded_cluster(),
-            do_not_shard_destination=(src.is_sharded_cluster() and (not dst.is_sharded_cluster())) or pre_shard_target,
-        )
-        dts_pkg = get_mongodb_package_v2_release(MediumEnum.MongoDts.value)
-        dts_file = "{}/{}/{}".format(env.BKREPO_PROJECT, env.BKREPO_BUCKET, dts_pkg.path)
-        recycle = row.get("recycle_exec_host", True)
-        logger.info(
-            "MongoDBDtsFlow collector=%s exec_host=%s pkg=%s recycle=%s",
-            collector_id,
-            exec_host_ip or "id:{}".format(exec_host_id),
-            dts_pkg.name,
-            recycle,
-        )
-
-        pipeline = Builder(root_id=self.root_id, data=self.data)
-        # Marker first: cleanup identifies DTS trees by this component code (not act-name substrings).
-        pipeline.add_act(
-            act_name=_("MG-DtsMarker"),
-            act_component_code=MongoDtsMarkerComponent.code,
-            kwargs={},
-        )
-        send_media_act = None
-        if not exec_host_id:
-            send_media_act = SendMedia.act(
-                act_name=_("MG-DtsSendMongoDts"),
-                file_list=[dts_file],
-                bk_host_list=[{"ip": exec_host_ip, "bk_cloud_id": src.bk_cloud_id}],
-                file_target_path=EXEC_HOST_DEPLOY_PATH,
+        try:
+            host = ExecHostAllocator.acquire_for_cluster(
+                src,
+                self.root_id,
+                self.data,
+                ExecHostScene.MONGODB_DTS.value,
+                created_by=self.data.get("created_by") or "system",
+                exec_host_id=row.get("exec_host_id"),
             )
-        # 复用执行机时，加载节点在流程内登记本 root_id 引用（供清理校验与回收计数）。
-        add_exec_host_ensure_acts(
-            pipeline,
-            ExecHostEnsureInput(
-                root_id=self.root_id,
-                bk_biz_id=int(self.data.get("bk_biz_id") or src.bk_biz_id),
-                bk_cloud_id=src.bk_cloud_id,
-                name=exec_host_name,
-                ip=exec_host_ip,
-                exec_host_id=exec_host_id,
-                deploy_path=EXEC_HOST_DEPLOY_PATH,
-                version=dts_pkg.name,
-                db_type=DBType.MongoDB.value,
-                purpose=EXEC_HOST_PURPOSE,
-                tags={DTS_ROOT_ID_TAG: self.root_id, DTS_ROOT_IDS_TAG: [self.root_id]},
-                creator=self.data.get("created_by") or "",
-                send_media_act=send_media_act,
-            ),
-        )
-        # 脚本执行机：新建用 ticket IP；复用时 ensure 已校验，仍用库中 IP
-        exec_ip = exec_host_ip
-        if exec_host_id and not exec_ip:
-            exec_ip = ExecHost.objects.get(id=exec_host_id).ip
-        host_list = [{"ip": exec_ip, "bk_cloud_id": src.bk_cloud_id}]
-        bk_biz_id = int(self.data.get("bk_biz_id") or src.bk_biz_id)
-        dst_namespaces = target_namespaces(namespaces, transform_ns)
-
-        # 前置只读检查彼此独立，并行执行。部分库表迁移时只检查涉及的目标库表。
-        precheck_acts = [
-            ExecShellScript.act(
-                act_name=_("MG-DtsCheckEmptyTarget"),
-                file_list=[],
-                bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
-                exec_account="root",
-                script_content=self._check_empty_script(dst, namespaces=dst_namespaces),
+            exec_host_id, exec_host_ip = host.id, host.ip
+            self._persist_exec_host(row, host)
+            ident = self.dts_task_identity(self.root_id)
+            token = ident["token"]
+            collector_id = ident["collector_id"]
+            work_dir = ident["work_dir"]
+            src_user, src_pwd = ident["src_user"], secrets.token_hex(16)
+            dst_user, dst_pwd = ident["dst_user"], secrets.token_hex(16)
+            source_connect_mode = normalize_source_connect_mode(row.get("source_connect_mode"))
+            stop_mode = normalize_stop_mode(row.get("stop_mode"))
+            source_urls, source_mongos, source_config, mongo_connect_mode = self._source_addrs(
+                src, src_user, src_pwd, source_connect_mode
             )
-        ]
-        # 默认不检查目标是否已 shardCollection；单据 require_target_sharded=true 时才强制。
-        # pre_shard_target 时流程稍后会自己预分片，此处检查必然失败，跳过。
-        if dst.is_sharded_cluster() and row.get("require_target_sharded") and not pre_shard_target:
-            precheck_acts.append(
+            target_url = self._target_url(dst, dst_user, dst_pwd)
+            full_port, incr_port = collector_http_ports(collector_id)
+            namespaces = row.get("namespaces") or []
+            transform_ns = (row.get("transform_namespace") or "").strip()
+            # 分片→分片且未做命名空间改写时，启动 MongoShake 前先通过 mongodb_shard_collections
+            # 执行 shardCollection（非 hashed 键按源端 chunk 边界预 split），不手动 moveChunk，由目标集群自动均衡。
+            pre_shard_target = src.is_sharded_cluster() and dst.is_sharded_cluster() and not transform_ns
+            conf = build_collector_conf(
+                collector_id=collector_id,
+                log_dir="{}/logs".format(work_dir),
+                source_urls=source_urls,
+                source_mongos_url=source_mongos,
+                source_config_url=source_config,
+                target_url=target_url,
+                namespace_white=namespace_list(namespaces),
+                transform_namespace=transform_ns,
+                full_http_port=full_port,
+                incr_http_port=incr_port,
+                mongo_connect_mode=mongo_connect_mode,
+                filter_orphan_document=src.is_sharded_cluster(),
+                do_not_shard_destination=(src.is_sharded_cluster() and (not dst.is_sharded_cluster()))
+                or pre_shard_target,
+            )
+            dts_pkg = get_mongodb_package_v2_release(MediumEnum.MongoDts.value)
+            dts_file = "{}/{}/{}".format(env.BKREPO_PROJECT, env.BKREPO_BUCKET, dts_pkg.path)
+            logger.info(
+                "MongoDBDtsFlow collector=%s exec_host=%s pkg=%s",
+                collector_id,
+                exec_host_ip or "id:{}".format(exec_host_id),
+                dts_pkg.name,
+            )
+
+            pipeline = Builder(root_id=self.root_id, data=self.data)
+            # Marker first: cleanup identifies DTS trees by this component code (not act-name substrings).
+            pipeline.add_act(
+                act_name=_("MG-DtsMarker"),
+                act_component_code=MongoDtsMarkerComponent.code,
+                kwargs={},
+            )
+            pipeline.add_act(
+                **SendMedia.act(
+                    act_name=_("MG-DtsSendMongoDts"),
+                    file_list=[dts_file],
+                    bk_host_list=[{"ip": exec_host_ip, "bk_cloud_id": src.bk_cloud_id}],
+                    file_target_path=EXEC_HOST_DEPLOY_PATH,
+                )
+            )
+            exec_ip = exec_host_ip
+            host_list = [{"ip": exec_ip, "bk_cloud_id": src.bk_cloud_id}]
+            bk_biz_id = int(self.data.get("bk_biz_id") or src.bk_biz_id)
+            dst_namespaces = target_namespaces(namespaces, transform_ns)
+
+            # 前置只读检查彼此独立，并行执行。部分库表迁移时只检查涉及的目标库表。
+            precheck_acts = [
                 ExecShellScript.act(
-                    act_name=_("MG-DtsCheckTargetSharded"),
+                    act_name=_("MG-DtsCheckEmptyTarget"),
                     file_list=[],
                     bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
                     exec_account="root",
-                    script_content=self._assert_sharded_script(dst, namespaces=dst_namespaces),
+                    script_content=self._check_empty_script(dst, namespaces=dst_namespaces),
                 )
-            )
-        if src.is_sharded_cluster():
-            balancer_node, balancer_script = self._balancer_check(src)
-            precheck_acts.append(
+            ]
+            # 默认不检查目标是否已 shardCollection；单据 require_target_sharded=true 时才强制。
+            # pre_shard_target 时流程稍后会自己预分片，此处检查必然失败，跳过。
+            if dst.is_sharded_cluster() and row.get("require_target_sharded") and not pre_shard_target:
+                precheck_acts.append(
+                    ExecShellScript.act(
+                        act_name=_("MG-DtsCheckTargetSharded"),
+                        file_list=[],
+                        bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
+                        exec_account="root",
+                        script_content=self._assert_sharded_script(dst, namespaces=dst_namespaces),
+                    )
+                )
+            if src.is_sharded_cluster():
+                balancer_node, balancer_script = self._balancer_check(src)
+                precheck_acts.append(
+                    ExecShellScript.act(
+                        act_name=_("MG-DtsCheckBalancerStopped"),
+                        file_list=[],
+                        bk_host_list=[{"ip": balancer_node.ip, "bk_cloud_id": balancer_node.bk_cloud_id}],
+                        exec_account="root",
+                        script_content=balancer_script,
+                    )
+                )
+            self._add_acts(pipeline, precheck_acts)
+
+            # 创建源/目标临时账号与下发 actuator 彼此独立，全部并行执行。
+            actuator_hosts = list(host_list)
+            if pre_shard_target:
+                for node in (src.get_connect_node(), dst.get_connect_node()):
+                    item = {"ip": node.ip, "bk_cloud_id": node.bk_cloud_id}
+                    if item not in actuator_hosts:
+                        actuator_hosts.append(item)
+
+            prepare_acts = [
                 ExecShellScript.act(
-                    act_name=_("MG-DtsCheckBalancerStopped"),
+                    act_name=_("MG-DtsCreateSourceUser-{}:{}".format(source_node.ip, source_node.port)),
                     file_list=[],
-                    bk_host_list=[{"ip": balancer_node.ip, "bk_cloud_id": balancer_node.bk_cloud_id}],
+                    bk_host_list=[{"ip": source_node.ip, "bk_cloud_id": source_node.bk_cloud_id}],
                     exec_account="root",
-                    script_content=balancer_script,
+                    script_content=source_script,
+                )
+                for source_node, source_script in self._source_user_scripts(src, src_user, src_pwd, SOURCE_ROLES)
+            ]
+            prepare_acts.append(
+                ExecShellScript.act(
+                    act_name=_("MG-DtsCreateTargetUser"),
+                    file_list=[],
+                    bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
+                    exec_account="root",
+                    script_content=self._user_script(dst, dst_user, dst_pwd, TARGET_ROLES),
                 )
             )
-        self._add_acts(pipeline, precheck_acts)
-
-        # 创建源/目标临时账号与下发 actuator 彼此独立，全部并行执行。
-        actuator_hosts = list(host_list)
-        if pre_shard_target:
-            for node in (src.get_connect_node(), dst.get_connect_node()):
-                item = {"ip": node.ip, "bk_cloud_id": node.bk_cloud_id}
-                if item not in actuator_hosts:
-                    actuator_hosts.append(item)
-
-        prepare_acts = [
-            ExecShellScript.act(
-                act_name=_("MG-DtsCreateSourceUser-{}:{}".format(source_node.ip, source_node.port)),
-                file_list=[],
-                bk_host_list=[{"ip": source_node.ip, "bk_cloud_id": source_node.bk_cloud_id}],
-                exec_account="root",
-                script_content=source_script,
-            )
-            for source_node, source_script in self._source_user_scripts(src, src_user, src_pwd, SOURCE_ROLES)
-        ]
-        prepare_acts.append(
-            ExecShellScript.act(
-                act_name=_("MG-DtsCreateTargetUser"),
-                file_list=[],
-                bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
-                exec_account="root",
-                script_content=self._user_script(dst, dst_user, dst_pwd, TARGET_ROLES),
-            )
-        )
-        prepare_acts.append(self._send_actuator_act(actuator_hosts))
-        # 执行机配 DNS，保证上传迁移日志时可解析制品库域名（bkrepo）。
-        prepare_acts.append(
-            build_setup_dns_act(
-                ip=exec_ip,
-                bk_cloud_id=src.bk_cloud_id,
-                bk_biz_id=bk_biz_id,
-                bk_city=src.region or "default",
-                act_name=_("MG-DtsSetupDns-{}".format(exec_ip)),
-            )
-        )
-        self._add_acts(pipeline, prepare_acts)
-
-        # 同步前在执行机上记录源端涉及库表详情（写本地日志 + 打 summary，待同步结束后随运行日志一起上传制品库）；
-        # 分片→分片时与预分片并行。
-        catalog_act = self._migrate_catalog_act(
-            exec_ip,
-            work_dir,
-            src,
-            src,
-            dst,
-            namespaces,
-            stage="source-before",
-            act_name=_("MG-DtsSourceCatalogBefore"),
-        )
-        if pre_shard_target:
-            catalog_sb = SubBuilder(root_id=self.root_id, data=self.data)
-            catalog_sb.add_act(**catalog_act)
-            pipeline.add_parallel_sub_pipeline(
-                sub_flow_list=[
-                    catalog_sb.build_sub_process(sub_name=_("MG-DtsMigrateCatalog")),
-                    self._build_dts_shard_collection_sub_process(src, dst, token, namespaces),
-                ]
-            )
-        else:
-            pipeline.add_act(**catalog_act)
-        sync_payload = {
-            "op": "start_wait_stop",
-            "workDir": work_dir,
-            "pkgPath": mongo_dts_pkg_path(),
-            "conf": conf,
-            "fullHttpPort": full_port,
-            "incrHttpPort": incr_port,
-            "lagSeconds": CATCHUP_LAG_SECONDS,
-            "stableRounds": CATCHUP_STABLE_ROUNDS,
-            "pollSeconds": CATCHUP_POLL_SECONDS,
-            "deadlineSeconds": 82800,
-            "removeConf": True,
-        }
-        if stop_mode == STOP_MODE_MANUAL:
-            # 手动模式：同一 Job 内 start_wait_stop（启动+追平+hold+切停），
-            # 消除跨 Job 交接窗口，且任意阶段异常退出后重试本节点均可从目标库 durable checkpoint 续跑。
-            confirm_file = "{}/manual_stop.confirm".format(work_dir)
-            wait_sb = SubBuilder(root_id=self.root_id, data=self.data)
-            self._add_collector_act(
-                wait_sb,
-                _("MG-DtsStartWaitAndStop"),
-                exec_ip,
-                src.bk_cloud_id,
-                dict(sync_payload, holdConfirmFile=confirm_file),
-            )
-            confirm_sb = SubBuilder(root_id=self.root_id, data=self.data)
-            confirm_sb.add_act(
-                act_name=_("MG-DtsManualStopConfirm"),
-                act_component_code=PauseComponent.code,
-                kwargs={
-                    "description": _("请等待并行节点启动并追平（全量端口 {} / 增量端口 {}）；" "追平期间 MongoShake 持续同步。确认后切停同步。").format(
-                        full_port, incr_port
-                    ),
-                },
-            )
-            confirm_sb.add_act(
-                **ExecShellScript.act(
-                    act_name=_("MG-DtsSignalStopConfirm"),
-                    file_list=[],
-                    bk_host_list=[{"ip": exec_ip, "bk_cloud_id": src.bk_cloud_id}],
-                    exec_account="root",
-                    script_content="set -euo pipefail\ntouch {}\n".format(shlex.quote(confirm_file)),
+            prepare_acts.append(self._send_actuator_act(actuator_hosts))
+            # 执行机配 DNS，保证上传迁移日志时可解析制品库域名（bkrepo）。
+            prepare_acts.append(
+                build_setup_dns_act(
+                    ip=exec_ip,
+                    bk_cloud_id=src.bk_cloud_id,
+                    bk_biz_id=bk_biz_id,
+                    bk_city=src.region or "default",
+                    act_name=_("MG-DtsSetupDns-{}".format(exec_ip)),
                 )
             )
-            pipeline.add_parallel_sub_pipeline(
-                sub_flow_list=[
-                    wait_sb.build_sub_process(sub_name=_("MG-DtsStartWaitHold")),
-                    confirm_sb.build_sub_process(sub_name=_("MG-DtsManualConfirm")),
-                ]
-            )
-        else:
-            # 自动模式：单 Job 内启动+追平+切停，异常退出后重试本节点可从目标库 durable checkpoint 续跑。
-            self._add_collector_act(
-                pipeline,
-                _("MG-DtsStartWaitAndStop"),
-                exec_ip,
-                src.bk_cloud_id,
-                sync_payload,
-            )
-        # 同步结束后并行：盘点迁后源端与目标端库表详情 + 删目标 ckpt + 删源/目标临时账号。
-        # 全部完成后再一次性将迁前/迁后库表日志与 MongoShake 运行日志打包上传制品库。
-        post_acts = [
-            self._migrate_catalog_act(
-                exec_ip,
-                work_dir,
-                dst,
-                src,
-                dst,
-                dst_namespaces,
-                stage="target-after",
-                act_name=_("MG-DtsTargetCatalogAfter"),
-            ),
-            self._migrate_catalog_act(
+            self._add_acts(pipeline, prepare_acts)
+
+            # 同步前在执行机上记录源端涉及库表详情（写本地日志 + 打 summary，待同步结束后随运行日志一起上传制品库）；
+            # 分片→分片时与预分片并行。
+            catalog_act = self._migrate_catalog_act(
                 exec_ip,
                 work_dir,
                 src,
                 src,
                 dst,
                 namespaces,
-                stage="source-after",
-                act_name=_("MG-DtsSourceCatalogAfter"),
-            ),
-            ExecShellScript.act(
-                act_name=_("MG-DtsDropCkpt"),
-                file_list=[],
-                bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
-                exec_account="root",
-                script_content=self._drop_ckpt_script(dst, collector_id),
-            ),
-            ExecShellScript.act(
-                act_name=_("MG-DtsDropTargetUser"),
-                file_list=[],
-                bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
-                exec_account="root",
-                script_content=self._drop_user_script(dst, dst_user),
-            ),
-        ]
-        post_acts.extend(
-            ExecShellScript.act(
-                act_name=_("MG-DtsDropSourceUser-{}:{}".format(source_node.ip, source_node.port)),
-                file_list=[],
-                bk_host_list=[{"ip": source_node.ip, "bk_cloud_id": source_node.bk_cloud_id}],
-                exec_account="root",
-                script_content=source_script,
+                stage="source-before",
+                act_name=_("MG-DtsSourceCatalogBefore"),
             )
-            for source_node, source_script in self._drop_source_user_scripts(src, src_user)
-        )
-        self._add_acts(pipeline, post_acts)
-        pipeline.add_act(**self._upload_migrate_log_act(exec_ip, src.bk_cloud_id, work_dir, src, dst, bk_biz_id))
-        # 无论是否回收，都要释放本流程引用。仍有其它流程持有时不回收。
-        add_exec_host_destroy_acts(
-            pipeline,
-            ExecHostDestroyInput(
-                root_id=self.root_id,
-                creator=self.data.get("created_by") or "",
-                exec_host_id=exec_host_id,
-                recycle_hosts=bool(recycle),
-                only_if_created=False,
-                bk_biz_id=int(self.data.get("bk_biz_id") or src.bk_biz_id),
-                ticket_id=int(self.data.get("uid") or 0),
-            ),
-        )
-        pipeline.run_pipeline(init_trans_data_class=ExecHostTransData())
+            if pre_shard_target:
+                catalog_sb = SubBuilder(root_id=self.root_id, data=self.data)
+                catalog_sb.add_act(**catalog_act)
+                pipeline.add_parallel_sub_pipeline(
+                    sub_flow_list=[
+                        catalog_sb.build_sub_process(sub_name=_("MG-DtsMigrateCatalog")),
+                        self._build_dts_shard_collection_sub_process(src, dst, token, namespaces),
+                    ]
+                )
+            else:
+                pipeline.add_act(**catalog_act)
+            sync_payload = {
+                "op": "start_wait_stop",
+                "workDir": work_dir,
+                "pkgPath": mongo_dts_pkg_path(),
+                "conf": conf,
+                "fullHttpPort": full_port,
+                "incrHttpPort": incr_port,
+                "lagSeconds": CATCHUP_LAG_SECONDS,
+                "stableRounds": CATCHUP_STABLE_ROUNDS,
+                "pollSeconds": CATCHUP_POLL_SECONDS,
+                "deadlineSeconds": 82800,
+                "removeConf": True,
+            }
+            if stop_mode == STOP_MODE_MANUAL:
+                # 手动模式：同一 Job 内 start_wait_stop（启动+追平+hold+切停），
+                # 消除跨 Job 交接窗口，且任意阶段异常退出后重试本节点均可从目标库 durable checkpoint 续跑。
+                confirm_file = "{}/manual_stop.confirm".format(work_dir)
+                wait_sb = SubBuilder(root_id=self.root_id, data=self.data)
+                self._add_collector_act(
+                    wait_sb,
+                    _("MG-DtsStartWaitAndStop"),
+                    exec_ip,
+                    src.bk_cloud_id,
+                    dict(sync_payload, holdConfirmFile=confirm_file),
+                )
+                confirm_sb = SubBuilder(root_id=self.root_id, data=self.data)
+                confirm_sb.add_act(
+                    act_name=_("MG-DtsManualStopConfirm"),
+                    act_component_code=PauseComponent.code,
+                    kwargs={
+                        "description": _("请等待并行节点启动并追平（全量端口 {} / 增量端口 {}）；" "追平期间 MongoShake 持续同步。确认后切停同步。").format(
+                            full_port, incr_port
+                        ),
+                    },
+                )
+                confirm_sb.add_act(
+                    **ExecShellScript.act(
+                        act_name=_("MG-DtsSignalStopConfirm"),
+                        file_list=[],
+                        bk_host_list=[{"ip": exec_ip, "bk_cloud_id": src.bk_cloud_id}],
+                        exec_account="root",
+                        script_content="set -euo pipefail\ntouch {}\n".format(shlex.quote(confirm_file)),
+                    )
+                )
+                pipeline.add_parallel_sub_pipeline(
+                    sub_flow_list=[
+                        wait_sb.build_sub_process(sub_name=_("MG-DtsStartWaitHold")),
+                        confirm_sb.build_sub_process(sub_name=_("MG-DtsManualConfirm")),
+                    ]
+                )
+            else:
+                # 自动模式：单 Job 内启动+追平+切停，异常退出后重试本节点可从目标库 durable checkpoint 续跑。
+                self._add_collector_act(
+                    pipeline,
+                    _("MG-DtsStartWaitAndStop"),
+                    exec_ip,
+                    src.bk_cloud_id,
+                    sync_payload,
+                )
+            # 同步结束后并行：盘点迁后源端与目标端库表详情 + 删目标 ckpt + 删源/目标临时账号。
+            # 全部完成后再一次性将迁前/迁后库表日志与 MongoShake 运行日志打包上传制品库。
+            post_acts = [
+                self._migrate_catalog_act(
+                    exec_ip,
+                    work_dir,
+                    dst,
+                    src,
+                    dst,
+                    dst_namespaces,
+                    stage="target-after",
+                    act_name=_("MG-DtsTargetCatalogAfter"),
+                ),
+                self._migrate_catalog_act(
+                    exec_ip,
+                    work_dir,
+                    src,
+                    src,
+                    dst,
+                    namespaces,
+                    stage="source-after",
+                    act_name=_("MG-DtsSourceCatalogAfter"),
+                ),
+                ExecShellScript.act(
+                    act_name=_("MG-DtsDropCkpt"),
+                    file_list=[],
+                    bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
+                    exec_account="root",
+                    script_content=self._drop_ckpt_script(dst, collector_id),
+                ),
+                ExecShellScript.act(
+                    act_name=_("MG-DtsDropTargetUser"),
+                    file_list=[],
+                    bk_host_list=[{"ip": dst.get_connect_node().ip, "bk_cloud_id": dst.bk_cloud_id}],
+                    exec_account="root",
+                    script_content=self._drop_user_script(dst, dst_user),
+                ),
+            ]
+            post_acts.extend(
+                ExecShellScript.act(
+                    act_name=_("MG-DtsDropSourceUser-{}:{}".format(source_node.ip, source_node.port)),
+                    file_list=[],
+                    bk_host_list=[{"ip": source_node.ip, "bk_cloud_id": source_node.bk_cloud_id}],
+                    exec_account="root",
+                    script_content=source_script,
+                )
+                for source_node, source_script in self._drop_source_user_scripts(src, src_user)
+            )
+            self._add_acts(pipeline, post_acts)
+            pipeline.add_act(**self._upload_migrate_log_act(exec_ip, src.bk_cloud_id, work_dir, src, dst, bk_biz_id))
+            pipeline.run_pipeline()
+        except Exception:
+            try:
+                ExecHostAllocator.release_by_root_id(self.root_id)
+            except Exception:
+                logger.exception(_("释放 ExecHost 槽位失败 root_id={}").format(self.root_id))
+            raise
 
     @staticmethod
     def tree_has_component(tree_data, component_code: str) -> bool:
@@ -709,10 +680,12 @@ class MongoDBDtsFlow(object):
 
     @classmethod
     def assert_exec_host_bound_to_dts(cls, exec_host_id: int, source_root_id: str) -> None:
-        """Cleanup exec_host_id must belong to the failed DTS flow (tag or runtime hosts)."""
+        """Cleanup exec_host_id must belong to the failed DTS flow (lease, tag, or runtime hosts)."""
         job = ExecHost.objects.filter(id=exec_host_id).first()
         if not job:
             raise Exception(_("执行机 id={} 不存在").format(exec_host_id))
+        if ExecHostLease.objects.filter(root_id=source_root_id, exec_host_id=exec_host_id).exists():
+            return
         if source_root_id in root_ids_from_tags(job.tags):
             return
         if cls.flow_used_ip(source_root_id, job.ip):
@@ -730,34 +703,56 @@ class MongoDBDtsFlow(object):
 
     @staticmethod
     def _bound_exec_host_id_by_ip(ip: str, bk_cloud_id: int, root_id: str) -> Optional[int]:
-        """只传 IP 清理时，找出失败流程登记过的活跃执行机，按执行机走释放与回收。"""
+        """只传 IP 清理时，找出失败流程占用过的执行机。"""
+        lease = ExecHostLease.objects.filter(root_id=root_id, exec_host__ip=ip).select_related("exec_host").first()
+        if lease:
+            return lease.exec_host_id
         for job in ExecHost.objects.filter(ip=ip, bk_cloud_id=bk_cloud_id, status__in=_ACTIVE_EXEC_HOST):
             if root_id in root_ids_from_tags(job.tags):
                 return job.id
         return None
 
-    def _recycle_unregistered_applied_host(self, failed_root_id: str, ip: str) -> None:
-        """只回收失败单据资源申请得到的主机；手填的业务空闲机没有执行机记录时不动。"""
-        from backend.db_services.dbresource.handlers import ResourceHandler
+    def _persist_exec_host(self, row, host) -> None:
+        row["exec_host_id"] = host.id
+        row["exec_host"] = {"ip": host.ip, "bk_cloud_id": host.bk_cloud_id}
+        uid = self.data.get("uid")
+        if not uid:
+            return
         from backend.ticket.models import Ticket
 
-        tree = FlowTree.objects.filter(root_id=failed_root_id).first()
-        failed_ticket = Ticket.objects.filter(id=int(tree.uid)).first() if tree and tree.uid else None
-        if not failed_ticket:
+        ticket = Ticket.objects.filter(id=int(uid)).first()
+        if not ticket:
             return
-        nodes = failed_ticket.details.get("nodes") or {}
-        host_ids = [
-            node["bk_host_id"]
-            for key, items in nodes.items()
-            if key.endswith("_exec_host")
-            for node in items or []
-            if node.get("ip") == ip and node.get("bk_host_id")
-        ]
-        if not host_ids or Machine.objects.filter(bk_host_id__in=host_ids).exists():
+        infos = list(ticket.details.get("infos") or [])
+        if not infos:
             return
-        ticket = Ticket.objects.get(id=int(self.data["uid"]))
-        ticket.update_details(recycle_hosts=ResourceHandler.standardized_resource_host([{"bk_host_id": host_ids[0]}]))
-        logger.info("MongoDBDtsFlow cleanup: recycle unregistered applied exec host %s", ip)
+        infos[0]["exec_host_id"] = host.id
+        infos[0]["exec_host"] = {"ip": host.ip, "bk_cloud_id": host.bk_cloud_id}
+        ticket.details["infos"] = infos
+        ticket.save(update_fields=["details", "update_at"])
+
+    def _resolve_cleanup_exec_host(self, row, src, failed_root_id):
+        exec_host_id = row.get("exec_host_id")
+        exec_host_ip = ((row.get("exec_host") or {}).get("ip") or "").strip()
+        if not exec_host_id and not exec_host_ip:
+            lease = ExecHostLease.objects.filter(root_id=failed_root_id).select_related("exec_host").first()
+            if lease:
+                return lease.exec_host_id, lease.exec_host.ip
+            failed_tree = FlowTree.objects.filter(root_id=failed_root_id).first()
+            if failed_tree and failed_tree.uid:
+                from backend.ticket.models import Ticket
+
+                failed_ticket = Ticket.objects.filter(id=int(failed_tree.uid)).first()
+                failed_row = ((failed_ticket.details or {}).get("infos") or [None])[0] if failed_ticket else None
+                if failed_row:
+                    try:
+                        return resolve_exec_host_from_row(failed_row, src.bk_cloud_id)
+                    except Exception:
+                        pass
+            raise Exception(_("清理时执行机 ID 或 IP 不能为空"))
+        if exec_host_id:
+            return resolve_exec_host_from_row(row, src.bk_cloud_id)
+        return None, exec_host_ip
 
     @classmethod
     def resolve_failed_dts_root_id(cls, data: Optional[Dict]) -> str:
@@ -797,15 +792,14 @@ class MongoDBDtsFlow(object):
 
     def cleanup(self):
         """
-        Manual cleanup after a failed or finished DTS run: stop collector, drop temp users / ckpt, optionally recycle ExecHost.
+        Manual cleanup after a failed or finished DTS run: stop collector, drop temp users / ckpt.
 
         work_dir / temp users are derived from the *failed* DTS root_id (source_root_id), never from
-        this cleanup flow's own root_id.
+        this cleanup flow's own root_id. ExecHost 只释放槽位，机器保留在池中。
         Expected ticket_data:
           source_root_id (or infos[0].source_root_id),
           infos[0].source_cluster_id, target_cluster_id,
-          exec_host_id (optional), recycle_exec_host (default True),
-          exec_host_ip (required when exec_host_id empty)
+          exec_host_id / exec_host.ip optional when the failed ticket already persisted the pool host
         """
         row = (self.data.get("infos") or [None])[0]
         if not row:
@@ -834,8 +828,7 @@ class MongoDBDtsFlow(object):
         src_user = ident["src_user"]
         dst_user = ident["dst_user"]
         collector_id = ident["collector_id"]
-        exec_host_id, exec_host_ip = resolve_exec_host_from_row(row, src.bk_cloud_id)
-        recycle = row.get("recycle_exec_host", True)
+        exec_host_id, exec_host_ip = self._resolve_cleanup_exec_host(row, src, failed_root_id)
         if exec_host_id:
             self.assert_exec_host_bound_to_dts(int(exec_host_id), failed_root_id)
         elif not self.flow_used_ip(failed_root_id, exec_host_ip):
@@ -845,9 +838,6 @@ class MongoDBDtsFlow(object):
             )
         else:
             exec_host_id = self._bound_exec_host_id_by_ip(exec_host_ip, src.bk_cloud_id, failed_root_id)
-            if not exec_host_id and recycle:
-                # 失败在注册执行机之前：资源申请到的主机没有执行机记录，直接写入本单 recycle_hosts
-                self._recycle_unregistered_applied_host(failed_root_id, exec_host_ip)
         exec_ip = exec_host_ip
         if exec_host_id and not exec_ip:
             exec_ip = ExecHost.objects.get(id=exec_host_id).ip
@@ -893,20 +883,7 @@ class MongoDBDtsFlow(object):
             )
         )
         self._add_acts(pipeline, cleanup_acts)
-        if exec_host_id:
-            add_exec_host_destroy_acts(
-                pipeline,
-                ExecHostDestroyInput(
-                    root_id=failed_root_id,
-                    creator=self.data.get("created_by") or "",
-                    exec_host_id=exec_host_id,
-                    recycle_hosts=bool(recycle),
-                    only_if_created=False,
-                    bk_biz_id=int(self.data.get("bk_biz_id") or src.bk_biz_id),
-                    ticket_id=int(self.data.get("uid") or 0),
-                ),
-            )
-        pipeline.run_pipeline(init_trans_data_class=ExecHostTransData())
+        pipeline.run_pipeline()
 
     @staticmethod
     def _source_addrs(cluster: MongoDBCluster, user: str, password: str, source_connect_mode: str):

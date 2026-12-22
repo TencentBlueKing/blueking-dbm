@@ -40,7 +40,10 @@ logger = logging.getLogger("root")
 
 class RecycleHostDetailSerializer(serializers.Serializer):
     recycle_hosts = serializers.JSONField(help_text=_("下架机器的回收信息"), default=[])
-    group = serializers.ChoiceField(help_text=_("所属组件"), choices=DBType.get_choices())
+    group = serializers.ChoiceField(
+        help_text=_("所属组件"),
+        choices=[*DBType.get_choices(), ("common", _("Common"))],
+    )
     cluster_type = serializers.CharField(help_text=_("所属集群"), default="")
     dts_deploy_path = serializers.CharField(help_text=_("DTS 部署目录"), default="", allow_blank=True)
     dts_deploy_path_by_host = serializers.JSONField(help_text=_("按主机的 DTS 部署目录"), required=False, default=dict)
@@ -113,10 +116,13 @@ class CalcRecycleApplyHostParamBuilder(FlowParamBuilder):
 
     def format_ticket_data(self):
         # 计算参数来源于原来的单据flow信息
-        parent_flow = Flow.objects.get(status=TicketFlowStatus.TERMINATED, ticket_id=self.ticket_data["parent_ticket"])
+        parent_ticket_id = self.ticket_data["parent_ticket"]
+        parent_flow = Flow.objects.get(status=TicketFlowStatus.TERMINATED, ticket_id=parent_ticket_id)
         self.ticket_data.update(parent_flow.details["ticket_data"])
-        # 增加通用参数
+        # 增加通用参数；uid 会被覆写为派生回收单 ID，必须显式保留原上架单 ID
         super().add_common_params()
+        self.ticket_data["parent_ticket"] = parent_ticket_id
+        self.ticket_data["source_ticket_id"] = parent_ticket_id
 
     @staticmethod
     def __standardized(recycle_hosts):

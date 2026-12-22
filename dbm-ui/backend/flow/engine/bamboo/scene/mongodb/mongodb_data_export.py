@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import logging
 import os
 from collections import defaultdict
@@ -17,7 +18,8 @@ from django.utils.translation import gettext as _
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
-from backend.db_proxy.models import DBExtension, ExtensionType
+from backend.exec_host.allocator import ExecHostAllocator
+from backend.exec_host.models import ExecHostScene
 from backend.flow.engine.bamboo.scene.common.builder import Builder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
 from backend.flow.engine.bamboo.scene.mongodb.base_flow import MongoBaseFlow
@@ -84,63 +86,84 @@ class MongoDataExportFlow(object):
         将 infos 解析为 {export_center: {cluster: task_info, version_pkgs: pkgs}}
         """
         get_file_list = GetFileList(db_type=DBType.MongoDB)
-        for info in self.data.get("infos", []):
-            cluster_id = info["cluster_id"]
-            cluster = MongoRepository.fetch_one_cluster(id=cluster_id)
-            if not cluster:
-                raise Exception(_(f"Cluster not found, id: {cluster_id}"))
-            if cluster in self.cluster_tasks:
-                raise Exception(_(f"Duplicate cluster_id found: {cluster_id}"))
-            MongoBaseFlow.check_cluster_valid(cluster, self.data)
+        try:
+            for info in self.data.get("infos", []):
+                cluster_id = info["cluster_id"]
+                cluster = MongoRepository.fetch_one_cluster(id=cluster_id)
+                if not cluster:
+                    raise Exception(_(f"Cluster not found, id: {cluster_id}"))
+                if cluster in self.cluster_tasks:
+                    raise Exception(_(f"Duplicate cluster_id found: {cluster_id}"))
+                MongoBaseFlow.check_cluster_valid(cluster, self.data)
 
-            access_node = self.__get_access_node(cluster)
-            export_center_ip = self.__get_export_center_ip(cluster.bk_cloud_id)
-            pkgs = get_file_list.mongodb_pkg(db_version=cluster.major_version)
+                access_node = self.__get_access_node(cluster)
+                pkgs = get_file_list.mongodb_pkg(db_version=cluster.major_version)
+                exec_host = ExecHostAllocator.acquire_for_cluster(
+                    cluster,
+                    self.root_id,
+                    self.data,
+                    ExecHostScene.MONGODB_DATA_EXPORT.value,
+                    created_by=self.data.get("created_by") or "system",
+                )
+                export_center_ip = exec_host.ip
 
-            self.center_require_versions[(export_center_ip, cluster.bk_cloud_id)].update(pkgs)
-            self.cluster_tasks[cluster] = {
-                "access_node": access_node,
-                "export_center_ip": export_center_ip,
-                "export_options": info.get("export_options", {}),
-                "ns_filter": info["ns_filter"],
-                "filename": info["filename"],
-                "mongodb_package_name": os.path.basename(pkgs[1]),
-            }
+                self.center_require_versions[(export_center_ip, cluster.bk_cloud_id)].update(pkgs)
+                self.cluster_tasks[cluster] = {
+                    "access_node": access_node,
+                    "export_center_ip": export_center_ip,
+                    "export_options": info.get("export_options", {}),
+                    "ns_filter": info["ns_filter"],
+                    "filename": info["filename"],
+                    "mongodb_package_name": os.path.basename(pkgs[1]),
+                }
+        except Exception:
+            try:
+                ExecHostAllocator.release_by_root_id(self.root_id)
+            except Exception:
+                logger.exception(_("释放 ExecHost 槽位失败 root_id={}").format(self.root_id))
+            raise
         logger.debug("MongoDataExportFlow payload parsed", self.cluster_tasks)
 
     def export_flow(self):
         """
         mongo_data_export 流程
         """
-        main_pipeline = Builder(root_id=self.root_id, data=self.data)
-        actuator_workdir = MongoUtil().get_mongodb_os_conf()["file_path"]
+        try:
+            main_pipeline = Builder(root_id=self.root_id, data=self.data)
+            actuator_workdir = MongoUtil().get_mongodb_os_conf()["file_path"]
 
-        acts_list = []
-        for (exec_ip, bk_cloud_id), file_list in self.center_require_versions.items():
-            acts_list.append(
-                SendMedia.act(
-                    act_name=_("MongoDB-介质下发-{}".format(exec_ip)),
-                    file_list=list(file_list),
-                    bk_host_list=[
-                        {"ip": exec_ip, "bk_cloud_id": bk_cloud_id},
-                    ],
-                    file_target_path=actuator_workdir,
+            acts_list = []
+            for (exec_ip, bk_cloud_id), file_list in self.center_require_versions.items():
+                acts_list.append(
+                    SendMedia.act(
+                        act_name=_("MongoDB-介质下发-{}".format(exec_ip)),
+                        file_list=list(file_list),
+                        bk_host_list=[
+                            {"ip": exec_ip, "bk_cloud_id": bk_cloud_id},
+                        ],
+                        file_target_path=actuator_workdir,
+                    )
                 )
-            )
-        if acts_list:
-            main_pipeline.add_parallel_acts(acts_list)
+            if acts_list:
+                main_pipeline.add_parallel_acts(acts_list)
 
-        for cluster, task_info in self.cluster_tasks.items():
-            sub_flow_param = {
-                "root_id": self.root_id,
-                "data": self.data,
-                "cluster": cluster,
-                "task_info": task_info,
-                "file_path": actuator_workdir,
-            }
-            main_pipeline.add_sub_pipeline(DataExportSubTask.export_cluster_sub_flow(**sub_flow_param))
+            for cluster, task_info in self.cluster_tasks.items():
+                sub_flow_param = {
+                    "root_id": self.root_id,
+                    "data": self.data,
+                    "cluster": cluster,
+                    "task_info": task_info,
+                    "file_path": actuator_workdir,
+                }
+                main_pipeline.add_sub_pipeline(DataExportSubTask.export_cluster_sub_flow(**sub_flow_param))
 
-        main_pipeline.run_pipeline()
+            main_pipeline.run_pipeline()
+        except Exception:
+            try:
+                ExecHostAllocator.release_by_root_id(self.root_id)
+            except Exception:
+                logger.exception(_("释放 ExecHost 槽位失败 root_id={}").format(self.root_id))
+            raise
 
     @classmethod
     def __get_access_node(cls, cluster: MongoDBCluster):
@@ -158,23 +181,3 @@ class MongoDataExportFlow(object):
         if not nodes:
             raise Exception(_(f"cluster: {cluster.immute_domain} has no valid nodes"))
         return nodes[0]
-
-    @classmethod
-    def __get_export_center_ip(cls, bk_cloud_id=0) -> str:
-        """
-        获取中转机器
-        """
-        try:
-            export_center = DBExtension.get_latest_extension(
-                bk_cloud_id=bk_cloud_id, extension_type=ExtensionType.MONGODB_EXPORT_CENTER
-            )
-        except Exception as e:
-            raise Exception(_(f"Get export center failed: {str(e)}"))
-        if not export_center or not export_center.details or not export_center.details.get("ip"):
-            raise Exception(
-                _(
-                    "MongoDB export center not configured for bk_cloud_id={}. "
-                    "Please register DBExtension MONGODB_EXPORT_CENTER."
-                ).format(bk_cloud_id)
-            )
-        return export_center.details["ip"]

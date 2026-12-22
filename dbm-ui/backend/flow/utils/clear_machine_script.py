@@ -366,6 +366,24 @@ riak_clear_machine_script = """
 echo 1
 """
 
+# 执行机 / common 分组回收：清理通用残留目录，不绑定具体 DB 进程布局。
+common_clear_machine_script = """
+echo "clear common machine...."
+ps uax | grep exporter | grep -v grep | awk -F ' ' '{print $2}' | xargs -i kill -9 {}
+if [ -d "/data" ]; then
+    rm -rf /data/install/ /data/dbbak/ /data/dbha/ /data/backup_stm/
+fi
+if [ -d "/data1" ]; then
+    rm -rf /data1/install/ /data1/dbbak/ /data1/dbha/ /data1/backup_stm/
+fi
+rm -rf /home/mysql/dbmon /home/mysql/filebeat-deploy /home/mysql/install /home/mysql/prometheus
+rm -rf /home/mysql/log /home/mysql/bk-dbmon /home/mysql/dbtools /home/mysql/dbareport
+echo "clear common machine completed"
+"""
+
+# 回收单据 builder.group 固定为 common，父单据分组也会写入 ticket_data.group / db_type。
+COMMON_DB_TYPE = "common"
+
 db_type_script_map = {
     DBType.MySQL.value: mysql_clear_machine_script,
     DBType.TenDBCluster.value: mysql_clear_machine_script,
@@ -379,6 +397,7 @@ db_type_script_map = {
     DBType.Redis.value: redis_clear_machine_script,
     DBType.MongoDB.value: mongo_clear_machine_script,
     DBType.Riak.value: riak_clear_machine_script,
+    COMMON_DB_TYPE: common_clear_machine_script,
 }
 
 db_type_account_user_map = {
@@ -394,4 +413,5 @@ db_type_account_user_map = {
     DBType.Redis.value: DBA_ROOT_USER,
     DBType.MongoDB.value: DBA_ROOT_USER,
     DBType.Riak.value: DBA_ROOT_USER,
+    COMMON_DB_TYPE: DBA_ROOT_USER,
 }

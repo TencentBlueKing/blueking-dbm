@@ -7052,5 +7052,10 @@
   "故障主机规格": "Faulty Host Specification",
   "申请规格": "Requested Specification",
   "下架主机 IP": "Removed Host IP",
+  "DTS 同步：在执行机上用 MongoShake 做源→目标全量+增量同步。默认从平台执行机池自动分配，也可指定已有执行机 ID；同步结束后自动释放执行机槽位。命名空间填库或库.表，不支持通配；留空表示同步除 admin、local、config 外的全部用户库表": "DTS sync: run MongoShake on an exec host for full + incremental sync from source to target. By default a host is allocated from the platform exec-host pool; you may also specify an existing exec host ID. After sync, the exec-host slot is released automatically. Namespaces are database or database.collection without wildcards; leave empty to sync all user databases and collections except admin, local, and config.",
+  "留空自动分配": "Leave empty to auto-allocate",
+  "自动分配": "Auto-allocate",
+  "请输入正整数": "Please enter a positive integer",
+  "执行机 ID": "Exec Host ID",
   "这行勿动！新增翻译请在上一行添加！": ""
 }

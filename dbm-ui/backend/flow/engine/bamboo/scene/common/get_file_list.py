@@ -63,6 +63,11 @@ class GetFileList(object):
         """
         return [f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{self.actuator_pkg.path}"]
 
+    def redis_keystat_package(self) -> list:
+        """redis-keystat 工具包（key-splitter / rdb / redis-cli）"""
+        pkg = get_redis_package_v2_release(pkg_type=MediumEnum.RedisKeystat)
+        return [f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{pkg.path}"]
+
     def get_db_dba_toolkit_package(self):
         """
         最新的dba_toolkit包
