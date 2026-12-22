@@ -34,7 +34,7 @@ import (
 	opv1 "github.com/apecloud/kubeblocks/apis/operations/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/dynamic/dynamicinformer"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -61,7 +61,7 @@ func NewOpsRequestInformer(
 // Start 启动
 func (o *OpsRequestInformer) Start(
 	ctx context.Context,
-	factory dynamicinformer.DynamicSharedInformerFactory,
+	client dynamic.Interface,
 ) error {
 	slog.Info("Starting OpsRequestInformer...", "k8sClusterName", o.k8sClusterConfig.ClusterName)
 	handler := cache.ResourceEventHandlerFuncs{
@@ -70,7 +70,7 @@ func (o *OpsRequestInformer) Start(
 	if err := DoStart(
 		ctx,
 		kbtypes.OpsGVR(),
-		factory,
+		client,
 		handler,
 		"OpsRequestInformer",
 	); err != nil {

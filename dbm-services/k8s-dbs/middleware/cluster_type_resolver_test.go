@@ -20,6 +20,7 @@ limitations under the License.
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -55,6 +56,9 @@ func (m *mockK8sClusterConfigProvider) GetRegionsByVisibility(_ bool, _ int) ([]
 	return nil, nil
 }
 func (m *mockK8sClusterConfigProvider) ListConfigsByLimit(_ int) ([]*metaentity.K8sClusterConfigEntity, error) {
+	return nil, nil
+}
+func (m *mockK8sClusterConfigProvider) ListActiveConfigs(_ context.Context) ([]*metaentity.K8sClusterConfigEntity, error) {
 	return nil, nil
 }
 

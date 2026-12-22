@@ -20,6 +20,7 @@ limitations under the License.
 package dbaccess
 
 import (
+	"context"
 	"fmt"
 	commconst "k8s-dbs/common/constant"
 	"k8s-dbs/common/entity"
@@ -42,6 +43,7 @@ type K8sClusterConfigDbAccess interface {
 	ListByPage(pagination entity.Pagination) ([]models.K8sClusterConfigModel, int64, error)
 	FindRegionsByParams(params *metaentity.RegionQueryParams) ([]*models.RegionModel, error)
 	ListByLimit(limit int) ([]*models.K8sClusterConfigModel, error)
+	ListActive(ctx context.Context) ([]*models.K8sClusterConfigModel, error)
 }
 
 // K8sClusterConfigDbAccessImpl K8sClusterConfigDbAccess 的具体实现
@@ -63,6 +65,15 @@ func GetK8sClusterConfigDbAccess(db *gorm.DB) K8sClusterConfigDbAccess {
 		panic("K8sClusterConfigDbAccess instance is nil after initialization")
 	}
 	return clusterConfigInstance
+}
+
+// ListActive 完整读取有效配置，避免将截断结果误判为集群被删除。
+func (k *K8sClusterConfigDbAccessImpl) ListActive(ctx context.Context) ([]*models.K8sClusterConfigModel, error) {
+	var configs []*models.K8sClusterConfigModel
+	if err := k.db.WithContext(ctx).Where("active = ?", true).Order("id ASC").Find(&configs).Error; err != nil {
+		return nil, errors.Wrap(err, "failed to list active k8s cluster configurations")
+	}
+	return configs, nil
 }
 
 // ListByLimit limit 查询实现

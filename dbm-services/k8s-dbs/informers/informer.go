@@ -21,26 +21,24 @@ package informers
 
 import (
 	"context"
-	"fmt"
-	commconst "k8s-dbs/common/constant"
-	commutil "k8s-dbs/common/util"
-	"k8s-dbs/logger"
-	entitys "k8s-dbs/metadata/entity"
-
-	"k8s-dbs/core/util"
-	metadbaccess "k8s-dbs/metadata/dbaccess"
-	metaprovider "k8s-dbs/metadata/provider"
-
-	routerutil "k8s-dbs/router/util"
-
-	"log/slog"
 	"time"
 
-	"k8s.io/client-go/dynamic/dynamicinformer"
+	commutil "k8s-dbs/common/util"
+	"k8s-dbs/core/util"
+	metadbaccess "k8s-dbs/metadata/dbaccess"
+	metaentity "k8s-dbs/metadata/entity"
+	metaprovider "k8s-dbs/metadata/provider"
+	routerutil "k8s-dbs/router/util"
+
+	"github.com/pkg/errors"
+	"golang.org/x/sync/errgroup"
+	"k8s.io/client-go/dynamic"
 )
 
-// StartInformers 启动 informer
-func StartInformers(ctx context.Context) {
+const maxConcurrentK8sClientInitializations = 4
+
+// StartInformers 异步启动动态管理器，返回全部 informer 停止后的完成信号。
+func StartInformers(ctx context.Context) <-chan struct{} {
 	k8sClusterConfigProvider := metaprovider.
 		GetK8sClusterConfigProvider(metadbaccess.GetK8sClusterConfigDbAccess(util.Db.DbsGormDb))
 	opsMetaProvider := metaprovider.
@@ -51,78 +49,63 @@ func StartInformers(ctx context.Context) {
 	clusterServiceProvider := metaprovider.
 		GetK8sClusterServiceProvider(metadbaccess.GetClusterServiceDbAccess(util.Db.DbsGormDb))
 
-	k8sClusterConfigs, err := k8sClusterConfigProvider.ListConfigsByLimit(commconst.MaxFetchSize)
-	if err != nil {
-		slog.Error("failed to find k8s cluster config", "error", err, logger.ErrorSource(err))
-		return
-	}
-	if len(k8sClusterConfigs) == 0 {
-		slog.Info("No active k8s cluster configurations; skipping informers")
-		return
-	}
-
-	for _, clusterConfig := range k8sClusterConfigs {
-		clusterInformer := NewClusterInformer(clusterConfig, clusterMetaProvider)
-		startGenericInformer(ctx, clusterConfig, clusterInformer, "clusterInformer")
-
-		opsInformer := NewOpsRequestInformer(clusterConfig, clusterMetaProvider, opsMetaProvider)
-		startGenericInformer(ctx, clusterConfig, opsInformer, "opsInformer")
-
-		cmpInformer := NewComponentInformer(clusterConfig, clusterMetaProvider, componentMetaProvider)
-		startGenericInformer(ctx, clusterConfig, cmpInformer, "componentInformer")
-
-		// 启动 ServiceInformer（typed corev1 informer，独立于 DynamicSharedInformerFactory）
-		svcInformer := NewServiceInformer(clusterConfig, clusterMetaProvider, clusterServiceProvider)
-		go func(cfg *entitys.K8sClusterConfigEntity) {
-			if err := svcInformer.Start(ctx); err != nil {
-				slog.Error("serviceInformer failed", "k8sCluster", cfg.ClusterName, "error", err, logger.ErrorSource(err))
-			}
-		}(clusterConfig)
-	}
-	slog.Info("Finished starting all informers")
-}
-
-// DbsInformerStarter 定义所有 informer 必须实现的启动方法
-type DbsInformerStarter interface {
-	Start(ctx context.Context, factory dynamicinformer.DynamicSharedInformerFactory) error
-}
-
-// startGenericInformer 封装公共的 informer 启动逻辑
-func startGenericInformer(
-	ctx context.Context,
-	clusterConfig *entitys.K8sClusterConfigEntity,
-	informerStarter DbsInformerStarter,
-	informerName string,
-) {
-	slog.Info(fmt.Sprintf("Begin to starting %s", informerName),
-		"k8sClusterName", clusterConfig.ClusterName)
-
-	k8sClient, err := commutil.NewK8sClient(clusterConfig)
-	if err != nil {
-		slog.Error("failed to create k8s client", "informer", informerName, "k8sClusterName", clusterConfig.ClusterName,
-			"error", err, logger.ErrorSource(err))
-		return
-	}
-
-	factory := dynamicinformer.NewDynamicSharedInformerFactory(k8sClient.DynamicClient, time.Second*30)
-	informerCtx, cancelInformer := context.WithCancel(ctx)
-
-	// 调用具体 informer 的 Start 方法
-	go func() {
-		if err := informerStarter.Start(informerCtx, factory); err != nil {
-			cancelInformer()
-			slog.Error(fmt.Sprintf("%s failed to start", informerName), "k8sClusterName", clusterConfig.ClusterName,
-				"error", err, logger.ErrorSource(err))
-			return
+	connections := make(chan struct{}, maxConcurrentK8sClientInitializations)
+	run := func(ctx context.Context, config *metaentity.K8sClusterConfigEntity) error {
+		client, err := connectInformerClient(ctx, config, connections)
+		if err != nil {
+			return err
 		}
-	}()
-
-	// 监听 ctx.Done() 取消 informer
+		cluster := NewClusterInformer(config, clusterMetaProvider)
+		ops := NewOpsRequestInformer(config, clusterMetaProvider, opsMetaProvider)
+		component := NewComponentInformer(config, clusterMetaProvider, componentMetaProvider)
+		service := NewServiceInformer(config, clusterMetaProvider, clusterServiceProvider)
+		return runInformerGroup(ctx,
+			func(ctx context.Context) error { return cluster.Start(ctx, client.DynamicClient) },
+			func(ctx context.Context) error { return ops.Start(ctx, client.DynamicClient) },
+			func(ctx context.Context) error { return component.Start(ctx, client.DynamicClient) },
+			func(ctx context.Context) error { return service.startWithClient(ctx, client.ClientSet) },
+		)
+	}
+	manager := newInformerManager(k8sClusterConfigProvider.ListActiveConfigs, run)
+	done := make(chan struct{})
 	go func() {
-		<-ctx.Done()
-		cancelInformer()
+		defer close(done)
+		manager.Run(ctx)
 	}()
+	return done
+}
 
-	slog.Info(fmt.Sprintf("Finished starting %s", informerName),
-		"k8sClusterName", clusterConfig.ClusterName)
+// DbsInformerStarter 定义动态资源 informer 的启动方法。
+type DbsInformerStarter interface {
+	Start(ctx context.Context, client dynamic.Interface) error
+}
+
+func connectInformerClient(
+	ctx context.Context,
+	config *metaentity.K8sClusterConfigEntity,
+	connections chan struct{},
+) (*commutil.K8sClient, error) {
+	select {
+	case connections <- struct{}{}:
+		defer func() { <-connections }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return commutil.NewK8sClientWithContext(connectCtx, config)
+}
+
+func runInformerGroup(ctx context.Context, starters ...func(context.Context) error) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	for _, start := range starters {
+		group.Go(func() error {
+			err := start(groupCtx)
+			if err == nil && groupCtx.Err() == nil {
+				return errors.New("informer exited unexpectedly")
+			}
+			return err
+		})
+	}
+	return group.Wait()
 }

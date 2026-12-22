@@ -36,7 +36,7 @@ import (
 	appsv1 "github.com/apecloud/kubeblocks/apis/apps/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/dynamic/dynamicinformer"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -60,7 +60,7 @@ func NewClusterInformer(
 // Start 启动
 func (o *ClusterInformer) Start(
 	ctx context.Context,
-	factory dynamicinformer.DynamicSharedInformerFactory,
+	client dynamic.Interface,
 ) error {
 	slog.Info("Starting ClusterInformer...", "k8sClusterName", o.k8sClusterConfig.ClusterName)
 	handler := cache.ResourceEventHandlerFuncs{
@@ -69,7 +69,7 @@ func (o *ClusterInformer) Start(
 	if err := DoStart(
 		ctx,
 		kbtypes.ClusterGVR(),
-		factory,
+		client,
 		handler,
 		"ClusterInformer",
 	); err != nil {

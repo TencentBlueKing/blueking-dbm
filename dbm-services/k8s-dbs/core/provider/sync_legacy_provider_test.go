@@ -20,6 +20,7 @@ limitations under the License.
 package provider
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -60,6 +61,9 @@ func (m *mockConfigProvider) GetRegionsByVisibility(_ bool, _ int) ([]*metaentit
 	return nil, nil
 }
 func (m *mockConfigProvider) ListConfigsByLimit(_ int) ([]*metaentity.K8sClusterConfigEntity, error) {
+	return nil, nil
+}
+func (m *mockConfigProvider) ListActiveConfigs(_ context.Context) ([]*metaentity.K8sClusterConfigEntity, error) {
 	return nil, nil
 }
 
