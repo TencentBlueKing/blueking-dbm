@@ -1,10 +1,13 @@
 import _ from 'lodash';
 
 import type { Props as ContextProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
+import { BK_QUICK_SEARCH } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 import { splitSearchKeyword } from '../common/searchKeyword';
 
 export default <T extends { label: string; value: string | number }>(config: ContextProps['data'][number]) => {
+  const context = inject(BK_QUICK_SEARCH);
+
   const filterKey = ref('');
   const remoteList = shallowRef<T[]>([]);
   const isLoading = ref(false);
@@ -30,11 +33,15 @@ export default <T extends { label: string; value: string | number }>(config: Con
     const currentRequestId = latestRequestId;
 
     isLoading.value = true;
+    // 无关键字时优先复用 remoteImmediate 初始化请求，失败后这里会重新发起并回写缓存
+    const immediateRequest = filterKey.value ? undefined : context?.getRemoteImmediateRequest(config);
     Promise.resolve()
-      .then(() =>
-        config!.remoteMethod!({
-          keyword: splitSearchKeyword(filterKey.value).join(','),
-        }),
+      .then(
+        () =>
+          immediateRequest ||
+          config!.remoteMethod!({
+            keyword: splitSearchKeyword(filterKey.value).join(','),
+          }),
       )
       .then((data) => {
         if (currentRequestId !== latestRequestId) {

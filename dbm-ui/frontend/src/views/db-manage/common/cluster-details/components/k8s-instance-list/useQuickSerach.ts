@@ -2,7 +2,7 @@ import _ from 'lodash';
 import { useI18n } from 'vue-i18n';
 
 import { clusterK8sInstStatus } from '@common/const';
-import { ipv4 } from '@common/regex';
+import { ipv4, isValidIpv4SearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -17,7 +17,7 @@ export const useQuickSearch = () => {
         id: 'pod_name',
         name: t('实例'),
         type: 'multiple-input',
-        validator: (value: any) => {
+        validator: (value: string) => {
           return !ipv4.test(value);
         },
       },
@@ -25,9 +25,7 @@ export const useQuickSearch = () => {
         id: 'node',
         name: 'IP',
         type: 'multiple-input',
-        validator: (value: any) => {
-          return ipv4.test(value);
-        },
+        validator: isValidIpv4SearchValue,
       },
       {
         id: 'status',

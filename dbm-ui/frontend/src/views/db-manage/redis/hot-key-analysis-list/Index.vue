@@ -217,6 +217,7 @@
   import { getUserList } from '@services/source/user';
 
   import { ClusterTypes } from '@common/const';
+  import { isValidDomainSearchValue, isValidIpOrIpPortSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbStatus from '@components/db-status/index.vue';
@@ -263,11 +264,13 @@
           id: 'instance_addresses',
           name: t('目标实例'),
           type: 'multiple-input',
+          validator: isValidIpOrIpPortSearchValue,
         },
         {
           id: 'immute_domain',
           name: t('所属集群'),
           type: 'multiple-input',
+          validator: isValidDomainSearchValue,
         },
         {
           id: 'status',
