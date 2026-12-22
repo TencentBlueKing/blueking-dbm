@@ -163,6 +163,9 @@ func (c *ApplyHandlerV2) ApplyResourceV2(r *gin.Context) {
 
 	logger.Info(fmt.Sprintf("The %s, will return %d machines", requestID, len(data)))
 
+	// 在 buildV2ResponseByDimension 原地改写 SubZone 之前记录事件，确保 sub_zone 与 bk_cloud_zone 保留各自真实值
+	model.RecordTbRpEventsFromApplyData(data, param.Event, param.BillId)
+
 	// v2 响应按全局 affinity_dimension 决定主维映射（整单一个维度）；
 	// 放在异步日志入队前完成原地字段映射，避免与 ApplyResponseLogChan 后台协程并发读写 data
 	responseData := buildV2ResponseByDimension(data, param.AffinityDimension)

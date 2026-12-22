@@ -94,6 +94,11 @@ func InitModel() {
 		logger.Fatal("AutoMigrate TbRpDailySnapShot failed: %s", err.Error())
 		return
 	}
+	err = ormDB.AutoMigrate(&TbRpEvent{})
+	if err != nil {
+		logger.Fatal("AutoMigrate TbRpEvent failed: %s", err.Error())
+		return
+	}
 	DB = &Database{
 		Self:      ormDB,
 		SelfSqlDB: sqlDB,

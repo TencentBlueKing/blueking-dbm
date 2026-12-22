@@ -48,6 +48,8 @@ func (s *Handler) RegisterRouter(engine *gin.Engine) {
 	{
 		r.POST("/groupby/resource_type", s.CountGroupbyResourceType)
 		r.POST("/summary", s.ResourceDistribution)
+		r.POST("/inventory/overview", s.InventoryOverview)
+		r.POST("/inventory/groups", s.InventoryGroups)
 	}
 }
 

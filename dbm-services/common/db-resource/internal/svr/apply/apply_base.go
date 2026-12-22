@@ -212,12 +212,13 @@ func (param *RequestInputParam) ParamCheck() (err error) {
 	return nil
 }
 
-// ActionInfo TODO
+// ActionInfo 资源池写操作公共审计与事件信息
 type ActionInfo struct {
 	TaskId   string `json:"task_id"`
 	BillId   string `json:"bill_id"`
 	BillType string `json:"bill_type"`
 	Operator string `json:"operator"`
+	Event    string `json:"event"`
 }
 
 // RequestInputParam 请求接口参数

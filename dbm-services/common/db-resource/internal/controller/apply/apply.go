@@ -23,125 +23,33 @@ import (
 	"dbm-services/common/db-resource/internal/model"
 	"dbm-services/common/db-resource/internal/svr/apply"
 	"dbm-services/common/db-resource/internal/svr/task"
-	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/errno"
 	"dbm-services/common/go-pubpkg/logger"
 
 	"github.com/gin-gonic/gin"
-	"github.com/samber/lo"
 )
 
 func init() {
 	middleware.RequestBodyLoggerFilter.Add("/resource/apply")
-	middleware.RequestBodyLoggerFilter.Add("/resource/pre-apply")
-	middleware.RequestBodyLoggerFilter.Add("/resource/confirm/apply")
 }
 
-// ApplyHandler TODO
+// ApplyHandler 资源申请处理器
 // nolint
 type ApplyHandler struct {
 	controller.BaseHandler
 }
 
-// RegisterRouter TODO
-//
-//	@receiver c
-//	@param engine
+// RegisterRouter 注册资源申请路由
 func (c *ApplyHandler) RegisterRouter(engine *gin.Engine) {
 	r := engine.Group("resource")
 	{
 		r.POST("/apply", c.ApplyResource)
-		r.POST("/pre-apply", c.PreApplyResource)
-		r.POST("/confirm/apply", c.ConfirmApply)
 	}
 }
 
-// ConfirmApplyParam 配合预申请资源接口，确认占用资源
-type ConfirmApplyParam struct {
-	RequestId string `json:"request_id" binding:"required"`
-	HostIds   []int  `json:"host_ids" binding:"gt=0,dive,required" `
-}
-
-// ConfirmApply 确认占用资源
-func (c *ApplyHandler) ConfirmApply(r *gin.Context) {
-	var param ConfirmApplyParam
-	if c.Prepare(r, &param) != nil {
-		return
-	}
-	hostIds := lo.Uniq(param.HostIds)
-	var cnt int64
-	err := model.DB.Self.Table(model.TbRpApplyDetailLogName()).Where("request_id = ?", param.RequestId).Count(&cnt).Error
-	if err != nil {
-		logger.Error("use request id %s,query apply resource failed %s", param.RequestId, err.Error())
-		c.SendResponse(r, err, err.Error())
-		return
-	}
-	if len(hostIds) != int(cnt) {
-		c.SendResponse(r, fmt.Errorf("need return resource count is %d,but use request id only found total count %d",
-			len(hostIds), cnt), "")
-		return
-	}
-	var rs []model.TbRpDetail
-	err = model.DB.Self.Table(model.TbRpDetailName()).Where(" bk_host_id in (?) and status != ? ", hostIds,
-		model.Prepoccupied).Find(&rs).Error
-	if err != nil {
-		c.SendResponse(r, err, err.Error())
-		return
-	}
-	if len(rs) > 0 {
-		c.SendResponse(r, fmt.Errorf("the following example:%s,abnormal state", buildErrMsg(rs)), "")
-		return
-	}
-	// update to used status
-	err = cmutil.Retry(
-		cmutil.RetryConfig{Times: 3, DelayTime: 1 * time.Second},
-		func() error {
-			return model.DB.Self.Table(model.TbRpDetailName()).Where(" bk_host_id in (?) ", hostIds).Update("status",
-				model.Used).Error
-		},
-	)
-	if err != nil {
-		c.SendResponse(r, err, err.Error())
-		return
-	}
-	err = model.DB.Self.Table(model.TbRpOperationInfoTableName()).Where("request_id = ?",
-		param.RequestId).Update("status", model.Used).Error
-	if err != nil {
-		logger.Warn("update tb_rp_operation_info failed %s ", err.Error())
-	}
-	archive(hostIds)
-	c.SendResponse(r, nil, "successful")
-}
-
-func buildErrMsg(abnormalRsList []model.TbRpDetail) string {
-	var errMsg string
-	for _, v := range abnormalRsList {
-		errMsg += fmt.Sprintf("%s:%s\n", v.IP, v.Status)
-	}
-	return errMsg
-}
-
-func archive(bkHostIds []int) {
-	var rs []model.TbRpDetail
-	err := model.DB.Self.Table(model.TbRpDetailName()).Where(" bk_host_id in (?) and status = ? ", bkHostIds,
-		model.Used).Find(&rs).Error
-	if err != nil {
-		logger.Error("query used resource failed %s", err.Error())
-		return
-	}
-	for _, v := range rs {
-		task.ArchivedResourceChan <- v.ID
-	}
-}
-
-// ApplyResource apply resource
+// ApplyResource 申请资源并直接出池
 func (c *ApplyHandler) ApplyResource(r *gin.Context) {
 	c.ApplyBase(r, model.Used)
-}
-
-// PreApplyResource pre apply resource
-func (c *ApplyHandler) PreApplyResource(r *gin.Context) {
-	c.ApplyBase(r, model.Prepoccupied)
 }
 
 func newLocker(key string, requestId string) *lock.SpinLock {
@@ -227,6 +135,7 @@ func (c *ApplyHandler) ApplyBase(r *gin.Context, mode string) {
 		return
 	}
 	logger.Info(fmt.Sprintf("The %s, will return %d machines", requestID, len(data)))
+	model.RecordTbRpEventsFromApplyData(data, param.Event, param.BillId)
 	task.ApplyResponseLogChan <- task.ApplyResponseLogItem{
 		RequestId: requestID,
 		Data:      data,

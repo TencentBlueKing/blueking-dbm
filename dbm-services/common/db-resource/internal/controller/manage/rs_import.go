@@ -226,6 +226,7 @@ func DoImport(param ImportMachParam, requestId string) (resp *ImportHostResp, er
 		logger.Error("failed to save resource: %s", err.Error())
 		return resp, err
 	}
+	model.RecordTbRpEvents(elems, param.Event, param.BillId)
 	task.SyncRsGseAgentStatusChan <- bkHostIds
 	return resp, err
 }
@@ -474,7 +475,9 @@ func (c *MachineResourceHandler) ImportMachineWithDiffInfo(r *rf.Context) {
 	}
 	if err := model.DB.Self.Table(model.TbRpDetailName()).Create(elems).Error; err != nil {
 		c.SendResponse(r, err, err)
+		return
 	}
+	model.RecordTbRpEvents(elems, input.Event, input.BillId)
 	task.SyncRsGseAgentStatusChan <- bkHostIds
 	c.SendResponse(r, nil, "success")
 }
