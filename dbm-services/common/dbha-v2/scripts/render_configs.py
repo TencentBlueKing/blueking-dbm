@@ -95,6 +95,9 @@ _PROBE_HARVEST_FIELD_DEFAULTS = {
 _DEFAULT_ADMIN_PROBE_METADATA_CACHE_MAX_AGE = "10m"
 _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 
+# Default concurrent DBM metadata sync requests. Matches the analysis config default.
+_DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY = "4"
+
 # receiver MySQL sink session binlog mode. Empty or missing rc values become server.
 _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "server"
 
@@ -403,6 +406,14 @@ def apply_analysis_retention_defaults(values: Dict[str, str]) -> None:
     for key, default in _RETENTION_DEFAULTS.items():
         if not values.get(key, "").strip():
             values[key] = default
+
+
+def apply_analysis_metadata_sync_defaults(values: Dict[str, str]) -> None:
+    """Fill the metadata sync concurrency placeholder when an old rc omits it."""
+    if not values.get("ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY", "").strip():
+        values["ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY"] = (
+            _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY
+        )
 
 
 def apply_cache_status_sync_defaults(values: Dict[str, str]) -> None:
@@ -740,6 +751,7 @@ def main() -> None:
         apply_admin_probe_metadata_defaults(values)
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
+        apply_analysis_metadata_sync_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
         apply_cache_status_sync_defaults(values)
