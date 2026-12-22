@@ -43,6 +43,10 @@ const defaultPidFile = "./pids/analysis.pid"
 // defaultSshTimeout is the default overall time budget of one SSH probe.
 const defaultSshTimeout = 10 * time.Second
 
+// DefaultDbmApiMetadataConcurrency is the default number of concurrent metadata requests
+// during one periodic DBM metadata sync round.
+const DefaultDbmApiMetadataConcurrency = 4
+
 var Cfg = Configuration{
 	Name:    "analysis",
 	PidFile: defaultPidFile,
@@ -62,6 +66,7 @@ var Cfg = Configuration{
 		ReportedInstanceTTL:        10 * time.Minute,
 		SwitchTimeout:              10 * time.Minute,
 		DbmApiMetadataHashCnt:      minDbmApiMetadataHashCnt,
+		DbmApiMetadataConcurrency:  DefaultDbmApiMetadataConcurrency,
 		EnableWhiteListForSwitch:   true,
 		EnableWhiteListForScan:     true,
 		SwitchFlow: SwitchFlowConfig{
@@ -209,6 +214,7 @@ type WorkflowConfig struct {
 	ReportedInstanceTTL          time.Duration    `yaml:"reportedInstanceTTL"          mapstructure:"reportedInstanceTTL"`
 	SwitchTimeout                time.Duration    `yaml:"switchTimeout"                mapstructure:"switchTimeout"`
 	DbmApiMetadataHashCnt        int              `yaml:"dbmApiMetadataHashCnt"        mapstructure:"dbmApiMetadataHashCnt"`
+	DbmApiMetadataConcurrency    int              `yaml:"dbmApiMetadataConcurrency"    mapstructure:"dbmApiMetadataConcurrency"`
 	SwitchFlow                   SwitchFlowConfig `yaml:"switchflow"                   mapstructure:"switchflow"`
 	Retention                    RetentionConfig  `yaml:"retention"                    mapstructure:"retention"`
 	DbmApiMetadata               DbmApi           `yaml:"dbmApiMetadata"               mapstructure:"dbmApiMetadata"`
@@ -319,6 +325,7 @@ func Load(configFilePath string) error {
 	}
 
 	Cfg.Workflow.DbmApiMetadataHashCnt = clampDbmApiMetadataHashCnt(Cfg.Workflow.DbmApiMetadataHashCnt)
+	Cfg.Workflow.DbmApiMetadataConcurrency = DbmApiMetadataConcurrency()
 
 	if Cfg.PidFile == "" {
 		Cfg.PidFile = defaultPidFile
@@ -369,6 +376,21 @@ func clampDbmApiMetadataHashCnt(hashCnt int) int {
 	}
 
 	return hashCnt
+}
+
+// DbmApiMetadataConcurrency returns the configured concurrent metadata sync request count,
+// falling back to DefaultDbmApiMetadataConcurrency when the value is invalid.
+func DbmApiMetadataConcurrency() int {
+	concurrency := Cfg.Workflow.DbmApiMetadataConcurrency
+	if concurrency <= 0 {
+		logger.Warn(
+			"dbm api metadata concurrency is invalid, configured: %d, fallback: %d",
+			concurrency, DefaultDbmApiMetadataConcurrency,
+		)
+		return DefaultDbmApiMetadataConcurrency
+	}
+
+	return concurrency
 }
 
 func clampSshTimeout(timeout time.Duration) time.Duration {
