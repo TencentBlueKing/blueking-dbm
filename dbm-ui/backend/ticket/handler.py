@@ -59,6 +59,16 @@ from backend.ticket.todos import TodoActionType, TodoActorFactory
 logger = logging.getLogger("root")
 
 
+def _fixed_flow_configs(builder):
+    """不可编辑的流程开关以注册 Builder 的默认值为准，两个开关独立判断。"""
+    fixed = {}
+    if builder.editable_need_manual_confirm is False:
+        fixed[FlowTypeConfig.NEED_MANUAL_CONFIRM.value] = builder.default_need_manual_confirm
+    if builder.editable_need_itsm is False:
+        fixed[FlowTypeConfig.NEED_ITSM.value] = builder.default_need_itsm
+    return fixed
+
+
 class TicketHandler:
     @classmethod
     def add_related_object(cls, ticket_data: List[Dict]) -> List[Dict]:
@@ -195,8 +205,9 @@ class TicketHandler:
     @classmethod
     def ticket_flow_config_init(cls):
         """初始化单据配置"""
-        exist_flow_configs = TicketFlowsConfig.objects.all()
-        exist_ticket_types = [config.ticket_type for config in exist_flow_configs]
+        fixed = {key: _fixed_flow_configs(builder) for key, builder in BuilderFactory.registry.items()}
+        exist_flow_configs = TicketFlowsConfig.objects.only("id", "ticket_type")
+        exist_ticket_types = {config.ticket_type for config in exist_flow_configs}
 
         # 删除不存在的单据流程
         deleted_configs = [
@@ -224,6 +235,19 @@ class TicketHandler:
             if ticket_type not in exist_ticket_types
         ]
         TicketFlowsConfig.objects.bulk_create(created_configs)
+
+        # 仅修正存量配置中不可编辑的开关，保留可编辑开关及其他配置。
+        types = [key for key in exist_ticket_types if fixed.get(key)]
+        with transaction.atomic():
+            configs = TicketFlowsConfig.objects.select_for_update().filter(ticket_type__in=types)
+            changed = []
+            for config in configs.only("id", "ticket_type", "configs"):
+                switches = fixed[config.ticket_type]
+                if any(config.configs.get(key) is not value for key, value in switches.items()):
+                    config.configs.update(switches)
+                    changed.append(config)
+            if changed:
+                TicketFlowsConfig.objects.bulk_update(changed, ["configs"], batch_size=200)
 
     @classmethod
     def get_itsm_fields(cls, ticket_type):
