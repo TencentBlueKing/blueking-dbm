@@ -12,7 +12,8 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.db_services.redis.redis_dts.enums import DtsDataRepairMode, ExecuteMode
+from backend.db_services.redis.redis_dts.enums import DtsBillType, DtsCopyType, ExecuteMode
+from backend.db_services.redis.redis_dts.models import TbTendisDTSJob, TbTendisDtsTask
 from backend.flow.engine.controller.redis import RedisController
 from backend.ticket import builders
 from backend.ticket.builders.common.base import BaseOperateResourceParamBuilder
@@ -28,39 +29,66 @@ class RedisDataCheckRepairDetailSerializer(RedisBaseOperateDetailSerializer):
         bill_id = serializers.IntegerField(help_text=_("任务ID"))
         src_cluster = serializers.CharField(help_text=_("源集群访问入口"))
         dst_cluster = serializers.CharField(help_text=_("目标集群访问入口"))
-        src_instances = serializers.ListField(
-            help_text=_("源实例列表"), allow_empty=False, child=serializers.CharField(help_text=_("IP:PORT"))
-        )
-        key_white_regex = serializers.CharField(help_text=_("包含key"), allow_blank=True)
-        key_black_regex = serializers.CharField(help_text=_("排除key"), allow_blank=True)
+        key_white_regex = serializers.CharField(help_text=_("包含key"))
+        key_black_regex = serializers.CharField(help_text=_("排除key"), allow_blank=True, default="")
+        dts_copy_type = serializers.CharField(help_text=_("复制方向"), read_only=True)
 
-    execute_mode = serializers.ChoiceField(help_text=_("执行模式"), choices=ExecuteMode.get_choices())
-    specified_execution_time = DBTimezoneField(help_text=_("执行模式为定时执行时，需要设置执行时间"), required=False, allow_blank=True)
+        def validate(self, attrs):
+            lookup = {key: attrs[key] for key in ("bill_id", "src_cluster", "dst_cluster")}
+            job = TbTendisDTSJob.objects.filter(
+                app=str(self.context["bk_biz_id"]), dts_bill_type=DtsBillType.REDIS_CLUSTER_DATA_COPY.value, **lookup
+            ).first()
+            if not job:
+                raise serializers.ValidationError(_("关联复制记录不存在"))
+            if not TbTendisDtsTask.objects.filter(**lookup).exists():
+                raise serializers.ValidationError(_("关联复制记录没有复制子任务"))
+            if attrs["key_black_regex"] and job.dts_copy_type not in (
+                DtsCopyType.ONE_APP_DIFF_CLUSTER,
+                DtsCopyType.DIFF_APP_DIFF_CLUSTER,
+                DtsCopyType.COPY_TO_OTHER_SYSTEM,
+            ):
+                raise serializers.ValidationError({"key_black_regex": _("该复制方向不支持排除 Key")})
+            attrs["dts_copy_type"] = job.dts_copy_type
+            return attrs
 
-    keep_check_and_repair = serializers.BooleanField(help_text=_("是否保持校验"))
-    check_stop_time = DBTimezoneField(help_text=_("校验终止时间，当不保持校验时，需要设置该时间"), required=False, allow_blank=True)
+    execute_mode = serializers.ChoiceField(
+        help_text=_("执行模式"), choices=ExecuteMode.get_choices(), default=ExecuteMode.AUTO_EXECUTION.value
+    )
+    specified_execution_time = DBTimezoneField(help_text=_("指定执行时间"), required=False, allow_blank=True)
+    infos = serializers.ListField(help_text=_("批量校验列表"), child=InfoSerializer(), allow_empty=False)
 
-    data_repair_enabled = serializers.BooleanField(help_text=_("是否修复数据"))
-    repair_mode = serializers.ChoiceField(help_text=_("数据修复模式"), choices=DtsDataRepairMode.get_choices())
-
-    infos = serializers.ListField(help_text=_("批量校验与修复列表"), child=InfoSerializer(), allow_empty=False)
-
-    def validate(self, attr):
-        """进一步校验info"""
-        attr = super().validate(attr)
-        key_white_regex_cnt = sum(map(lambda info: 1 if len(info["key_white_regex"]) else 0, attr["infos"]))
-        key_black_regex_cnt = sum(map(lambda info: 1 if len(info["key_black_regex"]) else 0, attr["infos"]))
-        if (key_white_regex_cnt + key_black_regex_cnt) < len(attr["infos"]):
-            raise serializers.ValidationError(_("请补齐缺少正则配置的行"))
-
-        return attr
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if attrs["execute_mode"] == ExecuteMode.SCHEDULED_EXECUTION:
+            if not attrs.get("specified_execution_time"):
+                raise serializers.ValidationError({"specified_execution_time": _("定时执行必须指定执行时间")})
+            attrs["trigger_time"] = attrs["specified_execution_time"]
+        else:
+            attrs.pop("specified_execution_time", None)
+        return attrs
 
 
 class RedisDataCheckRepairParamBuilder(builders.FlowParamBuilder):
     controller = RedisController.redis_cluster_data_check_repair
 
     def format_ticket_data(self):
-        super().format_ticket_data()
+        # 旧单保留原有定时、实例选择和修复策略。复制自动发起时直接调用 Flow。
+        if "data_repair_enabled" in self.ticket_data:
+            return
+        # 平台已处理定时，子流程无需再等待原定时间。
+        self.ticket_data["execute_mode"] = ExecuteMode.AUTO_EXECUTION.value
+        self.ticket_data["data_repair_enabled"] = False
+        for info in self.ticket_data["infos"]:
+            info["src_instances"] = ["all"]
+            if info["key_black_regex"]:
+                # 执行器对全为 ^key$ 的列表直接生成文件，跳过排除过滤。
+                # 用等价分组走常规匹配路径，仅转换下发参数，保留单据原值。
+                patterns = [line.strip() for line in info["key_white_regex"].splitlines() if line.strip()]
+                if all(line.startswith("^") and line.endswith("$") for line in patterns):
+                    info["key_white_regex"] = "\n".join(f"^({line[1:]})" for line in patterns)
+                # 部分执行器将 .* 视为未设置过滤条件，分组后仍匹配全部 Key。
+                if info["key_black_regex"] in ("*", ".*", "^.*$"):
+                    info["key_black_regex"] = "^(*)$"
 
 
 class RedisDataCheckRepairResourceParamBuilder(BaseOperateResourceParamBuilder):
@@ -74,3 +102,7 @@ class RedisDataCheckRepairFlowBuilder(BaseRedisTicketFlowBuilder):
     inner_flow_builder = RedisDataCheckRepairParamBuilder
     inner_flow_name = _("Redis 数据校验与修复")
     resource_batch_apply_builder = RedisDataCheckRepairResourceParamBuilder
+
+    @property
+    def need_timer(self):
+        return bool(self.ticket.details.get("trigger_time"))
