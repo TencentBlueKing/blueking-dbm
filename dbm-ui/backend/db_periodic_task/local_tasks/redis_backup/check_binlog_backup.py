@@ -29,6 +29,7 @@ from backend.db_services.redis.util import is_tendisplus_instance_type, is_tendi
 from backend.flow.consts import DEFAULT_DB_MODULE_ID, ConfigTypeEnum
 
 from .bklog_query import (
+    BKLogQueryError,
     fetch_cluster_backup_logs,
     fetch_instance_backup_logs,
     fetch_ip_backup_logs,
@@ -36,6 +37,12 @@ from .bklog_query import (
 )
 from .config import RedisBackupCheckConfig
 from .report_op import RedisBackupCheckBatchOps, RedisBackupClusterReport
+from .table_query import (
+    apply_dual_source_verdict,
+    fetch_cluster_binlog_table,
+    format_no_records_detail,
+    merge_backup_entries,
+)
 
 logger = logging.getLogger("root")
 
@@ -386,7 +393,22 @@ class CheckBinlogBackupTask:
                 f"no eligible slave instances (all created < {config.min_instance_age_hours}h ago)"
             )
 
-        instance_logs = self._fetch_logs_tiered(start_time, end_time, cluster.immute_domain, slave_instances)
+        instance_logs, bklog_failed_instances = self._fetch_logs_tiered(
+            start_time, end_time, cluster.immute_domain, slave_instances
+        )
+
+        table_error = False
+        try:
+            instance_table_logs = fetch_cluster_binlog_table(
+                start_time, end_time, cluster.immute_domain, slave_instances
+            )
+        except Exception as e:
+            logger.error("CheckBinlogBackupTask cluster=%s table fetch failed: %s", cluster.immute_domain, e)
+            instance_table_logs = {}
+            table_error = True
+
+        if table_error and len(bklog_failed_instances) == len(slave_instances):
+            return report.make_error_record("both bklog and table queries failed")
 
         for instance in slave_instances:
             ip, port = instance.split(IP_PORT_DIVIDER)
@@ -399,6 +421,9 @@ class CheckBinlogBackupTask:
                     ip,
                     port,
                     kvstorecount,
+                    table_logs=instance_table_logs.get(instance, []),
+                    bklog_error=instance in bklog_failed_instances,
+                    table_error=table_error,
                     recently_switched=recently_switched.get(instance),
                     analysis_window=analysis_window,
                 )
@@ -413,34 +438,60 @@ class CheckBinlogBackupTask:
 
         return report.make_records()
 
-    def _fetch_logs_tiered(self, start_time, end_time, domain, slave_instances):
+    def _fetch_logs_tiered(
+        self, start_time, end_time, domain, slave_instances
+    ) -> tuple[dict[str, list[dict]], set[str]]:
         """Tiered BKLog fetch: cluster -> per-IP -> per-instance.
 
         Tries the broadest query first.  If results are truncated by
         ES ``max_result_window``, narrows scope progressively.
+        Returns ``(instance_logs, failed_instances)`` so query failures are
+        tracked per affected instance rather than silently treated as empty.
         """
         collector = "redis_binlog_backup_result"
+        result: dict[str, list[dict]] = {inst: [] for inst in slave_instances}
+        failed_instances: set[str] = set()
 
-        cluster_logs, truncated = fetch_cluster_backup_logs(collector, start_time, end_time, domain)
+        try:
+            cluster_logs, truncated = fetch_cluster_backup_logs(collector, start_time, end_time, domain)
+        except BKLogQueryError as e:
+            logger.error("CheckBinlogBackupTask cluster=%s BKLog cluster fetch failed: %s", domain, e)
+            return result, set(slave_instances)
+        except Exception as e:
+            logger.error("CheckBinlogBackupTask cluster=%s BKLog cluster fetch unexpected error: %s", domain, e)
+            return result, set(slave_instances)
+
         logger.info("cluster=%s fetched %d logs (truncated=%s)", domain, len(cluster_logs), truncated)
 
         if not truncated:
-            result: dict[str, list[dict]] = {}
             for instance in slave_instances:
                 ip, port = instance.split(IP_PORT_DIVIDER)
                 result[instance] = [
                     e for e in cluster_logs if e["redis_ip"] == ip and str(e["redis_port"]) == str(port)
                 ]
-            return result
+            return result, failed_instances
 
-        result = {}
         ip_to_instances: dict[str, list[str]] = {}
         for instance in slave_instances:
             ip = instance.split(IP_PORT_DIVIDER)[0]
             ip_to_instances.setdefault(ip, []).append(instance)
 
         for ip, ip_instances in ip_to_instances.items():
-            ip_logs, ip_truncated = fetch_ip_backup_logs(collector, start_time, end_time, domain, ip)
+            try:
+                ip_logs, ip_truncated = fetch_ip_backup_logs(collector, start_time, end_time, domain, ip)
+            except BKLogQueryError as e:
+                logger.error("CheckBinlogBackupTask cluster=%s ip=%s BKLog IP fetch failed: %s", domain, ip, e)
+                failed_instances.update(ip_instances)
+                continue
+            except Exception as e:
+                logger.error(
+                    "CheckBinlogBackupTask cluster=%s ip=%s BKLog IP fetch unexpected error: %s",
+                    domain,
+                    ip,
+                    e,
+                )
+                failed_instances.update(ip_instances)
+                continue
 
             if not ip_truncated:
                 for instance in ip_instances:
@@ -449,9 +500,28 @@ class CheckBinlogBackupTask:
             else:
                 for instance in ip_instances:
                     _, port = instance.split(IP_PORT_DIVIDER)
-                    result[instance] = fetch_instance_backup_logs(collector, start_time, end_time, domain, ip, port)
+                    try:
+                        result[instance] = fetch_instance_backup_logs(
+                            collector, start_time, end_time, domain, ip, port
+                        )
+                    except BKLogQueryError as e:
+                        logger.error(
+                            "CheckBinlogBackupTask cluster=%s instance=%s BKLog instance fetch failed: %s",
+                            domain,
+                            instance,
+                            e,
+                        )
+                        failed_instances.add(instance)
+                    except Exception as e:
+                        logger.error(
+                            "CheckBinlogBackupTask cluster=%s instance=%s BKLog instance fetch unexpected error: %s",
+                            domain,
+                            instance,
+                            e,
+                        )
+                        failed_instances.add(instance)
 
-        return result
+        return result, failed_instances
 
     def _check_instance(
         self,
@@ -463,30 +533,54 @@ class CheckBinlogBackupTask:
         port,
         kvstorecount,
         *,
+        table_logs: Optional[list[dict]] = None,
+        bklog_error: bool = False,
+        table_error: bool = False,
         recently_switched=None,
         analysis_window: Optional[AnalysisWindow] = None,
     ):
+        bklog_entries = [] if bklog_error else (bklogs or [])
+        table_entries = [] if table_error else (table_logs or [])
+        has_bklog = (not bklog_error) and bool(bklog_entries)
+        has_table = (not table_error) and bool(table_entries)
+        merged_logs = merge_backup_entries(bklog_entries, table_entries)
+
         # The "no logs found" check is done against the raw query window
-        # (pre-filter): if BKLog returned nothing at all for this instance
-        # within the leading 1h buffer + yesterday + trailing 1h buffer
-        # window, that itself is a strong abnormal signal regardless of
-        # content-time semantics.
-        if not bklogs:
-            if recently_switched is not None:
+        # (pre-filter): if neither BKLog nor result table returned anything
+        # for this instance within the leading 1h buffer + yesterday +
+        # trailing 1h buffer window, that itself is a strong abnormal signal
+        # regardless of content-time semantics.
+        if not merged_logs:
+            if recently_switched is not None and not bklog_error and not table_error:
                 report.append(
                     ReportStateType.WARNING.value,
                     instance,
-                    f"no logs found (possible recent master-slave switch, {recently_switched}h ago)",
+                    f"no logs found in bklog or table (possible recent master-slave switch, {recently_switched}h ago)",
                 )
             else:
-                report.append(ReportStateType.ABNORMAL.value, instance, "no logs found")
+                report.append(
+                    ReportStateType.ABNORMAL.value,
+                    instance,
+                    format_no_records_detail(bklog_error=bklog_error, table_error=table_error),
+                )
             return
+
+        def _append_verdict(state: str, msg: str):
+            final_state, final_msg = apply_dual_source_verdict(
+                state,
+                msg,
+                has_bklog=has_bklog,
+                has_table=has_table,
+                bklog_error=bklog_error,
+                table_error=table_error,
+            )
+            report.append(final_state, instance, final_msg)
 
         # Failed-task verification runs against the full window so that
         # success entries arriving in either buffer hour can still
         # promote a corresponding ``to_backup_system_start`` whose
         # content time belongs to yesterday.
-        api_confirmed = find_and_verify_failed_tasks(bklogs)
+        api_confirmed = find_and_verify_failed_tasks(merged_logs)
 
         # Filter to entries whose binlog content time falls in
         # yesterday's wall-clock day.  Today's first-hour entries
@@ -512,11 +606,11 @@ class CheckBinlogBackupTask:
         if analysis_window is not None:
             yesterday_logs = [
                 e
-                for e in bklogs
+                for e in merged_logs
                 if analysis_window.contains(_extract_binlog_timestamp(e.get("file_name", ""), cluster.cluster_type))
             ]
         else:
-            yesterday_logs = bklogs
+            yesterday_logs = merged_logs
 
         _TERMINAL = ("to_backup_system_success", "to_backup_system_failed")
         all_terminal = [e for e in yesterday_logs if e.get("backup_status") in _TERMINAL]
@@ -536,7 +630,7 @@ class CheckBinlogBackupTask:
                 len(api_promoted),
             )
 
-        # Buffer entries: in the BKLog query window but outside yesterday's
+        # Buffer entries: in the query window but outside yesterday's
         # wall-clock day (content time falls in the leading or trailing
         # buffer hour).  Successful buffer uploads can fill what would
         # otherwise look like interior gaps in yesterday's index range
@@ -545,7 +639,7 @@ class CheckBinlogBackupTask:
         # They never override a known yesterday-side failure (handled by
         # `_find_missing_binlogs`).
         yesterday_ids = {id(e) for e in yesterday_logs}
-        buffer_logs = [e for e in bklogs if id(e) not in yesterday_ids]
+        buffer_logs = [e for e in merged_logs if id(e) not in yesterday_ids]
         buffer_success_entries = [
             e
             for e in buffer_logs
@@ -559,15 +653,11 @@ class CheckBinlogBackupTask:
         success_count = len(success_files)
 
         if total == 0:
-            report.append(ReportStateType.WARNING.value, instance, "no terminal binlog status found")
+            _append_verdict(ReportStateType.WARNING.value, "no terminal binlog status found")
             return
 
         if success_count == 0:
-            report.append(
-                ReportStateType.WARNING.value,
-                instance,
-                f"all {total} binlog uploads failed",
-            )
+            _append_verdict(ReportStateType.WARNING.value, f"all {total} binlog uploads failed")
             return
 
         if is_tendisplus_instance_type(cluster.cluster_type) and kvstorecount:
@@ -594,14 +684,14 @@ class CheckBinlogBackupTask:
                     kv_issues.append(f"kv{kv_idx}({_format_ranges(_compress_ranges(missing))})")
 
             if not kv_issues:
-                report.append(ReportStateType.NORMAL.value, instance, "ok")
+                _append_verdict(ReportStateType.NORMAL.value, "ok")
                 return
 
             parts = [f"{kvstorecount} kvstores", f"{success_count}/{total} uploaded"]
             if success_count < total:
                 parts.append(f"{total - success_count} upload failed")
             parts.append(f"seq gaps: {', '.join(kv_issues)}")
-            report.append(ReportStateType.WARNING.value, instance, ", ".join(parts))
+            _append_verdict(ReportStateType.WARNING.value, ", ".join(parts))
 
         elif is_tendisssd_instance_type(cluster.cluster_type):
             missing = _find_missing_binlogs(
@@ -612,7 +702,7 @@ class CheckBinlogBackupTask:
             )
 
             if not missing:
-                report.append(ReportStateType.NORMAL.value, instance, "ok")
+                _append_verdict(ReportStateType.NORMAL.value, "ok")
                 return
 
             parts = [f"{success_count}/{total} uploaded"]
@@ -620,7 +710,7 @@ class CheckBinlogBackupTask:
                 parts.append(f"{total - success_count} upload failed")
             ranges = _compress_ranges(missing)
             parts.append(f"{len(missing)} seq gaps ({_format_ranges(ranges)})")
-            report.append(ReportStateType.WARNING.value, instance, ", ".join(parts))
+            _append_verdict(ReportStateType.WARNING.value, ", ".join(parts))
 
     @staticmethod
     def _collect_slave_instances(cluster: Cluster, config: RedisBackupCheckConfig) -> tuple[list[str], dict[str, int]]:

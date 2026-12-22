@@ -33,6 +33,10 @@ BACKUP_API_BATCH_SIZE = 100
 ES_MAX_RESULT_WINDOW = 10000
 
 
+class BKLogQueryError(Exception):
+    """Raised when BKLog ES queries fail after exhausting retries."""
+
+
 def _convert_log(bk_log: Dict) -> Dict:
     """Convert a snake_case BKLog entry to our internal field names."""
     return {
@@ -244,7 +248,7 @@ def _esquery_with_retry(
             time.sleep(delay)
 
     logger.error("BKLog query exhausted retries for %s: %s", collector, last_error)
-    return None
+    raise BKLogQueryError(f"BKLog query exhausted retries for {collector}: {last_error}") from last_error
 
 
 def find_and_verify_failed_tasks(bklogs: list[dict]) -> set[str]:

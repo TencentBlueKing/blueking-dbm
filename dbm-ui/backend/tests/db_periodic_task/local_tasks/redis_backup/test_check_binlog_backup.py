@@ -49,6 +49,8 @@ _PATCH_FETCH_IP = "backend.db_periodic_task.local_tasks.redis_backup.check_binlo
 _PATCH_FETCH_INSTANCE = (
     "backend.db_periodic_task.local_tasks.redis_backup.check_binlog_backup.fetch_instance_backup_logs"
 )
+_PATCH_FETCH_TABLE = "backend.db_periodic_task.local_tasks.redis_backup.check_binlog_backup.fetch_cluster_binlog_table"
+_USE_BKLOGS = object()
 
 _DUMMY_START = timezone.now()
 _DUMMY_END = timezone.now()
@@ -159,9 +161,15 @@ def _run_check_instance(
     ip="3.3.3.2",
     port="30000",
     analysis_window=None,
+    table_logs=_USE_BKLOGS,
+    bklog_error=False,
+    table_error=False,
+    recently_switched=None,
 ):
     if cluster is None:
         cluster = _make_cluster()
+    if table_logs is _USE_BKLOGS:
+        table_logs = bklogs
     report = _report_cls()(cluster, "binlog_backup")
     instance = f"{ip}:{port}"
     with patch(_PATCH_FIND, return_value=set()):
@@ -173,6 +181,10 @@ def _run_check_instance(
             ip,
             port,
             kvstorecount,
+            table_logs=table_logs,
+            bklog_error=bklog_error,
+            table_error=table_error,
+            recently_switched=recently_switched,
             analysis_window=analysis_window,
         )
     return report
@@ -218,14 +230,14 @@ def _variant_cluster(is_plus):
 # Class A: input-shape preconditions for _check_instance
 # ===========================================================================
 def test_input_no_bklogs_abnormal():
-    """Empty ``bklogs`` is the strongest abnormal signal: BKLog returned
-    nothing for the instance even after the 1h leading and trailing
-    buffer hours, so report ABNORMAL ``no logs found``."""
+    """Empty ``bklogs`` and empty ``table_logs`` is the strongest abnormal
+    signal: neither source returned anything for the instance even after
+    the 1h leading and trailing buffer hours, so report ABNORMAL."""
     ST = _state()
-    report = _run_check_instance([])
+    report = _run_check_instance([], table_logs=[])
     records = report.records[ST.ABNORMAL.value]
     assert len(records) == 1
-    assert "no logs found" in records[0]["msg"]
+    assert "no records found in bklog or table" in records[0]["msg"]
 
 
 def test_input_only_non_terminal_warning():
@@ -749,7 +761,16 @@ def test_api_promoted_task_counted_as_success():
     ):
         cluster = _make_cluster()
         report = _report_cls()(cluster, "binlog_backup")
-        _task()._check_instance(report, logs, cluster, "3.3.3.2:30000", "3.3.3.2", "30000", None)
+        _task()._check_instance(
+            report,
+            logs,
+            cluster,
+            "3.3.3.2:30000",
+            "3.3.3.2",
+            "30000",
+            None,
+            table_logs=logs,
+        )
     records = report.records[ST.NORMAL.value]
     assert len(records) == 1
 
@@ -796,6 +817,7 @@ def test_cluster_normal_end_to_end(mock_config):
     ]
     with (
         patch(_PATCH_FETCH_CLUSTER, return_value=(logs, False)),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": logs}),
         patch(_PATCH_FIND, return_value=set()),
         patch(_PATCH_IS_PLUS, return_value=False),
         patch(_PATCH_IS_SSD, return_value=True),
@@ -822,6 +844,7 @@ def test_cluster_mixed_per_ip_end_to_end(mock_config):
     ]
     with (
         patch(_PATCH_FETCH_CLUSTER, return_value=(all_logs, False)),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": all_logs, "3.3.3.3:30001": []}),
         patch(_PATCH_FIND, return_value=set()),
         patch(_PATCH_IS_PLUS, return_value=False),
         patch(_PATCH_IS_SSD, return_value=True),
@@ -862,6 +885,7 @@ def test_cluster_tiered_fetch_fallback(
         patch(_PATCH_FETCH_CLUSTER, return_value=(cluster_logs, cluster_truncated)) as mock_cluster,
         patch(_PATCH_FETCH_IP, return_value=(ip_logs, ip_truncated)) as mock_ip,
         patch(_PATCH_FETCH_INSTANCE, return_value=success_logs) as mock_inst,
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": success_logs}),
         patch(_PATCH_FIND, return_value=set()),
         patch(_PATCH_IS_PLUS, return_value=False),
         patch(_PATCH_IS_SSD, return_value=True),
@@ -871,3 +895,373 @@ def test_cluster_tiered_fetch_fallback(
     assert mock_ip.call_count == expected_ip_calls
     assert mock_inst.call_count == expected_inst_calls
     assert rows[0].state == _state().NORMAL.value
+
+
+# ===========================================================================
+# Class G: dual-source verification & query error handling
+# ===========================================================================
+def test_dual_source_partial_in_each_source_merged_continuous_normal():
+    """BKLog has seq 1, 2 and table has seq 2, 3 -> merged is contiguous [1, 2, 3]
+    and both sources have records -> NORMAL."""
+    ST = _state()
+    CT = _cluster_type()
+    bklogs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id=f"t{i}",
+            file_name=_binlog_filename(CT.TwemproxyTendisSSDInstance.value, "3.3.3.2", 30000, i, _DONT_CARE_TS),
+        )
+        for i in (1, 2)
+    ]
+    table_logs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id=f"t{i}",
+            file_name=_binlog_filename(CT.TwemproxyTendisSSDInstance.value, "3.3.3.2", 30000, i, _DONT_CARE_TS),
+        )
+        for i in (2, 3)
+    ]
+    with patch(_PATCH_IS_PLUS, return_value=False), patch(_PATCH_IS_SSD, return_value=True):
+        report = _run_check_instance(bklogs, table_logs=table_logs)
+    records = report.records[ST.NORMAL.value]
+    assert len(records) == 1
+    assert records[0]["msg"] == "ok"
+
+
+def test_dual_source_dedup_terminal_status_priority_skips_api():
+    """When BKLog only has to_backup_system_start and table has to_backup_system_success
+    for the same file/task, merging promotes it to success and avoids redundant API calls."""
+    ST = _state()
+    CT = _cluster_type()
+    fname = _binlog_filename(CT.TwemproxyTendisSSDInstance.value, "3.3.3.2", 30000, 1, _DONT_CARE_TS)
+    bklogs = [
+        make_binlog_entry(
+            status="to_backup_system_start",
+            ip="3.3.3.2",
+            port=30000,
+            task_id="tid-1",
+            file_name=fname,
+        )
+    ]
+    table_logs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id="tid-1",
+            file_name=fname,
+        )
+    ]
+    cluster = _make_cluster()
+    report = _report_cls()(cluster, "binlog_backup")
+    with (
+        patch("backend.db_periodic_task.local_tasks.redis_backup.bklog_query.RedisBackupApi") as mock_api,
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        _task()._check_instance(
+            report,
+            bklogs,
+            cluster,
+            "3.3.3.2:30000",
+            "3.3.3.2",
+            "30000",
+            None,
+            table_logs=table_logs,
+        )
+    mock_api.query_for_task_ids.assert_not_called()
+    records = report.records[ST.NORMAL.value]
+    assert len(records) == 1
+    assert records[0]["msg"] == "ok"
+
+
+def test_dual_source_bklog_only_warning():
+    """Continuous in BKLog but absent in table -> WARNING noting missing in table."""
+    ST = _state()
+    CT = _cluster_type()
+    bklogs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name=_binlog_filename(CT.TwemproxyTendisSSDInstance.value, "3.3.3.2", 30000, i, _DONT_CARE_TS),
+        )
+        for i in (1, 2)
+    ]
+    with patch(_PATCH_IS_PLUS, return_value=False), patch(_PATCH_IS_SSD, return_value=True):
+        report = _run_check_instance(bklogs, table_logs=[])
+    records = report.records[ST.WARNING.value]
+    assert len(records) == 1
+    assert records[0]["msg"] == "ok; only found in bklog (missing in table)"
+
+
+def test_dual_source_table_only_warning():
+    """Continuous in table but absent in BKLog -> WARNING noting missing in bklog."""
+    ST = _state()
+    CT = _cluster_type()
+    table_logs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name=_binlog_filename(CT.TwemproxyTendisSSDInstance.value, "3.3.3.2", 30000, i, _DONT_CARE_TS),
+        )
+        for i in (1, 2)
+    ]
+    with patch(_PATCH_IS_PLUS, return_value=False), patch(_PATCH_IS_SSD, return_value=True):
+        report = _run_check_instance([], table_logs=table_logs)
+    records = report.records[ST.WARNING.value]
+    assert len(records) == 1
+    assert records[0]["msg"] == "ok; only found in table (missing in bklog)"
+
+
+def test_dual_source_table_query_error_bklog_ok_warning(mock_config):
+    """report_db query exception while BKLog succeeds -> WARNING noting table query failed."""
+    ST = _state()
+    cluster = _cluster_with_slave()
+    logs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name="binlog-3.3.3.2-30000-1-1234.log.zst",
+        )
+    ]
+    with (
+        patch(_PATCH_FETCH_CLUSTER, return_value=(logs, False)),
+        patch(_PATCH_FETCH_TABLE, side_effect=RuntimeError("db down")),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+    assert len(rows) == 1
+    assert rows[0].state == ST.WARNING.value
+    assert "only found in bklog (table query failed)" in rows[0].msg
+
+
+def test_dual_source_table_query_error_bklog_empty_abnormal(mock_config):
+    """report_db query exception and BKLog empty -> ABNORMAL noting both."""
+    ST = _state()
+    cluster = _cluster_with_slave()
+    with (
+        patch(_PATCH_FETCH_CLUSTER, return_value=([], False)),
+        patch(_PATCH_FETCH_TABLE, side_effect=RuntimeError("db down")),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+    assert len(rows) == 1
+    assert rows[0].state == ST.ABNORMAL.value
+    assert "table query failed, bklog empty" in rows[0].msg
+
+
+def test_dual_source_bklog_cluster_error_table_ok_warning(mock_config):
+    """BKLog cluster query raises BKLogQueryError while table succeeds -> WARNING."""
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    ST = _state()
+    cluster = _cluster_with_slave()
+    table_logs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name="binlog-3.3.3.2-30000-1-1234.log.zst",
+        )
+    ]
+    with (
+        patch(_PATCH_FETCH_CLUSTER, side_effect=BKLogQueryError("es timeout")),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": table_logs}),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+    assert len(rows) == 1
+    assert rows[0].state == ST.WARNING.value
+    assert "only found in table (bklog query failed)" in rows[0].msg
+
+
+def test_dual_source_bklog_cluster_error_table_empty_abnormal(mock_config):
+    """BKLog cluster query raises BKLogQueryError and table empty -> ABNORMAL."""
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    ST = _state()
+    cluster = _cluster_with_slave()
+    with (
+        patch(_PATCH_FETCH_CLUSTER, side_effect=BKLogQueryError("es timeout")),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": []}),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+    assert len(rows) == 1
+    assert rows[0].state == ST.ABNORMAL.value
+    assert "bklog query failed, table empty" in rows[0].msg
+
+
+def test_dual_source_both_queries_failed_cluster_abnormal(mock_config):
+    """Both BKLog and table queries fail -> single cluster-level ABNORMAL record."""
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    ST = _state()
+    cluster = _cluster_with_slave()
+    with (
+        patch(_PATCH_FETCH_CLUSTER, side_effect=BKLogQueryError("es down")),
+        patch(_PATCH_FETCH_TABLE, side_effect=RuntimeError("db down")),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+    assert len(rows) == 1
+    assert rows[0].state == ST.ABNORMAL.value
+    assert rows[0].instance == "all"
+    assert "both bklog and table queries failed" in rows[0].msg
+
+
+def test_dual_source_bklog_ip_level_error_scoped_to_affected_ip(mock_config):
+    """When cluster BKLog query truncates and only one IP fails, the other IP stays NORMAL."""
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    ST = _state()
+    cluster = _make_cluster()
+    cluster.storages = [
+        _make_slave_master("3.3.3.2", 30000, "3.3.3.1", 30000),
+        _make_slave_master("3.3.3.3", 30001, "3.3.3.1", 30001),
+    ]
+    log_a = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name="binlog-3.3.3.2-30000-1-1234.log.zst",
+        )
+    ]
+    log_b = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.3",
+            port=30001,
+            file_name="binlog-3.3.3.3-30001-1-1234.log.zst",
+        )
+    ]
+
+    def _fake_ip_fetch(collector, start, end, domain, ip):
+        if ip == "3.3.3.3":
+            raise BKLogQueryError("es timeout for ip2")
+        return log_a, False
+
+    with (
+        patch(_PATCH_FETCH_CLUSTER, return_value=([], True)),
+        patch(_PATCH_FETCH_IP, side_effect=_fake_ip_fetch),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": log_a, "3.3.3.3:30001": log_b}),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+
+    by_instance = {r.instance: r for r in rows}
+    assert by_instance["3.3.3.2"].state == ST.NORMAL.value
+    assert by_instance["3.3.3.3"].state == ST.WARNING.value
+    assert "only found in table (bklog query failed)" in by_instance["3.3.3.3"].msg
+
+
+def test_dual_source_bklog_instance_level_error_scoped_to_affected_instance(mock_config):
+    """When cluster and IP BKLog queries truncate and only one port fails, the sibling port stays NORMAL."""
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    ST = _state()
+    cluster = _make_cluster()
+    cluster.storages = [
+        _make_slave_master("3.3.3.2", 30000, "3.3.3.1", 30000),
+        _make_slave_master("3.3.3.2", 30001, "3.3.3.1", 30001),
+    ]
+    log_0 = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name="binlog-3.3.3.2-30000-1-1234.log.zst",
+        )
+    ]
+    log_1 = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30001,
+            file_name="binlog-3.3.3.2-30001-1-1234.log.zst",
+        )
+    ]
+
+    def _fake_inst_fetch(collector, start, end, domain, ip, port):
+        if str(port) == "30001":
+            raise BKLogQueryError("es timeout for 30001")
+        return log_0
+
+    with (
+        patch(_PATCH_FETCH_CLUSTER, return_value=([], True)),
+        patch(_PATCH_FETCH_IP, return_value=([], True)),
+        patch(_PATCH_FETCH_INSTANCE, side_effect=_fake_inst_fetch),
+        patch(_PATCH_FETCH_TABLE, return_value={"3.3.3.2:30000": log_0, "3.3.3.2:30001": log_1}),
+        patch(_PATCH_FIND, return_value=set()),
+        patch(_PATCH_IS_PLUS, return_value=False),
+        patch(_PATCH_IS_SSD, return_value=True),
+    ):
+        rows = _task()._check_cluster(cluster, _DUMMY_START, _DUMMY_END, mock_config)
+
+    assert len(rows) == 1
+    assert rows[0].instance == "3.3.3.2"
+    assert rows[0].state == ST.WARNING.value
+    assert "30000: ok" in rows[0].msg
+    assert "30001: ok; only found in table (bklog query failed)" in rows[0].msg
+
+
+def test_dual_source_recently_switched_both_empty_warning():
+    """Both sources empty (no errors) + recently_switched -> WARNING."""
+    ST = _state()
+    report = _run_check_instance([], table_logs=[], recently_switched=5)
+    records = report.records[ST.WARNING.value]
+    assert len(records) == 1
+    assert "recent master-slave switch" in records[0]["msg"]
+    assert "5h ago" in records[0]["msg"]
+
+
+def test_dual_source_recently_switched_does_not_mask_source_error():
+    """When one source errored and the other is empty, recently_switched must NOT mask ABNORMAL."""
+    ST = _state()
+    report = _run_check_instance([], table_logs=[], table_error=True, recently_switched=5)
+    records = report.records[ST.ABNORMAL.value]
+    assert len(records) == 1
+    assert "table query failed, bklog empty" in records[0]["msg"]
+
+
+@pytest.mark.parametrize("is_plus,kvstorecount", _VARIANT_PARAMS)
+def test_dual_source_seq_gap_with_single_source_missing_keeps_both_details(is_plus, kvstorecount):
+    """Seq gap (WARNING) + missing in table -> WARNING preserving both gap and source detail."""
+    ST = _state()
+    cluster = _variant_cluster(is_plus)
+    bklogs = [
+        make_binlog_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            file_name=_binlog_filename(cluster.cluster_type, "3.3.3.2", 30000, idx, _DONT_CARE_TS),
+        )
+        for idx in (1, 5)
+    ]
+    with patch(_PATCH_IS_PLUS, return_value=is_plus), patch(_PATCH_IS_SSD, return_value=not is_plus):
+        report = _run_check_instance(bklogs, cluster=cluster, kvstorecount=kvstorecount, table_logs=[])
+    records = report.records[ST.WARNING.value]
+    assert len(records) == 1
+    msg = records[0]["msg"]
+    if is_plus:
+        assert "kv0" in msg
+    else:
+        assert "seq gaps (2-4)" in msg
+    assert "only found in bklog (missing in table)" in msg
