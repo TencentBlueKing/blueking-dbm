@@ -69,6 +69,8 @@
   import { getBuiltinLabels } from '@services/source/systemSettings';
   import { listTag } from '@services/source/tag';
 
+  import { useTicketModifyState } from '@hooks';
+
   import KeyValueMode from './components/key-value-mode/Index.vue';
   import TextMode from './components/TextMode.vue';
 
@@ -100,8 +102,12 @@
 
   const emits = defineEmits<Emits>();
 
+  // 调整申请只放开资源申请条件，集群标签只读；代为修改、重新提交保持可编辑
+  const isAdjustApply = Boolean(useTicketModifyState()?.isAdjustApply);
   // 未选择业务（空字符串）时禁用编辑；0 是全业务/公共业务，属于合法业务 ID
-  const isDisabled = computed(() => props.bizId === '' || props.bizId === null || props.bizId === undefined);
+  const isDisabled = computed(
+    () => props.bizId === '' || props.bizId === null || props.bizId === undefined || isAdjustApply,
+  );
   const modeBizId = computed(() => (props.bizId === '' ? undefined : props.bizId));
 
   const { t } = useI18n();
