@@ -100,10 +100,12 @@
     {
       id: 'user',
       name: t('账号名称'),
+      type: 'input' as const,
     },
     {
       id: 'access_db',
       name: t('访问DB'),
+      type: 'input' as const,
     },
   ];
 

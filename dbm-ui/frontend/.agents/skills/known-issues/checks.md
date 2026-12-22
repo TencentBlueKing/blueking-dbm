@@ -33,6 +33,8 @@
   `<DbPagination>` 只写了 `v-bind="pagination"`
 - [筛选值全链路只能是逗号分隔字符串](doc/filter-value-encoding.md) —— 搜索栏与表格列筛选之间传值，或给 `MultipleSelect`
   传 `value` / 写选项 `value`
+- [快捷搜索输入校验统一使用搜索项的 validator，并保留原有错误文案](doc/quick-search-validator.md) —— 新增或修改
+  `DbQuickSearch` 搜索项输入校验，或准备给搜索项增加 `valueType` / 字段类型映射等隐式校验配置
 - [语言包值里的字面花括号必须用 {'@'} 式转义](doc/locale-literal-brace.md) —— 往 `src/locales/*.json` 的值写 `{`
   字面量，或页面报 `Invalid token in placeholder`
 - [K8s source 的 retrieve / topo / log / spec / toolbox 请求参数保持 camelCase](doc/k8s-source-camelcase-params.md)

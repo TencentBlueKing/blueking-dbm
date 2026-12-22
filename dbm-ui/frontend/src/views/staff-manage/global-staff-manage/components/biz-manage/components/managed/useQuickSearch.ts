@@ -7,6 +7,8 @@ import type { BizItem } from '@services/types';
 
 import { useGlobalBizs } from '@stores';
 
+import { isValidIntegerSearchValue } from '@common/regex';
+
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 export const useQuickSearch = () => {
@@ -22,6 +24,7 @@ export const useQuickSearch = () => {
         id: 'bk_biz_id',
         name: t('业务 ID'),
         type: 'multiple-input',
+        validator: isValidIntegerSearchValue,
       },
       {
         id: 'name',
@@ -38,6 +41,7 @@ export const useQuickSearch = () => {
       {
         id: 'tags',
         name: t('标签'),
+        remoteImmediate: true,
         remoteMethod: () => {
           return listTag({
             limit: -1,

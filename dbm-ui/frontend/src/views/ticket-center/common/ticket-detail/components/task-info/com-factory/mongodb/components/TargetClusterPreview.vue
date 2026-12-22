@@ -66,6 +66,8 @@
 
   import { useDefaultPagination } from '@hooks';
 
+  import { isValidDomainSearchValue } from '@common/regex';
+
   import RenderClusterStatus from '@components/cluster-status/Index.vue';
   import EmptyStatus from '@components/empty-status/EmptyStatus.vue';
 
@@ -105,10 +107,13 @@
     {
       id: 'domain',
       name: t('域名'),
+      type: 'input' as const,
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'name',
       name: t('集群'),
+      type: 'input' as const,
     },
   ];
 

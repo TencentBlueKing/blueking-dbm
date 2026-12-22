@@ -6,7 +6,7 @@ import { getUserList } from '@services/source/user';
 
 import { useGlobalBizs } from '@stores';
 
-import { ipPort, ipv4 } from '@common/regex';
+import { isValidDomainSearchValue, isValidIntegerSearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -23,17 +23,13 @@ export const useQuickSearch = () => {
       id: 'immute_domain',
       name: t('集群'),
       type: 'input',
-      validator: (value: string) => {
-        return !ipPort.test(value) && !ipv4.test(value);
-      },
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'cluster_id',
       name: 'ID',
       type: 'multiple-input',
-      validator: (value: string) => {
-        return !isNaN(Number(value)) ? true : t('ID 只支持数字');
-      },
+      validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('ID 只支持数字')),
     },
     {
       id: 'bk_biz_id',

@@ -8,7 +8,7 @@ import { getUserList } from '@services/source/user';
 import { useGlobalBizs } from '@stores';
 
 import { machineEventsSelectList } from '@common/const';
-import { ipPort, ipv4 } from '@common/regex';
+import { isValidDomainSearchValue, isValidIntegerSearchValue, isValidIpOrIpPortSearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -30,9 +30,7 @@ export const useQuickSearch = () => {
         id: 'ips',
         name: 'IP',
         type: 'multiple-input',
-        validator: (value: string) => {
-          return ipPort.test(value) || ipv4.test(value);
-        },
+        validator: isValidIpOrIpPortSearchValue,
       },
       {
         id: 'events',
@@ -109,17 +107,13 @@ export const useQuickSearch = () => {
         id: 'ticket_id',
         name: t('关联单据'),
         type: 'multiple-input',
-        validator: (value) => {
-          return !isNaN(Number(value)) ? true : t('ID 只支持数字');
-        },
+        validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('ID 只支持数字')),
       },
       {
         id: 'domain',
         name: t('集群'),
         type: 'multiple-input',
-        validator: (value: string) => {
-          return !ipPort.test(value) && !ipv4.test(value);
-        },
+        validator: isValidDomainSearchValue,
       },
     ],
     (item) => item,
