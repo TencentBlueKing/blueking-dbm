@@ -187,3 +187,45 @@ def test_batch_fetch_truncated_triggers_subdivision():
 def test_batch_fetch_empty_domains():
     result = _batch_fetch("collector", datetime.datetime(2024, 1, 15), datetime.datetime(2024, 1, 16), [])
     assert result == {}
+
+
+# ---------------------------------------------------------------------------
+# _esquery_with_retry / BKLogQueryError
+# ---------------------------------------------------------------------------
+def test_esquery_with_retry_exhausted_raises_bklog_query_error():
+    import pytest
+
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError, _esquery_with_retry
+
+    start = datetime.datetime(2024, 1, 15, tzinfo=datetime.timezone.utc)
+    end = datetime.datetime(2024, 1, 16, tzinfo=datetime.timezone.utc)
+    with (
+        patch(_PATCH_ESQUERY, side_effect=RuntimeError("ES timeout")),
+        patch("backend.db_periodic_task.local_tasks.redis_backup.bklog_query.time.sleep"),
+    ):
+        with pytest.raises(BKLogQueryError, match="ES timeout"):
+            _esquery_with_retry("redis_fullbackup_result", start, end, "*", 0, 10000)
+
+
+def test_esquery_with_retry_window_too_large_returns_none():
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import _esquery_with_retry
+
+    start = datetime.datetime(2024, 1, 15, tzinfo=datetime.timezone.utc)
+    end = datetime.datetime(2024, 1, 16, tzinfo=datetime.timezone.utc)
+    with patch(_PATCH_ESQUERY, side_effect=RuntimeError("Result window is too large")):
+        resp = _esquery_with_retry("redis_fullbackup_result", start, end, "*", 0, 10000)
+    assert resp is None
+
+
+def test_esquery_with_retry_succeeds_after_transient_error():
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import _esquery_with_retry
+
+    start = datetime.datetime(2024, 1, 15, tzinfo=datetime.timezone.utc)
+    end = datetime.datetime(2024, 1, 16, tzinfo=datetime.timezone.utc)
+    expected = {"hits": {"hits": []}}
+    with (
+        patch(_PATCH_ESQUERY, side_effect=[RuntimeError("transient"), expected]),
+        patch("backend.db_periodic_task.local_tasks.redis_backup.bklog_query.time.sleep"),
+    ):
+        resp = _esquery_with_retry("redis_fullbackup_result", start, end, "*", 0, 10000)
+    assert resp == expected
