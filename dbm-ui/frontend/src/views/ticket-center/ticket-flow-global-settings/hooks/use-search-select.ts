@@ -25,6 +25,7 @@ export const useSearchSelect = (getDbType: () => string) => {
     {
       id: 'ticket_type__in',
       name: t('单据类型'),
+      remoteImmediate: true,
       remoteMethod: () => {
         const dbType = getDbType();
         return getTicketGroupTypes().then((data) => data.find((item) => item.value === dbType)?.children ?? []);

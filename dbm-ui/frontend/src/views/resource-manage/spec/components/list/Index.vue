@@ -385,6 +385,7 @@
   import { useFunController, useGlobalBizs } from '@stores';
 
   import { DBTypeInfos, DBTypes, MachineTypes, UserPersonalSettings } from '@common/const';
+  import { isValidIntegerSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -456,6 +457,7 @@
           id: 'spec_ids',
           name: 'ID',
           type: 'multiple-input',
+          validator: isValidIntegerSearchValue,
         },
         {
           id: 'spec_name',

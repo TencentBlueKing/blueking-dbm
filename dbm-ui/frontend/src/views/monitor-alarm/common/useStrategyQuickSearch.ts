@@ -7,6 +7,7 @@ import { listGroupName } from '@services/source/monitorNoticeGroup';
 import { getUserList } from '@services/source/user';
 
 import { DBTypes } from '@common/const';
+import { isValidIntegerSearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -26,18 +27,19 @@ export const useStrategyQuickSearch = (isPlatform: boolean, dbType: DBTypes) => 
         description: t('模糊'),
         id: 'name',
         name: t('策略名称'),
-        // type: 'input',
+        type: 'input',
       },
       isPlatform && {
         id: 'id',
         name: t('策略 ID'),
-        // type: 'input',
+        type: 'input',
+        validator: isValidIntegerSearchValue,
       },
       !isPlatform && {
         description: t('模糊'),
         id: 'target_keyword',
         name: t('监控目标'),
-        // type: 'input',
+        type: 'input',
       },
       {
         id: 'is_enabled',
@@ -92,6 +94,7 @@ export const useStrategyQuickSearch = (isPlatform: boolean, dbType: DBTypes) => 
       !isPlatform && {
         id: 'notify_groups',
         name: t('告警组'),
+        remoteImmediate: true,
         remoteMethod: () => {
           return listGroupName({
             bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,

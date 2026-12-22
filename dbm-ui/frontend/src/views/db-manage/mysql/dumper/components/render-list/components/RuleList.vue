@@ -124,10 +124,12 @@
     {
       id: 'db_name',
       name: 'DB',
+      type: 'input' as const,
     },
     {
       id: 'table_name',
       name: t('表名'),
+      type: 'input' as const,
     },
   ];
 

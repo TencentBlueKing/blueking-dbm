@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n';
 import RedisKeystatAnalysisModel from '@services/model/redis/redis-keystat-analysis';
 import { getUserList } from '@services/source/user';
 
+import { isValidDomainSearchValue, isValidIntegerSearchValue, isValidIpOrIpPortSearchValue } from '@common/regex';
+
 import { type Props } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 import { makeMap } from '@utils';
@@ -21,11 +23,13 @@ export default (options = {} as { exclude: string[] }) => {
         id: 'immute_domain',
         name: t('集群'),
         type: 'multiple-input',
+        validator: isValidDomainSearchValue,
       },
       {
         id: 'instance_addresses',
         name: t('实例'),
         type: 'multiple-input',
+        validator: isValidIpOrIpPortSearchValue,
       },
       {
         id: 'status',
@@ -71,9 +75,7 @@ export default (options = {} as { exclude: string[] }) => {
         id: 'ticket_id',
         name: t('关联单据'),
         type: 'multiple-input',
-        validator: (value: string) => {
-          return !isNaN(Number(value)) ? true : t('单号只支持数字');
-        },
+        validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('单号只支持数字')),
       },
       {
         id: 'create_at',
