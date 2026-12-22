@@ -107,6 +107,8 @@
       pasteParseMethod?: (value: string) => string[];
       placeholder?: string;
       props?: Record<string, unknown>;
+      // 为 true 时组件初始化即执行一次 remoteMethod，结果缓存给值面板首次打开（无关键字）时使用
+      remoteImmediate?: boolean;
       remoteMethod?: (params: { defaultValue?: string; keyword?: string }) => Promise<
         {
           children?: {
@@ -128,9 +130,19 @@
 
   export type Emits = (event: 'change', value: IValue[]) => void;
 
+  export type RemoteImmediateRequest = ReturnType<NonNullable<Props['data'][number]['remoteMethod']>>;
+  export interface RemoteImmediateEntry {
+    remoteMethod: NonNullable<Props['data'][number]['remoteMethod']>;
+    request: RemoteImmediateRequest;
+  }
+
   export const BK_QUICK_SEARCH: InjectionKey<{
+    // 按当前搜索项配置获取或创建远程预取请求
+    getRemoteImmediateRequest: (item: Props['data'][number]) => RemoteImmediateRequest | undefined;
     isFocused: boolean;
     pasteParseMethod: NonNullable<Props['pasteParseMethod']>;
+    // 配置了 remoteImmediate 的搜索项 id 与初始化请求、对应 remoteMethod 的映射
+    remoteImmediateListMap: Map<string, RemoteImmediateEntry>;
   }> = Symbol.for('bk-quick-search');
 </script>
 <script setup lang="tsx">
@@ -157,6 +169,33 @@
   const errorMessage = ref('');
   const renderTagCount = ref(0);
   const localSelectValueList = shallowRef<IValue[]>([]);
+  // markRaw 避免被 provide 的 reactive 包装成响应式 Map
+  const remoteImmediateListMap = markRaw(new Map<string, RemoteImmediateEntry>());
+
+  const getRemoteImmediateRequest = (item: Props['data'][number]): RemoteImmediateRequest | undefined => {
+    if (!item.remoteImmediate || !_.isFunction(item.remoteMethod)) {
+      return undefined;
+    }
+    const remoteMethod = item.remoteMethod;
+    const cachedEntry = remoteImmediateListMap.get(item.id);
+    if (cachedEntry?.remoteMethod === remoteMethod) {
+      return cachedEntry.request;
+    }
+
+    const request: RemoteImmediateRequest = Promise.resolve().then(() => remoteMethod({ keyword: '' }));
+    const entry: RemoteImmediateEntry = {
+      remoteMethod,
+      request,
+    };
+    remoteImmediateListMap.set(item.id, entry);
+    // 请求失败时移除缓存，下次获取或打开值面板时重新请求
+    request.catch(() => {
+      if (remoteImmediateListMap.get(item.id) === entry) {
+        remoteImmediateListMap.delete(item.id);
+      }
+    });
+    return request;
+  };
 
   const isSelectedValueEmpty = computed(() => localSelectValueList.value.length < 1);
 
@@ -233,9 +272,24 @@
   provide(
     BK_QUICK_SEARCH,
     reactive({
+      getRemoteImmediateRequest,
       isFocused,
       pasteParseMethod: props.pasteParseMethod,
+      remoteImmediateListMap,
     }),
+  );
+
+  // 搜索项配置可能异步生成或在参数变化后重建，remoteMethod 变化时重新预取
+  watch(
+    () => props.data,
+    () => {
+      props.data.forEach((item) => {
+        getRemoteImmediateRequest(item);
+      });
+    },
+    {
+      immediate: true,
+    },
   );
 
   watch(

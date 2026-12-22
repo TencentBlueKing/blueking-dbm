@@ -194,6 +194,7 @@
   import { useGlobalBizs } from '@stores';
 
   import { TicketTypes } from '@common/const';
+  import { isValidHexSearchValue, isValidIntegerSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbStatus from '@components/db-status/index.vue';
@@ -231,6 +232,7 @@
       id: 'root_id__in',
       name: 'ID',
       type: 'multiple-input',
+      validator: isValidHexSearchValue,
     },
     isPlatformManage && {
       id: 'bk_biz_id__in',
@@ -248,6 +250,7 @@
         checkStrictly: true,
         showAllLevels: true,
       },
+      remoteImmediate: true,
       remoteMethod: () =>
         getTicketGroupTypes().then((data) =>
           data.map((item) => {
@@ -278,6 +281,7 @@
       id: 'uid__in',
       name: t('关联单据'),
       type: 'multiple-input',
+      validator: isValidIntegerSearchValue,
     },
     {
       id: 'created_by__in',

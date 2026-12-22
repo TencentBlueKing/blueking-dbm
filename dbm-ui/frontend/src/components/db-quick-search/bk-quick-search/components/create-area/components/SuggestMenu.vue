@@ -8,7 +8,7 @@
       class="suggest-item"
       :class="{ active: activeIndex === index }"
       @click="handleChange(item)">
-      <div class="suggest-item-label">{{ item.name }}:</div>
+      <div class="suggest-item-label">{{ item.displayName || item.name }}:</div>
       <div class="suggest-item-value">
         {{ getValuesText(item.values) }}
       </div>
@@ -61,6 +61,11 @@
     keyword: string;
   }
 
+  interface ISuggestion extends IValue {
+    // 仅用于建议项展示分组上下文，不写入最终选中的 IValue
+    displayName?: string;
+  }
+
   type Emits = (e: 'change', value: IValue) => void;
 
   const props = defineProps<Props>();
@@ -72,20 +77,76 @@
 
   const rootRef = useTemplateRef('root');
 
-  const renderList = computed(() => {
+  // 配置了 remoteImmediate 的搜索项 id 与初始化请求结果的映射，请求返回前没有对应 key
+  const remoteImmediateResultMap = shallowRef<Record<string, NonNullable<ContextProps['data'][number]['list']>>>({});
+
+  // 等待 remoteImmediate 初始化请求返回，结果作为备选列表参与输入匹配
+  watch(
+    () => props.data,
+    () => {
+      remoteImmediateResultMap.value = {};
+      props.data.forEach((dataItem) => {
+        const request = context!.getRemoteImmediateRequest(dataItem);
+        if (!request) {
+          return;
+        }
+        request
+          .then((data) => {
+            // 配置变更后旧请求可能晚返回，不能覆盖新配置的候选
+            if (context!.remoteImmediateListMap.get(dataItem.id)?.request !== request) {
+              return;
+            }
+            // 整体替换触发 renderList 重新匹配
+            remoteImmediateResultMap.value = {
+              ...remoteImmediateResultMap.value,
+              [dataItem.id]: data,
+            };
+          })
+          // 请求失败由 bk-quick-search 移除缓存，这里不参与匹配即可
+          .catch(_.noop);
+      });
+    },
+    {
+      immediate: true,
+    },
+  );
+
+  const renderList = computed<ISuggestion[]>(() => {
     const valueList = context!.pasteParseMethod(props.keyword);
-    const result: IValue[] = [];
+    const result: ISuggestion[] = [];
 
     if (valueList.length === 1) {
       const valueWord = valueList[0]!;
       props.data.forEach((dataItem) => {
-        // 数据来自服务端，不支持自动匹配
+        let dataList = dataItem.list;
+        // 数据来自服务端，不支持自动匹配；配置了 remoteImmediate 时用初始化请求的结果当作备选列表匹配
         if (dataItem.remoteSearch || _.isFunction(dataItem.remoteMethod)) {
-          return;
+          dataList = dataItem.remoteImmediate ? remoteImmediateResultMap.value[dataItem.id] : undefined;
+          if (!dataList) {
+            return;
+          }
         }
         // 从备选列表匹配
-        if (_.isArray(dataItem.list)) {
-          dataItem.list.forEach((childItem) => {
+        if (_.isArray(dataList)) {
+          dataList.forEach((childItem) => {
+            const showAllLevels = Boolean(dataItem.props?.showAllLevels);
+            if (
+              dataItem.type &&
+              [comType.CASCADER, comType.MULTIPLE_CASCADER].includes(dataItem.type as comType) &&
+              dataItem.props?.checkStrictly &&
+              isSearchKeywordMatch(childItem.label, valueWord)
+            ) {
+              result.push({
+                id: dataItem.id,
+                name: dataItem.name,
+                values: [
+                  {
+                    label: childItem.label,
+                    value: childItem.value,
+                  },
+                ],
+              });
+            }
             if (dataItem.type && [comType.MULTIPLE, comType.SINGLE].includes(dataItem.type as comType)) {
               // 匹配规则与值面板保持一致：不区分大小写，支持拼音
               if (isSearchKeywordMatch(childItem.label, valueWord)) {
@@ -102,22 +163,32 @@
               }
             }
             if (dataItem.type && [comType.CASCADER, comType.MULTIPLE_CASCADER].includes(dataItem.type as comType)) {
-              childItem.children?.forEach((grandChildItem) => {
-                if (isSearchKeywordMatch(grandChildItem.label, valueWord)) {
-                  result.push({
-                    id: dataItem.id,
-                    name: dataItem.name,
-                    values: [
-                      {
-                        // 与值面板、回显保持一致：showAllLevels 时 label 带上父级
-                        label: dataItem.props?.showAllLevels
-                          ? `${childItem.label}/${grandChildItem.label}`
-                          : grandChildItem.label,
-                        value: grandChildItem.value,
-                      },
-                    ],
-                  });
+              (childItem.children ?? []).forEach((grandChildItem) => {
+                // 分组场景（标签键 / 运行概况字段）同时按分组名匹配，并在建议项展示分组上下文
+                const groupName = dataItem.getValueGroupName
+                  ? dataItem.getValueGroupName({ label: grandChildItem.label, value: grandChildItem.value })
+                  : '';
+                if (
+                  !isSearchKeywordMatch(grandChildItem.label, valueWord) &&
+                  !(groupName && isSearchKeywordMatch(groupName, valueWord))
+                ) {
+                  return;
                 }
+                const suggestion: ISuggestion = {
+                  id: dataItem.id,
+                  name: dataItem.name,
+                  values: [
+                    {
+                      // 与值面板、回显保持一致：showAllLevels 时 label 带上父级
+                      label: showAllLevels ? `${childItem.label}/${grandChildItem.label}` : grandChildItem.label,
+                      value: grandChildItem.value,
+                    },
+                  ],
+                };
+                if (groupName && !showAllLevels) {
+                  suggestion.displayName = `${dataItem.name} › ${groupName}`;
+                }
+                result.push(suggestion);
               });
             }
           });
@@ -177,8 +248,10 @@
     return result;
   });
 
-  const handleChange = (value: IValue) => {
-    emits('change', value);
+  const handleChange = (value: ISuggestion) => {
+    const suggestion = { ...value };
+    delete suggestion.displayName;
+    emits('change', suggestion);
   };
 
   const { activeIndex } = useMenuKeyboard(renderList, rootRef, (value) => {

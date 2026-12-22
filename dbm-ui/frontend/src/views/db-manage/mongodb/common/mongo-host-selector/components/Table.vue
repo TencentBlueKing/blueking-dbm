@@ -160,7 +160,7 @@
   import { getMongoInstancesList } from '@services/source/mongodb';
 
   import { ClusterTypes } from '@common/const';
-  import { batchSplitRegex, ipv4 } from '@common/regex';
+  import { isValidIpv4SearchValue } from '@common/regex';
 
   import DbStatus from '@components/db-status/index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -210,16 +210,12 @@
       id: 'ip',
       name: 'IP',
       type: 'multiple-input' as const,
-      validator: (value: string) => {
-        if (value.split(batchSplitRegex).some((item) => !ipv4.test(item))) {
-          return t('格式错误');
-        }
-        return true;
-      },
+      validator: (value: string) => (isValidIpv4SearchValue(value) ? true : t('格式错误')),
     },
     {
       id: 'bk_cloud_id',
       name: t('管控区域'),
+      remoteImmediate: true,
       remoteMethod: () =>
         queryBizClusterAttrs({
           bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,

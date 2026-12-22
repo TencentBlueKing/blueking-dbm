@@ -23,7 +23,7 @@ disable-model-invocation: true
 
 ## 执行流程
 
-用 **TodoWrite tool** 跟踪以下清单并逐项推进：
+用当前环境可用的任务清单工具跟踪以下清单并逐项推进（没有专用工具时直接在回复中维护清单）：
 
 ```
 - [ ] 1. 读取配置：repoType、members、weeklyReport.period / weeklyReport.branches（或入参覆盖）

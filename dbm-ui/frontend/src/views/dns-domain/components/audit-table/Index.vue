@@ -107,6 +107,8 @@
   import DnsDomainAuditModel from '@services/model/dns-domain/dns-domain-audit';
   import { type DnsDomainAuditScope, exportDnsDomainAudits, getDnsDomainAudits } from '@services/source/dnsDomain';
 
+  import { isValidDomainSearchValue } from '@common/regex';
+
   import ApplyPermissionCatch from '@components/apply-permission/Catch.vue';
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -165,6 +167,7 @@
           id: 'keyword',
           name: t('域名'),
           type: 'input',
+          validator: isValidDomainSearchValue,
         },
         operatorSearchItem,
         actionSearchItem,

@@ -221,7 +221,7 @@
   import RollbackBatchShard from '@services/model/redis/rollback-batch-shard';
   import { getRollbackBatchDetails, getRollbackBatches, getShardRoute } from '@services/source/redisRollback';
 
-  import { ipPort, ipv4 } from '@common/regex';
+  import { ipPort, ipv4, isValidIpOrIpPortSearchValue } from '@common/regex';
 
   import { comType } from '@components/db-quick-search/bk-quick-search/constants';
   import EmptyStatus from '@components/empty-status/EmptyStatus.vue';
@@ -256,14 +256,14 @@
     value: () => [dayjs().subtract(days, 'day').toDate(), new Date()] as [Date, Date],
   }));
 
-  // 未选字段直接输入时，SuggestMenu 按各搜索项 validator 生成建议项：形如 IP / 实例 只命中 IP，其余只命中 Key；两个字段均支持多选
+  // 未选字段直接输入时，SuggestMenu 按各搜索项的校验规则生成建议项：形如 IP / 实例 只命中 IP，其余只命中 Key；两个字段均支持多选
   const searchSelectData = [
     {
       id: 'ip',
       name: t('实例（IP / IP:Port）'),
       type: comType.MULTIPLE_INPUT,
       // 支持 IP 或实例（IP:port）
-      validator: (value: string) => ipv4.test(value) || ipPort.test(value),
+      validator: isValidIpOrIpPortSearchValue,
     },
     {
       id: 'key',
