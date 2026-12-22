@@ -20,6 +20,7 @@
         class="select-box"
         :clearable="false"
         :filterable="false"
+        :scroll-height="232"
         @change="handleSelectChange"
         @toggle="handleSelectToggle">
         <DbOption
