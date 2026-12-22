@@ -98,6 +98,17 @@ _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 # Default concurrent DBM metadata sync requests. Matches the analysis config default.
 _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY = "4"
 
+# Slower switch-related DBM APIs use an individual timeout. Existing rc files predate
+# these keys; fill them so an upgrade renders instead of failing on missing placeholders.
+_DBM_API_TIMEOUT_DEFAULTS = {
+    "COMMON_DBM_API_SWAP_MYSQL_ROLE_TIMEOUT": "30s",
+    "COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TIMEOUT": "30s",
+    "COMMON_DBM_API_DOMAIN_GET_TIMEOUT": "30s",
+    "COMMON_DBM_API_DOMAIN_DELETE_TIMEOUT": "30s",
+    "COMMON_DBM_API_CLB_DEREGISTER_TIMEOUT": "30s",
+    "COMMON_DBM_API_POLARIS_UNBIND_TIMEOUT": "30s",
+}
+
 # receiver MySQL sink session binlog mode. Empty or missing rc values become server.
 _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "server"
 
@@ -414,6 +425,13 @@ def apply_analysis_metadata_sync_defaults(values: Dict[str, str]) -> None:
         values["ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY"] = (
             _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY
         )
+
+
+def apply_dbm_api_timeout_defaults(values: Dict[str, str]) -> None:
+    """Fill per-API DBM timeout placeholders when an old rc omits them."""
+    for key, default in _DBM_API_TIMEOUT_DEFAULTS.items():
+        if not values.get(key, "").strip():
+            values[key] = default
 
 
 def apply_cache_status_sync_defaults(values: Dict[str, str]) -> None:
@@ -752,6 +770,7 @@ def main() -> None:
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
         apply_analysis_metadata_sync_defaults(values)
+        apply_dbm_api_timeout_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
         apply_cache_status_sync_defaults(values)

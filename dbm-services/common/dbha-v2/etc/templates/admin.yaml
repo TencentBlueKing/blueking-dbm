@@ -52,13 +52,13 @@ dbmApi:
   - name: swapMySQLRole
     api: "{{COMMON_DBM_API_SWAP_MYSQL_ROLE_API}}"
     method: {{COMMON_DBM_API_HTTP_METHOD}}
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_SWAP_MYSQL_ROLE_TIMEOUT}}
     token: "{{COMMON_DBM_API_SWAP_MYSQL_ROLE_TOKEN}}"
 
   - name: swapTendisCluster
     api: "{{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_API}}"
     method: {{COMMON_DBM_API_HTTP_METHOD}}
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TIMEOUT}}
     token: "{{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TOKEN}}"
 
   - name: queryRedisPassword
