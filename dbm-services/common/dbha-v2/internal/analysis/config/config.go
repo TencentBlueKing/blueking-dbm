@@ -43,6 +43,13 @@ const defaultPidFile = "./pids/analysis.pid"
 // defaultSshTimeout is the default overall time budget of one SSH probe.
 const defaultSshTimeout = 10 * time.Second
 
+const (
+	// defaultDbmApiTimeout is the fallback timeout for regular DBM and DBHA v1 API requests.
+	defaultDbmApiTimeout = 10 * time.Second
+	// defaultDbmApiLongTimeout is the fallback timeout for slower switch-related APIs.
+	defaultDbmApiLongTimeout = 30 * time.Second
+)
+
 // DefaultDbmApiMetadataConcurrency is the default number of concurrent metadata requests
 // during one periodic DBM metadata sync round.
 const DefaultDbmApiMetadataConcurrency = 4
@@ -326,6 +333,7 @@ func Load(configFilePath string) error {
 
 	Cfg.Workflow.DbmApiMetadataHashCnt = clampDbmApiMetadataHashCnt(Cfg.Workflow.DbmApiMetadataHashCnt)
 	Cfg.Workflow.DbmApiMetadataConcurrency = DbmApiMetadataConcurrency()
+	normalizeDbmApiTimeouts()
 
 	if Cfg.PidFile == "" {
 		Cfg.PidFile = defaultPidFile
@@ -391,6 +399,30 @@ func DbmApiMetadataConcurrency() int {
 	}
 
 	return concurrency
+}
+
+func normalizeDbmApiTimeouts() {
+	normalizeDbmApiTimeout("dbmApiMetadata", &Cfg.Workflow.DbmApiMetadata, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiUpdateStatus", &Cfg.Workflow.DbmApiUpdateStatus, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiSetMachinesUnavailable", &Cfg.Workflow.DbmApiSetMachinesUnavailable, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiSwapMysqlRole", &Cfg.Workflow.DbmApiSwapMysqlRole, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiSwapTendisCluster", &Cfg.Workflow.DbmApiSwapTendisCluster, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDomainGet", &Cfg.Workflow.DbmApiDomainGet, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDomainDelete", &Cfg.Workflow.DbmApiDomainDelete, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiCLBDeregister", &Cfg.Workflow.DbmApiCLBDeregister, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiPolarisUnbind", &Cfg.Workflow.DbmApiPolarisUnbind, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDumperSwitch", &Cfg.Workflow.DbmApiDumperSwitch, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiQueryRedisPassword", &Cfg.Workflow.DbmApiQueryRedisPassword, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbhav1ApiBlackWhitelistGet", &Cfg.Workflow.Dbhav1ApiBlackWhitelistGet, defaultDbmApiTimeout)
+}
+
+func normalizeDbmApiTimeout(name string, api *DbmApi, fallback time.Duration) {
+	if api.Timeout > 0 {
+		return
+	}
+
+	logger.Warn("invalid api timeout, api-name: %s, timeout: %s, fallback: %s", name, api.Timeout, fallback)
+	api.Timeout = fallback
 }
 
 func clampSshTimeout(timeout time.Duration) time.Duration {

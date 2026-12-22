@@ -112,32 +112,32 @@ workflow:
 
   dbmApiSwapMysqlRole:
     api: "{{COMMON_DBM_API_SWAP_MYSQL_ROLE_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_SWAP_MYSQL_ROLE_TIMEOUT}}
     token: "{{COMMON_DBM_API_SWAP_MYSQL_ROLE_TOKEN}}"
 
   dbmApiSwapTendisCluster:
     api: "{{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TIMEOUT}}
     token: "{{COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TOKEN}}"
 
   dbmApiDomainGet:
     api: "{{COMMON_DBM_API_DOMAIN_GET_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_DOMAIN_GET_TIMEOUT}}
     token: "{{COMMON_DBM_API_DOMAIN_GET_TOKEN}}"
 
   dbmApiDomainDelete:
     api: "{{COMMON_DBM_API_DOMAIN_DELETE_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_DOMAIN_DELETE_TIMEOUT}}
     token: "{{COMMON_DBM_API_DOMAIN_DELETE_TOKEN}}"
 
   dbmApiCLBDeregister:
     api: "{{COMMON_DBM_API_CLB_DEREGISTER_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_CLB_DEREGISTER_TIMEOUT}}
     token: "{{COMMON_DBM_API_CLB_DEREGISTER_TOKEN}}"
 
   dbmApiPolarisUnbind:
     api: "{{COMMON_DBM_API_POLARIS_UNBIND_API}}"
-    timeout: {{COMMON_DBM_API_TIMEOUT}}
+    timeout: {{COMMON_DBM_API_POLARIS_UNBIND_TIMEOUT}}
     token: "{{COMMON_DBM_API_POLARIS_UNBIND_TOKEN}}"
 
   dbmApiDumperSwitch:
