@@ -9,7 +9,15 @@ import { listTag } from '@services/source/tag';
 import { getUserList } from '@services/source/user';
 
 import { clusterTypeInfos, ClusterTypes } from '@common/const';
-import { domainPort, domainRegex, ipPort, ipv4 } from '@common/regex';
+import {
+  domainPort,
+  domainRegex,
+  ipPort,
+  ipv4,
+  isValidDomainSearchValue,
+  isValidIntegerSearchValue,
+  isValidIpOrIpPortSearchValue,
+} from '@common/regex';
 
 import ClusterStatePanel from '@components/db-quick-search/bk-quick-search/components/create-area/components/value-menu/components/ClusterStatePanel.vue';
 import ClusterTagPanel from '@components/db-quick-search/bk-quick-search/components/create-area/components/value-menu/components/ClusterTagPanel.vue';
@@ -126,27 +134,20 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         id: 'domain',
         name: t('访问入口（域名 / CLB / 北极星）'),
         type: 'multiple-input',
-        validator: (value: string) => {
-          // 排除 IP:Port（归实例），CLB 等入口可能是纯 IPv4，放行
-          return !ipPort.test(value);
-        },
+        validator: isValidDomainSearchValue,
       },
 
       {
         id: 'instance',
         name: t('实例（IP / IP:Port）'),
         type: 'multiple-input',
-        validator: (value: string) => {
-          return ipPort.test(value) || ipv4.test(value);
-        },
+        validator: isValidIpOrIpPortSearchValue,
       },
       {
         id: 'cluster_ids',
         name: 'ID',
         type: 'multiple-input',
-        validator: (value) => {
-          return !isNaN(Number(value)) ? true : t('ID 只支持数字');
-        },
+        validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('ID 只支持数字')),
       },
       // redis 专属过滤项(仅在 cluster_type 为 redis 集群时是数组时)
       Array.isArray(cluster_type) && {
@@ -168,7 +169,8 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         props: {
           getTagList: getTagCascaderList,
         },
-        // 面板自行取候选；这里的候选只用于 URL 回显时把编码值还原成文案
+        // 面板自行取候选；这里的候选用于 URL 回显还原文案和顶部输入建议匹配
+        remoteImmediate: true,
         remoteMethod: getTagEchoList,
         type: 'multiple-cascader',
       },
@@ -177,7 +179,7 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         id: 'name',
         name: t('集群标识（集群名称 / 别名）'),
         type: 'input',
-        validator: (value) => {
+        validator: (value: string) => {
           // 排除IP和IP:Port和域名和域名:Port
           return !ipPort.test(value) && !ipv4.test(value) && !domainRegex.test(value) && !domainPort.test(value);
         },
@@ -193,6 +195,7 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         ].includes(cluster_type) && {
           id: 'db_module_id',
           name: t('模块'),
+          remoteImmediate: true,
           remoteMethod: () => getBizClusterAttrs('db_module_id'),
           type: 'multiple',
         },
@@ -224,37 +227,43 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         props: {
           clusterType: cluster_type,
         },
-        // 面板自行取字段；这里的候选只用于 URL 回显时把编码值还原成文案
+        // 面板自行取字段；这里的候选用于 URL 回显还原文案和顶部输入建议匹配
+        remoteImmediate: true,
         remoteMethod: getClusterStateCascaderList,
         type: 'multiple-cascader',
       },
       {
         id: 'major_version',
         name: t('版本'),
+        remoteImmediate: true,
         remoteMethod: () => getBizClusterAttrs('major_version'),
         type: 'multiple',
       },
       (Array.isArray(cluster_type) || !cluster_type.includes('k8s')) && {
         id: 'disaster_tolerance_level',
         name: t('容灾要求'),
+        remoteImmediate: true,
         remoteMethod: () => getBizClusterAttrs('disaster_tolerance_level'),
         type: 'multiple',
       },
       {
         id: 'region',
         name: t('地域'),
+        remoteImmediate: true,
         remoteMethod: () => getBizClusterAttrs('region'),
         type: 'multiple',
       },
       (Array.isArray(cluster_type) || !cluster_type.includes('k8s')) && {
         id: 'bk_cloud_id',
         name: t('管控区域'),
+        remoteImmediate: true,
         remoteMethod: () => getBizClusterAttrs('bk_cloud_id'),
         type: 'multiple',
       },
       {
         id: 'time_zone',
         name: t('时区'),
+        remoteImmediate: true,
         remoteMethod: () => getBizClusterAttrs('time_zone'),
         type: 'multiple',
       },

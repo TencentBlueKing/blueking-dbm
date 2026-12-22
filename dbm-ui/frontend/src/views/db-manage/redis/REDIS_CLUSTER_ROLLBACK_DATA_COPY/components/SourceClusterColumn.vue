@@ -46,7 +46,7 @@
   import { getRollbackList } from '@services/source/redisRollback';
 
   import { ClusterTypes } from '@common/const';
-  import { domainPort, ipPort } from '@common/regex';
+  import { domainPort, ipPort, isValidDomainSearchValue, isValidIpOrDomainPortSearchValue } from '@common/regex';
 
   import VisitEntrySelector, { type TabItem } from '@components/cluster-selector/Index.vue';
   import { withFixedParams } from '@components/selector-with-fixed-params';
@@ -96,10 +96,14 @@
         {
           id: 'temp_cluster_proxy',
           name: t('访问入口'),
+          type: 'input',
+          validator: isValidIpOrDomainPortSearchValue,
         },
         {
           id: 'prod_cluster',
           name: t('目标集群'),
+          type: 'input',
+          validator: isValidDomainSearchValue,
         },
       ],
     },

@@ -325,7 +325,7 @@
   import { useGlobalBizs } from '@stores';
 
   import { ClusterTypes, TicketTypes, UserPersonalSettings } from '@common/const';
-  import { ipPort, ipv4 } from '@common/regex';
+  import { isValidIntegerSearchValue, isValidIpOrIpPortSearchValue, isValidPortSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -377,15 +377,19 @@
         id: 'instance',
         name: t('IP 或 IP:Port'),
         type: 'multiple-input',
-        validator: (value: string) => ipPort.test(value) || ipv4.test(value) || t('格式错误'),
+        validator: (value: string) => (isValidIpOrIpPortSearchValue(value) ? true : t('格式错误')),
       },
       {
         id: 'id',
         name: 'ID',
+        type: 'input',
+        validator: isValidIntegerSearchValue,
       },
       {
         id: 'port',
         name: t('端口'),
+        type: 'input',
+        validator: isValidPortSearchValue,
       },
       {
         id: 'status',
