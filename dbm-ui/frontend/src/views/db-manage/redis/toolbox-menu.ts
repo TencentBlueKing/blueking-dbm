@@ -44,6 +44,12 @@ export default [
             parentId: 'common-manage',
           },
           {
+            dbConsoleValue: 'redis.toolbox.valueExtract',
+            id: TicketTypes.REDIS_VALUES_EXTRACT,
+            name: t('提取 Value'),
+            parentId: 'common-manage',
+          },
+          {
             dbConsoleValue: 'redis.toolbox.backup',
             id: TicketTypes.REDIS_BACKUP,
             name: t('备份'),

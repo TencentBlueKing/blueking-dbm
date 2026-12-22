@@ -1340,6 +1340,13 @@ class ActionEnum:
         common_labels=[CommonActionLabel.DEVELOPER, CommonActionLabel.BIZ_MAINTAIN],
     )
 
+    REDIS_VALUES_EXTRACT = ActionMeta(
+        id=TicketType.REDIS_VALUES_EXTRACT.lower(),
+        subgroup=_("查询与变更"),
+        is_ticket_action=True,
+        common_labels=[CommonActionLabel.DEVELOPER, CommonActionLabel.BIZ_MAINTAIN],
+    )
+
     REDIS_KEYS_DELETE = ActionMeta(
         id=TicketType.REDIS_KEYS_DELETE.lower(),
         subgroup=_("查询与变更"),

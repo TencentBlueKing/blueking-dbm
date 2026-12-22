@@ -565,6 +565,15 @@ redis:
     full_version: 26.5.20.0.0.1
     os_type: "Linux"
     os_version:
+- redis-keystat:
+    buildPath: /toolkit/redis-keystat.tar.gz
+    name: redis-keystat.tar.gz
+    version: 1.0.0
+    distribution_name: DBM
+    version_series: latest
+    full_version: 26.5.20.0.0.1
+    os_type: "Linux"
+    os_version:
 # ---安装包列表---
 - redis:
     buildPath: /install/redis/redis-5.0.14.tar.gz

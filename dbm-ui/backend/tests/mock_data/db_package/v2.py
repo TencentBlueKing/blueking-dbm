@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from typing import Iterable, List
 
 from backend.configuration.constants import DBType
@@ -88,6 +89,7 @@ REDIS_V2_RELEASE_PKG_SPECS = (
     (PackageType.DbMon.value, PkgSeries.LATEST.value, "bk-dbmon.tar.gz", "1.0.5.0.0.0"),
     (PackageType.RedisTools.value, PkgSeries.LATEST.value, "dbtools.tar.gz", "1.0.0.0.0.0"),
     (PackageType.RedisModules.value, PkgSeries.LATEST.value, "redis_modules.tar.gz", "1.0.0.0.0.0"),
+    (PackageType.RedisKeystat.value, PkgSeries.LATEST.value, "redis-keystat.tar.gz", "1.0.0.0.0.0"),
     (PackageType.RedisDts.value, PkgSeries.LATEST.value, "redis_dts.tar.gz", "1.0.0.0.0.0"),
     (PackageType.Redis.value, "Redis-6", "redis-6.2.14.tar.gz", "6.2.14.0.0.0"),
     (PackageType.TendisPlus.value, "Tendisplus-2.7", "tendisplus-2.7.3-rocksdb-v8.5.3.tgz", "2.7.3.0.0.0"),

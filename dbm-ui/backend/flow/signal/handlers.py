@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import logging
 
 from django.utils import timezone
@@ -73,6 +74,13 @@ def post_set_state_signal_handler(sender, node_id, to_state, version, root_id, *
             # 更新flow tree和inner flow的状态，仅更新状态字段避免重写大体积 tree JSON
             tree.updated_at, tree.status = now, target_tree_status
             tree.save(update_fields=["status", "updated_at"])
+            if target_tree_status in (StateType.FINISHED, StateType.FAILED, StateType.REVOKED):
+                try:
+                    from backend.exec_host.allocator import ExecHostAllocator
+
+                    ExecHostAllocator.release_by_root_id(root_id)
+                except Exception as release_err:  # pylint: disable=broad-except
+                    logger.warning(_("释放 ExecHost 槽位失败 root_id={}, err={}").format(root_id, release_err))
             callback_ticket(tree.uid, root_id)
         except Exception as e:  # pylint: disable=broad-except
             logger.debug(_("【状态信号捕获】污点池处理/回调单据 发生错误，错误信息{}").format(e))

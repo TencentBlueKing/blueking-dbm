@@ -87,6 +87,7 @@ export function getKeyFiles(params: { rootId: string }) {
         name: string;
         size: string;
       }[];
+      key_count: number | null;
       name: string;
       path: string;
       size: number;

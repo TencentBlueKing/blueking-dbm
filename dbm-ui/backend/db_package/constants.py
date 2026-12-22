@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import re
 
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
@@ -79,6 +80,7 @@ INIT_DB_PKG_SETTINGS = {
         {"value": PackageType.DbMon, "version_num": 3},
         {"value": PackageType.RedisDts, "version_num": 3},
         {"value": PackageType.RedisModules, "version_num": 3},
+        {"value": PackageType.RedisKeystat, "version_num": 3},
     ],
     DBType.MongoDB.value: [
         {"value": PackageType.MongoDB, "version_num": 3},

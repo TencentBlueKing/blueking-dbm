@@ -20,6 +20,7 @@ export * from './instanceProxyOpen';
 export * from './keysDelete';
 export * from './keysExtract';
 export * from './keyStat';
+export * from './valuesExtract';
 export * from './masterSlaveSwitch';
 export * from './pluginCreateClb';
 export * from './pluginCreatePolaris';

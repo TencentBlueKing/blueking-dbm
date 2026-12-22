@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from backend.flow.engine.bamboo.scene.cloud.redis_machine_clear_flow import ClearRedisMachineFlow
 from backend.flow.engine.bamboo.scene.common.failover_drill_flow import FailoverDrillFlow
 from backend.flow.engine.bamboo.scene.redis.dirty_machine_clear import DirtyMachineClearFlow
@@ -68,6 +69,7 @@ from backend.flow.engine.bamboo.scene.redis.redis_storages_client_conns_kill imp
     RedisStoragesClientConnsKillSceneFlow,
 )
 from backend.flow.engine.bamboo.scene.redis.redis_twemproxy_cluster_apply_flow import RedisClusterApplyFlow
+from backend.flow.engine.bamboo.scene.redis.redis_value_extract import RedisValueExtractFlow
 from backend.flow.engine.bamboo.scene.redis.revoke.redis_rollback_exercise_revoke_flow import (
     RedisRollbackExerciseRevokeFlow,
 )
@@ -508,4 +510,11 @@ class RedisController(BaseController):
         redis 内存分析
         """
         flow = RedisKeystatFlow(root_id=self.root_id, data=self.ticket_data)
+        flow.run_flow()
+
+    def redis_value_extract(self):
+        """
+        redis 提取 Value
+        """
+        flow = RedisValueExtractFlow(root_id=self.root_id, data=self.ticket_data)
         flow.run_flow()

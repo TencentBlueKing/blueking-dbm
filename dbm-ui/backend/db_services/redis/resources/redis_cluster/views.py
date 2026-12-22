@@ -116,6 +116,7 @@ class RedisClusterViewSet(viewsets.ResourceViewSet):
     list_perm_actions = [
         ActionEnum.REDIS_KEYS_DELETE,
         ActionEnum.REDIS_KEYS_EXTRACT,
+        ActionEnum.REDIS_VALUES_EXTRACT,
         ActionEnum.REDIS_DESTROY,
         ActionEnum.REDIS_OPEN_CLOSE,
         ActionEnum.REDIS_PURGE,

@@ -10,8 +10,12 @@ specific language governing permissions and limitations under the License.
 """
 from typing import Dict, Optional
 
+from backend.flow.engine.bamboo.scene.common.exec_host_apply import ExecHostApplyFlow
+from backend.flow.engine.bamboo.scene.common.exec_host_apply_revoke import ExecHostApplyRevokeFlow
+from backend.flow.engine.bamboo.scene.common.exec_host_destroy import ExecHostDestroyFlow
 from backend.flow.engine.bamboo.scene.common.machine_os_init import ImportResourceInitStepFlow
 from backend.flow.engine.bamboo.scene.common.register_mcp_callee_plan_flow import RegisterMcpCalleePlanFlow
+from backend.flow.engine.revoke.base import revoke_with
 
 
 class BaseController:
@@ -49,3 +53,12 @@ class BaseController:
     def register_mcp_callee_plan(self):
         flow = RegisterMcpCalleePlanFlow(root_id=self.root_id, data=self.ticket_data)
         flow.register_plan_flow()
+
+    @revoke_with(ExecHostApplyRevokeFlow)
+    def exec_host_apply(self):
+        """资源池申领执行机并注册入库。"""
+        ExecHostApplyFlow(root_id=self.root_id, data=self.ticket_data).run_flow()
+
+    def exec_host_destroy(self):
+        """下架执行机并写入 recycle_hosts，单据成功后串联主机回收。"""
+        ExecHostDestroyFlow(root_id=self.root_id, data=self.ticket_data).run_flow()

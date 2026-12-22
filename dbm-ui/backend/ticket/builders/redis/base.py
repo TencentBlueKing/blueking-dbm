@@ -106,6 +106,7 @@ class RedisKeyBaseDetailSerializer(RedisOpsBaseDetailSerializer):
 
             # 目录大小计算
             _, files = storage.listdir(rule["path"])
+            files = [item for item in files if item.get("name") != "key_count.json"]
             rule["total_size"] = humanize.naturalsize(sum(f["size"] for f in files))
 
         return result

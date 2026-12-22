@@ -7,6 +7,7 @@ from backend.db_meta.enums import AccessLayer, ClusterType, MachineType
 from backend.db_meta.models import BKCity, LogicalCity, Machine
 from backend.exec_host.api.decommission import decommission
 from backend.exec_host.models import ExecHost, ExecHostStatus
+from backend.flow.utils.exec_host.cmdb import platform_bk_biz_id
 from backend.tests.mock_data import constant
 from backend.tests.mock_data.components import cc
 
@@ -51,6 +52,7 @@ class ExecHostDecommissionTest(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, ExecHostStatus.DESTROYED.value)
         self.assertFalse(Machine.objects.filter(bk_host_id=200001).exists())
+        mock_cc_manage.assert_called_once_with(platform_bk_biz_id(), ClusterType.ExecHost.value)
         mock_cc_manage.return_value.recycle_host.assert_called_once_with([200001])
 
     @patch("backend.exec_host.api.decommission.CcManage")

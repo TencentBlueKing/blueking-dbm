@@ -168,12 +168,19 @@ class ExternalProxyMiddleware(MiddlewareMixin):
         """校验当前动作的权限类是否为空，默认为空允许转发"""
         try:
             func = resolve(request.path).func
-            action = func.actions.get(request.method.lower())
+            # Django function views / admin views have no ViewSet.actions
+            actions = getattr(func, "actions", None)
+            if not actions:
+                return False
+            action = actions.get(request.method.lower())
+            view_cls = getattr(func, "cls", None)
         except Exception as e:
             logger.error("resolve request error: %s", e)
             return False
 
-        permission_class_with_action = getattr(func.cls(), "get_permission_class_with_action", None)
+        permission_class_with_action = (
+            getattr(view_cls(), "get_permission_class_with_action", None) if view_cls else None
+        )
         if permission_class_with_action and permission_class_with_action(action):
             return False
 
@@ -229,6 +236,10 @@ class ExternalProxyMiddleware(MiddlewareMixin):
         """校验本地路由，请求这些接口不用做用户转发和路由映射"""
         # 静态非转发路由白名单
         if request.path in self.non_proxy_routing:
+            return True
+        # /admin/ 仅精确匹配会漏掉自定义 admin 视图（如 /admin/exec_host/apply/），
+        # 这些视图不在 django.contrib 下，外部代理开启时会被误判为需转发路由
+        if request.path == "/admin" or request.path.startswith("/admin/"):
             return True
         func_path_splits = resolve(request.path)._func_path.split(".")
         # home请求和版本请求非转发

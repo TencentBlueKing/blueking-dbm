@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import os
 from typing import Any, Optional
 
@@ -502,6 +503,7 @@ class TicketType(StrStructuredEnum):
     REDIS_INS_APPLY = TicketEnumField("REDIS_INS_APPLY", _("Redis 主从节点部署"))
     REDIS_CLUSTER_APPLY = TicketEnumField("REDIS_CLUSTER_APPLY", _("Redis 集群部署"), _("集群管理"), register_iam=True)
     REDIS_KEYS_EXTRACT = TicketEnumField("REDIS_KEYS_EXTRACT", _("Redis 提取 Key"), _("集群管理"), register_iam=True)
+    REDIS_VALUES_EXTRACT = TicketEnumField("REDIS_VALUES_EXTRACT", _("Redis 提取 Value"), _("集群管理"), register_iam=True)
     REDIS_KEYS_DELETE = TicketEnumField("REDIS_KEYS_DELETE", _("Redis 删除 key"), _("集群管理"), register_iam=True)
     REDIS_BACKUP_AUTO = TicketEnumField("REDIS_BACKUP_AUTO", _("Redis 自动提交备份单据"))
     REDIS_BACKUP = TicketEnumField("REDIS_BACKUP", _("Redis 集群备份"), _("集群管理"))
@@ -755,6 +757,10 @@ class TicketType(StrStructuredEnum):
     K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT = TicketEnumField(
         "K8S_VICTORIAMETRICS_VMSTORAGE_SCALE_OUT", _("VictoriaMetrics vmstorage 水平扩容"), register_iam=False
     )
+
+    # 执行机池
+    EXEC_HOST_APPLY = TicketEnumField("EXEC_HOST_APPLY", _("执行机申领"))
+    EXEC_HOST_DESTROY = TicketEnumField("EXEC_HOST_DESTROY", _("执行机下架"))
 
     # 资源池
     RESOURCE_IMPORT = EnumField("RESOURCE_IMPORT", _("主机导入资源池"))

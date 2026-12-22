@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import itertools
 import logging
 from datetime import datetime, timedelta
@@ -72,6 +73,17 @@ def retry_node(
         return EngineAPIResult(result=False, message=error_msg)
 
     # 进行重试操作
+    try:
+        from backend.exec_host.allocator import ExecHostAllocator
+
+        ExecHostAllocator.reacquire_by_root_id(root_id)
+    except Exception as reacquire_err:  # pylint: disable=broad-except
+        error_msg = _("重新占用 ExecHost 槽位失败: {}").format(reacquire_err)
+        logger.warning("reacquire ExecHost lease failed root_id=%s err=%s", root_id, reacquire_err)
+        service.log_error(error_msg)
+        send_flow_state(StateType.FAILED, root_id, flow_node.node_id, flow_node.version_id)
+        return EngineAPIResult(result=False, message=error_msg)
+
     result = BambooEngine(root_id=root_id).retry_node(node_id=flow_node.node_id, is_force=is_force)
     if not result.result:
         raise RetryNodeException(str(result.exc.args))

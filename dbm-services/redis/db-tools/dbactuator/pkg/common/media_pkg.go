@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"dbm-services/redis/db-tools/dbactuator/mylog"
@@ -218,5 +219,82 @@ func (m *RedisModulesMediaPkg) UnTar() (err error) {
 	}
 	util.LocalDirChownMysql(consts.RedisModulePath)
 	util.LocalDirChownMysql(backupDir)
+	return nil
+}
+
+// RedisKeystatMediaPkg redis-keystat 工具包（key-splitter / rdb / redis-cli）
+type RedisKeystatMediaPkg struct {
+	Pkg    string `json:"pkg"`
+	PkgMd5 string `json:"pkg_md5"`
+}
+
+const redisKeystatTarName = "redis-keystat.tar.gz"
+
+// KeystatBinDir 解压后的工具目录
+func KeystatBinDir() string {
+	return filepath.Join(consts.GetRedisBackupDir(), "dbbak", "keystat")
+}
+
+// UnTar 校验并解压 redis-keystat 介质到 /data/dbbak/keystat/
+func (m *RedisKeystatMediaPkg) UnTar() (err error) {
+	if m == nil || strings.TrimSpace(m.Pkg) == "" {
+		return nil
+	}
+	var fileMd5 string
+	var overrideLocal = true
+	backupDir := filepath.Join(consts.GetRedisBackupDir(), "dbbak")
+	keystatDir := KeystatBinDir()
+	bakTar := filepath.Join(backupDir, redisKeystatTarName)
+	installTar := filepath.Join(consts.PackageSavePath, m.Pkg)
+	if !util.FileExists(installTar) {
+		return fmt.Errorf("%s不存在", installTar)
+	}
+	fileMd5, err = util.GetFileMd5(installTar)
+	if err != nil {
+		return fmt.Errorf("获取[%s]md5失败, %v", m.Pkg, err)
+	}
+	if m.PkgMd5 != "" && fileMd5 != m.PkgMd5 {
+		return fmt.Errorf("安装包的md5不匹配,%s文件的md5[%s],不满足预期%s", installTar, fileMd5, m.PkgMd5)
+	}
+	if util.FileExists(bakTar) {
+		fileMd5, err = util.GetFileMd5(bakTar)
+		if err != nil {
+			return err
+		}
+		if m.PkgMd5 != "" && fileMd5 == m.PkgMd5 {
+			overrideLocal = false
+		}
+	}
+	if overrideLocal {
+		untarCmd := fmt.Sprintf("mkdir -p %s && tar -zxf %s -C %s && chmod +x %s/key-splitter %s/rdb %s/redis-cli",
+			keystatDir, installTar, keystatDir, keystatDir, keystatDir, keystatDir)
+		mylog.Logger.Info("%s", untarCmd)
+		_, err = util.RunBashCmd(untarCmd, "", nil, 10*time.Minute)
+		if err != nil {
+			return err
+		}
+		cpCmd := fmt.Sprintf("cp %s %s", installTar, bakTar)
+		mylog.Logger.Info("%s", cpCmd)
+		_, err = util.RunBashCmd(cpCmd, "", nil, 10*time.Minute)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckKeystatBins 校验指定二进制存在且可执行
+func CheckKeystatBins(names ...string) error {
+	dir := KeystatBinDir()
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		st, err := os.Stat(p)
+		if err != nil {
+			return fmt.Errorf("%s not found: %v", p, err)
+		}
+		if st.Mode()&0111 == 0 {
+			return fmt.Errorf("%s is not executable", p)
+		}
+	}
 	return nil
 }
