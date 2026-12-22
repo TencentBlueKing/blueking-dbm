@@ -19,15 +19,58 @@ there must be mirrored here.
 import base64
 import binascii
 import gzip
+import logging
 import os
 import re
 import zlib
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
+logger = logging.getLogger("flow")
+
 CONFCHK_ERR_PREFIX = "#CONFCHK_ERR"
 REPLICATION_DIRECTIVES = ("replicaof", "slaveof")
 SECTIONS = ("disk", "repl", "mem")
+
+SEVERITY_NORMAL = "normal"
+SEVERITY_WARNING = "warning"
+SEVERITY_ABNORMAL = "abnormal"
+_SEVERITY_ALIASES = {
+    "warn": SEVERITY_WARNING,
+    "warning": SEVERITY_WARNING,
+    "abnormal": SEVERITY_ABNORMAL,
+}
+
+
+def normalize_severity(raw) -> str:
+    """Normalize a rule severity value to 'warning' or 'abnormal' (fail-safe default)."""
+    if raw is None:
+        return SEVERITY_ABNORMAL
+    text = str(raw).strip().lower()
+    if not text:
+        return SEVERITY_ABNORMAL
+    if text in _SEVERITY_ALIASES:
+        return _SEVERITY_ALIASES[text]
+    logger.warning("conf_check unrecognized severity %r, defaulting to %s", raw, SEVERITY_ABNORMAL)
+    return SEVERITY_ABNORMAL
+
+
+def resolve_row_severity(severities: Iterable[str]) -> str:
+    """Escalate a collection of finding severities: abnormal > warning > normal."""
+    has_warning = False
+    for raw in severities:
+        if raw is None:
+            continue
+        text = str(raw).strip().lower()
+        if text == SEVERITY_NORMAL:
+            continue
+        sev = normalize_severity(raw)
+        if sev == SEVERITY_ABNORMAL:
+            return SEVERITY_ABNORMAL
+        if sev == SEVERITY_WARNING:
+            has_warning = True
+    return SEVERITY_WARNING if has_warning else SEVERITY_NORMAL
+
 
 _STORE_MASTER_KEY = re.compile(r"^rocksdb(\d+)_master$")
 
@@ -440,6 +483,7 @@ class DirectiveDrift:
     expected: str
     memory: Optional[str]  # None when memory was not compared
     disk: Optional[str]  # None when disk was not compared
+    severity: str = SEVERITY_ABNORMAL
 
     def render(self) -> str:
         parts = ["dbconfig={}".format(self.expected)]
@@ -597,7 +641,12 @@ def resolve_expected_conf(
 
     expected: Dict[str, List[str]] = {}
     for name in names:
-        if name in EXCLUDED_DIRECTIVES or name in DYNAMIC_DIRECTIVES or not in_whitelist(name, allowed):
+        if (
+            name == SUBCHECK_ROLE
+            or name in EXCLUDED_DIRECTIVES
+            or name in DYNAMIC_DIRECTIVES
+            or not in_whitelist(name, allowed)
+        ):
             continue
         if name == "databases" and not cluster_type and not check_databases:
             continue
@@ -655,6 +704,13 @@ def _disk_absent_allowed(name: str, rule: Dict, mem_value: Optional[str]) -> boo
     return any(same_conf_value_for(name, str(candidate), mem_value) for candidate in candidates)
 
 
+def resolve_subcheck_severity(subcheck: str, directive_rules: Optional[Dict[str, Dict]] = None) -> str:
+    """Resolve configured severity for a storage_conf sub-check ('role', 'loadmodule')."""
+    rules = merge_directive_rules(directive_rules)
+    rule = rules.get(normalize_directive_name(subcheck)) or {}
+    return normalize_severity(rule.get("severity"))
+
+
 def compare_directives(
     expected: Dict[str, List[str]],
     disk: Optional[DiskConf],
@@ -668,8 +724,9 @@ def compare_directives(
     skipped (not supported by this version, or not rendered); a directive CONFIG GET does
     not return is compared against disk only. ``disk``/``memory`` of None skip that side.
     ``directive_rules`` (merged over DEFAULT_DIRECTIVE_RULES, as in ``resolve_expected_conf``)
-    may set ``allow_disk_absent`` to tolerate a directive missing from redis.conf; explicit
-    on-disk values are still compared whenever the directive is present.
+    may set ``allow_disk_absent`` to tolerate a directive missing from redis.conf (explicit
+    on-disk values are still compared whenever the directive is present) and ``severity``
+    ("warning"/"warn" or "abnormal", default "abnormal").
     """
     rules = merge_directive_rules(directive_rules)
     drifts = []
@@ -683,6 +740,7 @@ def compare_directives(
         if mem_value is None and not disk_values:
             continue
 
+        rule = _lookup_with_alias(rules, name) or {}
         mem_shown = None
         if mem_value is not None and not same_conf_value_for(name, want, mem_value):
             mem_shown = _display(mem_value)
@@ -692,7 +750,6 @@ def compare_directives(
         if disk is not None:
             if not disk_values:
                 disk_display = ABSENT
-                rule = _lookup_with_alias(rules, name) or {}
                 if _disk_absent_allowed(name, rule, mem_value):
                     disk_drift = False
                 else:
@@ -711,6 +768,7 @@ def compare_directives(
                 expected=_display(want),
                 memory=_display(mem_value) if mem_value is not None else None,
                 disk=disk_display,
+                severity=normalize_severity(rule.get("severity")),
             )
         )
     return drifts

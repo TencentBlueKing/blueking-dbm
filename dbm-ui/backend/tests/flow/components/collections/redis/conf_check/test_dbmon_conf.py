@@ -31,6 +31,7 @@ from backend.flow.plugins.components.collections.redis.conf_check.components imp
 )
 from backend.flow.plugins.components.collections.redis.conf_check.dbmon_conf_checker import (
     DBMON_CTX_KEY,
+    DbmonClusterContext,
     DbmonConfChecker,
 )
 from backend.flow.plugins.components.collections.redis.conf_check.dbmon_conf_parse import (
@@ -40,14 +41,19 @@ from backend.flow.plugins.components.collections.redis.conf_check.dbmon_conf_par
     ExpectedServerItem,
     active_dbconfig_files,
     compare_dbmon_global,
+    compare_dbmon_global_findings,
     compare_dbmon_servers,
+    compare_dbmon_servers_findings,
     evaluate_runtime,
+    evaluate_runtime_findings,
+    merge_field_rules,
     needs_bkm_report,
     needs_orphan_domains,
     needs_server_shards,
     normalize_scalar,
     parse_dbmon_host_block,
     resolve_expected_dbmon_global,
+    resolve_item_severity,
 )
 from backend.flow.plugins.components.collections.redis.conf_check.registry import CHECKER_REGISTRY
 from backend.flow.plugins.components.collections.redis.conf_check.script_templates import (
@@ -62,6 +68,7 @@ from .helpers import (
     HOST_TOOLS_AVAILABLE,
     NORMAL,
     SYSTEM_BASH,
+    WARNING,
     decode_section,
     encode_section,
     make_fake_cluster,
@@ -533,3 +540,143 @@ class TestDbmonConfChecker:
             "prepare_evaluation_failed[dbmon_conf]"
             in writer_cls.return_value.write_redis_reports.call_args.args[0][0]["msg"]
         )
+
+
+class TestDbmonSeverityParse:
+    def test_resolve_item_severity_precedence(self):
+        rules = merge_field_rules(
+            {
+                "redis_keylife": {"severity": "warning"},
+                "redis_keylife.bigkey_conf.enable": {"severity": "abnormal"},
+                "servers.orphan_domains": {"severity": "warn"},
+            }
+        )
+        assert resolve_item_severity("redis_keylife.cron", rules) == WARNING
+        assert resolve_item_severity("redis_keylife.hotkey_conf.enable", rules) == WARNING
+        assert resolve_item_severity("redis_keylife.bigkey_conf.enable", rules) == ABNORMAL
+        assert resolve_item_severity("servers.orphan", rules) == WARNING
+        assert resolve_item_severity("redis_fullbackup.cron", rules) == ABNORMAL
+
+    def test_findings_carry_severities_and_structural_errors_stay_abnormal(self):
+        stale = DbmonHostData(proc_alive=True, proc_start_ts=1700000000, conf_mtime=1700000100)
+        assert (
+            evaluate_runtime_findings(stale, {"field_rules": {"runtime.restart_pending": {"severity": "warn"}}})[0][0]
+            == WARNING
+        )
+
+        global_findings = compare_dbmon_global_findings(
+            {"redis_keylife.cron": "0 8 * * *", "redis_keylife.bigkey_conf.enable": "true"},
+            {"redis_keylife": {"cron": "0 9 * * *", "bigkey_conf": {"enable": False}}},
+            field_rules={
+                "redis_keylife": {"severity": "warning"},
+                "redis_keylife.bigkey_conf.enable": {"severity": "abnormal"},
+            },
+        )
+        assert [sev for sev, _msg in global_findings] == [ABNORMAL, WARNING]
+
+        expected = ExpectedServerItem(
+            cluster_domain="cache1.test.db",
+            bk_biz_id="100",
+            bk_cloud_id=0,
+            cluster_name="cache1",
+            cluster_type=ClusterType.TendisTwemproxyRedisInstance.value,
+            meta_role="redis_master",
+            server_ip="1.1.1.1",
+            server_ports=[30000],
+        )
+        # Structural error stays ABNORMAL even when servers section is configured as warning
+        missing_res = compare_dbmon_servers_findings(
+            {"servers": []},
+            expected,
+            checker_config={"field_rules": {"servers": {"severity": "warning"}}},
+        )
+        assert missing_res == [(ABNORMAL, "missing_cluster_domain=cache1.test.db")]
+
+    def test_checker_evaluate_warning_and_mixed_escalation(self):
+        checker = DbmonConfChecker()
+        c1 = make_fake_cluster(1, [make_fake_storage("1.1.1.1", 30000, "redis_master")], domain="c1.test.db")
+        t1 = checker.collect_targets(c1)[0]
+        t1.extra[DBMON_CTX_KEY] = DbmonClusterContext(
+            cluster_id=1,
+            cluster_domain="c1.test.db",
+            cluster_type=ClusterType.TendisTwemproxyRedisInstance.value,
+            bk_biz_id=100,
+            bk_cloud_id=0,
+            cluster_name="c1",
+            dbconfigs={"keymod": {"cron": "0 8 * * *", "bigkey.enable": "true"}},
+        )
+
+        # 1. Global field warning only
+        res_global_warn = checker.evaluate(
+            t1,
+            None,
+            _dbmon_block({"redis_keylife": {"cron": "0 9 * * *", "bigkey_conf": {"enable": True}}}),
+            checker_config={
+                "whitelist": ["redis_keylife.cron", "redis_keylife.bigkey_conf.enable"],
+                "check_runtime": False,
+                "check_servers": False,
+                "field_rules": {"redis_keylife.cron": {"severity": "warning"}},
+            },
+        )[0]
+        assert res_global_warn.state == WARNING
+        assert "bk-dbmon配置预警" in res_global_warn.msg and "redis_keylife.cron" in res_global_warn.msg
+
+        # 2. Runtime restart_pending warning only
+        res_rt_warn = checker.evaluate(
+            t1,
+            None,
+            _dbmon_block({}, proc_alive=1, proc_start_ts=1700000000, conf_mtime=1700000100),
+            checker_config={
+                "whitelist": ["runtime.restart_pending"],
+                "check_servers": False,
+                "field_rules": {"runtime.restart_pending": {"severity": "warn"}},
+            },
+        )[0]
+        assert res_rt_warn.state == WARNING
+        assert "bk-dbmon配置预警" in res_rt_warn.msg and "[runtime]" in res_rt_warn.msg
+
+        # 3. Section-level warning with child abnormal override
+        section_cfg = {
+            "whitelist": ["redis_keylife.cron", "redis_keylife.bigkey_conf.enable"],
+            "check_runtime": False,
+            "check_servers": False,
+            "field_rules": {
+                "redis_keylife": {"severity": "warning"},
+                "redis_keylife.bigkey_conf.enable": {"severity": "abnormal"},
+            },
+        }
+        res_section_warn = checker.evaluate(
+            t1,
+            None,
+            _dbmon_block({"redis_keylife": {"cron": "0 9 * * *", "bigkey_conf": {"enable": True}}}),
+            checker_config=section_cfg,
+        )[0]
+        assert res_section_warn.state == WARNING
+
+        res_child_abn = checker.evaluate(
+            t1,
+            None,
+            _dbmon_block({"redis_keylife": {"cron": "0 9 * * *", "bigkey_conf": {"enable": False}}}),
+            checker_config=section_cfg,
+        )[0]
+        assert res_child_abn.state == ABNORMAL
+        assert "[conf] redis_keylife.bigkey_conf.enable" in res_child_abn.msg
+        assert "[warn][conf] redis_keylife.cron" in res_child_abn.msg
+
+        # 4. Mixed runtime warning + servers abnormal -> single ABNORMAL row
+        res_mixed = checker.evaluate(
+            t1,
+            None,
+            _dbmon_block(
+                {"servers": [_srv_entry("c1.test.db", "1.1.1.1", 30000, "redis_slave")]},
+                proc_alive=1,
+                proc_start_ts=1700000000,
+                conf_mtime=1700000100,
+            ),
+            checker_config={
+                "whitelist": ["runtime.restart_pending", "servers.meta_role"],
+                "field_rules": {"runtime.restart_pending": {"severity": "warn"}},
+            },
+        )[0]
+        assert res_mixed.state == ABNORMAL
+        assert "[warn][runtime]" in res_mixed.msg and "[servers] meta_role" in res_mixed.msg

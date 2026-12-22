@@ -67,9 +67,13 @@ class RedisConfCheckConfig:
     # "dbmon_conf"). A legacy "role" entry still applies to storage_conf when storage_conf has no entry of its own.
     # predixy_servers: {"ignore_question_ip_in_memory": false} skips memory servers with ip "?".
     # storage_conf: {"whitelist": [...], "directive_rules": {...}, "check_role": bool, "check_loadmodule": bool}
-    # limits the inspected items; see storage_conf_parse.DEFAULT_STORAGE_CONF_WHITELIST / DEFAULT_DIRECTIVE_RULES.
+    # limits the inspected items; directive_rules entries also accept optional "severity": "warning"|"warn"|"abnormal"
+    # (default "abnormal", applies to directives, aliases, "role", and "loadmodule").
+    # See storage_conf_parse.DEFAULT_STORAGE_CONF_WHITELIST / DEFAULT_DIRECTIVE_RULES.
     # dbmon_conf: {"whitelist": [...], "exclude": [...], "check_runtime": bool, "check_servers": bool,
-    # "field_rules": {...}} customizes storage-host bk-dbmon config checks; see dbmon_conf_parse.DEFAULT_FIELD_RULES.
+    # "field_rules": {...}} customizes storage-host bk-dbmon config checks; field_rules entries also accept optional
+    # "severity": "warning"|"warn"|"abnormal" (exact key > section prefix > "abnormal").
+    # See dbmon_conf_parse.DEFAULT_FIELD_RULES.
     customized: Optional[Dict[str, Dict]] = field(default_factory=dict)
 
     @classmethod

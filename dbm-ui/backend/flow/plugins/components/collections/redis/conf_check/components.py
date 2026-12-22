@@ -704,14 +704,17 @@ def _evaluate_and_report(
         prefix=_("[配置]"),
     )
     ok_count = sum(1 for row in collapsed_rows if row["state"] == ReportStateType.NORMAL.value)
-    abnormal_count = sum(1 for row in collapsed_rows if row["state"] != ReportStateType.NORMAL.value)
-    return ok_count, abnormal_count
+    warning_count = sum(1 for row in collapsed_rows if row["state"] == ReportStateType.WARNING.value)
+    abnormal_count = sum(1 for row in collapsed_rows if row["state"] == ReportStateType.ABNORMAL.value)
+    if log_info and warning_count:
+        log_info(_("配置检查分级统计: 正常 {} 项, 预警 {} 项, 异常 {} 项").format(ok_count, warning_count, abnormal_count))
+    return ok_count, warning_count + abnormal_count
 
 
 def _collapse_conf_check_report_rows(report_rows: List[Dict]) -> List[Dict]:
     """
     Per cluster: emit one cluster-level NORMAL row when all instances pass;
-    otherwise emit only abnormal instance rows.
+    otherwise emit all non-NORMAL (WARNING / ABNORMAL) instance rows with their own state.
     """
     by_cluster: Dict[int, List[Dict]] = defaultdict(list)
     for row in report_rows:
