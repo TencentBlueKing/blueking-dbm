@@ -63,7 +63,7 @@ define GO_BUILD
 				-o $(BUILD_DIR)/$(BIN_PREFIX)$(1) cmd/$(1)/main.go
 endef
 
-.PHONY: all proto $(SERVICES) doc toolkits cluster bwmgr probe-sandbox-mock ha-sandbox-mock \
+.PHONY: all proto $(SERVICES) doc toolkits cluster bwmgr cli probe-sandbox-mock ha-sandbox-mock \
         clean format test test-scripts package package-server package-probe help \
         probe-windows package-probe-windows check-windows check-generate
 
@@ -75,7 +75,8 @@ PROBE_PKG_NAME  = $(VERSION)-probe.tar.gz
 PROBE_WINDOWS_PKG_DIR  = $(BUILD_DIR)/$(PROJECT)-probe-windows
 PROBE_WINDOWS_PKG_NAME = $(VERSION)-probe-windows.zip
 
-SERVER_BINS = dbha-admin dbha-analysis dbha-receiver
+SERVER_BINS = dbha-admin dbha-analysis dbha-receiver dbha-cli
+SERVER_CLI_CONFIG = cli.yaml
 PROBE_BINS  = dbha-probe
 PROBE_WINDOWS_BIN = dbha-probe.exe
 
@@ -108,7 +109,7 @@ PROBE_WINDOWS_LIBS = scripts/lib/probe-event-utils.ps1
 
 # build target
 
-all: proto admin analysis receiver probe toolkits
+all: proto admin analysis receiver probe cli toolkits
 
 proto: $(GO_GEN_FILES)
 	@goimports -w $(GEN_DIR)/*.go
@@ -161,6 +162,12 @@ bwmgr:
 	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) -gcflags="all=-trimpath=$(PWD)" \
 				-asmflags="all=-trimpath=$(PWD)" -o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./tools/cmd/bwmgr
 
+# Build the entire CLI package, including its command definitions.
+cli:
+	@mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=0 GOOS=${GO_OS} GOARCH=amd64 go build -ldflags=$(BUILD_FLAG) -gcflags="all=-trimpath=$(PWD)" \
+				-asmflags="all=-trimpath=$(PWD)" -o $(BUILD_DIR)/$(BIN_PREFIX)$@ ./cmd/cli
+
 # local HA mock (etcd gRPC + MySQL protocol); not packaged with toolkits
 ha-sandbox-mock:
 	@mkdir -p $(BUILD_DIR)
@@ -191,8 +198,9 @@ check-generate:
 		exit 1; \
 	fi
 
-# probe start/stop shell suites (not part of `make test`; needs a Go toolchain)
+# Deployment and service lifecycle suites (not part of `make test`; needs a Go toolchain)
 test-scripts:
+	bash scripts/tests/test-cli-deploy.sh
 	bash scripts/tests/test-guard-lock.sh
 	bash scripts/tests/test-probe-start-stop-race.sh
 	bash scripts/tests/test-server-start-stop-target-services.sh
@@ -200,8 +208,8 @@ test-scripts:
 # build and package
 package: package-server package-probe package-probe-windows
 
-# server package: admin/analysis/receiver + toolkits + server-side scripts/configs
-package-server: admin analysis receiver toolkits
+# server package: services, CLI, toolkits and server-side scripts/configs
+package-server: admin analysis receiver cli toolkits
 	@echo "Packaging $(SERVER_PKG_NAME)..."
 	@rm -rf $(SERVER_PKG_DIR)
 	@mkdir -p $(SERVER_PKG_DIR)/bin $(SERVER_PKG_DIR)/etc \
@@ -209,6 +217,8 @@ package-server: admin analysis receiver toolkits
 		$(SERVER_PKG_DIR)/toolkits
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_BINS)) $(SERVER_PKG_DIR)/bin/
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_TOOLKITS)) $(SERVER_PKG_DIR)/toolkits/
+	@cp cmd/cli/THIRD_PARTY_LICENSES $(SERVER_PKG_DIR)/bin/dbha-cli.THIRD_PARTY_LICENSES
+	@cp etc/$(SERVER_CLI_CONFIG) $(SERVER_PKG_DIR)/etc/
 	@cp $(SERVER_SCRIPTS) $(SERVER_PKG_DIR)/
 	@chmod +x $(SERVER_PKG_DIR)/render_configs.py
 	@mkdir -p $(SERVER_PKG_DIR)/lib
@@ -277,7 +287,7 @@ help:
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Targets:"
-	@echo "  all        - Build all services and toolkits (default)"
+	@echo "  all        - Build all services, CLI and toolkits (default)"
 	@echo "  proto      - Generate protobuf files"
 	@echo "  admin      - Build admin service"
 	@echo "  analysis   - Build analysis service"
@@ -288,10 +298,11 @@ help:
 	@echo "  toolkits   - Build toolkit binaries (cluster, bwmgr)"
 	@echo "  cluster    - Build cluster toolkit (dbha-cluster)"
 	@echo "  bwmgr      - Build black-white list manager (dbha-bwmgr)"
+	@echo "  cli        - Build status inspection tool (dbha-cli)"
 	@echo "  probe-sandbox-mock - Build local probe full-path mock (not packaged)"
 	@echo "  ha-sandbox-mock - Build local HA etcd/MySQL mock (not packaged)"
 	@echo "  package    - Build and create both server and probe release packages"
-	@echo "  package-server - Create server release package (services + toolkits + etc templates)"
+	@echo "  package-server - Create server release package (services + CLI + toolkits + etc templates)"
 	@echo "  package-probe  - Create probe release package ($(VERSION)-probe.tar.gz)"
 	@echo "  package-probe-windows - Create Windows probe release package ($(VERSION)-probe-windows.zip)"
 	@echo "  format     - Format code and tidy modules"

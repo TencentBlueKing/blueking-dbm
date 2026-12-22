@@ -240,7 +240,10 @@ python3 scripts/render_configs.py --module server \
 - 若已安装 PyYAML，渲染后会做语法校验；可用 `--no-validate-yaml` 跳过。
 
 发布包：
-- server 包（`$(VERSION)-server.tar.gz`）携带 `render_configs.py`、`etc/templates/`、`etc/dbha-v2.server.rc.example`、`toolkits/dbha-cluster`、`toolkits/dbha-bwmgr`、`etc/cluster.yaml`、`etc/bwmgr.yaml`
+- server 包（`$(VERSION)-server.tar.gz`）携带 `render_configs.py`、`etc/templates/`、`etc/dbha-v2.server.rc.example`。
+  [巡检命令](../cmd/cli/README.md) 位于 `bin/dbha-cli`，不参与服务启停。
+  工具目录包含 `toolkits/dbha-cluster` 和 `toolkits/dbha-bwmgr`。
+  配置模板为 `etc/cluster.yaml`、`etc/bwmgr.yaml`、`etc/cli.yaml`。
 - probe 包（`$(VERSION)-probe.tar.gz`）携带 `render_configs.py`、`compare_probe_config.py`、`etc/templates/`、`etc/dbha-v2.probe.rc.example`
 
 ## deploy.sh
@@ -253,7 +256,7 @@ python3 scripts/render_configs.py --module server \
 
 - `-m <mode>`: 部署模式，`install | update`
 - `-r <module>`: 模块类型，`server | probe`
-- `-s <source>`: 源目录（包含 `bin/`，可选 `etc/`、`toolkits/`、脚本文件）
+- `-s <source>`：源目录，须包含 `bin/` 和 `lib/guard-utils.sh`。服务端还需要 `toolkits/`。
 - `-t <target>`: 目标安装目录
 - `--no-restart`: `update` 模式下跳过停启服务
 - `-y`: 自动确认
@@ -268,12 +271,15 @@ python3 scripts/render_configs.py --module server \
   - 源包检查失败的情况：缺模板或示例 rc，`receiver.yaml` 仍含 `{{RECEIVER_*_BLOCK}}`，示例 rc 含非空 `RECEIVER_*_SHARD_FILE` 或非空 `*_YAML_FILE`，或仍带 `receiver_*.yaml` 分片
   - 目标机已有 `etc/` 时，残留的 receiver 分片文件，或 `dbha-v2.server.rc` 中含非空 `RECEIVER_*_SHARD_FILE` / `*_YAML_FILE`，都会使部署在停服前失败。报错给出完整路径。先删除分片文件或清空这些键，再重新执行
   - 源包不带 `etc/` 时，目标机上仍含 `{{RECEIVER_*_BLOCK}}` 的 `etc/templates/receiver.yaml` 同样失败
-  - install 时下发 `etc/cluster.yaml`、`etc/bwmgr.yaml`（toolkit 配置模板）
-  - 安装/更新 `toolkits/dbha-cluster`、`toolkits/dbha-bwmgr`（`install` 与 `update` 均更新二进制）
+  - `install` 和 `update` 都要求源包包含 `bin/dbha-cli` 和 `bin/dbha-cli.THIRD_PARTY_LICENSES`。
+    部署后许可文件权限为 `0644`。
+  - `install` 复制源包中已有的 `etc/cluster.yaml`、`etc/bwmgr.yaml` 和 `etc/cli.yaml`。
+    缺少 `etc/cli.yaml` 不影响安装。复制后该文件权限为 `0600`。
+  - 安装或更新 `toolkits/dbha-cluster` 和 `toolkits/dbha-bwmgr`。
   - 安装 `setup.sh`、`start-server.sh`、`stop-server.sh`、`deploy.sh`
   - 处理 `toolkits/`（部署与 backup）
   - 依赖 `lib/guard-utils.sh`，发布包需包含 `lib/` 目录
-  - **存量环境**：仅执行 `deploy update` 会更新 toolkit 二进制，不会自动新增或覆盖 `etc/cluster.yaml` / `etc/bwmgr.yaml`；需从包内手工复制或在新装时确认覆盖
+  - `update` 不会新增或覆盖 `etc/cluster.yaml`、`etc/bwmgr.yaml` 和 `etc/cli.yaml`。
 - `probe`:
   - 安装/更新 `dbha-probe`
   - 安装/更新 `probe.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）

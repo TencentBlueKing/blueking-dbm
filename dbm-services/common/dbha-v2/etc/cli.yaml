@@ -1,0 +1,42 @@
+# DBHA v2 status inspection tool (dbha-cli) configuration template
+#
+# Configuration priority (high -> low):
+#   1. Command line flags (--admin-endpoint, --storage-endpoint, --storage-password, ...)
+#   2. Environment variables:
+#        DBHACLI_ADMIN_ENDPOINT
+#        DBHACLI_ADMIN_TIMEOUT
+#        DBHACLI_STORAGE_ENDPOINT
+#        DBHACLI_STORAGE_USER
+#        DBHACLI_STORAGE_PASSWORD
+#        DBHACLI_STORAGE_TIMEOUT
+#   3. This YAML configuration file
+#
+# Leave endpoint, user and password empty. On a Linux terminal, dbha-cli can
+# fill those empty fields from etc/admin.yaml after confirmation. A non-empty
+# value is kept and is not replaced by discovery.
+# Commands that only call Admin do not require storage.
+# Commands that only query MySQL do not require admin.
+# Prefer a read-only MySQL account. Prefer DBHACLI_STORAGE_PASSWORD over a
+# password in this file. install sets this file to mode 0600.
+
+admin:
+  # Admin web.listenAddress. Scheme may be omitted.
+  # Example: http://127.0.0.1:50060
+  endpoint: ""
+
+  # HTTP timeout. Empty uses the default 30s.
+  timeout: 30s
+
+storage:
+  # HA storage MySQL address. Same meaning as COMMON_STORAGE_TCP_ENDPOINT.
+  # Example: 127.0.0.1:3306
+  endpoint: ""
+
+  # Read-only account is recommended.
+  user: ""
+
+  # Leave empty and set DBHACLI_STORAGE_PASSWORD.
+  password: ""
+
+  # Connect and query timeout. Empty uses the default 10s.
+  timeout: 10s
