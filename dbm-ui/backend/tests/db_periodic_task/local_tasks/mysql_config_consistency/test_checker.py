@@ -193,14 +193,21 @@ class TestEvaluators(_BaseConsistencyTest):
             spider_errors={"127.0.0.12:25000": "timeout"},
             check_version=True,
         )
-        # 版本不一致时跳过参数对比，只报 version + 保留失联错误
+        # 版本不一致时跳过参数对比，归类为预警；若同时存在失联错误仍升级为异常
         self.assertEqual(ev.state, ReportStateType.ABNORMAL.value)
         self.assertEqual(ev.diff_variables, ["version"])
-        self.assertEqual(ev.high_impact_count, 1)
+        self.assertEqual(ev.high_impact_count, 0)
         self.assertTrue(ev.diff_detail["skipped_param_diff"])
         self.assertEqual(ev.diff_detail["spider_groups"], [])
+        self.assertIn("[warn] version:", ev.msg)
         self.assertIn("tspider-3.7.5", ev.msg)
         self.assertIn("127.0.0.12:25000", ev.msg)
+
+        ev_ver_only = self.checker_mod.evaluate_tendbcluster_spider_diff(diff_res, check_version=True)
+        self.assertEqual(ev_ver_only.state, ReportStateType.WARNING.value)
+        self.assertEqual(ev_ver_only.diff_variables, ["version"])
+        self.assertEqual(ev_ver_only.high_impact_count, 0)
+        self.assertTrue(ev_ver_only.diff_detail["skipped_param_diff"])
 
         ev_no_ver = self.checker_mod.evaluate_tendbcluster_spider_diff(diff_res, check_version=False)
         self.assertEqual(ev_no_ver.state, ReportStateType.WARNING.value)
