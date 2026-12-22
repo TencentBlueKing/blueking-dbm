@@ -25,6 +25,8 @@ import { messageError } from '@utils';
 
 import { t } from '@locales/index';
 
+import { useOwnTicketModifyState } from './useTicketModify';
+
 export function useTicketDetail<T extends DetailBase>(
   ticketType: TicketTypes,
   options: {
@@ -35,10 +37,16 @@ export function useTicketDetail<T extends DetailBase>(
   const { ticketId } = route.query;
   // 克隆单回填后内容视为已编辑；在弹层内时记到弹层，页面上时记到页面状态
   const markChanged = useMarkChanged();
+  const getModifyState = useOwnTicketModifyState();
 
   if (!ticketId) {
     return;
   }
+
+  const fillTicket = (ticketData: TicketModel) => {
+    options.onSuccess(ticketData as TicketModel<T>);
+    markChanged();
+  };
 
   // refresh 重新拉取并回填，改单模式的「重置」用它回到单据当前内容
   const { refresh } = useRequest(
@@ -54,8 +62,17 @@ export function useTicketDetail<T extends DetailBase>(
           messageError(t('单据类型与当前页面不符'));
           return;
         }
-        options.onSuccess(ticketData as TicketModel<T>);
-        markChanged();
+        const modifyState = getModifyState();
+        if (!modifyState) {
+          fillTicket(ticketData);
+          return;
+        }
+        // 改单模式等进入拦截通过再回填；未通过时页面正跳回单据详情，回填会被记为修改，触发离开确认
+        modifyState.entryChecked.then((passed) => {
+          if (passed) {
+            fillTicket(ticketData);
+          }
+        });
       },
     },
   );
