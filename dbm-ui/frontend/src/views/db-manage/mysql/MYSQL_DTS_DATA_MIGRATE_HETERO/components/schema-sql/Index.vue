@@ -362,7 +362,8 @@
       tablesLoading.value ||
       grammarChecking.value ||
       !draft.value.trim()
-    ) return;
+    )
+      return;
     resetGrammarCheck();
     const version = grammarVersion;
     const sql = draft.value;
@@ -379,7 +380,7 @@
         'execute_objects',
         JSON.stringify([
           {
-            dbnames: [...new Set(schemaTables.value.map((table) => table.db).filter(Boolean))],
+            dbnames: ['test'],
             ignore_dbnames: [],
             line_id: 1,
             sql_files: ['/'],
