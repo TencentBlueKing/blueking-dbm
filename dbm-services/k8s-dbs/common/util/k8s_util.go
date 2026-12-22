@@ -50,6 +50,11 @@ type K8sClient struct {
 
 // NewK8sClient 创建 k8s 客户端实例
 func NewK8sClient(k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error) {
+	return NewK8sClientWithContext(context.Background(), k8sConfig)
+}
+
+// NewK8sClientWithContext 创建客户端，连接验证受调用方 context 控制。
+func NewK8sClientWithContext(ctx context.Context, k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error) {
 	config := &rest.Config{
 		Host:        k8sConfig.APIServerURL,
 		BearerToken: k8sConfig.Token,
@@ -75,7 +80,7 @@ func NewK8sClient(k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error)
 		DynamicClient: dynamicClient,
 		MetricsClient: metricsClientSet,
 	}
-	err = k8sClient.VerifyConnection()
+	err = k8sClient.VerifyConnectionWithContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +89,12 @@ func NewK8sClient(k8sConfig *entitys.K8sClusterConfigEntity) (*K8sClient, error)
 
 // VerifyConnection 连通验证
 func (k *K8sClient) VerifyConnection() error {
-	_, err := k.ClientSet.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
+	return k.VerifyConnectionWithContext(context.Background())
+}
+
+// VerifyConnectionWithContext 支持连接验证超时和取消。
+func (k *K8sClient) VerifyConnectionWithContext(ctx context.Context) error {
+	_, err := k.ClientSet.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return errors.Wrap(err, "failed to connect to the k8sClient")
 	}

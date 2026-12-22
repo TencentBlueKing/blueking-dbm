@@ -83,10 +83,17 @@ func main() {
 	// 启动 informers
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	dbsinformer.StartInformers(ctx)
+	informersDone := dbsinformer.StartInformers(ctx)
 
 	// 启动 server
 	startServer(engine, cancel)
+	shutdownTimer := time.NewTimer(30 * time.Second)
+	defer shutdownTimer.Stop()
+	select {
+	case <-informersDone:
+	case <-shutdownTimer.C:
+		slog.Error("Timed out waiting for informers to stop")
+	}
 	slog.Info("Dbs server stopped.")
 
 }
