@@ -121,12 +121,14 @@ func TestValidateCurrentHostsDimensionNotEmpty(t *testing.T) {
 	tests := []struct {
 		name              string
 		affinityDimension string
+		affinity          string
 		currentHost       CurrentHostV2
 		wantErr           bool
 	}{
 		{
 			name:              "non-empty bk_cloud_zone is valid",
 			affinityDimension: "bk_cloud_zone",
+			affinity:          "CROS_SUBZONE",
 			currentHost: CurrentHostV2{
 				BkHostId:    1001,
 				BkCloudZone: "ap-chongqing-1",
@@ -134,13 +136,44 @@ func TestValidateCurrentHostsDimensionNotEmpty(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:              "empty bk_cloud_zone is invalid",
+			name:              "empty bk_cloud_zone is invalid for CROS_SUBZONE",
 			affinityDimension: "bk_cloud_zone",
+			affinity:          "CROS_SUBZONE",
 			currentHost: CurrentHostV2{
 				BkHostId:    1001,
 				BkCloudZone: "",
 			},
 			wantErr: true,
+		},
+		{
+			name:              "whitespace bk_cloud_zone is invalid for SAME_SUBZONE",
+			affinityDimension: "bk_cloud_zone",
+			affinity:          "SAME_SUBZONE",
+			currentHost: CurrentHostV2{
+				BkHostId:    1001,
+				BkCloudZone: "   ",
+			},
+			wantErr: true,
+		},
+		{
+			name:              "empty bk_cloud_zone is allowed for NONE",
+			affinityDimension: "bk_cloud_zone",
+			affinity:          "NONE",
+			currentHost: CurrentHostV2{
+				BkHostId:    1001,
+				BkCloudZone: "",
+			},
+			wantErr: false,
+		},
+		{
+			name:              "empty bk_cloud_zone is allowed for CROSS_RACK",
+			affinityDimension: "bk_cloud_zone",
+			affinity:          "CROSS_RACK",
+			currentHost: CurrentHostV2{
+				BkHostId:    1001,
+				BkCloudZone: "",
+			},
+			wantErr: false,
 		},
 		{
 			name:              "non-empty sub_zone is valid",
@@ -170,6 +203,7 @@ func TestValidateCurrentHostsDimensionNotEmpty(t *testing.T) {
 					{
 						GroupMark:    "test",
 						Count:        1,
+						Affinity:     tt.affinity,
 						CurrentHosts: []CurrentHostV2{tt.currentHost},
 					},
 				},

@@ -64,3 +64,55 @@ func TestParamCheckNONEDoesNotSkipLaterDetails(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// TestParamCheckCurrentHostsSubZone 校验 v1 在跨园区/同城同园区下强制要求 current_hosts.sub_zone 非空。
+func TestParamCheckCurrentHostsSubZone(t *testing.T) {
+	tests := []struct {
+		name     string
+		count    int
+		affinity string
+		subZone  string
+		wantErr  bool
+	}{
+		{"CROS_SUBZONE empty sub_zone count=1", 1, CROS_SUBZONE, "", true},
+		{"CROS_SUBZONE whitespace sub_zone", 1, CROS_SUBZONE, "   ", true},
+		{"CROSS_SUBZONE_STRONG empty sub_zone", 1, CROSS_SUBZONE_STRONG, "", true},
+		{"CROSS_SUBZONE_WEAK empty sub_zone", 1, CROSS_SUBZONE_WEAK, "", true},
+		{"SAME_SUBZONE empty sub_zone", 1, SAME_SUBZONE, "", true},
+		{"SAME_SUBZONE_CROSS_SWTICH empty sub_zone", 1, SAME_SUBZONE_CROSS_SWTICH, "", true},
+		{"MAJORITY_ELECTION_DISTRI empty sub_zone", 1, MAJORITY_ELECTION_DISTRI, "", true},
+		{"MAX_EACH_ZONE_EQUAL empty sub_zone", 1, MAX_EACH_ZONE_EQUAL, "", true},
+		{"lowercase cros_subzone empty sub_zone", 1, "cros_subzone", "", true},
+		{"CROS_SUBZONE non-empty sub_zone passes", 1, CROS_SUBZONE, "sz1", false},
+		{"NONE allows empty sub_zone in ParamCheck", 1, NONE, "", false},
+		{"CROSS_RACK allows empty sub_zone in ParamCheck", 1, CROSS_RACK, "", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			param := &RequestInputParam{
+				Details: []ObjectDetail{
+					{
+						GroupMark: "g1",
+						Count:     tc.count,
+						Affinity:  tc.affinity,
+						CurrentHosts: []CurrentResource{
+							{BkHostId: 2103, SubZone: tc.subZone, RackId: "0"},
+						},
+					},
+				},
+			}
+			err := param.ParamCheck()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for affinity=%s subZone=%q, got nil", tc.affinity, tc.subZone)
+				}
+				if !strings.Contains(err.Error(), "sub_zone") {
+					t.Fatalf("expected sub_zone error, got: %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("expected no error for affinity=%s subZone=%q, got: %v", tc.affinity, tc.subZone, err)
+			}
+		})
+	}
+}
