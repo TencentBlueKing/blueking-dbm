@@ -11,7 +11,7 @@
  * the specific language governing permissions and limitations under the License.
  */
 import _ from 'lodash';
-import type { ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue';
+import type { ComponentInternalInstance, ComputedRef, InjectionKey, Ref, ShallowRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import TicketModifyRecordModel, { type TicketModifyMode } from '@services/model/ticket/modify-record';
@@ -53,6 +53,8 @@ export interface TicketModifyState {
   };
   // 提交前确认弹窗标题，按改单模式区分
   confirmTitle: string;
+  // 进入拦截结果：通过为 true，状态 / 权限不符或拉取失败为 false（此时页面正跳回单据详情）；非改单直接为 true
+  entryChecked: Promise<boolean>;
   // 改后 details 与进入时的单据内容对比，提交时的变更计数与「重置」置灰共用这一份判据
   getDiffList: (details: unknown) => DiffItem[];
   // 改后补充信息（交付通知、单据备注）与进入时的单据对比，重新编辑、代为修改提交时使用
@@ -83,6 +85,12 @@ export interface TicketModifyState {
 }
 
 export const ticketModifyStateKey: InjectionKey<TicketModifyState> = Symbol('ticketModifyState');
+
+/**
+ * 按组件实例登记的改单状态。申请页在同一组件内调用 useApplyBase 与 useTicketDetail，
+ * inject 只读父级 provide，取不到同组件 provide 的值，useTicketDetail 通过这里读取
+ */
+const ownStateMap = new WeakMap<ComponentInternalInstance, TicketModifyState>();
 
 const MODIFY_MODE_LIST: TicketModifyMode[] = [
   TicketModifyRecordModel.MODE_ON_BEHALF,
@@ -115,6 +123,13 @@ export const useTicketModify = () => {
   }
 
   const ticketData = shallowRef<TicketModel>();
+  // 进入拦截完成时调用，结果写入 entryChecked
+  let resolveEntry: (passed: boolean) => void = () => undefined;
+  const entryChecked = isModify
+    ? new Promise<boolean>((resolve) => {
+        resolveEntry = resolve;
+      })
+    : Promise.resolve(true);
   // 以下映射只用于变更对比把 id / 代码展示为名称；列表未就绪或数据已下线时展示原值
   // 园区 id → 名称；不传城市返回全部园区，改前改后可能跨城市
   const subzoneNameMap = shallowRef<Record<number, string>>({});
@@ -250,15 +265,18 @@ export const useTicketModify = () => {
     )
       .then((data) => {
         if (!checkEntry(data)) {
+          resolveEntry(false);
           backToDetail();
           return;
         }
         // 与页面回填共用同一份缓存响应，页面会就地改其中的对象（如域名），对比基准要深拷贝一份
         ticketData.value = _.cloneDeep(data);
         fetchTicketNameMaps(data);
+        resolveEntry(true);
       })
       .catch(() => {
         // 拉取失败无法回填也无法对比，回到单据详情页（请求层已提示错误）
+        resolveEntry(false);
         backToDetail();
       });
   }
@@ -375,6 +393,7 @@ export const useTicketModify = () => {
     backToTicket,
     confirmState,
     confirmTitle: mode ? confirmTitleMap[mode] : '',
+    entryChecked,
     getDiffList,
     getSupplementDiffList,
     isAdjustApply: mode === TicketModifyRecordModel.MODE_ADJUST_APPLY,
@@ -395,6 +414,11 @@ export const useTicketModify = () => {
 
   provide(ticketModifyStateKey, state);
 
+  const instance = getCurrentInstance();
+  if (instance) {
+    ownStateMap.set(instance, state);
+  }
+
   return state;
 };
 
@@ -404,4 +428,17 @@ export const useTicketModify = () => {
 export const useTicketModifyState = () => {
   const state = inject(ticketModifyStateKey, null);
   return state?.isModify ? state : null;
+};
+
+/**
+ * 供 useTicketDetail 读取改单状态（需在 setup 中调用）：先取同组件 useTicketModify 登记的，再取祖先 provide 的。
+ * 返回取值函数，在回填时再取，与 useApplyBase / useTicketDetail 的调用先后无关；不在改单工具页时返回 null
+ */
+export const useOwnTicketModifyState = () => {
+  const instance = getCurrentInstance();
+  const injectedState = inject(ticketModifyStateKey, null);
+  return () => {
+    const state = (instance && ownStateMap.get(instance)) || injectedState;
+    return state?.isModify ? state : null;
+  };
 };
