@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 
 import importlib
+import json
 import sys
 from contextlib import contextmanager, nullcontext
 from types import ModuleType
@@ -665,6 +666,235 @@ class TestDBMResourceManagerIdentity:
             manager_module, "cache", fake_cache
         ), patch.object(manager_module.DBMAgentResourceManager, "get_agent_code", return_value="ai-dbm"):
             assert rm._resolve_user_access_token("tester") == expected
+
+
+class TestDBMResourceManagerAppMode:
+    """后台无虚拟用户 access_token 时的纯应用态兼容测试"""
+
+    @pytest.fixture
+    def manager_module(self, agent_handler):
+        return importlib.import_module("backend.dbm_aiagent.agent.configs.manager")
+
+    @pytest.mark.parametrize(
+        "bk_tenant_id, expected_allowed", [("", "X-Bk-Username"), ("system", "X-Bk-Username,X-Bk-Tenant-Id")]
+    )
+    def test_set_backend_mcp_config_app_mode(self, manager_module, settings, bk_tenant_id, expected_allowed):
+        settings.DBM_APP_ACCESS_TOKEN = ""
+        settings.APP_CODE = "bk-dbm"
+        settings.SECRET_KEY = "test-app-secret"
+        settings.BK_APIGW_MCP_TIMEOUT = 120
+
+        agent_config = MagicMock()
+        agent_config.mcp_server_config = {
+            "mysql-query": {
+                "url": "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-mysql-query/mcp/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            },
+            "sse-server": {
+                "url": "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-sse/sse/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            },
+            "already-app": {
+                "url": "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/application/mcp/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            },
+            "bkmemory": {
+                "url": "https://bkmemory.apigw.o.woa.com/prod/mcp/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            },
+            "custom-suffix": {
+                "url": "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/custom/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            },
+            "external": {
+                "url": "https://other.example.com/mcp/",
+                "credential_type": "other",
+                "headers": {"X-Custom": "1"},
+            },
+        }
+
+        with patch.object(manager_module, "BK_TENANT_ID", bk_tenant_id):
+            manager_module.DBMAgentResourceManager.set_backend_mcp_config(agent_config)
+
+        mysql_cfg = agent_config.mcp_server_config["mysql-query"]
+        assert (
+            mysql_cfg["url"]
+            == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-mysql-query/application/mcp/"
+        )
+        assert "credential_type" not in mysql_cfg
+        assert json.loads(mysql_cfg["headers"]["X-Bkapi-Authorization"]) == {
+            "bk_app_code": "bk-dbm",
+            "bk_app_secret": "test-app-secret",
+            "bk_username": manager_module.DEFAULT_USERNAME,
+        }
+        assert mysql_cfg["headers"]["X-Bk-Username"] == manager_module.DEFAULT_USERNAME
+        assert mysql_cfg["headers"]["X-Bkapi-Allowed-Headers"] == expected_allowed
+        assert mysql_cfg["headers"]["X-Bkapi-Timeout"] == "120"
+        if bk_tenant_id:
+            assert mysql_cfg["headers"]["X-Bk-Tenant-Id"] == bk_tenant_id
+        else:
+            assert "X-Bk-Tenant-Id" not in mysql_cfg["headers"]
+
+        assert (
+            agent_config.mcp_server_config["sse-server"]["url"]
+            == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-sse/application/sse/"
+        )
+        assert (
+            agent_config.mcp_server_config["already-app"]["url"]
+            == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/application/mcp/"
+        )
+        assert agent_config.mcp_server_config["bkmemory"]["url"] == "https://bkmemory.apigw.o.woa.com/prod/mcp/"
+        assert (
+            agent_config.mcp_server_config["custom-suffix"]["url"]
+            == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/custom/"
+        )
+        assert agent_config.mcp_server_config["external"]["headers"] == {"X-Custom": "1"}
+
+    def test_set_backend_mcp_config_legacy_token_mode(self, manager_module, settings):
+        settings.DBM_APP_ACCESS_TOKEN = "virtual-token-123"
+        settings.BK_APIGW_MCP_TIMEOUT = 90
+
+        agent_config = MagicMock()
+        agent_config.mcp_server_config = {
+            "mysql-query": {
+                "url": "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-mysql-query/mcp/",
+                "credential_type": manager_module.CredentialType.BLUEAPPS.value,
+            }
+        }
+
+        with patch.object(manager_module, "BK_TENANT_ID", "tenant-1"):
+            manager_module.DBMAgentResourceManager.set_backend_mcp_config(agent_config)
+
+        cfg = agent_config.mcp_server_config["mysql-query"]
+        assert cfg["url"] == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-mysql-query/mcp/"
+        assert json.loads(cfg["headers"]["X-Bkapi-Authorization"]) == {"access_token": "virtual-token-123"}
+        assert cfg["headers"]["X-Bk-Tenant-Id"] == "tenant-1"
+        assert cfg["headers"]["X-Bkapi-Allowed-Headers"] == "X-Bk-Tenant-Id"
+        assert "X-Bk-Username" not in cfg["headers"]
+
+    def _build_real_paas_client(self):
+        from aidev_agent.api.paas_client import Client as PaasSandboxClient
+
+        client = PaasSandboxClient(endpoint="https://bkapi.example.com/api/bkpaas3/prod")
+        client.update_bkapi_authorization(
+            bk_app_code="agent-code",
+            bk_app_secret="agent-secret",
+            bk_username="admin",
+            access_token="stale-token",
+        )
+        return client
+
+    def test_get_paas_sbx_client_real_user_unchanged_without_app_token(self, manager_module, settings):
+        settings.DBM_APP_ACCESS_TOKEN = ""
+        settings.APP_CODE = "bk-dbm"
+        settings.SECRET_KEY = "test-app-secret"
+
+        rm = object.__new__(manager_module.DBMAgentResourceManager)
+        base_client = self._build_real_paas_client()
+
+        with patch.object(manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client):
+            client = rm.get_paas_sbx_client({"executor": "real_user"})
+
+        assert client.create_sandbox.path == "agent_sandbox/applications/{app_code}/sandboxes/"
+        assert client.delete_sandbox.path == "agent_sandbox/sandboxes/{sandbox_id}/"
+        assert client.session.auth.auth["access_token"] == "stale-token"
+
+    @pytest.mark.parametrize("executor", ["", "admin"])
+    def test_get_paas_sbx_client_background_app_scoped_mode(self, manager_module, settings, executor):
+        settings.DBM_APP_ACCESS_TOKEN = ""
+        settings.APP_CODE = "bk-dbm"
+        settings.SECRET_KEY = "secret-for-sbx-test"
+
+        rm = object.__new__(manager_module.DBMAgentResourceManager)
+        base_client = self._build_real_paas_client()
+        captured = {}
+
+        def fake_create_request(*args, **kwargs):
+            captured["kwargs"] = kwargs
+            return MagicMock()
+
+        base_client.create_sandbox.request = fake_create_request
+        orig_sensitive = list(manager_module.agent_settings.SBX_SENSITIVE_VALUES)
+        try:
+            with patch.object(
+                manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client
+            ), patch.object(manager_module, "BK_TENANT_ID", "system"):
+                client = rm.get_paas_sbx_client({"executor": executor})
+
+                # 1) 验证 X-Bkapi-Authorization 仅含纯应用态凭证（无 access_token / bk_username）
+                req = MagicMock(headers={})
+                client.session.auth(req)
+                assert json.loads(req.headers["X-Bkapi-Authorization"]) == {
+                    "bk_app_code": "bk-dbm",
+                    "bk_app_secret": "secret-for-sbx-test",
+                }
+                assert client.session.headers["X-Bk-Tenant-Id"] == "system"
+
+                # 2) 验证全部 13 个接口路径均已动态改写为 app_scoped 且固化 APP_CODE
+                expected_app_scoped_paths = {
+                    "create_sandbox": "app_scoped/agent_sandbox/applications/bk-dbm/sandboxes/",
+                    "delete_sandbox": "app_scoped/agent_sandbox/applications/bk-dbm/sandboxes/{sandbox_id}",
+                    "exec_command": (
+                        "app_scoped/agent_sandbox/applications/bk-dbm/sandboxes/{sandbox_id}/processes/exec"
+                    ),
+                    "upload_file": "app_scoped/agent_sandbox/applications/bk-dbm/sandboxes/{sandbox_id}/files/upload",
+                    "download_file": (
+                        "app_scoped/agent_sandbox/applications/bk-dbm/sandboxes/{sandbox_id}/files/download"
+                    ),
+                    "list_agent_sandbox_volumes": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/",
+                    "create_agent_sandbox_volume": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/",
+                    "delete_agent_sandbox_volume": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}",
+                    "list_files": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files",
+                    "delete_file": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files",
+                    "stat_file": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files/stat",
+                    "preview_file": "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files/preview",
+                    "get_download_url": (
+                        "app_scoped/agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files/download_url"
+                    ),
+                }
+                for op_name, expected_path in expected_app_scoped_paths.items():
+                    assert getattr(client, op_name).path == expected_path
+                assert not client.delete_sandbox.path.endswith("/")
+
+                # 3) 验证密钥已加入脱敏列表且不会重复追加
+                assert "secret-for-sbx-test" in manager_module.agent_settings.SBX_SENSITIVE_VALUES
+                count_before = manager_module.agent_settings.SBX_SENSITIVE_VALUES.count("secret-for-sbx-test")
+                assert count_before == 1
+
+                # 4) 验证 create_sandbox.request 注入 BK_APP_CODE / BK_APP_SECRET / BKAI_USERNAME 兜底 / TENANT_ID
+                client.create_sandbox.request(
+                    json={"name": "sbx-1", "env_vars": {"BKAI_USERNAME": "admin", "FOO": "bar"}},
+                    path_params={"app_code": "agent-code"},
+                )
+                env_vars = captured["kwargs"]["json"]["env_vars"]
+                assert env_vars["BK_APP_CODE"] == "bk-dbm"
+                assert env_vars["BK_APP_SECRET"] == "secret-for-sbx-test"
+                assert env_vars["BKAI_USERNAME"] == manager_module.DEFAULT_USERNAME
+                assert env_vars["TENANT_ID"] == "system"
+                assert env_vars["FOO"] == "bar"
+
+                # 非 admin 的 BKAI_USERNAME 保持不变
+                client.create_sandbox.request(json={"env_vars": {"BKAI_USERNAME": "dbm_bot"}})
+                assert captured["kwargs"]["json"]["env_vars"]["BKAI_USERNAME"] == "dbm_bot"
+        finally:
+            manager_module.agent_settings.SBX_SENSITIVE_VALUES[:] = orig_sensitive
+
+    def test_get_paas_sbx_client_background_legacy_token_mode(self, manager_module, settings):
+        settings.DBM_APP_ACCESS_TOKEN = "legacy-virtual-token"
+        settings.DBM_APP_USER = "dbm_virtual"
+        settings.APP_CODE = "bk-dbm"
+
+        rm = object.__new__(manager_module.DBMAgentResourceManager)
+        base_client = self._build_real_paas_client()
+
+        with patch.object(manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client):
+            client = rm.get_paas_sbx_client({"executor": "admin"})
+
+        assert client.create_sandbox.path == "agent_sandbox/applications/bk-dbm/sandboxes/"
+        assert client.list_files.path == "agent_sandbox/applications/bk-dbm/volumes/{volume_id}/files"
+        assert client.delete_sandbox.path == "agent_sandbox/sandboxes/{sandbox_id}/"
+        assert client.session.auth.auth["access_token"] == "legacy-virtual-token"
+        assert client.session.auth.auth["bk_username"] == "dbm_virtual"
 
 
 if __name__ == "__main__":

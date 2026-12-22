@@ -151,7 +151,7 @@ dbm:
       registry: "mirrors.tencent.com"
       repository: "build/blueking/bkdbm-aidev-skills-env"
       pullPolicy: IfNotPresent
-      tag: "0.0.1-alpha.17"
+      tag: "0.0.1-alpha.18"
 
   image:
     registry: "mirrors.tencent.com"

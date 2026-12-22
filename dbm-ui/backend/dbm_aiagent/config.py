@@ -509,8 +509,8 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         "title": "[DBM] 公共服务",
         "name": "dbm-public-market",
         "description": """dbm 公共服务""",
-        # 主动授权 app_code
-        "target_app_codes": [env.APP_CODE, "ai-dbm"],
+        # 仅面向外部 OAuth 客户端（所含工具均已存在于内部 MCP Server 中），不绑定给内部 Agent，避免无用户态后台调用失败
+        "target_app_codes": [env.APP_CODE],
         "labels": ["dbm-public-market"],
         # 是否启用：1-启用，0-停止
         "status": 1,
@@ -519,6 +519,8 @@ BK_APIGW_STAGE_MCP_SERVERS = [
         # OAuth2 公开客户端(bk_app_code=public)/个人客户端(bk_app_code=personal)授权
         "oauth2_public_client_enabled": True,
         "oauth2_personal_client_enabled": True,
+        # 强制网关校验用户身份（同步网关时自动克隆 /public/ 独立资源并开启 userVerifiedRequired，不影响内部 server 应用态调用）
+        "user_verified_required": True,
         # 自动发现并填充该 MCP 服务器对应的工具
         "tools": [],
     },
