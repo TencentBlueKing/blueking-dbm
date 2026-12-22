@@ -11,6 +11,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import copy
 import logging
 import os
 import shutil
@@ -129,6 +130,56 @@ class Command(BaseCommand):
             len(filtered_paths),
         )
 
+    PUBLIC_MCP_PATH_PREFIX = "/public"
+    PUBLIC_MCP_OP_PREFIX = "public_"
+
+    @staticmethod
+    def _is_user_verified_mcp_server(server: dict) -> bool:
+        """判断 MCP Server 是否显式要求强制用户态校验（同步时克隆 /public/ 独立网关资源，避免影响内部应用态调用）"""
+        return bool(server.get("user_verified_required"))
+
+    @classmethod
+    def __clone_public_mcp_resources(cls, resources_file_path, public_tool_ids):
+        """为对外 OAuth MCP Server 的工具克隆 /public/ 网关资源（开启 userVerifiedRequired，后端路径保持不变）"""
+        if not public_tool_ids:
+            return
+
+        resource_file = os.path.join(settings.BASE_DIR, resources_file_path)
+        with open(resource_file, "r", encoding="utf-8") as f:
+            spec = yaml.safe_load(f) or {}
+
+        paths = spec.get("paths") or {}
+        cloned_paths = {}
+        for path, path_item in paths.items():
+            if path.startswith(f"{cls.PUBLIC_MCP_PATH_PREFIX}/") or not isinstance(path_item, dict):
+                continue
+
+            cloned_item = {}
+            for method, operation in path_item.items():
+                if not isinstance(operation, dict):
+                    continue
+                op_id = operation.get("operationId")
+                if op_id not in public_tool_ids:
+                    continue
+
+                op_copy = copy.deepcopy(operation)
+                op_copy["operationId"] = f"{cls.PUBLIC_MCP_OP_PREFIX}{op_id}"
+                apigw_cfg = op_copy.setdefault("x-bk-apigateway-resource", {})
+                auth_cfg = apigw_cfg.setdefault("authConfig", {})
+                auth_cfg["userVerifiedRequired"] = True
+                cloned_item[method] = op_copy
+
+            if cloned_item:
+                cloned_paths[f"{cls.PUBLIC_MCP_PATH_PREFIX}{path}"] = cloned_item
+
+        if cloned_paths:
+            paths.update(cloned_paths)
+            spec["paths"] = paths
+            with open(resource_file, "w", encoding="utf-8") as f:
+                yaml.safe_dump(spec, f, allow_unicode=True, sort_keys=False)
+
+        logger.info("Cloned %s public MCP resource paths for OAuth MCP servers", len(cloned_paths))
+
     @staticmethod
     def sync_apigw(gateway_name, definition_file_path, resources_file_path):
         """执行 APIGW 同步逻辑"""
@@ -198,13 +249,23 @@ class Command(BaseCommand):
             return
 
         selected_servers = set(mcp_servers) if mcp_servers is not None else None
+        public_tool_ids = set()
 
-        # 修改settings的BK_APIGW_STAGE_MCP_SERVERS，是的包含tools
+        # 修改settings的BK_APIGW_STAGE_MCP_SERVERS，使其包含tools；
+        # 显式标记 user_verified_required 的对外 server 绑定 public_* 克隆资源并通过 tool_names 保持原对外工具名
         for server in settings.BK_APIGW_STAGE_MCP_SERVERS:
             if selected_servers is None or server["name"] in selected_servers:
-                server["tools"] = decorators.MCP_TOOLS_REGISTRY.get(server["name"], [])
+                orig_tools = list(dict.fromkeys(decorators.MCP_TOOLS_REGISTRY.get(server["name"], [])))
+                if self._is_user_verified_mcp_server(server) and orig_tools:
+                    public_tool_ids.update(orig_tools)
+                    server["tools"] = [f"{self.PUBLIC_MCP_OP_PREFIX}{tool}" for tool in orig_tools]
+                    server["tool_names"] = orig_tools
+                else:
+                    server["tools"] = orig_tools
+                    server["tool_names"] = []
             else:
                 server["tools"] = []
+                server["tool_names"] = []
 
         definition_file_path = "backend/dbm_init/apigw/mcp_definition.yaml"
         resources_file_path = "backend/dbm_init/apigw/mcp_resources.yaml"
@@ -218,6 +279,9 @@ class Command(BaseCommand):
             # 过滤mcp资源文件
             if selected_servers is not None:
                 Command.__filter_mcp_resources_by_servers(resources_file_path, selected_servers)
+            # 为对外 OAuth MCP Server 克隆 /public/ 独立资源（userVerifiedRequired=True）
+            if public_tool_ids:
+                Command.__clone_public_mcp_resources(resources_file_path, public_tool_ids)
         finally:
             # 清理预处理 hook，避免影响其他命令
             if Command.__preprocess_exclude_mcp_views in spectacular_settings.PREPROCESSING_HOOKS:

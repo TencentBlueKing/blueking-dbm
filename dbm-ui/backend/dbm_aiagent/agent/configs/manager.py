@@ -8,13 +8,18 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import json
 import logging
 
+from aidev_agent.config import settings as agent_settings
 from aidev_agent.enums import CredentialType
 from aidev_agent.pydantic_models import AgentConfig
 from aidev_bkplugin.services.agent_builder import LLMOverrideResourceManager
 from aidev_bkplugin.services.agent_session import SessionManager
+from bkapi_client_core.auth import BKApiAuthorization
+from bkapi_client_core.base import Operation
+from bkapi_client_core.property import BindProperty
 from django.conf import settings
 from django.core.cache import cache
 
@@ -67,23 +72,47 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
         self.use_user_identity = False
 
+    @staticmethod
+    def _to_application_mcp_url(url: str) -> str:
+        """将标准蓝鲸 APIGW MCP Server URL 转为应用态路径（在尾段 mcp/sse 前插入 /application/）"""
+        if not url or "mcp-servers/" not in url or "/application/" in url:
+            return url
+        parsed_url = url.rstrip("/").rsplit("/", 1)
+        if len(parsed_url) == 2 and parsed_url[1] in ("mcp", "sse"):
+            return f"{parsed_url[0]}/application/{parsed_url[1]}/"
+        return url
+
     @classmethod
     def set_backend_mcp_config(cls, agent_config: AgentConfig):
         """设置后台mcp鉴权配置"""
         mcp_servers = agent_config.mcp_server_config
         for name, config in mcp_servers.items():
-            # apigw mcp 添加校验头，后台请求用admin身份调用
+            # apigw mcp 添加校验头，后台请求优先沿用虚拟用户 access_token，未配置时回退纯应用态
             if config.get("credential_type", "") == CredentialType.BLUEAPPS.value:
-                # auth = {"bk_app_code": settings.APP_CODE, "bk_app_secret": settings.SECRET_KEY, "bk_username": "admin"}
-                # config["headers"] = {"X-Bkapi-Authorization": json.dumps(auth)}
-                # config["headers"]["X-Bk-Username"] = "admin"
-                # config["headers"]["X-Bkapi-Allowed-Headers"] = "X-Bk-Username"
-                auth = {"access_token": settings.DBM_APP_ACCESS_TOKEN}
-                config["headers"] = {"X-Bkapi-Authorization": json.dumps(auth)}
-                config["headers"]["X-Bkapi-Timeout"] = str(settings.BK_APIGW_MCP_TIMEOUT)
+                headers = {"X-Bkapi-Timeout": str(settings.BK_APIGW_MCP_TIMEOUT)}
+                allowed_headers = []
+                if settings.DBM_APP_ACCESS_TOKEN:
+                    auth = {"access_token": settings.DBM_APP_ACCESS_TOKEN}
+                else:
+                    if config.get("url"):
+                        config["url"] = cls._to_application_mcp_url(config["url"])
+                    auth = {
+                        "bk_app_code": settings.APP_CODE,
+                        "bk_app_secret": settings.SECRET_KEY,
+                        "bk_username": DEFAULT_USERNAME,
+                    }
+                    headers["X-Bk-Username"] = DEFAULT_USERNAME
+                    allowed_headers.append("X-Bk-Username")
+
+                headers["X-Bkapi-Authorization"] = json.dumps(auth)
                 # 全局租户模式的应用调用网关时必须携带租户 ID
                 if BK_TENANT_ID:
-                    config["headers"]["X-Bk-Tenant-Id"] = BK_TENANT_ID
+                    headers["X-Bk-Tenant-Id"] = BK_TENANT_ID
+                    allowed_headers.append("X-Bk-Tenant-Id")
+                if allowed_headers:
+                    headers["X-Bkapi-Allowed-Headers"] = ",".join(allowed_headers)
+
+                config["headers"] = headers
                 config.pop("credential_type")
 
         return agent_config
@@ -146,6 +175,80 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             return self.access_token
         return self._resolve_user_access_token(_username)
 
+    @staticmethod
+    def _iter_paas_sbx_operations(client):
+        """遍历 PaaS 沙箱 client 上绑定的全部 agent_sandbox Operation 实例"""
+        seen = set()
+        for base in type(client).__mro__:
+            for name, attr in base.__dict__.items():
+                if name in seen or not isinstance(attr, BindProperty):
+                    continue
+                seen.add(name)
+                op = getattr(client, name)
+                if isinstance(op, Operation) and op.path.startswith("agent_sandbox/"):
+                    yield op
+
+    @classmethod
+    def _rewrite_paas_sbx_paths(cls, client, app_scoped: bool = False):
+        """覆写 PaaS 沙箱 client 的 Operation 路径：固化项目 app_code，纯应用态额外切换至 app_scoped 路由"""
+        for op in cls._iter_paas_sbx_operations(client):
+            path = op.path.replace("{app_code}", settings.APP_CODE)
+            if app_scoped:
+                if path.startswith("agent_sandbox/sandboxes/"):
+                    path = path.replace(
+                        "agent_sandbox/sandboxes/",
+                        f"agent_sandbox/applications/{settings.APP_CODE}/sandboxes/",
+                        1,
+                    )
+                    # PaaS app_scoped delete_sandbox 路由不带尾斜杠
+                    if path.endswith("{sandbox_id}/"):
+                        path = path[:-1]
+                path = f"app_scoped/{path}"
+            op.path = path
+
+    @staticmethod
+    def _inject_sandbox_app_env_vars(client):
+        """包装 create_sandbox.request，向沙箱 env_vars 注入纯应用态凭证供 dbm-mcp-cli 使用"""
+        create_sandbox_op = getattr(client, "create_sandbox", None)
+        if create_sandbox_op is None or not hasattr(create_sandbox_op, "request"):
+            return
+
+        original_request = create_sandbox_op.request
+
+        def _wrapped_create_sandbox_request(*args, **req_kwargs):
+            payload = req_kwargs.get("json")
+            if isinstance(payload, dict):
+                payload = dict(payload)
+                env_vars = dict(payload.get("env_vars") or {})
+                if not env_vars.get("BK_APP_CODE"):
+                    env_vars["BK_APP_CODE"] = settings.APP_CODE
+                if not env_vars.get("BK_APP_SECRET"):
+                    env_vars["BK_APP_SECRET"] = settings.SECRET_KEY
+                if not env_vars.get("BKAI_USERNAME") or env_vars["BKAI_USERNAME"] == "admin":
+                    env_vars["BKAI_USERNAME"] = DEFAULT_USERNAME
+                if BK_TENANT_ID and not env_vars.get("TENANT_ID"):
+                    env_vars["TENANT_ID"] = BK_TENANT_ID
+                payload["env_vars"] = env_vars
+                req_kwargs["json"] = payload
+            return original_request(*args, **req_kwargs)
+
+        create_sandbox_op.request = _wrapped_create_sandbox_request
+
+    @classmethod
+    def _configure_app_scoped_paas_sbx_client(cls, client):
+        """配置 PaaS 沙箱纯应用态认证、app_scoped 路径映射与沙箱创建环境变量注入"""
+        # 仅保留应用认证，清除 super() 写入的 access_token / bk_username / bk_ticket
+        client.session.auth = BKApiAuthorization(
+            bk_app_code=settings.APP_CODE,
+            bk_app_secret=settings.SECRET_KEY,
+        )
+        cls._rewrite_paas_sbx_paths(client, app_scoped=True)
+        # 确保应用密钥加入沙箱输出脱敏列表，避免工具输出泄露
+        if settings.SECRET_KEY and settings.SECRET_KEY not in agent_settings.SBX_SENSITIVE_VALUES:
+            agent_settings.SBX_SENSITIVE_VALUES.append(settings.SECRET_KEY)
+        cls._inject_sandbox_app_env_vars(client)
+        return client
+
     def get_paas_sbx_client(self, executor_info: dict, **kwargs):
         """修改paas sandbox的鉴权配置"""
         client = super().get_paas_sbx_client(executor_info, **kwargs)
@@ -154,20 +257,14 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
         if executor_info.get("executor", "") not in ["", "admin", DEFAULT_USERNAME]:
             return client
-        # 手动修改url里面的app_code为项目app_code，保持应用鉴权一致性
-        sandbox_app_urls = [
-            "create_sandbox",
-            "list_agent_sandbox_volumes",
-            "create_agent_sandbox_volume",
-            "delete_agent_sandbox_volume",
-        ]
-        for url in sandbox_app_urls:
-            ins = getattr(client, url)
-            ins.path = ins.path.replace("{app_code}", settings.APP_CODE)
-        # 如果是后台请求，则使用虚拟身份调用
-        user, access_token = settings.DBM_APP_USER, settings.DBM_APP_ACCESS_TOKEN
-        client.update_bkapi_authorization(access_token=access_token, bk_username=user)
-        return client
+        if settings.DBM_APP_ACCESS_TOKEN:
+            # 固化 URL 里的 app_code 为项目主 app_code，保持与 DBM_APP_ACCESS_TOKEN 所属应用一致
+            self._rewrite_paas_sbx_paths(client, app_scoped=False)
+            # 如果是后台请求，则使用虚拟身份调用
+            user, access_token = settings.DBM_APP_USER, settings.DBM_APP_ACCESS_TOKEN
+            client.update_bkapi_authorization(access_token=access_token, bk_username=user)
+            return client
+        return self._configure_app_scoped_paas_sbx_client(client)
 
 
 def build_resource_manager(agent_code, username, model: str = "") -> DBMAgentResourceManager:

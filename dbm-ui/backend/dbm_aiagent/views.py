@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import copy
 import json
 import logging
@@ -44,6 +45,9 @@ def __mcp_discovery():
             content_str = json.dumps(yaml.safe_load(file))
             mcp_schema = copy.deepcopy(jsonref.loads(content_str))
             for tool_path, tool_info in mcp_schema["paths"].items():
+                # /public/ 前缀为对外 OAuth MCP Server 自动克隆的网关资源，与原路径指向同一视图，发现接口跳过避免重复
+                if tool_path.startswith("/public/"):
+                    continue
                 tool_schema = tool_info["post"]
 
                 tool_operation_id = tool_schema["operationId"]
