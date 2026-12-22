@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate "Home" %}</a>
+  &rsaquo; {% translate "部署 Exporter" %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>
+    {% translate "按 IP 或集群域名，把实例的监控采集器安装请求写入队列。后台周期任务会按管控业务聚合后下发，本页只表示请求已入队。" %}
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <p class="errornote">{{ form.non_field_errors }}</p>
+    {% endif %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row{% if field.errors %} errors{% endif %}">
+          {{ field.errors }}
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row">
+      <input type="submit" class="default" value="{% translate "部署" %}">
+    </div>
+  </form>
+  {% if logs %}
+    <h2>{% translate "执行结果" %}</h2>
+    <pre style="white-space: pre-wrap;">{{ logs }}</pre>
+  {% endif %}
+</div>
+{% endblock %}
