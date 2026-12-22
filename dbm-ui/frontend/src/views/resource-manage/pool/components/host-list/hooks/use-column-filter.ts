@@ -18,6 +18,7 @@ import { useRequest } from 'vue-request';
 
 import DbResourceModel from '@services/model/db-resource/DbResource';
 import { listLogicCities } from '@services/source/infras';
+import { listTag } from '@services/source/tag';
 
 import { useGlobalBizs } from '@stores';
 
@@ -60,6 +61,9 @@ export const useColumnFilter = (params: {
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
   const { data: logicCities } = useRequest(listLogicCities);
+  const { data: tags } = useRequest(listTag, {
+    defaultParams: [{ limit: -1, offset: 0, type: 'resource' }],
+  });
   const ownerFields =
     params.type === ResourcePool.global
       ? ['for_biz', 'resource_type', 'label_names']
@@ -92,9 +96,7 @@ export const useColumnFilter = (params: {
           label: `${biz.name} (#${biz.bk_biz_id}${biz.english_name ? `, ${biz.english_name}` : ''})`,
           value: String(biz.bk_biz_id),
         })),
-      label_names: inventory.value.flatMap((host) =>
-        host.labels.map((label) => ({ label: label.name, value: label.name })),
-      ),
+      label_names: (tags.value?.results ?? []).map((tag) => ({ label: tag.value, value: tag.value })),
       os_names: inventory.value.map((host) => ({
         label: host.os_name || specialOptionLabelMap[SpecialOptions.EMPTY],
         value: host.os_name || SpecialOptions.EMPTY,
