@@ -43,6 +43,12 @@ stages:
           {% for resource in mcp_server.tools %}
           - "{{ resource }}"
           {% endfor %}
+        {% if mcp_server.tool_names %}
+        tool_names:
+          {% for tool_name in mcp_server.tool_names %}
+          - "{{ tool_name }}"
+          {% endfor %}
+        {% endif %}
         {% else %}
         resource_names: []
         {% endif %}

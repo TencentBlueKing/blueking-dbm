@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import inspect
 import logging
 import os
@@ -115,8 +116,8 @@ def mcp_tools_api_decorator(  # noqa: C901
     @params allow_apply_permission: 是否允许申请权限
     @params resource_permission_required: 是否校验资源权限
     @params match_subpath: 匹配所有子路径
-    @params user_verified_required: 是否校验用户身份(考虑 mcp 也有后台调用，默认都已应用态接口开放)，
-        挂在 DBM_PUBLIC_MARKET 的工具强制开启
+    @params user_verified_required: 是否校验用户身份(考虑 mcp 也有后台调用，默认以应用态接口开放；
+        在 config.py 中显式声明 user_verified_required=True 的纯对外 MCP Server 会在同步网关时自动克隆 /public/ 独立资源并开启用户校验)
     @params app_verified_required: 是否校验应用身份
     @params none_schema: 无请求体时设为 True，供 generate_resources_yaml 的 MCP 校验通过
     @params enable: 是否启用该 mcp tool
@@ -147,8 +148,8 @@ def mcp_tools_api_decorator(  # noqa: C901
         tags_final = list(tags) if tags else []
         if "mcp-tools" not in tags_final:
             tags_final.append("mcp-tools")
-        # 公共市场通过 OAuth 对外开放，需要网关校验用户身份
-        user_verified = user_verified_required or DBMMcpTools.DBM_PUBLIC_MARKET in (mcp or [])
+        # 对外 OAuth MCP Server 会在同步网关时自动克隆 /public/ 独立资源并强制开启用户校验，原资源保持参数声明
+        user_verified = user_verified_required
         # 创建 extend_schema 装饰器
         schema_decorator = extend_schema(
             operation_id=operation_id,
