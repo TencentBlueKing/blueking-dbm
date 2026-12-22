@@ -113,6 +113,7 @@ func TestValidateCurrentHostsDimension_Valid(t *testing.T) {
 			{
 				GroupMark: "test",
 				Count:     1,
+				Affinity:  apply.CROS_SUBZONE,
 				CurrentHosts: []CurrentHostV2{
 					{
 						BkHostId:    1001,
@@ -129,30 +130,68 @@ func TestValidateCurrentHostsDimension_Valid(t *testing.T) {
 	}
 }
 
-// TestValidateCurrentHostsDimension_EmptyDimension 测试空的主维字段应该被拒绝
+// TestValidateCurrentHostsDimension_EmptyDimension 测试目标亲和性下空的主维字段应该被拒绝，非目标亲和性放行
 func TestValidateCurrentHostsDimension_EmptyDimension(t *testing.T) {
-	param := RequestInputParamV2{
-		AffinityDimension: "bk_cloud_zone",
-		Details: []ObjectDetailV2{
-			{
-				GroupMark: "test",
-				Count:     1,
-				CurrentHosts: []CurrentHostV2{
+	for _, affinity := range []string{
+		apply.CROS_SUBZONE,
+		apply.CROSS_SUBZONE_STRONG,
+		apply.CROSS_SUBZONE_WEAK,
+		apply.SAME_SUBZONE,
+		apply.SAME_SUBZONE_CROSS_SWTICH,
+		apply.MAJORITY_ELECTION_DISTRI,
+		apply.MAX_EACH_ZONE_EQUAL,
+	} {
+		t.Run("reject_"+affinity, func(t *testing.T) {
+			param := RequestInputParamV2{
+				AffinityDimension: "bk_cloud_zone",
+				Details: []ObjectDetailV2{
 					{
-						BkHostId:    1001,
-						BkCloudZone: "", // 空值
+						GroupMark: "test",
+						Count:     1,
+						Affinity:  affinity,
+						CurrentHosts: []CurrentHostV2{
+							{
+								BkHostId:    1001,
+								BkCloudZone: "", // 空值
+							},
+						},
 					},
 				},
-			},
-		},
+			}
+
+			err := param.ValidateCurrentHostsDimension()
+			if err == nil {
+				t.Fatalf("expected error for empty bk_cloud_zone when affinity=%s, got nil", affinity)
+			}
+			if !strings.Contains(err.Error(), "bk_cloud_zone") || !strings.Contains(err.Error(), "empty") {
+				t.Fatalf("expected error about empty 'bk_cloud_zone', got: %v", err)
+			}
+		})
 	}
 
-	err := param.ValidateCurrentHostsDimension()
-	if err == nil {
-		t.Fatal("expected error for empty bk_cloud_zone in current_hosts, got nil")
-	}
-	if !strings.Contains(err.Error(), "bk_cloud_zone") || !strings.Contains(err.Error(), "empty") {
-		t.Fatalf("expected error about empty 'bk_cloud_zone', got: %v", err)
+	for _, affinity := range []string{"", apply.NONE, apply.CROSS_RACK} {
+		t.Run("allow_"+affinity, func(t *testing.T) {
+			param := RequestInputParamV2{
+				AffinityDimension: "bk_cloud_zone",
+				Details: []ObjectDetailV2{
+					{
+						GroupMark: "test",
+						Count:     1,
+						Affinity:  affinity,
+						CurrentHosts: []CurrentHostV2{
+							{
+								BkHostId:    1001,
+								BkCloudZone: "",
+							},
+						},
+					},
+				},
+			}
+
+			if err := param.ValidateCurrentHostsDimension(); err != nil {
+				t.Fatalf("expected empty bk_cloud_zone allowed when affinity=%q, got: %v", affinity, err)
+			}
+		})
 	}
 }
 
