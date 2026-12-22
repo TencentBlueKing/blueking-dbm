@@ -29,6 +29,7 @@ from backend.db_meta.models import Machine
 from backend.db_meta.models.cluster_monitor import HOST_BKLOG_PLUGINS
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
 from backend.db_services.dbbase.constants import IpDest
+from backend.db_services.dbresource.action_info import fill_import_action_info
 from backend.db_services.ipchooser.constants import BK_OS_CODE__TYPE, BkOsType
 from backend.flow.consts import LINUX_ADMIN_USER_FOR_CHECK, WINDOW_ADMIN_USER_FOR_CHECK, OperateCollectorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
@@ -247,7 +248,8 @@ class ImportResourceInitStepFlow(object):
                 elif len(baseline_acts) >= 2:
                     p.add_parallel_acts(acts_list=baseline_acts)
 
-        # 调用资源导入接口
+        # 调用资源导入接口；event 为空时资源池不写进出统计
+        fill_import_action_info(data, self.data)
         resource_kwargs = {
             "set_trans_data_dataclass": ResourceImportContext.__name__,
             "api_import_path": DBResourceApi.__module__,
@@ -426,6 +428,11 @@ class ImportResourceInitStepFlow(object):
                 return_resource=True,
                 # 是否资源重导入
                 reimport=self.data["ticket_type"] == TicketType.RECYCLE_APPLY_HOST,
+                ticket_type=self.data["ticket_type"],
+                uid=self.data.get("uid"),
+                bill_id=str(self.data.get("uid") or ""),
+                bill_type=self.data["ticket_type"],
+                task_id=self.root_id,
             )
             # 如果单据类型是，新主机退回，则需要拿到原始申请的主机信息进行回退(原始的标签、主机属性等)
             if resource_kwargs["reimport"]:

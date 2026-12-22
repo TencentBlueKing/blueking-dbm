@@ -18,7 +18,6 @@ from rest_framework.test import APIClient
 
 from backend import env
 from backend.db_dirty.constants import MachineEventType, PoolType
-from backend.db_dirty.models import DirtyMachine
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import Spec
 from backend.db_meta.models.machine import DeviceClass
@@ -179,6 +178,8 @@ class TestDBResourceViewSet:
 
         assert response.status_code == status.HTTP_200_OK
         assert mock_apply.called
+        apply_params = mock_apply.call_args.kwargs.get("params") or mock_apply.call_args.args[0]
+        assert apply_params["event"] == MachineEventType.ApplyResource
 
     @patch("backend.components.dbresource.client.DBResourceApi.get_mountpoints")
     def test_get_mountpoints(self, mock_get_mountpoints):
@@ -269,12 +270,14 @@ class TestDBResourceViewSet:
 
     @patch("backend.components.dbresource.client.DBResourceApi.resource_delete")
     @patch("backend.db_dirty.models.MachineEvent.host_event_trigger")
-    def test_resource_delete_fault(self, mock_trigger, mock_delete):
+    @patch("backend.db_dirty.models.DirtyMachine.objects.filter")
+    def test_resource_delete_fault(self, mock_filter, mock_trigger, mock_delete):
         """测试资源删除 - 转移故障池"""
         mock_delete.return_value = {"result": True}
-
-        # 视图前置校验: 主机必须存在 DirtyMachine 且 pool=Resource
-        dirty = DirtyMachine.objects.create(bk_host_id=10001, bk_cloud_id=0, ip="1.1.1.1", pool=PoolType.Resource)
+        hosts_qs = MagicMock()
+        hosts_qs.count.return_value = 1
+        hosts_qs.values_list.return_value = [PoolType.Resource]
+        mock_filter.return_value = hosts_qs
 
         url = "/apis/dbresource/resource/delete/"
         data = {
@@ -282,26 +285,28 @@ class TestDBResourceViewSet:
             "event": MachineEventType.ToFault,
             "remark": "test delete",
         }
-        try:
-            response = client.post(url, data=data, content_type="application/json")
+        response = client.post(url, data=data, content_type="application/json")
 
-            assert response.status_code == status.HTTP_200_OK
-            assert mock_trigger.called
-            assert mock_delete.called
-        finally:
-            dirty.delete()
+        assert response.status_code == status.HTTP_200_OK
+        assert mock_trigger.called
+        assert mock_delete.called
+        delete_params = mock_delete.call_args.kwargs["params"]
+        assert delete_params["event"] == MachineEventType.ToFault
+        assert delete_params["bk_host_ids"] == [10001]
 
     @patch("backend.components.dbresource.client.DBResourceApi.resource_delete")
     @patch("backend.db_dirty.models.MachineEvent.hosts_can_return")
     @patch("backend.db_dirty.models.MachineEvent.host_event_trigger")
     @patch("backend.flow.utils.cc_manage.CcManage.transfer_host_to_idlemodule_across_biz")
-    def test_resource_delete_undo_import(self, mock_transfer, mock_trigger, mock_can_return, mock_delete):
+    @patch("backend.db_dirty.models.DirtyMachine.objects.filter")
+    def test_resource_delete_undo_import(self, mock_filter, mock_transfer, mock_trigger, mock_can_return, mock_delete):
         """测试资源删除 - 撤销导入"""
         mock_can_return.return_value = (True, "")
         mock_delete.return_value = {"result": True}
-
-        # 视图前置校验: 主机必须存在 DirtyMachine 且 pool=Resource
-        dirty = DirtyMachine.objects.create(bk_host_id=10001, bk_cloud_id=0, ip="1.1.1.1", pool=PoolType.Resource)
+        hosts_qs = MagicMock()
+        hosts_qs.count.return_value = 1
+        hosts_qs.values_list.return_value = [PoolType.Resource]
+        mock_filter.return_value = hosts_qs
 
         url = "/apis/dbresource/resource/delete/"
         data = {
@@ -309,15 +314,14 @@ class TestDBResourceViewSet:
             "event": MachineEventType.UndoImport,
             "remark": "undo import",
         }
-        try:
-            response = client.post(url, data=data, content_type="application/json")
+        response = client.post(url, data=data, content_type="application/json")
 
-            assert response.status_code == status.HTTP_200_OK
-            assert mock_can_return.called
-            assert mock_trigger.called
-            assert mock_transfer.called
-        finally:
-            dirty.delete()
+        assert response.status_code == status.HTTP_200_OK
+        assert mock_can_return.called
+        assert mock_trigger.called
+        assert mock_transfer.called
+        delete_params = mock_delete.call_args.kwargs["params"]
+        assert delete_params["event"] == MachineEventType.UndoImport
 
     @patch("backend.components.dbresource.client.DBResourceApi.resource_batch_update")
     def test_resource_update(self, mock_update):
@@ -330,6 +334,27 @@ class TestDBResourceViewSet:
 
         assert response.status_code == status.HTTP_200_OK
         assert mock_update.called
+        update_params = mock_update.call_args.kwargs.get("params") or mock_update.call_args.args[0]
+        assert "event" not in update_params
+        assert "operator" in update_params
+
+    @patch("backend.components.dbresource.client.DBResourceApi.resource_batch_update")
+    def test_resource_update_passes_event(self, mock_update):
+        """测试资源更新时把 update_type 作为 event 传给资源池"""
+        mock_update.return_value = {"result": True}
+
+        url = "/apis/dbresource/resource/update/"
+        data = {
+            "bk_host_ids": [10001],
+            "for_biz": constant.BK_BIZ_ID,
+            "update_type": MachineEventType.ResourceOwner,
+        }
+        response = client.post(url, data=data, content_type="application/json")
+
+        assert response.status_code == status.HTTP_200_OK
+        update_params = mock_update.call_args.kwargs["params"]
+        assert update_params["event"] == MachineEventType.ResourceOwner
+        assert "update_type" not in update_params
 
     @patch("backend.components.dbresource.client.DBResourceApi.resource_batch_update")
     def test_resource_update_os_name(self, mock_update):
@@ -353,6 +378,74 @@ class TestDBResourceViewSet:
 
         assert response.status_code == status.HTTP_200_OK
         assert mock_group_count.called
+
+    @patch("backend.components.dbresource.client.DBResourceApi.statistic_inventory_overview")
+    def test_inventory_overview(self, mock_overview):
+        """测试库存与闲置概览"""
+        mock_overview.return_value = {
+            "stat_time": "2026-12-22T15:00:00+08:00",
+            "total": 120,
+            "unused": 80,
+            "idle_gt_30": 40,
+            "idle_gt_60": 25,
+            "idle_gt_90": 10,
+            "idle_gt_180": 3,
+        }
+
+        url = "/apis/dbresource/resource/inventory_overview/"
+        data = {
+            "hosts": ["1.1.1.1", "2.2.2.2"],
+            "for_biz": 0,
+            "resource_type": ["mysql"],
+            "bk_cloud_region": ["ap-shanghai"],
+            "bk_cloud_zone_list": ["ap-shanghai-1"],
+        }
+        response = client.post(url, data=data, content_type="application/json")
+
+        assert response.status_code == status.HTTP_200_OK
+        result = response.json()["data"]
+        assert result["total"] == 120
+        assert result["unused"] == 80
+        mock_overview.assert_called_once()
+        called_params = mock_overview.call_args.kwargs["params"]
+        assert called_params["for_biz"] == 0
+        assert called_params["resource_type"] == ["mysql"]
+
+    @patch("backend.components.dbresource.client.DBResourceApi.statistic_inventory_groups")
+    def test_inventory_groups(self, mock_groups):
+        """测试库存与进出分组结果表"""
+        mock_groups.return_value = {
+            "stat_time": "2026-12-22T15:00:00+08:00",
+            "groups": [{"group_value": "mysql", "total": 50, "unused": 30}],
+        }
+
+        url = "/apis/dbresource/resource/inventory_groups/"
+        data = {
+            "group_by": "resource_type",
+            "stat_time": "2026.11.22",
+            "time_range": 30,
+            "for_biz": 0,
+            "bk_cloud_region": ["ap-shanghai"],
+            "bk_cloud_zone_list": ["ap-shanghai-1"],
+        }
+        response = client.post(url, data=data, content_type="application/json")
+
+        assert response.status_code == status.HTTP_200_OK
+        result = response.json()["data"]
+        assert result["groups"][0]["group_value"] == "mysql"
+        mock_groups.assert_called_once()
+        called_params = mock_groups.call_args.kwargs["params"]
+        assert called_params["group_by"] == "resource_type"
+        assert called_params["stat_time"] == "2026.11.22"
+        assert called_params["time_range"] == 30
+
+    def test_inventory_groups_requires_group_by(self):
+        """分组接口缺少 group_by 时应校验失败"""
+        url = "/apis/dbresource/resource/inventory_groups/"
+        response = client.post(url, data={"for_biz": 0}, content_type="application/json")
+        result = response.json()
+        assert result["result"] is False
+        assert "group_by" in result["message"]
 
     @patch("backend.components.dbresource.client.DBResourceApi.resource_summary")
     @patch("backend.db_meta.models.AppCache.batch_get_app_attr")

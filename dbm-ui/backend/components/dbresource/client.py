@@ -184,5 +184,13 @@ class _DBResourceApi(BaseApi):
             description=_("查询 CVM 主机详情"),
         )
 
+        self.statistic_inventory_overview = self.generate_data_api(
+            method="POST", url="statistic/inventory/overview", description=_("库存与闲置概览")
+        )
+
+        self.statistic_inventory_groups = self.generate_data_api(
+            method="POST", url="statistic/inventory/groups", description=_("库存与进出分组结果表")
+        )
+
 
 DBResourceApi = _DBResourceApi()

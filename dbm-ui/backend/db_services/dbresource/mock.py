@@ -88,6 +88,44 @@ RESOURCE_UPDATE_PARAMS = {
     "storage_device": {"/data3": {"size": 200, "disk_type": "HDD"}},
 }
 
+INVENTORY_OVERVIEW_DATA = {
+    "stat_time": "2026-12-22T15:00:00+08:00",
+    "total": 120,
+    "unused": 80,
+    "idle_gt_30": 40,
+    "idle_gt_60": 25,
+    "idle_gt_90": 10,
+    "idle_gt_180": 3,
+}
+
+INVENTORY_GROUPS_DATA = {
+    "stat_time": "2026-12-22T15:00:00+08:00",
+    "groups": [
+        {
+            "group_value": "mysql",
+            "total": 50,
+            "unused": 30,
+            "idle_gt_30": 12,
+            "idle_gt_60": 8,
+            "idle_gt_90": 4,
+            "idle_gt_180": 1,
+            "hcm_replenish": 25,
+            "import_resource": 6,
+            "return_offline": 18,
+            "return_terminate": 0,
+            "return_fault": 5,
+            "return_recycle": 3,
+            "apply_resource": 12,
+            "to_fault": 19,
+            "to_recycle": 2,
+            "undo_import": 1,
+            "hcm_remove": 2,
+            "recycled": 0,
+            "remove_host": 1,
+        }
+    ],
+}
+
 RESOURCE_SUMMARY_DATA = {
     "summary_data": [
         {

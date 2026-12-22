@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 from backend import env
 from backend.components.dbresource.client import DBResourceApi
 from backend.configuration.constants import DBType
+from backend.db_dirty.constants import MachineEventType
 from backend.db_meta.enums import ClusterType
 from backend.db_periodic_task.constants import FailoverDrillVersion, failover_drill_has_v2
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
@@ -468,6 +469,7 @@ class MysqlFailoverDrillV1Flow(object):
             "bill_id": city_data["main_task_id"],
             "bill_type": "RESOURCE_IMPORT",
             "operator": "dba",
+            "event": MachineEventType.ReturnTerminate,
         }
         sub_pipeline.add_act(
             act_name=_("机器归还资源池并打标签 {}").format(",".join(labels)),
