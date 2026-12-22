@@ -176,10 +176,10 @@ def evaluate_tendbcluster_spider_diff(
 
     version_mismatch = check_version and not spider_version.get("consistent", True)
     if version_mismatch:
-        var_severity["version"] = "high"
+        var_severity["version"] = "warn"
         by_ver = spider_version.get("by_version") or {}
         ver_desc = " vs ".join(f"{ver}=[{','.join(addrs)}]" for ver, addrs in by_ver.items())
-        msg_parts.append(_("[high] version: {}（版本不一致，已跳过参数一致性对比）").format(ver_desc))
+        msg_parts.append(_("[warn] version: {}（版本不一致，已跳过参数一致性对比）").format(ver_desc))
         detail = {
             "spider_version": spider_version,
             "spider_groups": [],
