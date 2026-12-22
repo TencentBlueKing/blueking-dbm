@@ -29,6 +29,9 @@ pytestmark = pytest.mark.django_db
 
 _PATCH_FIND = "backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.find_and_verify_failed_tasks"
 _PATCH_FETCH = "backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.batch_fetch_backup_logs"
+_PATCH_FETCH_TABLE = (
+    "backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.batch_fetch_full_backup_table"
+)
 
 
 def _task_cls():
@@ -336,7 +339,7 @@ def test_evaluate_slave_no_log_abnormal():
     )
     records = report.records[ST.ABNORMAL.value]
     assert len(records) == 1
-    assert "no log found" in records[0]["msg"]
+    assert "no records found in bklog or table" in records[0]["msg"]
 
 
 def test_evaluate_slave_recently_switched_downgrades_no_log():
@@ -354,7 +357,7 @@ def test_evaluate_slave_recently_switched_downgrades_no_log():
     records = report.records[ST.WARNING.value]
     assert len(records) == 1
     assert "possible recent master-slave switch (6h ago)" in records[0]["msg"]
-    assert "no log found" in records[0]["msg"]
+    assert "no records found in bklog or table" in records[0]["msg"]
 
 
 def test_evaluate_slave_recently_switched_insufficient():
@@ -416,17 +419,17 @@ def test_check_cluster_no_bklogs_error():
     ST = _state()
     cluster, cfg = _setup_check_cluster()
     with patch(_PATCH_FIND, return_value=set()):
-        rows = _task()._check_cluster(cluster, [], cfg)
+        rows = _task()._check_cluster(cluster, [], cfg, table_logs=[])
     assert rows[0].state == ST.ABNORMAL.value
-    assert "no full backup logs found" in rows[0].msg
+    assert "no full backup records found in bklog or table" in rows[0].msg
 
 
 def test_check_cluster_happy_path():
     ST = _state()
     cluster, cfg = _setup_check_cluster()
-    bklogs = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+    entries = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
     with patch(_PATCH_FIND, return_value=set()):
-        rows = _task()._check_cluster(cluster, bklogs, cfg)
+        rows = _task()._check_cluster(cluster, entries, cfg, table_logs=entries)
     assert len(rows) == 1
     assert rows[0].state == ST.NORMAL.value
 
@@ -509,7 +512,7 @@ def test_check_cluster_api_confirmed_groups_with_ok_ports():
         )
 
     with patch(_PATCH_FIND, return_value=api_confirmed):
-        rows = _task()._check_cluster(cluster, bklogs, cfg)
+        rows = _task()._check_cluster(cluster, bklogs, cfg, table_logs=bklogs)
 
     # Records are grouped per IP, so all five slave ports collapse into one row.
     assert len(rows) == 1
@@ -646,10 +649,11 @@ def test_start_ingests_portrait_and_survives_ingest_failure():
         patch.object(task, "_get_cluster_ids", return_value=[1]),
         patch.object(task, "_get_cluster_queryset", return_value=[cluster]),
         patch(_PATCH_FETCH, return_value={cluster.immute_domain: []}),
+        patch(_PATCH_FETCH_TABLE, return_value={cluster.immute_domain: []}),
         patch.object(task, "_check_cluster_with_retry", return_value=[row]),
     ]
 
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patch(
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patch(
         "backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.ingest_daily_cluster_rows"
     ) as ingest:
         task.start()
@@ -658,8 +662,218 @@ def test_start_ingests_portrait_and_survives_ingest_failure():
     assert ingest.call_args.kwargs["prefix"] == "[全备]"
     assert ingest.call_args.kwargs["dimension"] == RedisPortraitDimensionCode.RELIABILITY
 
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patch(
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patch(
         "backend.db_report.portrait.redis_ingest.ingest_summary",
         side_effect=RuntimeError("portrait boom"),
     ):
         task.start()
+
+
+# ---------------------------------------------------------------------------
+# Dual-source (BKLog + Result Table) tests
+# ---------------------------------------------------------------------------
+def test_dual_source_dedup_prevents_double_counting():
+    """2/3 backups present in BOTH bklog and table must still count as 2/3 (WARNING), not 4/3."""
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    cluster.cluster_type = "TwemproxyRedisInstance"  # expects [5, 13, 21]
+    entries = [
+        make_fullbackup_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id=f"tid-{h}",
+            uptime=f"2024-01-15T{h:02d}:15:00+08:00",
+        )
+        for h in (5, 13)
+    ]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, entries, cfg, table_logs=entries)
+    assert len(rows) == 1
+    assert rows[0].state == ST.WARNING.value
+    assert "2/3 backups" in rows[0].msg
+    assert "missing 21:00" in rows[0].msg
+
+
+def test_dual_source_partial_in_one_source_merged_normal():
+    """Presence-only policy: both sources have >=1 record and merged satisfies 3/3 -> NORMAL."""
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    cluster.cluster_type = "TwemproxyRedisInstance"
+    bklogs = [
+        make_fullbackup_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id=f"tid-{h}",
+            uptime=f"2024-01-15T{h:02d}:15:00+08:00",
+        )
+        for h in (5, 13, 21)
+    ]
+    table_logs = [
+        make_fullbackup_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            task_id="tid-5",
+            uptime="2024-01-15T05:15:00+08:00",
+        )
+    ]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, bklogs, cfg, table_logs=table_logs)
+    assert len(rows) == 1
+    assert rows[0].state == ST.NORMAL.value
+
+
+def test_dual_source_bklog_only_downgrades_to_warning():
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    bklogs = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, bklogs, cfg, table_logs=[])
+    assert len(rows) == 1
+    assert rows[0].state == ST.WARNING.value
+    assert "only found in bklog (missing in table)" in rows[0].msg
+
+
+def test_dual_source_table_only_downgrades_to_warning():
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    table_logs = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, [], cfg, table_logs=table_logs)
+    assert len(rows) == 1
+    assert rows[0].state == ST.WARNING.value
+    assert "only found in table (missing in bklog)" in rows[0].msg
+
+
+def test_dual_source_single_source_query_errors():
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    entries = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+
+    with patch(_PATCH_FIND, return_value=set()):
+        rows_tbl_err = _task()._check_cluster(cluster, entries, cfg, table_logs=[], table_error=True)
+        rows_bk_err = _task()._check_cluster(cluster, [], cfg, table_logs=entries, bklog_error=True)
+        rows_tbl_err_empty = _task()._check_cluster(cluster, [], cfg, table_logs=[], table_error=True)
+        rows_bk_err_empty = _task()._check_cluster(cluster, [], cfg, table_logs=[], bklog_error=True)
+        rows_both_err = _task()._check_cluster(cluster, [], cfg, table_logs=[], bklog_error=True, table_error=True)
+
+    assert rows_tbl_err[0].state == ST.WARNING.value
+    assert "only found in bklog (table query failed)" in rows_tbl_err[0].msg
+
+    assert rows_bk_err[0].state == ST.WARNING.value
+    assert "only found in table (bklog query failed)" in rows_bk_err[0].msg
+
+    assert rows_tbl_err_empty[0].state == ST.ABNORMAL.value
+    assert "table query failed" in rows_tbl_err_empty[0].msg
+    assert "bklog empty" in rows_tbl_err_empty[0].msg
+
+    assert rows_bk_err_empty[0].state == ST.ABNORMAL.value
+    assert "bklog query failed" in rows_bk_err_empty[0].msg
+    assert "table empty" in rows_bk_err_empty[0].msg
+
+    assert rows_both_err[0].state == ST.ABNORMAL.value
+    assert "both bklog and table queries failed" in rows_both_err[0].msg
+
+
+def test_dual_source_off_schedule_abnormal_not_downgraded():
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()  # schedule [5], max_deviation=2.5
+    table_logs = [
+        make_fullbackup_entry(
+            status="to_backup_system_success",
+            ip="3.3.3.2",
+            port=30000,
+            uptime="2024-01-15T10:00:00+08:00",  # 5h off schedule
+        )
+    ]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, [], cfg, table_logs=table_logs)
+    assert rows[0].state == ST.ABNORMAL.value
+    assert "off-schedule" in rows[0].msg
+    assert "only found in table (missing in bklog)" in rows[0].msg
+
+
+def test_dual_source_master_covered_appends_source_suffix():
+    ST = _state()
+    cluster, cfg = _setup_check_cluster()
+    bklogs = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.1", port=30000)]
+    with patch(_PATCH_FIND, return_value=set()):
+        rows = _task()._check_cluster(cluster, bklogs, cfg, table_logs=[])
+    assert rows[0].state == ST.WARNING.value
+    assert "covered by master" in rows[0].msg
+    assert "only found in bklog (missing in table)" in rows[0].msg
+
+
+def test_dual_source_recently_switched_not_protected_when_source_errored():
+    ST = _state()
+    cluster = _make_cluster()
+    m1 = SimpleNamespace(
+        machine=SimpleNamespace(ip="3.3.3.1"),
+        port=30000,
+        ejector_tuples=[
+            SimpleNamespace(
+                receiver=SimpleNamespace(
+                    machine=SimpleNamespace(ip="3.3.3.2"),
+                    port=30000,
+                    create_at=timezone.now() - timedelta(hours=72),
+                ),
+                create_at=timezone.now() - timedelta(hours=72),
+            )
+        ],
+    )
+    m2 = SimpleNamespace(
+        machine=SimpleNamespace(ip="3.3.3.1"),
+        port=30001,
+        ejector_tuples=[
+            SimpleNamespace(
+                receiver=SimpleNamespace(
+                    machine=SimpleNamespace(ip="3.3.3.3"),
+                    port=30001,
+                    create_at=timezone.now() - timedelta(hours=72),
+                ),
+                create_at=timezone.now() - timedelta(hours=6),  # recently switched
+            )
+        ],
+    )
+    cluster.storages = [m1, m2]
+    cfg = _config()
+    bklogs = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+
+    with patch(_PATCH_FIND, return_value=set()):
+        rows_no_err = _task()._check_cluster(cluster, bklogs, cfg, table_logs=bklogs)
+        rows_tbl_err = _task()._check_cluster(cluster, bklogs, cfg, table_logs=[], table_error=True)
+
+    row_m2_no_err = [r for r in rows_no_err if r.instance == "3.3.3.3"][0]
+    assert row_m2_no_err.state == ST.WARNING.value
+    assert "possible recent master-slave switch" in row_m2_no_err.msg
+
+    row_m2_tbl_err = [r for r in rows_tbl_err if r.instance == "3.3.3.3"][0]
+    assert row_m2_tbl_err.state == ST.ABNORMAL.value
+    assert "table query failed" in row_m2_tbl_err.msg
+
+
+def test_start_handles_bklog_and_table_fetch_exceptions():
+    from backend.db_periodic_task.local_tasks.redis_backup.bklog_query import BKLogQueryError
+
+    task = _task()
+    cluster, cfg = _setup_check_cluster()
+    table_entries = [make_fullbackup_entry(status="to_backup_system_success", ip="3.3.3.2", port=30000)]
+
+    with (
+        patch(
+            "backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.RedisBackupCheckConfig.from_settings",
+            return_value=cfg,
+        ),
+        patch("backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.RedisBackupCheckBatchOps"),
+        patch("backend.db_periodic_task.local_tasks.redis_backup.check_full_backup.ingest_daily_cluster_rows"),
+        patch.object(task, "_get_cluster_ids", return_value=[1]),
+        patch.object(task, "_get_cluster_queryset", return_value=[cluster]),
+        patch(_PATCH_FETCH, side_effect=BKLogQueryError("ES down")),
+        patch(_PATCH_FETCH_TABLE, return_value={cluster.immute_domain: table_entries}),
+        patch(_PATCH_FIND, return_value=set()),
+    ):
+        total, normal, warning, abnormal = task.start()
+
+    assert (total, normal, warning, abnormal) == (1, 0, 1, 0)

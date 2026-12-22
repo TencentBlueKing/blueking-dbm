@@ -26,6 +26,12 @@ from backend.db_report.portrait.redis_ingest import ingest_daily_cluster_rows
 from .bklog_query import DOMAIN_BATCH_SIZE, batch_fetch_backup_logs, find_and_verify_failed_tasks
 from .config import RedisBackupCheckConfig
 from .report_op import RedisBackupCheckBatchOps, RedisBackupClusterReport
+from .table_query import (
+    apply_dual_source_verdict,
+    batch_fetch_full_backup_table,
+    format_no_records_detail,
+    merge_backup_entries,
+)
 
 logger = logging.getLogger("root")
 
@@ -131,12 +137,35 @@ class CheckFullBackupTask:
             batch_ids = cluster_ids[batch_start : batch_start + DOMAIN_BATCH_SIZE]
             batch_clusters = list(self._get_cluster_queryset(batch_ids))
             domains = [c.immute_domain for c in batch_clusters]
-            domain_logs = batch_fetch_backup_logs("redis_fullbackup_result", start_time, end_time, domains)
+
+            bklog_error = False
+            try:
+                domain_logs = batch_fetch_backup_logs("redis_fullbackup_result", start_time, end_time, domains)
+            except Exception as e:
+                logger.error("CheckFullBackupTask bklog batch fetch failed for %d domains: %s", len(domains), e)
+                domain_logs = {}
+                bklog_error = True
+
+            table_error = False
+            try:
+                domain_table_logs = batch_fetch_full_backup_table(start_time, end_time, domains)
+            except Exception as e:
+                logger.error("CheckFullBackupTask table batch fetch failed for %d domains: %s", len(domains), e)
+                domain_table_logs = {}
+                table_error = True
 
             for cluster in batch_clusters:
                 total_num += 1
                 bklogs = domain_logs.get(cluster.immute_domain, [])
-                rows = self._check_cluster_with_retry(cluster, bklogs, config)
+                table_logs = domain_table_logs.get(cluster.immute_domain, [])
+                rows = self._check_cluster_with_retry(
+                    cluster,
+                    bklogs,
+                    config,
+                    table_logs=table_logs,
+                    bklog_error=bklog_error,
+                    table_error=table_error,
+                )
                 if rows:
                     cluster_state_total[rows[0].state] += 1
                     ingest_daily_cluster_rows(
@@ -193,11 +222,22 @@ class CheckFullBackupTask:
         bklogs: list[dict],
         config: RedisBackupCheckConfig,
         max_retries: int = 3,
+        *,
+        table_logs: list[dict] | None = None,
+        bklog_error: bool = False,
+        table_error: bool = False,
     ):
         last_error = None
         for attempt in range(max_retries):
             try:
-                return self._check_cluster(cluster, bklogs, config)
+                return self._check_cluster(
+                    cluster,
+                    bklogs,
+                    config,
+                    table_logs=table_logs,
+                    bklog_error=bklog_error,
+                    table_error=table_error,
+                )
             except Exception as e:
                 logger.error(
                     "CheckFullBackupTask cluster=%s attempt=%d/%d error: %s",
@@ -211,7 +251,16 @@ class CheckFullBackupTask:
         report = RedisBackupClusterReport(cluster, self.subtype)
         return report.make_error_record(f"system error after {max_retries} retries: {last_error}")
 
-    def _check_cluster(self, cluster: Cluster, bklogs: list[dict], config: RedisBackupCheckConfig):
+    def _check_cluster(
+        self,
+        cluster: Cluster,
+        bklogs: list[dict],
+        config: RedisBackupCheckConfig,
+        *,
+        table_logs: list[dict] | None = None,
+        bklog_error: bool = False,
+        table_error: bool = False,
+    ):
         report = RedisBackupClusterReport(cluster, self.subtype)
 
         if cluster.bk_cloud_id not in config.target_bk_cloud_ids:
@@ -228,8 +277,24 @@ class CheckFullBackupTask:
                 f"no eligible instances (all created < {config.min_instance_age_hours}h ago)"
             )
 
-        if not bklogs:
-            return report.make_error_record("no full backup logs found for this cluster")
+        bklog_entries = [] if bklog_error else (bklogs or [])
+        table_entries = [] if table_error else (table_logs or [])
+
+        if bklog_error and table_error:
+            return report.make_error_record("both bklog and table queries failed")
+
+        if not bklog_entries and not table_entries:
+            if bklog_error:
+                msg = "no full backup records found for this cluster (bklog query failed, table empty)"
+            elif table_error:
+                msg = "no full backup records found for this cluster (table query failed, bklog empty)"
+            else:
+                msg = "no full backup records found in bklog or table for this cluster"
+            return report.make_error_record(msg)
+
+        bklog_seen = {f"{e.get('redis_ip', '')}{IP_PORT_DIVIDER}{e.get('redis_port', '')}" for e in bklog_entries}
+        table_seen = {f"{e.get('redis_ip', '')}{IP_PORT_DIVIDER}{e.get('redis_port', '')}" for e in table_entries}
+        merged_entries = merge_backup_entries(bklog_entries, table_entries)
 
         all_instances = slave_instances + master_instances
         (
@@ -238,7 +303,7 @@ class CheckFullBackupTask:
             seen_instances,
             inst_errors,
             api_promoted_per_inst,
-        ) = self._process_bklog_entries(report, bklogs, all_instances)
+        ) = self._process_bklog_entries(report, merged_entries, all_instances)
 
         schedule_hours = config.get_full_backup_schedule(cluster.cluster_type)
         expect_count = len(schedule_hours)
@@ -246,6 +311,14 @@ class CheckFullBackupTask:
 
         for slave_inst in slave_instances:
             master_inst = slave_to_master.get(slave_inst)
+            has_bklog = (not bklog_error) and (slave_inst in bklog_seen)
+            has_table = (not table_error) and (slave_inst in table_seen)
+            pair_has_bklog = (not bklog_error) and (
+                slave_inst in bklog_seen or (master_inst is not None and master_inst in bklog_seen)
+            )
+            pair_has_table = (not table_error) and (
+                slave_inst in table_seen or (master_inst is not None and master_inst in table_seen)
+            )
             self._evaluate_slave(
                 report,
                 slave_inst,
@@ -260,6 +333,12 @@ class CheckFullBackupTask:
                 config.max_schedule_deviation_hours,
                 recently_switched=recently_switched.get(slave_inst),
                 api_promoted_count=api_promoted_per_inst.get(slave_inst, 0),
+                has_bklog=has_bklog,
+                has_table=has_table,
+                pair_has_bklog=pair_has_bklog,
+                pair_has_table=pair_has_table,
+                bklog_error=bklog_error,
+                table_error=table_error,
             )
 
         return report.make_records()
@@ -333,6 +412,13 @@ class CheckFullBackupTask:
         max_deviation_hours: float,
         recently_switched: int | None = None,
         api_promoted_count: int = 0,
+        *,
+        has_bklog: bool = True,
+        has_table: bool = True,
+        pair_has_bklog: bool | None = None,
+        pair_has_table: bool | None = None,
+        bklog_error: bool = False,
+        table_error: bool = False,
     ):
         """Evaluate a single slave instance and append the result to the report.
 
@@ -351,26 +437,45 @@ class CheckFullBackupTask:
                 )
                 if off_sched:
                     off_detail = ", ".join(f"{t}(slot {s:02d}:00)" for t, _, s in off_sched)
-                    report.append(
+                    state, msg = apply_dual_source_verdict(
                         ReportStateType.ABNORMAL.value,
-                        slave_inst,
                         f"{slave_count}/{expect_count} backups but {len(off_sched)} off-schedule: {off_detail}",
+                        has_bklog=has_bklog,
+                        has_table=has_table,
+                        bklog_error=bklog_error,
+                        table_error=table_error,
                     )
+                    report.append(state, slave_inst, msg)
                     return
             ok_msg = "ok"
             if api_promoted_count > 0:
                 ok_msg = f"ok ({api_promoted_count} via backup system double-check)"
-            report.append(ReportStateType.NORMAL.value, slave_inst, ok_msg)
+            state, msg = apply_dual_source_verdict(
+                ReportStateType.NORMAL.value,
+                ok_msg,
+                has_bklog=has_bklog,
+                has_table=has_table,
+                bklog_error=bklog_error,
+                table_error=table_error,
+            )
+            report.append(state, slave_inst, msg)
             return
+
+        p_bklog = has_bklog if pair_has_bklog is None else pair_has_bklog
+        p_table = has_table if pair_has_table is None else pair_has_table
 
         if master_count >= expect_count:
             slave_missing = _find_missing_slots(success_times[slave_inst], schedule_hours)
-            report.append(
+            state, msg = apply_dual_source_verdict(
                 ReportStateType.WARNING.value,
-                slave_inst,
                 f"slave {slave_count}/{expect_count}, missing {_format_hours(slave_missing)}; "
                 f"covered by master ({master_count}/{expect_count})",
+                has_bklog=p_bklog,
+                has_table=p_table,
+                bklog_error=bklog_error,
+                table_error=table_error,
             )
+            report.append(state, slave_inst, msg)
             return
 
         missing = _find_missing_slots(success_times[slave_inst], schedule_hours)
@@ -388,13 +493,25 @@ class CheckFullBackupTask:
             detail += f"errors({'; '.join(errors)}); "
         detail += f"{best_count}/{expect_count} backups (expected at {schedule_str}), "
         if no_log:
-            detail += "no log found, "
+            detail += f"{format_no_records_detail(bklog_error=bklog_error, table_error=table_error)}, "
         detail += f"missing {_format_hours(missing)}"
-        if recently_switched is not None or not no_log:
-            state = ReportStateType.WARNING.value
-        else:
-            state = ReportStateType.ABNORMAL.value
-        report.append(state, slave_inst, detail)
+        if no_log:
+            if recently_switched is not None and not bklog_error and not table_error:
+                state = ReportStateType.WARNING.value
+            else:
+                state = ReportStateType.ABNORMAL.value
+            report.append(state, slave_inst, detail)
+            return
+
+        state, msg = apply_dual_source_verdict(
+            ReportStateType.WARNING.value,
+            detail,
+            has_bklog=p_bklog,
+            has_table=p_table,
+            bklog_error=bklog_error,
+            table_error=table_error,
+        )
+        report.append(state, slave_inst, msg)
 
     @staticmethod
     def _collect_instance_pairs(cluster: Cluster, config: RedisBackupCheckConfig):
