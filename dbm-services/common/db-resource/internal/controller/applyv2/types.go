@@ -225,7 +225,8 @@ func (p *RequestInputParamV2) ValidateLocationFields() error {
 }
 
 // ValidateCurrentHostsDimension 校验 current_hosts 的主维字段不能为空。
-// 主维字段由请求级 affinity_dimension 决定：bk_cloud_zone 检查 bk_cloud_zone，sub_zone 检查 sub_zone。
+//   - bk_cloud_zone 维度：仅当 detail.Affinity 满足 apply.NeedZoneAffinity 时校验 bk_cloud_zone 非空；
+//   - sub_zone 维度：保持原有语义，校验 sub_zone 非空。
 func (p *RequestInputParamV2) ValidateCurrentHostsDimension() error {
 	// 归一化主维（默认 bk_cloud_zone）
 	dimension := locationMode(p.AffinityDimension)
@@ -233,10 +234,14 @@ func (p *RequestInputParamV2) ValidateCurrentHostsDimension() error {
 		// 检查对应维度的字段
 		switch dimension {
 		case AffinityDimensionCloud:
+			affinity := apply.NormalizeAffinity(detail.Affinity)
+			if !apply.NeedZoneAffinity(affinity) {
+				continue
+			}
 			for hostIdx, host := range detail.CurrentHosts {
 				if cmutil.IsEmpty(host.BkCloudZone) {
-					return fmt.Errorf("detail[%d].current_hosts[%d]: primary dimension field 'bk_cloud_zone' is empty when affinity_dimension='bk_cloud_zone', whole request rejected",
-						idx, hostIdx)
+					return fmt.Errorf("detail[%d].current_hosts[%d]: primary dimension field 'bk_cloud_zone' is empty when affinity_dimension='bk_cloud_zone' and affinity='%s', whole request rejected",
+						idx, hostIdx, affinity)
 				}
 			}
 		case AffinityDimensionSubZone:

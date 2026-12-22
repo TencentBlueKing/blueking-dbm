@@ -37,6 +37,20 @@ func NormalizeAffinity(affinity string) string {
 	return affinity
 }
 
+// NeedZoneAffinity 判断亲和性是否要求 current_hosts 必须提供非空园区/云可用区主维字段。
+// 覆盖跨园区、同城同园区、MAJORITY_ELECTION_DISTRI 与 MAX_EACH_ZONE_EQUAL 等依赖园区/可用区归属的亲和性；
+// 入参会先经 NormalizeAffinity 归一化。
+func NeedZoneAffinity(affinity string) bool {
+	switch NormalizeAffinity(affinity) {
+	case CROS_SUBZONE, CROSS_SUBZONE_STRONG, CROSS_SUBZONE_WEAK,
+		SAME_SUBZONE, SAME_SUBZONE_CROSS_SWTICH,
+		MAJORITY_ELECTION_DISTRI, MAX_EACH_ZONE_EQUAL:
+		return true
+	default:
+		return false
+	}
+}
+
 // NormalizeAffinities 就地规范化本批申请的亲和性字面量
 func (param *RequestInputParam) NormalizeAffinities() {
 	if param == nil {
@@ -116,6 +130,15 @@ func (param *RequestInputParam) ParamCheck() (err error) {
 		}
 		if !a.Spec.Mem.Legal() {
 			return fmt.Errorf("mem参数不合法: min:%d,max:%d", a.Spec.Mem.Min, a.Spec.Mem.Max)
+		}
+		// 依赖园区/可用区归属的亲和性，即使 count=1（扩容场景）也要求 current_hosts 的 sub_zone 非空（拦截纯空白与直接调用 ParamCheck 的场景）
+		if NeedZoneAffinity(a.Affinity) {
+			for hostIdx, host := range a.CurrentHosts {
+				if cmutil.IsEmpty(host.SubZone) {
+					return fmt.Errorf("detail(%s).current_hosts[%d](bk_host_id=%d): sub_zone is empty when affinity='%s'",
+						a.GroupMark, hostIdx, host.BkHostId, a.Affinity)
+				}
+			}
 		}
 		// 如果只是申请一个机器，则没有亲和性的必要
 		if a.Count <= 1 {
