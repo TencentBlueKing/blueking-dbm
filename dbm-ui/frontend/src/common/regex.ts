@@ -48,6 +48,11 @@ export const ipv6 = new RegExp(`^${ipv6Regex}$`);
 export const ipPort = new RegExp(`^${ipv4Regex}:${portRegex}$`);
 
 /**
+ * 端口正则
+ */
+export const port = new RegExp(`^${portRegex}$`);
+
+/**
  * 正整数 正则
  */
 export const integerRegx = /^[1-9]+$/;
@@ -58,6 +63,48 @@ export const domainRegex = new RegExp(`^${domain}$`);
  * 域名:port 正则
  */
 export const domainPort = new RegExp(`^${domain}:${portRegex}$`);
+
+/**
+ * 域名搜索格式校验：排除 IP:Port（归实例搜索），CLB 等入口可能是纯 IPv4，放行；
+ * 在排除的基础上只允许英文字母、数字、点、连字符，且至少包含一个字母或数字，支持模糊搜索
+ */
+export const isValidDomainSearchValue = (value: string) =>
+  !ipPort.test(value) && /^(?=.*[a-zA-Z0-9])[a-zA-Z0-9.-]+$/.test(value);
+
+/**
+ * IPv4 搜索格式校验
+ */
+export const isValidIpv4SearchValue = (value: string) => ipv4.test(value);
+
+/**
+ * IP:Port 搜索格式校验
+ */
+export const isValidIpPortSearchValue = (value: string) => ipPort.test(value);
+
+/**
+ * IPv4 或 IP:Port 搜索格式校验
+ */
+export const isValidIpOrIpPortSearchValue = (value: string) => ipv4.test(value) || ipPort.test(value);
+
+/**
+ * IPv4:Port 或 域名:Port 搜索格式校验
+ */
+export const isValidIpOrDomainPortSearchValue = (value: string) => ipPort.test(value) || domainPort.test(value);
+
+/**
+ * 端口搜索格式校验
+ */
+export const isValidPortSearchValue = (value: string) => port.test(value);
+
+/**
+ * 十六进制 ID 搜索格式校验
+ */
+export const isValidHexSearchValue = (value: string) => /^[0-9a-fA-F]+$/.test(value);
+
+/**
+ * 非负整数 ID 搜索格式校验
+ */
+export const isValidIntegerSearchValue = (value: string) => /^\d+$/.test(value);
 
 /**
  * 管控区域:IP

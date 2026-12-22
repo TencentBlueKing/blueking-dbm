@@ -81,6 +81,7 @@ export default function useVersionFilter(dbVersionList?: Ref<DbVersionModel[] | 
     {
       id: 'name',
       name: fieldLabelMap.value.name,
+      type: 'input',
     },
     {
       id: 'phase',
@@ -106,6 +107,7 @@ export default function useVersionFilter(dbVersionList?: Ref<DbVersionModel[] | 
     {
       id: 'description',
       name: fieldLabelMap.value.description,
+      type: 'input',
     },
     {
       id: 'updater',

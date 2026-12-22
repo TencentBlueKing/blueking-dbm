@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n';
 import { getUserList } from '@services/source/user';
 
 import { DBTypeInfos } from '@common/const';
+import { isValidIntegerSearchValue } from '@common/regex';
 
 import { type Props } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -33,9 +34,7 @@ export default (options = {} as { exclude: string[] }) => {
         id: 'id',
         name: 'ID',
         type: 'input',
-        validator: (value: string) => {
-          return !isNaN(Number(value)) ? true : t('ID 只支持数字');
-        },
+        validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('ID 只支持数字')),
       },
       {
         id: 'db_type',

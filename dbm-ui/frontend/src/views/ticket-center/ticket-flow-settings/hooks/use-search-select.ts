@@ -17,6 +17,8 @@ import { useI18n } from 'vue-i18n';
 import { getTicketGroupTypes } from '@services/source/ticket';
 import { getUserList } from '@services/source/user';
 
+import { isValidDomainSearchValue } from '@common/regex';
+
 import { type Props } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 /**
@@ -33,6 +35,7 @@ export const useSearchSelect = (getDbType: () => string) => {
     {
       id: 'ticket_type__in',
       name: t('单据类型'),
+      remoteImmediate: true,
       remoteMethod: () => {
         const dbType = getDbType();
         return getTicketGroupTypes().then((data) => data.find((item) => item.value === dbType)?.children ?? []);
@@ -44,6 +47,7 @@ export const useSearchSelect = (getDbType: () => string) => {
       id: 'immute_domain',
       name: t('集群域名'),
       type: 'multiple-input',
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'need_itsm',

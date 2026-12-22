@@ -353,6 +353,7 @@
   import { useTableSettings, useTicketMessage } from '@hooks';
 
   import { ClusterTypes, UserPersonalSettings } from '@common/const';
+  import { isValidDomainSearchValue, isValidIntegerSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -403,15 +404,14 @@
       id: 'ids',
       name: t('策略 ID'),
       type: 'multiple-input',
-      validator: (value: string) => {
-        return !isNaN(Number(value)) ? true : t('ID 只支持数字');
-      },
+      validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('ID 只支持数字')),
     },
     {
       description: t('单个值支持模糊搜索'),
       id: 'immute_domains',
       name: t('域名'),
       type: 'multiple-input',
+      validator: isValidDomainSearchValue,
     },
     {
       description: t('单个值支持模糊搜索'),

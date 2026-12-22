@@ -8,6 +8,7 @@ import { useBizDbDisplay } from '@hooks';
 import { useGlobalBizs } from '@stores';
 
 import { DBTypeInfos, DBTypes } from '@common/const';
+import { isValidDomainSearchValue, isValidIpv4SearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 import SingleSelect from '@components/db-table/components/SingleSelect.vue';
@@ -122,24 +123,29 @@ export const useQuickSearch = (options: { isGlobalPage: ComputedRef<boolean>; is
     {
       id: 'alert_name',
       name: t('告警名称'),
+      type: 'input',
     },
     {
       id: 'description',
       name: t('告警内容'),
+      type: 'input',
     },
     {
       id: 'instance',
       name: t('告警实例'),
+      type: 'multiple-input',
     },
     {
       id: 'ip',
       name: t('告警IP'),
       type: 'multiple-input',
+      validator: isValidIpv4SearchValue,
     },
     {
       id: 'cluster_domain',
       name: t('所属集群'),
       type: 'multiple-input',
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'stage',

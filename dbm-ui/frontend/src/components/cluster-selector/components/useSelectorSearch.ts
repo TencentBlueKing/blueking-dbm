@@ -18,6 +18,8 @@ import { listTag } from '@services/source/tag';
 
 import { useGlobalBizs } from '@stores';
 
+import { isValidDomainSearchValue, isValidIpOrIpPortSearchValue } from '@common/regex';
+
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 /**
@@ -74,11 +76,13 @@ export const useSelectorSearch = (
           id: 'domain',
           name: t('访问入口'),
           type: 'multiple-input',
+          validator: isValidDomainSearchValue,
         },
         {
           id: 'instance',
           name: t('IP 或 IP:Port'),
           type: 'multiple-input',
+          validator: isValidIpOrIpPortSearchValue,
         },
         {
           id: 'status',
@@ -139,6 +143,7 @@ export const useSelectorSearch = (
             checkStrictly: true,
             showAllLevels: true,
           },
+          remoteImmediate: true,
           remoteMethod: () =>
             listTag(
               {

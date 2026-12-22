@@ -8,7 +8,7 @@ import { queryDirtyMachineAttrs } from '@services/source/dbbase';
 import { getUserList } from '@services/source/user';
 
 import { specialOptionLabelMap, SpecialOptions } from '@common/const';
-import { ipPort, ipv4 } from '@common/regex';
+import { ipPort, ipv4, isValidIpOrIpPortSearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
@@ -51,9 +51,7 @@ export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachine
         id: 'ips',
         name: 'IP',
         type: 'multiple-input',
-        validator: (value: string) => {
-          return ipPort.test(value) || ipv4.test(value);
-        },
+        validator: isValidIpOrIpPortSearchValue,
       },
       !pool && {
         id: 'pool',
@@ -67,12 +65,14 @@ export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachine
       {
         id: 'city',
         name: t('地域'),
+        remoteImmediate: true,
         remoteMethod: () => getDirtyMachineAttrs('city'),
         type: 'multiple',
       },
       {
         id: 'sub_zone',
         name: t('园区'),
+        remoteImmediate: true,
         remoteMethod: () => getDirtyMachineAttrs('sub_zone'),
         type: 'multiple',
       },
@@ -87,12 +87,14 @@ export const useQuickSearch = (pool?: ServiceParameters<typeof queryDirtyMachine
       {
         id: 'os_name',
         name: t('操作系统'),
+        remoteImmediate: true,
         remoteMethod: () => getDirtyMachineAttrs('os_name'),
         type: 'multiple',
       },
       {
         id: 'device_class',
         name: t('机型'),
+        remoteImmediate: true,
         remoteMethod: () => getDirtyMachineAttrs('device_class'),
         type: 'multiple',
       },

@@ -8,7 +8,7 @@ import { queryBizMachineAttrs } from '@services/source/dbbase';
 import { useUrlSearch } from '@hooks';
 
 import { ClusterTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
-import { batchSplitRegex, ipv4 } from '@common/regex';
+import { isValidIpv4SearchValue } from '@common/regex';
 
 import { parseQueryMemo } from '@utils';
 
@@ -69,46 +69,47 @@ export const useHostSearchSelect = (
       id: 'ip',
       name: 'IP',
       type: 'multiple-input' as const,
-      validator: (value: string) => {
-        if (value.split(batchSplitRegex).some((item) => !ipv4.test(item))) {
-          return t('格式错误');
-        }
-        return true;
-      },
+      validator: (value: string) => (isValidIpv4SearchValue(value) ? true : t('格式错误')),
     },
     {
       id: 'instance_role',
       name: t('部署角色'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('instance_role'),
       type: 'multiple' as const,
     },
     {
       id: 'bk_city_id',
       name: t('地域'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('bk_city_id'),
       type: 'multiple' as const,
     },
     {
       id: 'bk_sub_zone',
       name: t('园区'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('bk_sub_zone'),
       type: 'multiple' as const,
     },
     {
       id: 'bk_os_name',
       name: t('操作系统'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('bk_os_name'),
       type: 'multiple' as const,
     },
     {
       id: 'spec_id',
       name: t('绑定规格'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('spec_id'),
       type: 'multiple' as const,
     },
     {
       id: 'bk_svr_device_cls_name',
       name: t('机型'),
+      remoteImmediate: true,
       remoteMethod: () => getBizMachineAttrs('bk_svr_device_cls_name'),
       type: 'multiple' as const,
     },

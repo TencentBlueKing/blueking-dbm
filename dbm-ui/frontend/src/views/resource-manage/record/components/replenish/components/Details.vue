@@ -341,6 +341,7 @@
   import { useSystemEnviron } from '@stores';
 
   import { DBTypeInfos, TicketTypes } from '@common/const';
+  import { isValidIntegerSearchValue } from '@common/regex';
 
   import TicketStatusTag from '@components/ticket-status-tag/Index.vue';
 
@@ -444,6 +445,7 @@
       id: 'id',
       name: t('单号'),
       type: 'input' as const,
+      validator: isValidIntegerSearchValue,
     },
     {
       id: 'db_type',

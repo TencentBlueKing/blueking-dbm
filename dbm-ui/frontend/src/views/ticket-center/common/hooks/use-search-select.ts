@@ -8,6 +8,8 @@ import { getUserList } from '@services/source/user';
 
 import { useGlobalBizs } from '@stores';
 
+import { isValidDomainSearchValue, isValidIntegerSearchValue } from '@common/regex';
+
 import { type Props } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
 import { makeMap } from '@utils';
@@ -24,9 +26,7 @@ export default (options = {} as { exclude: string[] }) => {
         id: 'ids',
         name: t('单号'),
         type: 'multiple-input',
-        validator: (value: string) => {
-          return !isNaN(Number(value)) ? true : t('单号只支持数字');
-        },
+        validator: (value: string) => (isValidIntegerSearchValue(value) ? true : t('单号只支持数字')),
       },
       {
         id: 'ticket_type_search',
@@ -35,6 +35,7 @@ export default (options = {} as { exclude: string[] }) => {
           checkStrictly: true,
           showAllLevels: true,
         },
+        remoteImmediate: true,
         remoteMethod: () =>
           getTicketGroupTypes().then((data) =>
             data.map((item) => {
@@ -57,6 +58,7 @@ export default (options = {} as { exclude: string[] }) => {
         id: 'cluster',
         name: t('集群'),
         type: 'multiple-input',
+        validator: isValidDomainSearchValue,
       },
       {
         id: 'bk_biz_ids',

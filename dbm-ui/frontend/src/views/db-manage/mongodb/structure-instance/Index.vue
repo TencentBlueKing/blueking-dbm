@@ -242,6 +242,7 @@
   import { useCreateTicket } from '@hooks';
 
   import { TicketTypes } from '@common/const';
+  import { isValidDomainSearchValue, isValidIpv4SearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -269,6 +270,7 @@
       id: 'immute_domain',
       name: t('集群'),
       type: 'multiple-input',
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'cluster_type',
@@ -289,6 +291,7 @@
       id: 'ips',
       name: 'IP',
       type: 'multiple-input',
+      validator: isValidIpv4SearchValue,
     },
   ]);
 

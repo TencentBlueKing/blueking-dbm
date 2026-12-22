@@ -48,7 +48,7 @@
   const { username } = useUserProfile();
 
   const { quickSearchData, quickSearchValue } = useSearchSelect({
-    exclude: ['creator'],
+    exclude: ['creator__in'],
   });
 
   const isPreChecking = useDetailPreCheck({

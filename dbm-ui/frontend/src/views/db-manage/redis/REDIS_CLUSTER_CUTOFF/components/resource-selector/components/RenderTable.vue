@@ -74,6 +74,8 @@
 
   import { getRedisMachineList } from '@services/source/redis';
 
+  import { isValidIpv4SearchValue } from '@common/regex';
+
   import DbTable from '@components/db-table/IndexNew.vue';
 
   import { type TopoTreeNode } from './TopoTree.vue';
@@ -97,6 +99,8 @@
     {
       id: 'ip',
       name: 'IP',
+      type: 'multiple-input' as const,
+      validator: isValidIpv4SearchValue,
     },
   ];
 

@@ -6,8 +6,8 @@ disable-model-invocation: true
 
 # TAPD 需求转 OpenSpec 变更提案
 
-**Input**：`/tapd-todo` 之后的参数为 TAPD 单据/需求 ID（短 ID、长 ID）或需求链接。若未提供，用 **AskQuestion
-tool**（开放式提问）询问："请提供 TAPD 需求 ID 或需求链接。"
+**Input**：`/tapd-todo` 之后的参数为 TAPD 单据/需求 ID（短 ID、长 ID）或需求链接。若未提供，用当前环境可用的提问工具
+（开放式提问；没有专用工具时直接文字提问）询问："请提供 TAPD 需求 ID 或需求链接。"
 
 本项目前端与后端为**分开的两个仓库**，联调依赖 TAPD 备注同步：在哪个仓库运行本命令，就把该端记为
 `SELF`（优先实现），对端记为 `PEER`（需其确认/配合的方案写入 TAPD 备注）。
@@ -24,7 +24,7 @@ TAPD 工具统一调用方式：先用 `lookup_tool_param_schema` 获取参数 s
 
 ## 执行流程
 
-用 **TodoWrite tool** 跟踪以下清单并逐项推进：
+用当前环境可用的任务清单工具跟踪以下清单并逐项推进（没有专用工具时直接在回复中维护清单）：
 
 ```
 - [ ] 1. 读取 agent-flow.config.json 获取 projectId、成员角色配置，并判定当前仓库方向（前端/后端）

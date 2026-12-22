@@ -232,18 +232,22 @@
     {
       id: 'backup_id',
       name: t('备份 ID'),
+      type: 'input',
     },
     {
       id: 'role',
       name: t('角色'),
+      type: 'input',
     },
     {
       id: 'backup_db_list',
       name: t('备份包含库'),
+      type: 'input',
     },
     {
       id: 'bill_id',
       name: t('关联单据'),
+      type: 'input',
     },
   ] as QuickSearchProps['data'];
   const originalData = shallowRef<SqlserverBackupLogModel[]>([]);

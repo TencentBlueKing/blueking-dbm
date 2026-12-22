@@ -70,6 +70,11 @@ export const useTableData = (props: Props) => {
             type: 'single',
           });
         }
+        if (item.filter.type === 'text') {
+          Object.assign(searchItem, {
+            type: 'input',
+          });
+        }
         results.push(searchItem);
       }
       return results;

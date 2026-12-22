@@ -232,25 +232,34 @@
     js-tokens "^4.0.0"
     picocolors "^1.1.1"
 
+"@babel/code-frame@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/code-frame/-/code-frame-7.29.20.tgz#4be8cc520e4d0fd36015cbc0623592b5fee96dc3"
+  integrity sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==
+  dependencies:
+    "@babel/helper-validator-identifier" "^7.29.20"
+    js-tokens "^4.0.0"
+    picocolors "^1.1.1"
+
 "@babel/compat-data@^7.29.17":
   version "7.29.17"
   resolved "https://mirrors.tencent.com/npm/@babel/compat-data/-/compat-data-7.29.17.tgz#07c7f29164002a95fc8143f2f83c16dfc5d363a0"
   integrity sha512-pC/HCNB1loXYCLB9S7FDieWKJiXH8LJTUGFvVAm+7hWUKBjL07EcvVITNH9KlXdS/TTSbChZHZCYx/yag6LbRw==
 
-"@babel/core@^7.29.16":
-  version "7.29.17"
-  resolved "https://mirrors.tencent.com/npm/@babel/core/-/core-7.29.17.tgz#c3eacde50b2643d95e371085a28cb0223d74acf5"
-  integrity sha512-dP4g0UpATLviwEEb46bBaeL5MyW3q7LwqGoaQJvjXGS8tdpxckLtDTI9FBwA5ioVHnYoR2nRqCf1BmlMwbZV5A==
+"@babel/core@^7.29.20":
+  version "7.29.21"
+  resolved "https://mirrors.tencent.com/npm/@babel/core/-/core-7.29.21.tgz#b70255f0460ce04cddc94af95935db521d13c4be"
+  integrity sha512-WD4kaNmOSQGaxkOK22xRSuTBuiMmzUkyikrdDB7chb6WGJjhK+WGoKDWzZYMP7cq7/NLKLhRILEjkS04CgDSxg==
   dependencies:
-    "@babel/code-frame" "^7.29.17"
-    "@babel/generator" "^7.29.17"
+    "@babel/code-frame" "^7.29.20"
+    "@babel/generator" "^7.29.21"
     "@babel/helper-compilation-targets" "^7.29.17"
-    "@babel/helper-module-transforms" "^7.29.17"
-    "@babel/helpers" "^7.29.17"
-    "@babel/parser" "^7.29.17"
+    "@babel/helper-module-transforms" "^7.29.20"
+    "@babel/helpers" "^7.29.20"
+    "@babel/parser" "^7.29.21"
     "@babel/template" "^7.29.17"
-    "@babel/traverse" "^7.29.17"
-    "@babel/types" "^7.29.17"
+    "@babel/traverse" "^7.29.20"
+    "@babel/types" "^7.29.20"
     "@jridgewell/remapping" "^2.3.5"
     convert-source-map "^2.0.0"
     debug "^4.1.0"
@@ -274,6 +283,17 @@
   dependencies:
     "@babel/parser" "^7.29.17"
     "@babel/types" "^7.29.17"
+    "@jridgewell/gen-mapping" "^0.3.12"
+    "@jridgewell/trace-mapping" "^0.3.28"
+    jsesc "^3.0.2"
+
+"@babel/generator@^7.29.20", "@babel/generator@^7.29.21":
+  version "7.29.21"
+  resolved "https://mirrors.tencent.com/npm/@babel/generator/-/generator-7.29.21.tgz#bb0eb8fcf0a0c326f3ea09d7d2716fe9c4526ded"
+  integrity sha512-XTvECOgxeSxxAn7QIbxC9yVz/FfQ1V3OTu/KXvPMT3oueG3BOHToGVlvRRt2FYV+dXiecxQ5Cc+MbcbQ8QKaBw==
+  dependencies:
+    "@babel/parser" "^7.29.21"
+    "@babel/types" "^7.29.20"
     "@jridgewell/gen-mapping" "^0.3.12"
     "@jridgewell/trace-mapping" "^0.3.28"
     jsesc "^3.0.2"
@@ -307,17 +327,17 @@
     lru-cache "^5.1.1"
     semver "^6.3.1"
 
-"@babel/helper-create-class-features-plugin@^7.29.18":
-  version "7.29.18"
-  resolved "https://mirrors.tencent.com/npm/@babel/helper-create-class-features-plugin/-/helper-create-class-features-plugin-7.29.18.tgz#4cd7537fea6d28b9e9850f28da6c4a5dabfc7fd9"
-  integrity sha512-nQIZFPNQuvKRRBrRmzBuPDmU5kERphojLIqkPbiuA2f5gHSagxPyT5zBIj4JBSEbdGi8cxdqKqN6QEFhib14Rg==
+"@babel/helper-create-class-features-plugin@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/helper-create-class-features-plugin/-/helper-create-class-features-plugin-7.29.20.tgz#22b0ee2326347800a864f21607231f37b7af4194"
+  integrity sha512-ei3VKQnLH30xusR3fDcpp3/jbaEibzwOIiJPrCT+nQHAQuWQVrTnrWhJMDPjO5eE3YM5wFnSJaBKBgAmTo4ZEA==
   dependencies:
     "@babel/helper-annotate-as-pure" "^7.29.17"
     "@babel/helper-member-expression-to-functions" "^7.29.18"
     "@babel/helper-optimise-call-expression" "^7.29.17"
     "@babel/helper-replace-supers" "^7.29.17"
     "@babel/helper-skip-transparent-expression-wrappers" "^7.29.17"
-    "@babel/traverse" "^7.29.18"
+    "@babel/traverse" "^7.29.20"
     semver "^6.3.1"
 
 "@babel/helper-globals@^7.29.17":
@@ -355,14 +375,14 @@
     "@babel/traverse" "^7.29.17"
     "@babel/types" "^7.29.17"
 
-"@babel/helper-module-transforms@^7.29.17":
-  version "7.29.17"
-  resolved "https://mirrors.tencent.com/npm/@babel/helper-module-transforms/-/helper-module-transforms-7.29.17.tgz#e62c88ee147e922cad19a9deca2df4e0c2208221"
-  integrity sha512-eY/pAYlV7pC5biPmW0M7fDqv1D+opqI0Ioa6OQeg0AV3465b8K8g9I9fvZIV11u35f7jU6q5RXYlUD6k4QLC3w==
+"@babel/helper-module-transforms@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/helper-module-transforms/-/helper-module-transforms-7.29.20.tgz#30e33469c45ab26af3917de02ae9af8e58fb580c"
+  integrity sha512-rKaxCI9DAri2gcz+ha+Ck14stgOhrMtJ6GDbh5I2J21YjaR6pjlRG3hCrTmXk0NVmcDJXH0OYQgPanW3k9SI9A==
   dependencies:
     "@babel/helper-module-imports" "^7.29.17"
-    "@babel/helper-validator-identifier" "^7.29.17"
-    "@babel/traverse" "^7.29.17"
+    "@babel/helper-validator-identifier" "^7.29.20"
+    "@babel/traverse" "^7.29.20"
 
 "@babel/helper-optimise-call-expression@^7.29.17":
   version "7.29.17"
@@ -408,6 +428,11 @@
   resolved "https://mirrors.tencent.com/npm/@babel/helper-string-parser/-/helper-string-parser-7.29.17.tgz#40e970a3a3572455bb176a51fe27f2deb5c34b8f"
   integrity sha512-iY5lvqFhfgMXp4o4zWads4NvQZXizBxzCoADPOgFMcMwk1XefAdBJbc9i1y94aflY57lokjOjRTa3AOOW9R7BQ==
 
+"@babel/helper-string-parser@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz#27df22ea7c9c11e989f00fe06bf0515b0e262c1b"
+  integrity sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew==
+
 "@babel/helper-string-parser@^7.29.7":
   version "7.29.7"
   resolved "https://mirrors.tencent.com/npm/@babel/helper-string-parser/-/helper-string-parser-7.29.7.tgz#7f0871d99824d23137d60f86fcf6130fd5a1b51f"
@@ -422,6 +447,11 @@
   version "7.29.17"
   resolved "https://mirrors.tencent.com/npm/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.17.tgz#56bfa9aac96451af5d97f6bb58740d822078f51e"
   integrity sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==
+
+"@babel/helper-validator-identifier@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz#fbb7abf9d8433efa16b4c207082af32eb8a556a3"
+  integrity sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==
 
 "@babel/helper-validator-identifier@^7.29.7":
   version "7.29.7"
@@ -438,13 +468,13 @@
   resolved "https://mirrors.tencent.com/npm/@babel/helper-validator-option/-/helper-validator-option-7.29.17.tgz#40bef710e23dfa0d90d93cdf87ea0a0be86c2529"
   integrity sha512-Pr+bjfbd4TYVax16KyHVyElTnid5nbWQWQvA/dPlESoKVZ8B4eTAUhoqug/mtD9hWAEgIQIOyvjUBMI9HjdrGw==
 
-"@babel/helpers@^7.29.17":
-  version "7.29.17"
-  resolved "https://mirrors.tencent.com/npm/@babel/helpers/-/helpers-7.29.17.tgz#cf5006be16878ce97393916916c6b69c94662701"
-  integrity sha512-Q7LRJjIiFAiOtfkVBzXe4op1tQ8dXYsRsdojKzLfERndnXcmyyn9RZIBlSJzFo0O3CouXV3Tvb8AGolaDr1M7A==
+"@babel/helpers@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/helpers/-/helpers-7.29.20.tgz#dcb0a9cdc381048e47764ed96d1ee42735c9a51c"
+  integrity sha512-4XQ2h72x+yjcaUL1YSrHhd/OOzR5AKC6eIVS1goz1/4oGAMzRAyAiHPUKzHPmia/HWVna43J4IC148e6jEMIUg==
   dependencies:
     "@babel/template" "^7.29.17"
-    "@babel/types" "^7.29.17"
+    "@babel/types" "^7.29.20"
 
 "@babel/parser@^7.28.4", "@babel/parser@^7.28.5", "@babel/parser@^7.29.7", "@babel/parser@^7.29.8":
   version "7.29.9"
@@ -467,6 +497,13 @@
   dependencies:
     "@babel/types" "^7.29.18"
 
+"@babel/parser@^7.29.20", "@babel/parser@^7.29.21":
+  version "7.29.21"
+  resolved "https://mirrors.tencent.com/npm/@babel/parser/-/parser-7.29.21.tgz#3b40ae07c86aa42d23a8914ca97fca63f0544db2"
+  integrity sha512-PBD4t1z/yythmTKxpfqMBzoILri96GfWiGk/oB9N6D9dRdX+8MRgv7SWuS2JKGMgqzPv8OmCRjQndxa0y9km7Q==
+  dependencies:
+    "@babel/types" "^7.29.20"
+
 "@babel/parser@^8.0.0", "@babel/parser@^8.1.0":
   version "8.1.0"
   resolved "https://mirrors.tencent.com/npm/@babel/parser/-/parser-8.1.0.tgz#872b51d371a0ffc4053fbdea64213daf3fd7ab97"
@@ -488,20 +525,13 @@
   dependencies:
     "@babel/helper-plugin-utils" "^7.29.17"
 
-"@babel/plugin-syntax-typescript@^7.29.7":
-  version "7.29.7"
-  resolved "https://mirrors.tencent.com/npm/@babel/plugin-syntax-typescript/-/plugin-syntax-typescript-7.29.7.tgz#7c29388932313ed58413a0343048d75d92fb5b24"
-  integrity sha512-ngr+82Sh0xMz25TPCZi+nC2iTzjfCdWS2ONXTp/PtSCHCgaCNBpdMqgvJ2ccdLlClVZ7sisIgB914j/JFe+RZA==
-  dependencies:
-    "@babel/helper-plugin-utils" "^7.29.7"
-
-"@babel/plugin-transform-typescript@^7.29.16":
-  version "7.29.18"
-  resolved "https://mirrors.tencent.com/npm/@babel/plugin-transform-typescript/-/plugin-transform-typescript-7.29.18.tgz#edda494702d423b4c234040fd52bf1fda5293fc9"
-  integrity sha512-ejuI0gghxHPEKhCBSA+qy0p+z+s7aOMqFNbMWwvgbh+JZEWmmQLGgxLk9JDtntew/+OMDnTc/egONk/uPKL1WA==
+"@babel/plugin-transform-typescript@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/plugin-transform-typescript/-/plugin-transform-typescript-7.29.20.tgz#af54539eb8b2e2c55fe20d428df20be94467ed1f"
+  integrity sha512-GTkD4ShHQNGwuwe/KkjzSnOltZskw77UuLhjTB3VZoyf4wWuHGqw2ON9ERG3P6Guo/78aBoYxMeZNntcfIGo4g==
   dependencies:
     "@babel/helper-annotate-as-pure" "^7.29.17"
-    "@babel/helper-create-class-features-plugin" "^7.29.18"
+    "@babel/helper-create-class-features-plugin" "^7.29.20"
     "@babel/helper-plugin-utils" "^7.29.17"
     "@babel/helper-skip-transparent-expression-wrappers" "^7.29.17"
     "@babel/plugin-syntax-typescript" "^7.29.17"
@@ -555,6 +585,19 @@
     "@babel/types" "^7.29.18"
     debug "^4.3.1"
 
+"@babel/traverse@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/traverse/-/traverse-7.29.20.tgz#fccf880b1695018ce81ba9fa0d98ef5a1095d086"
+  integrity sha512-yJWBUn9KwtMmRXwyAd0fSntKcxke1Mre5zP58Img03DpZnp1Rz/w4OFAn0y/7Jz3EaaonB8ENwe68URV8d8Rhg==
+  dependencies:
+    "@babel/code-frame" "^7.29.20"
+    "@babel/generator" "^7.29.20"
+    "@babel/helper-globals" "^7.29.17"
+    "@babel/parser" "^7.29.20"
+    "@babel/template" "^7.29.17"
+    "@babel/types" "^7.29.20"
+    debug "^4.3.1"
+
 "@babel/types@^7.28.4", "@babel/types@^7.29.7", "@babel/types@^7.29.8":
   version "7.29.8"
   resolved "https://mirrors.tencent.com/npm/@babel/types/-/types-7.29.8.tgz#1229eef31d85156d70fa3f4cd859376d0eaf6863"
@@ -579,6 +622,14 @@
     "@babel/helper-string-parser" "^7.29.17"
     "@babel/helper-validator-identifier" "^7.29.17"
 
+"@babel/types@^7.29.20":
+  version "7.29.20"
+  resolved "https://mirrors.tencent.com/npm/@babel/types/-/types-7.29.20.tgz#6bdae0a0a7767fd72752c72ef55eb656dd5cc978"
+  integrity sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==
+  dependencies:
+    "@babel/helper-string-parser" "^7.29.20"
+    "@babel/helper-validator-identifier" "^7.29.20"
+
 "@babel/types@^8.0.0", "@babel/types@^8.1.0":
   version "8.1.0"
   resolved "https://mirrors.tencent.com/npm/@babel/types/-/types-8.1.0.tgz#6410d1a08666a08109de39b01d8795f2aae414e2"
@@ -587,13 +638,13 @@
     "@babel/helper-string-parser" "^8.0.8"
     "@babel/helper-validator-identifier" "^8.0.6"
 
-"@blueking/ai-blueking@2.4.1":
-  version "2.4.1"
-  resolved "https://mirrors.tencent.com/npm/@blueking/ai-blueking/-/ai-blueking-2.4.1.tgz#d29d591a0c6de93e1521eef56329a6d0a6bffe37"
-  integrity sha512-+SgQY/O3tQfzJZ4ossVaLMPAkdwfuQlidruL/3rpyUAhF4buFBwuiAqZGY2DKrCG8QcId1kdlLD+HmVqeb0nhw==
+"@blueking/ai-blueking@3.1.3":
+  version "3.1.3"
+  resolved "https://mirrors.tencent.com/npm/@blueking/ai-blueking/-/ai-blueking-3.1.3.tgz#35f73aa8b821eebe0546dc9ded1d80f243845637"
+  integrity sha512-CDQ+z+U+My+6xJWiAL2grCHVtzA2IZm41YEQPZ5lQKUIBztR5j8RahpcJeFoGCk0m6PWHkj305Q32NC4x+tc5g==
   dependencies:
-    "@blueking/chat-helper" "2.4.0"
-    "@blueking/chat-x" "2.4.1"
+    "@blueking/chat-helper" "3.1.3"
+    "@blueking/chat-x" "3.1.3"
     bkui-vue "2.0.2-beta.81"
     tippy.js "^6.3.7"
     vue-draggable-resizable "^3.0.0"
@@ -611,32 +662,32 @@
   resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-common/-/bk-trace-common-0.0.5.tgz#e62a593758db792212c0be2a52fcc52f0ebe6f32"
   integrity sha512-UJS75q6De2q2/J+WebbOQ/A2CuGz+b+M+eDnRo2bo1kqrhbAR7NoDuMY4rlrANXELw1R2hnnyFMOPEbyMkDWag==
 
-"@blueking/bk-trace-core@0.0.6":
-  version "0.0.6"
-  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-core/-/bk-trace-core-0.0.6.tgz#19cd5c1a196b0c47bbb86238ac2f9f6727fe59e3"
-  integrity sha512-HL9FHSe6S4GLb/hND03BuoJ7fKCpZJLihWh7/KRGprkjnDcekzjmPwrziGJefW/bsC3tUvtz/brBCei3FCa/DA==
+"@blueking/bk-trace-core@0.0.7":
+  version "0.0.7"
+  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-core/-/bk-trace-core-0.0.7.tgz#b09fef13424a1dbc082966475f7209c8be549ab0"
+  integrity sha512-cjICSOT0/VZOZw+04Gr8B7tu90G9S+A/PEPzyiCifIlK/HxzlRFuNEmIpkdaw6YCmfp9GIivp38RiF+J8vyLHw==
   dependencies:
     "@blueking/bk-trace-common" "0.0.5"
-    "@blueking/bk-trace-types" "0.0.6"
-    "@blueking/bk-trace-utils" "0.0.6"
+    "@blueking/bk-trace-types" "0.0.7"
+    "@blueking/bk-trace-utils" "0.0.7"
     dayjs "^1.11.12"
 
-"@blueking/bk-trace-types@0.0.6":
-  version "0.0.6"
-  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-types/-/bk-trace-types-0.0.6.tgz#8056d1c7918a4ad51979a5e9ec1d68d11dec8805"
-  integrity sha512-LsU0IfiAw1i4WloxG4EPFMZOiIS260jJyZkZJmHJOZJkqXE5g01r86yuPCPMIMcX/xzxxtpot/9k0ZmvzTpH0Q==
+"@blueking/bk-trace-types@0.0.7":
+  version "0.0.7"
+  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-types/-/bk-trace-types-0.0.7.tgz#f494e4888238bedaf344b1448f30f667c4991b04"
+  integrity sha512-12ABn9J4oD1p0/28yzAePtDBQG/AceKEEjazB6X+2yT5MJvHyAapmfS37BBtOH8bILN1mEM7403NvFdRf9ao9w==
   dependencies:
     "@blueking/bk-trace-common" "0.0.5"
-    "@blueking/bk-trace-core" "0.0.6"
+    "@blueking/bk-trace-core" "0.0.7"
 
-"@blueking/bk-trace-utils@0.0.6":
-  version "0.0.6"
-  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-utils/-/bk-trace-utils-0.0.6.tgz#a983fbc9d9d190275f35d84529a8d63f4675033b"
-  integrity sha512-z0WRHDMSKzFkSbziZwJi3LslAU1C0D1aPccAH+WZNaVdS6AlpC7hduVlkJ12yF2/8vDJf21Y2HHNr4Hw5p+JbA==
+"@blueking/bk-trace-utils@0.0.7":
+  version "0.0.7"
+  resolved "https://mirrors.tencent.com/npm/@blueking/bk-trace-utils/-/bk-trace-utils-0.0.7.tgz#fbf02a306352fd03712edbae3ef65d206ec4c5c6"
+  integrity sha512-QgCkl2h5FG6h9QSIoZcFnEw8UMbWmFbixXP9S+yOoFH0Qv6LRHy5nQrERFRETsSeIGxheICyUJBnZX4q6I4EdQ==
   dependencies:
     "@blueking/bk-trace-common" "0.0.5"
-    "@blueking/bk-trace-core" "0.0.6"
-    "@blueking/bk-trace-types" "0.0.6"
+    "@blueking/bk-trace-core" "0.0.7"
+    "@blueking/bk-trace-types" "0.0.7"
     "@types/ua-parser-js" "^0.7.36"
     ua-parser-js "1.0.32"
 
@@ -661,17 +712,17 @@
   dependencies:
     "@vue/runtime-dom" "^3.4.27"
 
-"@blueking/chat-helper@2.4.0":
-  version "2.4.0"
-  resolved "https://mirrors.tencent.com/npm/@blueking/chat-helper/-/chat-helper-2.4.0.tgz#f6ed4e7013664222403b8db09d250cb9fa1c5114"
-  integrity sha512-gbh6uL+I/VPrhKhRV60CGef45kSWFxbqv2wKhqTALSVjbyOj4+MxPwZPeBYS0yeoCoKQ4XC0G4tSLKiaaHLiqA==
+"@blueking/chat-helper@3.1.3":
+  version "3.1.3"
+  resolved "https://mirrors.tencent.com/npm/@blueking/chat-helper/-/chat-helper-3.1.3.tgz#b1de258afea8e45b281958335ba5edbbc5013c12"
+  integrity sha512-rgIOq/6O4P1LD2+UEOZzfzdE78GA5B+hALvENAgOQFB48RLYzdhtjm8SOUKtevYPyu+VreSFPl068c7xLCMJrw==
   dependencies:
     "@types/json-schema" "^7.0.15"
 
-"@blueking/chat-x@2.4.1":
-  version "2.4.1"
-  resolved "https://mirrors.tencent.com/npm/@blueking/chat-x/-/chat-x-2.4.1.tgz#287124d4808401ed650d8eef6901497419754da2"
-  integrity sha512-Bwh6dSbUAiEn4jzNOv5ci6X/rQ7bN0I2H+71sGo1NCQ4fjJ7xHWsm3DBiJKEP7/sDmnMK6rULt1upam7/qA00w==
+"@blueking/chat-x@3.1.3":
+  version "3.1.3"
+  resolved "https://mirrors.tencent.com/npm/@blueking/chat-x/-/chat-x-3.1.3.tgz#abe71cbf43f01694ddd3ec493463f3ac35fbb871"
+  integrity sha512-qNALlnVjO2pyHxS92mr1li7XxK2D9J8VzTp5oRx/PgGmzmES4Ai0t3giBGsC5LYQsDjEjMsmUQFJG1NiyOpLyA==
   dependencies:
     "@modelcontextprotocol/sdk" "^1.27.1"
     bkui-vue "2.0.2-beta.81"
@@ -691,10 +742,10 @@
     vue-tippy "^6.7.1"
     zod "^4.3.6"
 
-"@blueking/date-picker@4.0.2":
-  version "4.0.2"
-  resolved "https://mirrors.tencent.com/npm/@blueking/date-picker/-/date-picker-4.0.2.tgz#a2265103e9c9ddc01afd3cc24c48e9716d260002"
-  integrity sha512-xX2RKyjGXuUed02CuMHfpFW6A+gOHxX4ugnRQYlYAl1qANMOKW2unXrDgp1Si9W02kCchZU+c2Lq51MAvY7q9Q==
+"@blueking/date-picker@4.0.3":
+  version "4.0.3"
+  resolved "https://mirrors.tencent.com/npm/@blueking/date-picker/-/date-picker-4.0.3.tgz#39cef0941337be5d0c31a417fce49b87d0c93bb2"
+  integrity sha512-RRd++aXJXEspamVpd216dXpWdWxwCGWhH+MhgHiaMj136rmi/e2i3Qn9wfHlJv20JvaSKkrgokJxLZ/uX9Kbeg==
   dependencies:
     vue-tippy v6
 
@@ -851,10 +902,10 @@
   resolved "https://mirrors.tencent.com/npm/@codemirror/streamparser/-/streamparser-6.0.0.tgz#cc48a8f67e9001222d69938fabab157d68ce59d6"
   integrity sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==
 
-"@codemirror/view@6.44.2":
-  version "6.44.2"
-  resolved "https://mirrors.tencent.com/npm/@codemirror/view/-/view-6.44.2.tgz#b447baf367f49c82bfb0689372f516115d08ac15"
-  integrity sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==
+"@codemirror/view@6.44.3":
+  version "6.44.3"
+  resolved "https://mirrors.tencent.com/npm/@codemirror/view/-/view-6.44.3.tgz#ab76d8384d78fc00ffbdd31ce787ec27667c53d8"
+  integrity sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==
   dependencies:
     "@codemirror/state" "^6.7.0"
     crelt "^1.0.6"
@@ -1069,7 +1120,7 @@
   resolved "https://mirrors.tencent.com/npm/@csstools/selector-specificity/-/selector-specificity-6.0.1.tgz#7c5f0ef843e1bc8dd0c2438be134bd31bf298622"
   integrity sha512-MBuqFIIvqk4S593MGAskTkPpEUUzZNvGzh8mMxEwl3oHwjQlXmqHEDxNbN3Y0Tsh+xjmem4GZjeg7I0qkwBivg==
 
-"@ctrl/tinycolor@^4.3.0":
+"@ctrl/tinycolor@^4.3.2":
   version "4.3.2"
   resolved "https://mirrors.tencent.com/npm/@ctrl/tinycolor/-/tinycolor-4.3.2.tgz#64820946ea63be4b1183a1f2c686834ca2e5cbbf"
   integrity sha512-2UDbkHfMvSXVPLkj7VEwS9NMtu/miOOwkHGn7loA8zxUROlwpJF1UYqXfaIHIaHD4o5a80ouir6QyXbimLk9fg==
@@ -1350,35 +1401,35 @@
     "@iconify/types" "^2.0.0"
     import-meta-resolve "^4.2.0"
 
-"@intlify/core-base@11.4.26":
-  version "11.4.26"
-  resolved "https://mirrors.tencent.com/npm/@intlify/core-base/-/core-base-11.4.26.tgz#06286783e83989d7c14ed26efd955483d63c824c"
-  integrity sha512-ic9veHqoOc28y3cyrQuOfLKUOcChqzqlPydA+ZcQ4PlVh56uwIkQ4wEzmtG65YgHU4lHGCbuHnh7+SdClvyTAA==
+"@intlify/core-base@11.5.3":
+  version "11.5.3"
+  resolved "https://mirrors.tencent.com/npm/@intlify/core-base/-/core-base-11.5.3.tgz#bbe720d405ba62128970c7cfc0ebca2589b2bcec"
+  integrity sha512-xlTkSbe4+leUsiX6m5BpgfO3suzg+N+AukIpSfLYHA4cKm2Mzd/tZwHXC6xa+s04peL1j6zTNmymMmYXcKp9sQ==
   dependencies:
-    "@intlify/devtools-types" "11.4.26"
-    "@intlify/message-compiler" "11.4.26"
-    "@intlify/shared" "11.4.26"
+    "@intlify/devtools-types" "11.5.3"
+    "@intlify/message-compiler" "11.5.3"
+    "@intlify/shared" "11.5.3"
 
-"@intlify/devtools-types@11.4.26":
-  version "11.4.26"
-  resolved "https://mirrors.tencent.com/npm/@intlify/devtools-types/-/devtools-types-11.4.26.tgz#ea6782875d6684aa33c472d953635cdc0d139c16"
-  integrity sha512-utB0ERqfSlMK9Aj0f35Eu9NlcKysO63vKhlzFltSMb6Quyr4Eu/jPwD0BeRfrGESZg8XMGHAzAaMdD9OfiWbxQ==
+"@intlify/devtools-types@11.5.3":
+  version "11.5.3"
+  resolved "https://mirrors.tencent.com/npm/@intlify/devtools-types/-/devtools-types-11.5.3.tgz#a1d8b61efdd3484c88a58cb9ac209869fd6bd69d"
+  integrity sha512-QbQ/4mWHFmHy9qToMBk8dPKlDL9lzFATU4h63YnCenUrPy0Bu5xMxWJNyShq/zuvDvUZp4rzSqPJMDSzCHsE3Q==
   dependencies:
-    "@intlify/core-base" "11.4.26"
-    "@intlify/shared" "11.4.26"
+    "@intlify/core-base" "11.5.3"
+    "@intlify/shared" "11.5.3"
 
-"@intlify/message-compiler@11.4.26":
-  version "11.4.26"
-  resolved "https://mirrors.tencent.com/npm/@intlify/message-compiler/-/message-compiler-11.4.26.tgz#fe402ed1d0050ba8c8eb8e276bf08e4720a82bde"
-  integrity sha512-w8owc1F08cUN8+FhUSHhDo8kHD5kAv/LzJovF+7L6MgRWQdE5xY1PEVGpn5eDAEn0QNRYMblADuemcRR7HMs8g==
+"@intlify/message-compiler@11.5.3":
+  version "11.5.3"
+  resolved "https://mirrors.tencent.com/npm/@intlify/message-compiler/-/message-compiler-11.5.3.tgz#853c7faac5204297dc5266e8492d6ca91025aa71"
+  integrity sha512-atE/3oXG86d8VVZHeD/8X9mFH2uGxxQ8vqIXmTtVvK1ywrvcWzzlobOHO6cA8SoqBDbvp3d0buqjJk1Wk9d2jw==
   dependencies:
-    "@intlify/shared" "11.4.26"
+    "@intlify/shared" "11.5.3"
     source-map-js "^1.2.2"
 
-"@intlify/shared@11.4.26":
-  version "11.4.26"
-  resolved "https://mirrors.tencent.com/npm/@intlify/shared/-/shared-11.4.26.tgz#0284786c9abf4d32ff210fb37728fccd8ac82e33"
-  integrity sha512-+b/UdBLxrV/vsOJhs42egloedqh5gmxlQ7HAB9+PRG1XHHq78vK7Fb/Yn0zccLnUAWbKlncXyHWPx1HoIxJoiQ==
+"@intlify/shared@11.5.3":
+  version "11.5.3"
+  resolved "https://mirrors.tencent.com/npm/@intlify/shared/-/shared-11.5.3.tgz#df8fcdc12cea8c090748b0b5f21d8be5e9e73533"
+  integrity sha512-SrbscWWaJmviEOh1jl9o3OruOPp8ywg5RlYOghN4bgliZuvNj88HFYFXgLPe3XcIU5C52fqFE86uAi8X6GwfIg==
 
 "@isaacs/nonrecursive-glob-match@^1.1.0":
   version "1.1.0"
@@ -1519,105 +1570,105 @@
     "@nodelib/fs.scandir" "2.1.5"
     fastq "^1.6.0"
 
-"@oxc-project/types@0.160.0", "@oxc-project/types@=0.160.0":
-  version "0.160.0"
-  resolved "https://mirrors.tencent.com/npm/@oxc-project/types/-/types-0.160.0.tgz#2cfb6c348a9c6b34b426da155d037260affb9710"
-  integrity sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==
+"@oxc-project/types@0.163.0", "@oxc-project/types@=0.163.0":
+  version "0.163.0"
+  resolved "https://mirrors.tencent.com/npm/@oxc-project/types/-/types-0.163.0.tgz#9ea6a7e20f35da38558c539ff2cf138689de2536"
+  integrity sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==
 
-"@oxlint/binding-android-arm-eabi@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-android-arm-eabi/-/binding-android-arm-eabi-1.96.0.tgz#a29d8f88192d96246eb0ba7acea238bde4f19127"
-  integrity sha512-SCINGNIfxMCeONnTjTQdm27XYY3zWv5olN/RIJmoTbMgphJ8JkZMeivswWqPdjwYpTAuskGNpHbevtECumuIxg==
+"@oxlint/binding-android-arm-eabi@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-android-arm-eabi/-/binding-android-arm-eabi-1.99.0.tgz#afdfa3d59904e50d760f1ba51dd2adba97c5837c"
+  integrity sha512-eUYXRcx2R1OH1psDqbeWpnxuMtLEbzUxG3eYCdvXy3hXwh/AyWGvtjrb2jYIgbYIt2L2MbLfx5kZgH4RBgVb1w==
 
-"@oxlint/binding-android-arm64@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-android-arm64/-/binding-android-arm64-1.96.0.tgz#7c5fb4d4f5957850cb4758e8327ad531fb410913"
-  integrity sha512-jmRRp4pThMoYheXzhDrEMOHMU6X0geGSzJznkF2xhE9l0aViXNBvZrWasR5WLc3FXlc0rQAtV/o9mH1wosXZGQ==
+"@oxlint/binding-android-arm64@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-android-arm64/-/binding-android-arm64-1.99.0.tgz#c48d60cdcee9904395b709d5be19dca509c49cb0"
+  integrity sha512-77CDZT1v8jmXOf+SOhoMsOc4IJ/CXP1IrfcR3YcfDsc89tZSgsOAQM8QZ91gYvv2og8EWQiL94/wEd/qSFn/DQ==
 
-"@oxlint/binding-darwin-arm64@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-darwin-arm64/-/binding-darwin-arm64-1.96.0.tgz#6053199fed41e746be6014d3685fd6183baef72e"
-  integrity sha512-RxRoSJY2xa9/dKRzPv1rLn36OvaCwu7Qg9o+NhrSIP7FkLWackAkfbf+5bcgIC5H1r78sdWUvVAIDJKDdfkXPg==
+"@oxlint/binding-darwin-arm64@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-darwin-arm64/-/binding-darwin-arm64-1.99.0.tgz#2e36833f19980e4834c6f91ec38ac4cac2570282"
+  integrity sha512-nuVgl3QwGbQjRD10A776x0HVtJC7YlMQZO63IoGeCmKsxshb+hszANQBiVUUfzlV0wWewSyZGpor206uJziVHA==
 
-"@oxlint/binding-darwin-x64@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-darwin-x64/-/binding-darwin-x64-1.96.0.tgz#0e102c051fe8f92ec871ea17e2ef3f42e278c966"
-  integrity sha512-pokl9aeRHG0ke37GooIG/Jjd5bIFx9TDZ9//JkO0KDROJ3MIGz+KD9/hlq6siE40+auswpyaolZ4xNqzaX1VWw==
+"@oxlint/binding-darwin-x64@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-darwin-x64/-/binding-darwin-x64-1.99.0.tgz#72cd35c851d527f875986b99594d6f13593a5d5b"
+  integrity sha512-WK6qI/ZCuTEqIVkTgECbBDTxyCykz4WyglGa6AOMwiT17mIxDBTXIZ6B6XyXKj/704bpfPX5HNNIl9EnZqVdEQ==
 
-"@oxlint/binding-freebsd-x64@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-freebsd-x64/-/binding-freebsd-x64-1.96.0.tgz#7827662c324002a4184473e3360b79e3379dde1a"
-  integrity sha512-zV8oqk0kzAFa8hsiBXz431E9DvYZuhIOveTKk7bgKmeYy1KixJ//iwdBMvD6+IGq0HAxxX2eCAbdzecC2Qsrpw==
+"@oxlint/binding-freebsd-x64@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-freebsd-x64/-/binding-freebsd-x64-1.99.0.tgz#03ef8bc220dad78dad339f0b342e37ebb133a5b8"
+  integrity sha512-mx75aJt/+Evs9vTdZvor+HYp+QS3mtIayqIdk7VggnMmrA0phY4nVLWZTyLeBaI74Eilu3M7lhcpkcK9sWkfkQ==
 
-"@oxlint/binding-linux-arm-gnueabihf@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.96.0.tgz#ad58a64ac2ff8fef53dd8fb649e653e5d3f3a595"
-  integrity sha512-hT4CHT09eiWrwIikLjqiQrcjF1lASaRrJR4rGwXhHQcXC8Z5ohkDOy897tV/+UK/RkDvhtX3YOV3LGultcJTxg==
+"@oxlint/binding-linux-arm-gnueabihf@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.99.0.tgz#a4c0448112fe7cfc54f43488b0be66fd8453a66d"
+  integrity sha512-ew5iY1dYG90Q/EmfiKkFmgH5C/R7HmSz0EyvoqLjLx/o3wSib8ChSsA3Zhz49SibbNHi29YglD9fHQC0pIWNLg==
 
-"@oxlint/binding-linux-arm-musleabihf@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm-musleabihf/-/binding-linux-arm-musleabihf-1.96.0.tgz#b062d26abe7eaed51588da669d65fc1ac79d7919"
-  integrity sha512-ro+mX13ijz/Z2IIstN3TnPjoOzMZmvvS6xj/RIkyWZJveU/W5WkuFkISb81M7dxVDywHNUUljs9kGXL+ZpCkAA==
+"@oxlint/binding-linux-arm-musleabihf@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm-musleabihf/-/binding-linux-arm-musleabihf-1.99.0.tgz#a2ffa8c9d51defa01ee579ed3587bc97ca2256b4"
+  integrity sha512-3iTNduu8sV5V128OcI0Gy8Sn/nwcgyd9H3QbBOqd9t6Wqk5BHzUxRVj/9V87bzoE9qkTtrmVe0JpPznj5sCOBQ==
 
-"@oxlint/binding-linux-arm64-gnu@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.96.0.tgz#6f0ab3d55ccb72c084d980e0f5ccf4a588071208"
-  integrity sha512-kpJqgwJ4xCzg0HiZr0IqPumqoskk7z9m+epDKC8cxuC6sS5GeX0u8XpuotC7BKto0htzq+AmpZ6/LPIqOJ2J2w==
+"@oxlint/binding-linux-arm64-gnu@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.99.0.tgz#8229ad7009a2e75200005109ca2b16cac6d52a88"
+  integrity sha512-esHgJhagJBzHEqBS1H6Grg4TZrZ79TWxHG+Y66Sn45qsR4R0srjkzHwbdKwaQQ3qr/fn97/t3cKzVlb6hqdsrQ==
 
-"@oxlint/binding-linux-arm64-musl@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.96.0.tgz#7056236dce4288a1fea959e55521c4697a2e95f5"
-  integrity sha512-sPqrWFuk8IsDx5ftGQVCaxRfnR95b3aXFQrknHDsb0W6UGYkhmhU6ZcirV/9Etyf44dAYo3ZMyA30bRow1sz5w==
+"@oxlint/binding-linux-arm64-musl@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.99.0.tgz#3f1460c4533f2a7b97e790f667940907cf91a4d3"
+  integrity sha512-7ZjEgwhdeHoPHWxbbvxxq8DA8FBnopTXaYuFBOjJ808jageID0aYy3mX+cIr1YumQ46hrq4rePsxF7IXb8V7VQ==
 
-"@oxlint/binding-linux-ppc64-gnu@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.96.0.tgz#002da172568915a1441b28c6a31f3367b998caf7"
-  integrity sha512-41bcNpgz0TDw2bPseL18MWtiyxrkadp5XVqRPr3TmGSDO2NpXdrHQ3UbXOiSpi5Dko7H22iNg9kcl/q/TZrcWA==
+"@oxlint/binding-linux-ppc64-gnu@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.99.0.tgz#bb8861360c5dbc1da3c68eb55b922dd1d2a929ac"
+  integrity sha512-/zSSwhSZrCvIN3nD8Xd7bpfjVmbScZNyhzN1ncmBViZcdYmEYHbDZ8ZLfyOKvHxyb8ciH2kNbIf95JI7HmNv7Q==
 
-"@oxlint/binding-linux-riscv64-gnu@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-riscv64-gnu/-/binding-linux-riscv64-gnu-1.96.0.tgz#ecaf57dd82083043e572b720e1b5c30d534989f2"
-  integrity sha512-XsuYByplvx4CjLwBTDNiWEB3Igk1NVgg0jqndZA9Op59ssCqO9PYZmg8af+GMOfrOtpdiFiGnogi0PfvCihGrg==
+"@oxlint/binding-linux-riscv64-gnu@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-riscv64-gnu/-/binding-linux-riscv64-gnu-1.99.0.tgz#b2e3bece6cac92ea10c1ec86c9225715f4593075"
+  integrity sha512-7GpJ+jrOTtSktyr5qoBquLfaWydBhVHi2RAK5t87BHWrRki1eQB2lirBcC2MdiWy2ydWm03vzhbV8v2Zhh14Fw==
 
-"@oxlint/binding-linux-riscv64-musl@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-riscv64-musl/-/binding-linux-riscv64-musl-1.96.0.tgz#413ad2d2d25543f1fb572b7a4b87a1e36ed30656"
-  integrity sha512-J+JcvoObB6gsi3TxaY8tu0gc2ZEcxYbKz7t0N85RurdEU1ubXHTJqKOe8D5aH3KPSmlT3+8f81UhVI4qF4WoUQ==
+"@oxlint/binding-linux-riscv64-musl@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-riscv64-musl/-/binding-linux-riscv64-musl-1.99.0.tgz#d57572b268482c22199ee05fb1061dc6fbe27b46"
+  integrity sha512-sG2paVBWEeI4eU1Ev1GYxeSXpgzh4QmJe9pP/ISjwj7E8ZvTfoRC8G3McE6oaQjMFM8NXZw3cdub0ptsqWCu4w==
 
-"@oxlint/binding-linux-s390x-gnu@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.96.0.tgz#7287120bdef5f723c3e4e040ab269e854aa1b919"
-  integrity sha512-wON5n7KlNpVWMhzYt9G3Ew2iuL6hHt0LV69dg51quv78mx7jOWFZp/+2ny2vARWl1542RRSip70hb7DAj2yy+Q==
+"@oxlint/binding-linux-s390x-gnu@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.99.0.tgz#32fbf8ea7c66b177412dc75892f87554ffddbff1"
+  integrity sha512-ibUY1uWl/xEUQug1GOJj74ML3cYtKqWPg3Jqf8ev/10eTXVZHdI9FuUhU06KUe64kv32+ZTx694N8sbcTQAOnQ==
 
-"@oxlint/binding-linux-x64-gnu@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.96.0.tgz#e8ce49db57a2e6ee25aad2ed824c124d5385ebfc"
-  integrity sha512-AURdLIDjJvUK1XjWtnQI6TJs8F3SAQOFsDeL3QQChNwKAWbCZmT4jjflXMb6hjTY6NS1mnP1Z2sWz/yLI1BvTg==
+"@oxlint/binding-linux-x64-gnu@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.99.0.tgz#4acb6cb8ace8dcaaf045b7c20c21c2d93c0d441e"
+  integrity sha512-tSnRsPhvbpqkMc8fi9O85iQ2xZCqbhEruVs9yuXAASCeZUrzBImuDvqAR8AEDImdynDZlEQu0u0AAgJk0ADnnQ==
 
-"@oxlint/binding-linux-x64-musl@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-x64-musl/-/binding-linux-x64-musl-1.96.0.tgz#faf11e8df91e9cbd39699aa63acdf8aeea528df0"
-  integrity sha512-4+qtiKtCov+b8psbs4/O3nOtNh40bZN/QYxjjmOgV7OHmcD8rBwJqV4AeeXGZ/pSUCGNYGm1sQtiy4AAhJ5xqQ==
+"@oxlint/binding-linux-x64-musl@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-linux-x64-musl/-/binding-linux-x64-musl-1.99.0.tgz#a56b54a116b3b2501c3a2068aba85bacfabebf4c"
+  integrity sha512-ZRl+BFUVYt5g/8H/QxWiqyGTr0o8Kty8N/qQZWHDBi3FSAessR0ODjC5H1c0KG/0MyXAuW/n7ROfyf0Kgm6vtQ==
 
-"@oxlint/binding-openharmony-arm64@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-openharmony-arm64/-/binding-openharmony-arm64-1.96.0.tgz#c71b9d38119817435e3fd98d60789513b6eb07fb"
-  integrity sha512-eYZmZlTFgwz3c0+nLlZc+QdFTJJQ9B98vvLSk8LPJm+edhhiuLOe6jIUiLWwc52s95GKz5US05cAsVd8e5BzOA==
+"@oxlint/binding-openharmony-arm64@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-openharmony-arm64/-/binding-openharmony-arm64-1.99.0.tgz#5c2aaa2ec3196e53f956f0ff3639a114281d4084"
+  integrity sha512-GOfzotcGHUOHdd9FQTts6qsO7jl7iQFCbly7rvbG6b98g+dz9Kaaec225B3dBEpfd1OLsLgMxUYlhdCDr6hscQ==
 
-"@oxlint/binding-win32-arm64-msvc@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.96.0.tgz#93436de217fcb180cec0adc6b44cb2dfe99429f8"
-  integrity sha512-elsIvBZeDYDO3swjXGBh8kGrsVrlcDNv6X2+ASA7q02UPuAWjH5F8urTa2d32c+f7l9MFohMokdWZ82pV+oZ9Q==
+"@oxlint/binding-win32-arm64-msvc@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.99.0.tgz#cbc6b74427f17d329bd1d52689e93863e7c4afaf"
+  integrity sha512-e0QK2h+xPRjbxvImMiSJ8cO7easvtr+34hSyzWh1llhvS9g5RtwoZ8zKC8tP3iqSwiataUqy0dVN6o/3ViA12g==
 
-"@oxlint/binding-win32-ia32-msvc@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-ia32-msvc/-/binding-win32-ia32-msvc-1.96.0.tgz#4a5d43fb384452469c966ee48125acbc3c8265ac"
-  integrity sha512-Sl6tX5MdGZ886jSHmeg71ijhtsELauPl4ii4pfAtrQV3W7uj+v5QF1eAZB74KySWt6sdZuNDyjfhaKGaCf6NWA==
+"@oxlint/binding-win32-ia32-msvc@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-ia32-msvc/-/binding-win32-ia32-msvc-1.99.0.tgz#b8a08035d4db9ff530332aa0e8783cf0ed23ac5a"
+  integrity sha512-LyN3w9BtJrkggacsffwNXLJKvx+ydveygD0hF4A/XbTnyvHBTY6NU8499rjhI3hCJjgbgDpcCVNx0vFY8i6paw==
 
-"@oxlint/binding-win32-x64-msvc@1.96.0":
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.96.0.tgz#57d8e9c1944aaaf70a64c2adf332499f39495d8f"
-  integrity sha512-gLx6y/CsxfNZdfBfSLbVHB75AHDfV2/XdilDqPgh7oNRL6y72s75TCbMt500km+Mk5izFYNYXX8+LYR6U4n/zA==
+"@oxlint/binding-win32-x64-msvc@1.99.0":
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/@oxlint/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.99.0.tgz#6ccd52f826590d16ea6354b159aad7ffe8bfa7b5"
+  integrity sha512-HS6hOYbN2zJIM2mPND4V4Tnj+vx1FBLhdo/zZQh9+RHRvZ4WfMgVVfP4V4xF5Yj51aAs9HI3eFIjbf4ssaMfJQ==
 
 "@pkgr/core@^0.3.6":
   version "0.3.6"
@@ -1647,94 +1698,94 @@
   resolved "https://mirrors.tencent.com/npm/@prometheus-io/lezer-promql/-/lezer-promql-0.311.3.tgz#52a1c5f8d275a206b30d090c5fab1d238d9eb9ea"
   integrity sha512-2MmOiYa4DNAkav12w8g5hSCZgGDEKFoT2Y6kqmhdhlXvP8zyACv3mx+wOqmJdkX0zLP0KZyjrQIOZtAXIHlnsA==
 
-"@rolldown/binding-android-arm-eabi@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.3.4.tgz#227655b3d59f3ca5107bf3b2973c8d86d461c1e3"
-  integrity sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==
+"@rolldown/binding-android-arm-eabi@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.5.1.tgz#575960d8851a4c266b376bbb23ceea3a32587220"
+  integrity sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==
 
-"@rolldown/binding-android-arm64@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-android-arm64/-/binding-android-arm64-1.3.4.tgz#868cff086aa4390b7599f917be3db099e298fba9"
-  integrity sha512-5lifIO+b/prcM9sx/bkPN4w6UEToEfQ3gjhx0+0neuL+dkYskI792CfAq03T51jc8JFcaYXs2hi3l8RjiH/VWQ==
+"@rolldown/binding-android-arm64@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-android-arm64/-/binding-android-arm64-1.5.1.tgz#dfcbec243d24f85709c62d223bbfbd27a3661cbf"
+  integrity sha512-ZGDeOW5VTJjqNGBccaRLQ2xCU8FmeZ/7uKLGt8ud2CrhCtOf77ejZvVqifZPfKDtVd3DLC+zRYuRj3VDpFcGbw==
 
-"@rolldown/binding-darwin-arm64@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.3.4.tgz#9759113d9e7d7c1067cd6d98acda6f271360c3ea"
-  integrity sha512-RCgxTI4AJQxhVF//BI3ImQOsXTHrF4Eg+f99jBy8WoETA2kSEGFxpnrVmW0leQq/2aBR4R5AC6csmy3rc66e3Q==
+"@rolldown/binding-darwin-arm64@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.5.1.tgz#0b4c8e8f336a274f5718e4d47c460af9d203d4c4"
+  integrity sha512-rLXMSLD/YiQp+rvjB8lQZXILCLvt1fXTUkHF72tkCo0YaKA4zHD/L3KltDIWybiiFCixlfFeZxcC/wNnTNRzuA==
 
-"@rolldown/binding-darwin-x64@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.3.4.tgz#44f4c4424c6323e19779bdb61f275232039906dc"
-  integrity sha512-zNPJVVPUaDEj+L0lImoK3rFv2b+Z5gNijI6DWu/fcD3/1TfmRXKb9ZyxbSN+2AhlctqjbNzUvCsMa+EBhnEM4Q==
+"@rolldown/binding-darwin-x64@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.5.1.tgz#d3903816eba0a7586424b0457cdd4ae7794319db"
+  integrity sha512-0jj1HVC0M+ofl/6/URm/LtD3YvOhyUsVjBtVvJyaNE4OAY8xLTz7M0+25YxHTPV/ryiAyEvGOSv1HTnUNd2DXQ==
 
-"@rolldown/binding-freebsd-x64@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.3.4.tgz#ebc226ad879d92e05e52813977cfe87a5d9386b6"
-  integrity sha512-upP6g7ZIRy5by1RDQ/EphHIdJ5xK0eUD7sUgfZFWJ49s4XdbYsIvIlAPtrFpayR70Hhf9J22lb4Pm8/9FhrZmg==
+"@rolldown/binding-freebsd-x64@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.5.1.tgz#388033c04c4865f49864e362e0fab8f3280090c8"
+  integrity sha512-pkyga8EVQe6g6JlPm8Qsx1UQSPKKV56b3FsZi7Gwm6ojrZYgsuxiqLsFlFmTT3yy3IqIJKgG+NHfUwocCtODxg==
 
-"@rolldown/binding-linux-arm-gnueabihf@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.3.4.tgz#44b597973f34294e33695c40003e80b7add2ec4f"
-  integrity sha512-SAX5C5+poMLCxu8dkPF6h5yst40rkzs+9Y3cbPn2OFSydmHjAEprrGi64zGgnYyPIVZfdGUFqJ2fJbfbnHI+mA==
+"@rolldown/binding-linux-arm-gnueabihf@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.5.1.tgz#3ac1c77d461b2dd531217c201a026ada91152330"
+  integrity sha512-rZmS50ekyXBRBIiVCIV1PJT/JBnaON/5wTHJprgz1vXGo8c+MsFviaR0BV9oveelE+uc1pg3cW/nPBrTAk7lgQ==
 
-"@rolldown/binding-linux-arm64-gnu@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.3.4.tgz#64c03e27dfef282371fdd6ceda3f8810c8a31358"
-  integrity sha512-nwHqdlRZS6GWBef3dG5/pMY6RNTBBUjj7s0Da+m6xsFpe7jx6IC46SLZcCu8f46JOfCovZmwnrz51EzGE+7Fyw==
+"@rolldown/binding-linux-arm64-gnu@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.5.1.tgz#ac1c53903db71c8f536508edec2099e795bae4b0"
+  integrity sha512-vvm+sVfYdnlvOS4dnwQcbb073UofKXT/zKkexXfOpo1JvYfLjQZypfQoKNLCmuft1+T4uvcNvmJKVAPox2gXbQ==
 
-"@rolldown/binding-linux-arm64-musl@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.3.4.tgz#5b3984ae3f164e5ffcfca4dca9d298ac8b0dea8f"
-  integrity sha512-Gr78X2ur/AgLCkmZgHffk/FerIX8S5zb/eII4bCcvJo0ANzeXhTShahdNbpnY6bpiszIAgIfiuKS9ziziWsamw==
+"@rolldown/binding-linux-arm64-musl@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.5.1.tgz#e07c1733eb81520c5b0568a314b3f1f43151d776"
+  integrity sha512-JSgb8j4QgWrgy7jAahyXi9rzDO7NBWVcUsuQXm+D7EDMii26mmUzPgHdEHkHuSioRPMr294zYw6lE7biBM70wQ==
 
-"@rolldown/binding-linux-ppc64-gnu@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.3.4.tgz#59cbf1cc84f510ef447dc83d19426ca2788be1a0"
-  integrity sha512-o9Wcn8nWrsQasaBRYM4d//FwhlBsTJYWkPVlhlt6FwzpwEoovY4IopRZjk5Fq3+ntRuSDORJjF/nA8sFeF2q6w==
+"@rolldown/binding-linux-ppc64-gnu@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.5.1.tgz#97e7e0978a17fac76dcbe7d55669d049b4083dbc"
+  integrity sha512-czYIoOm19bvWk25s7SANOyC7qVQsOXY53jB9qS2T78cR01JtuK4L0XITSatoc+/35HnigrKFIA/aIhzhm/TvTA==
 
-"@rolldown/binding-linux-s390x-gnu@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.3.4.tgz#33c3f57da3c624b44f08d6140483458d661a9b58"
-  integrity sha512-UDWu4jkVcx2kiBKm3Ec//4lVCbeTWj8gmJ9SyLWCdLWtTlyq7fQVeVV/14nXvRtSLErvJ2+yA/Ux5taS31Y17Q==
+"@rolldown/binding-linux-s390x-gnu@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.5.1.tgz#843ae85726c84aff007a58c7d1efbef9bf05cfbb"
+  integrity sha512-RIlcvgIY44YYm+BpfnMjA8q99+5mXB+ZCmD51hQgva4Hvly1sGxsMEvfYdW+dVlxlvw2xkW7u2LrxSK1MP/ofA==
 
-"@rolldown/binding-linux-x64-gnu@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.3.4.tgz#c7c5828d1b96d49dd1522c95354e10daa4fed808"
-  integrity sha512-W9mGtTa0w4fWh8RLMNPyaEhhcuqUfO07Q4I1bBc4PDMNg7gQSw0yPQNQ3D0qwbkXwxbyL4YrIzc8n6k1vuFExQ==
+"@rolldown/binding-linux-x64-gnu@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.5.1.tgz#147fe6bfba8ed1dbc7fe588654d117a4dd9bc97d"
+  integrity sha512-yzBS3zezW2JNz2r7yaMNafe5A6bJ+Tno/ZaKPsNDF6Kocor7Km+Hom+OBOw00FwtwfFT7d0uIlT+7S8yT+D45Q==
 
-"@rolldown/binding-linux-x64-musl@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.3.4.tgz#fd111c5150ccb10aaa63f7e423f967c9eebc4fe7"
-  integrity sha512-8B+ofyQZ7/aCmkqnyMonPr5zKLqMVNczhRGFNtdIuItiwNn8iQWJawMq2E58r7bxD1XEbtRRsULY/eCWwZQ01Q==
+"@rolldown/binding-linux-x64-musl@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.5.1.tgz#376f62572935df4be02d78390e2de8313026112c"
+  integrity sha512-kdjVQjMca17YQINBABfgA8VTjD+T99DEtIqvRfb7RSOuzNu1L0X7SqPJ05uAVkMX9U3TddfWB4dGiBhNwZo1jg==
 
-"@rolldown/binding-openharmony-arm64@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.3.4.tgz#1759a77b636b4e23fc6b6cb72485c2341a5cb7a8"
-  integrity sha512-TlD0FSZaC7o2B4NCe9V5N11ugTnhzTM9ksj4sgRLvrKosDzjEkvlsTX3ehkw4ZlPv8AADimZZTvJGEa16pfXug==
+"@rolldown/binding-openharmony-arm64@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.5.1.tgz#f440b74f922333fc08d390bc0a6cf0450ad750f2"
+  integrity sha512-MuRe65OibGqW1SaXKIZHnnVqMYlbXeSWZyHs5eKjCDVtY/iQGNsK8Tuz2DphcZI9XXBKccpEPQXw2tFwoPmgHQ==
 
-"@rolldown/binding-wasm32-wasi@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.3.4.tgz#576523253da870531b0cf7bac3d4654fc75fedd1"
-  integrity sha512-jwO8P3o53ygo7b5061B7BeaJ1BGv3BKZ6jroFdw/01qWry7Z+qNBlDvulzbTle5s/A0Fc1FRgsTxrke9DvsSbA==
+"@rolldown/binding-wasm32-wasi@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.5.1.tgz#46b59cdc82d471452245171f3214fb42134bccfe"
+  integrity sha512-Uo9BtMJVVStHrMSkvo2Q2vzPt5lfpUyQe1QYP9qBQhJP2uYmJNrCY+uZjoc79qSJS3b7zDZKgXAWjS0nbqrQqg==
   dependencies:
-    "@oxc-project/types" "0.160.0"
+    "@oxc-project/types" "0.163.0"
 
-"@rolldown/binding-win32-arm64-msvc@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.3.4.tgz#b2c9517485b6f8d42010f840280fad488d022286"
-  integrity sha512-8adGMrNtrdzi2WD1ozhYapER59gD8Q/DV6SCKJlyG2HqULPdeQUBvMa33lTsiEYwIqTZUaIU2MmvPp5f1wbtXA==
+"@rolldown/binding-win32-arm64-msvc@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.5.1.tgz#80517619a6c43b012940adf6cb85abbc9f6e8339"
+  integrity sha512-69FF2FOqQQRH/HOyqBmhYrjc9bm4nJC78xT4dd+CBtulJR7Srzo1wDAzonfR3aPR9F1BMINQPI4ktAZ9genu7A==
 
-"@rolldown/binding-win32-x64-msvc@1.3.4":
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.3.4.tgz#0e25d2c8775538433f11cc6641404821564ed111"
-  integrity sha512-rIMjtESdXJCIoOiUTroQ1Y1rjVDZkuUVRUxs3APX2vNv175D7TDWvzdELiIhzGq9cUNUFat+co+PTmPHPqSREg==
+"@rolldown/binding-win32-x64-msvc@1.5.1":
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.5.1.tgz#26d484a4db4313b68b6ace8b11768faefb6b8aef"
+  integrity sha512-I2xXFSIQL7tWyHfSSlDvzPH/wi9dF4vUNtMjKwQHQxCenDcRKeOjPNquunqPk6hbHDMkMp5nsz3laQ6WXU0Kig==
 
 "@rolldown/pluginutils@^1.0.0", "@rolldown/pluginutils@^1.0.1":
   version "1.0.1"
   resolved "https://mirrors.tencent.com/npm/@rolldown/pluginutils/-/pluginutils-1.0.1.tgz#e3fcee093fbb5ce765e1ad088ff4de2889f6f9be"
   integrity sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==
 
-"@rolldown/pluginutils@^1.1.1":
+"@rolldown/pluginutils@^1.1.2":
   version "1.1.2"
   resolved "https://mirrors.tencent.com/npm/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz#938f93995261db0ba95104e81a6e3524b6eb5697"
   integrity sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==
@@ -2029,10 +2080,10 @@
   resolved "https://mirrors.tencent.com/npm/@types/lodash/-/lodash-4.17.28.tgz#44ed30e4af5f2a8ff445d977d605322f2a065374"
   integrity sha512-2iP9dTMtHQOGZq086o7CyIVz5h3hCS7xqG1dZg3hfbxqcB5/ZaFD+vOp9ebR8YlbCQr84OQjBiv/qgITjHSrYA==
 
-"@types/node@26.6.11":
-  version "26.6.11"
-  resolved "https://mirrors.tencent.com/npm/@types/node/-/node-26.6.11.tgz#17799a1ddc1edfc99222a906a0952b3c9be8794a"
-  integrity sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==
+"@types/node@26.6.12":
+  version "26.6.12"
+  resolved "https://mirrors.tencent.com/npm/@types/node/-/node-26.6.12.tgz#955dca42dec0bea2a6898e0fdc52f40171ccabac"
+  integrity sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==
   dependencies:
     undici-types "~8.9.0"
 
@@ -2293,53 +2344,53 @@
   resolved "https://mirrors.tencent.com/npm/@vitejs/plugin-basic-ssl/-/plugin-basic-ssl-2.3.0.tgz#f505b1c197d8cb4fd6e213a78847574ecc51e2f9"
   integrity sha512-bdyo8rB3NnQbikdMpHaML9Z1OZPBu6fFOBo+OtxsBlvMJtysWskmBcnbIDhUqgC8tcxNv/a+BcV5U+2nQMm1OQ==
 
-"@vitejs/plugin-vue-jsx@5.1.7":
-  version "5.1.7"
-  resolved "https://mirrors.tencent.com/npm/@vitejs/plugin-vue-jsx/-/plugin-vue-jsx-5.1.7.tgz#b9969fec65f6039aadd98821eda34ee7cf36a84a"
-  integrity sha512-XbIc/xT2tAwTAf3RuZ4f5hxgR1fwfNncVleaFds0xtPqUqy9HNMW+diLa/IoB7pLMYiImvrPxUGaiN4/voQDfg==
+"@vitejs/plugin-vue-jsx@5.1.8":
+  version "5.1.8"
+  resolved "https://mirrors.tencent.com/npm/@vitejs/plugin-vue-jsx/-/plugin-vue-jsx-5.1.8.tgz#5bd3c8f09455e0abca5698764aaf420c89d107b2"
+  integrity sha512-thinM+LxD/qo44VU30UQutsWn5SHHna0HSCVT2ZR6dlVZb/eh/N3AvlbQnoLqC6VFdb2FGCmmA0XJmQZ8ZLgvw==
   dependencies:
-    "@babel/core" "^7.29.16"
-    "@babel/plugin-syntax-typescript" "^7.29.7"
-    "@babel/plugin-transform-typescript" "^7.29.16"
-    "@rolldown/pluginutils" "^1.1.1"
+    "@babel/core" "^7.29.20"
+    "@babel/plugin-syntax-typescript" "^7.29.17"
+    "@babel/plugin-transform-typescript" "^7.29.20"
+    "@rolldown/pluginutils" "^1.1.2"
     "@vue/babel-plugin-jsx" "^2.0.1"
 
-"@vitejs/plugin-vue@6.1.1":
-  version "6.1.1"
-  resolved "https://mirrors.tencent.com/npm/@vitejs/plugin-vue/-/plugin-vue-6.1.1.tgz#b7595d863dace79dd10d02d7b008e882213945f7"
-  integrity sha512-ESHe2nVa454xILK3YHLF0NCbtk6CMib3VdxAcGuyis1P6amD5WtTxkPXrQc6s6NtGzqz/Nf9aNA22wJJA8rK7g==
+"@vitejs/plugin-vue@6.1.2":
+  version "6.1.2"
+  resolved "https://mirrors.tencent.com/npm/@vitejs/plugin-vue/-/plugin-vue-6.1.2.tgz#c235fb3bcc570422bf6df988f9db9733e0df9fe0"
+  integrity sha512-y8jggAgWIHNKA9/L15iEosqYrxIev4pj2akrYMfJ2VSLpLjRSJOakEj36g/QF1pxwN+I68B1PfayJ6kPREBdAA==
   dependencies:
-    "@rolldown/pluginutils" "^1.1.1"
+    "@rolldown/pluginutils" "^1.1.2"
 
-"@volar/language-core@2.4.33":
-  version "2.4.33"
-  resolved "https://mirrors.tencent.com/npm/@volar/language-core/-/language-core-2.4.33.tgz#cea7e35d5892afe6da34711d31102e1bc1099115"
-  integrity sha512-L9ca3VBXO/2kmch+W9DZScEPbtRgHMG1bI+ok9an6bRrV3faaLZMO6pv+H65VHkO2DGWXeRMu+06kl6TYrm7DA==
+"@volar/language-core@2.4.35":
+  version "2.4.35"
+  resolved "https://mirrors.tencent.com/npm/@volar/language-core/-/language-core-2.4.35.tgz#4b6f1d42f41680486befff63c1eb7ba654d9b2be"
+  integrity sha512-mhwxnhBiDawIGKqb6jV2fuE51LdkzqKzfztXKhjpN8KmE1foHa7zi5yRGK/lpFXiXXKgIcUdKC/Jp8ze1g9qZw==
   dependencies:
-    "@volar/source-map" "2.4.33"
+    "@volar/source-map" "2.4.35"
 
-"@volar/language-service@2.4.33":
-  version "2.4.33"
-  resolved "https://mirrors.tencent.com/npm/@volar/language-service/-/language-service-2.4.33.tgz#7a00c0f365c81834559ebb8a3c2728c96d99babc"
-  integrity sha512-efPlcF4VtcrPtj7XhhnNSF0eXfdowo2Kw/vLMD9Hn71dQzaWi/hNsLQ9vChZyMV7dK74jnL2jU9vtD/vkDslBw==
+"@volar/language-service@2.4.35":
+  version "2.4.35"
+  resolved "https://mirrors.tencent.com/npm/@volar/language-service/-/language-service-2.4.35.tgz#d28c0edd64586a17bff0411c545c61d101f66b03"
+  integrity sha512-1fX84XlyaS0FJIf38/Q8MLnaFk3Xcn2EYjwRJvTHpEtRsfY51zJRbmMLbcZARaY3ggsrkBeOJthuOvdylJspwQ==
   dependencies:
-    "@volar/language-core" "2.4.33"
+    "@volar/language-core" "2.4.35"
     vscode-languageserver-protocol "^3.17.5"
     vscode-languageserver-textdocument "^1.0.11"
     vscode-uri "^3.0.8"
 
-"@volar/source-map@2.4.33":
-  version "2.4.33"
-  resolved "https://mirrors.tencent.com/npm/@volar/source-map/-/source-map-2.4.33.tgz#0931197a1ee7db7d7966a92f83d6add326a4bbdf"
-  integrity sha512-wyixlrG2LrwZ3SdQSMn5MZV4++j5BjD7Q0gxaHW1I3XBjXfMN5Dvs7vQvaJJu5n6+xFi0ruGyZK5sprlcYzCsw==
+"@volar/source-map@2.4.35":
+  version "2.4.35"
+  resolved "https://mirrors.tencent.com/npm/@volar/source-map/-/source-map-2.4.35.tgz#2f23c96590f299c1d3a5770c4c681127cf37ced7"
+  integrity sha512-nu5HHN/pgQQfYAi7pKanGHva9Tp/k/uKSsHF5iMM1Z2NZLd6jUrZvqbYqoph7EHn4Tp/IENDDB++gGicyPxXiA==
 
-"@volar/typescript@2.4.33":
-  version "2.4.33"
-  resolved "https://mirrors.tencent.com/npm/@volar/typescript/-/typescript-2.4.33.tgz#65955c8957d2e88d9cf3a5e0c8243859cc447d14"
-  integrity sha512-SIcmP2yg3JHT5E+D1CfXVbC1yZM0l+Hg+KJKPg11Otlh8rjVwZbB3jqCY38l9hA/HacFkdt/6txLGfnewC+dNw==
+"@volar/typescript@2.4.35":
+  version "2.4.35"
+  resolved "https://mirrors.tencent.com/npm/@volar/typescript/-/typescript-2.4.35.tgz#68b3f17d6c0246cf71bec09a085522adbbbe4f0c"
+  integrity sha512-vwGTiK/ZEh72+VryIUj7MWJKFmktfsscRGJmLAT9OgymS3v5GSmsv8EkKwypRENed1KVY6VblhiQhSixm2sV1Q==
   dependencies:
-    "@volar/language-core" "2.4.33"
-    "@volar/language-service" "2.4.33"
+    "@volar/language-core" "2.4.35"
+    "@volar/language-service" "2.4.35"
     path-browserify "^1.0.1"
     vscode-uri "^3.0.8"
 
@@ -2401,13 +2452,13 @@
     estree-walker "^2.0.2"
     source-map-js "^1.2.1"
 
-"@vue/compiler-core@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/compiler-core/-/compiler-core-3.5.47.tgz#cae38bbb89265ead825c218c79f7b06bfe9cf803"
-  integrity sha512-xbUKXtPx9xM48gdpGatozxMydqwwCxwa3N3HRH2bsDwlwgwVPPAY5Of7Zjn9tRuf1bQi9IrNEUvfriA7xYALhA==
+"@vue/compiler-core@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/compiler-core/-/compiler-core-3.5.48.tgz#31b891fb996b4ddac62e47d6d9a26987f6bd8fba"
+  integrity sha512-CmXQCSb3UJMwFzkKU1fHj6q/Ab36BsNwfSmeHF1L1DRNVGwkzOhVoIFtNb3oro0E24OoZWKp2mAe/LYi3wPFjg==
   dependencies:
     "@babel/parser" "^7.29.12"
-    "@vue/shared" "3.5.47"
+    "@vue/shared" "3.5.48"
     entities "^7.0.1"
     estree-walker "^2.0.2"
     source-map-js "^1.3.0"
@@ -2420,13 +2471,13 @@
     "@vue/compiler-core" "3.5.43"
     "@vue/shared" "3.5.43"
 
-"@vue/compiler-dom@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/compiler-dom/-/compiler-dom-3.5.47.tgz#c679b5bb55d6d207bb8e7bab4652bb2f0f188c3c"
-  integrity sha512-FSRyMXkIo+qfYNAUFpPipSvXzsbH7uQ2cIcNIk4/kpcSwoy2osIIrVyuPNG1vW6Anvf6kU8Oib+iYs2hBRoikA==
+"@vue/compiler-dom@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/compiler-dom/-/compiler-dom-3.5.48.tgz#99ac12a57d08a08d0fc8f5917ee50055081730db"
+  integrity sha512-KDOIgoJuUh6kyFpNLG7My2dqSZqlPetdjT7sFXa5WjVgWK07DlBDK17gqhb7uct/OEaxDJ9+CbQKVFbmDZiGEQ==
   dependencies:
-    "@vue/compiler-core" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/compiler-core" "3.5.48"
+    "@vue/shared" "3.5.48"
 
 "@vue/compiler-sfc@3.5.43", "@vue/compiler-sfc@^3.5.22":
   version "3.5.43"
@@ -2443,16 +2494,16 @@
     postcss "^8.5.28"
     source-map-js "^1.2.1"
 
-"@vue/compiler-sfc@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/compiler-sfc/-/compiler-sfc-3.5.47.tgz#8f64a5a2af1004bfb8330ce975dec528687125d4"
-  integrity sha512-T2DRi7JtfgcHcrs8Anx3nR04DXmNvyQ63H6zAWCgKSybqZJFlH+U1A6tMwapFrxJLZC7fklLDP8C9BxIuLnHLQ==
+"@vue/compiler-sfc@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/compiler-sfc/-/compiler-sfc-3.5.48.tgz#9f8f32f6714d1df78c0e7eb7b547d00d0f9340cc"
+  integrity sha512-rrjRGfB2DJ46s65ZY7dXjsxaG44inSUEemPYp06WibTFQib8+7lm/eRWuvg5eOT/8+xK/24CFKHg3nihJLvxFQ==
   dependencies:
     "@babel/parser" "^7.29.12"
-    "@vue/compiler-core" "3.5.47"
-    "@vue/compiler-dom" "3.5.47"
-    "@vue/compiler-ssr" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/compiler-core" "3.5.48"
+    "@vue/compiler-dom" "3.5.48"
+    "@vue/compiler-ssr" "3.5.48"
+    "@vue/shared" "3.5.48"
     estree-walker "^2.0.2"
     magic-string "^0.30.21"
     postcss "^8.5.32"
@@ -2466,13 +2517,13 @@
     "@vue/compiler-dom" "3.5.43"
     "@vue/shared" "3.5.43"
 
-"@vue/compiler-ssr@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/compiler-ssr/-/compiler-ssr-3.5.47.tgz#3def53899cb97d76b5319a867b1c0e0a69fb1b57"
-  integrity sha512-7Ck+2eIkftCCw/07GaGJhPoH5UB2GLmP4XQz5BjyVyuL0CEKw0WQvLVb0iTdhMsSdcvcWfKTC+/Tf/NJGOa27w==
+"@vue/compiler-ssr@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/compiler-ssr/-/compiler-ssr-3.5.48.tgz#171318d11f1c0e267c2097c6cf6858ed6806b5ae"
+  integrity sha512-rxudMgbXZf8jf0/mUsCtEZd8i/M12aaShdDArimKTMq52saExdGsCR33yt7ylSJHwDFVF3WZp/IGnfRCAMFN1Q==
   dependencies:
-    "@vue/compiler-dom" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/compiler-dom" "3.5.48"
+    "@vue/shared" "3.5.48"
 
 "@vue/devtools-api@^6.5.0":
   version "6.6.4"
@@ -2519,15 +2570,16 @@
     typescript-eslint "^8.60.0"
     vue-eslint-parser "^10.4.0"
 
-"@vue/language-core@3.4.1":
-  version "3.4.1"
-  resolved "https://mirrors.tencent.com/npm/@vue/language-core/-/language-core-3.4.1.tgz#712ea2c9906e3f51759e0150094d5d92627debe1"
-  integrity sha512-xY85jN20QD7ixRF0vKxm2LsQrD6zNHkP9uQe056lA1hm8JS92prpABJkeBI7NVm28FqlKv+xtvq6zrTMKsVcqw==
+"@vue/language-core@3.4.4":
+  version "3.4.4"
+  resolved "https://mirrors.tencent.com/npm/@vue/language-core/-/language-core-3.4.4.tgz#b4219f68223d162d1a4feec339dc22c45084df2c"
+  integrity sha512-FOsM2fR/K2twyC29ZfMvAf2ldW7w5N+GX7pL7n4oyi9bJDvMC7HKLSBUq8CdKUPtcBnqlS4jC9dD1MPa0oGB2Q==
   dependencies:
-    "@volar/language-core" "2.4.33"
+    "@volar/language-core" "2.4.35"
     "@vue/compiler-dom" "^3.5.0"
     "@vue/shared" "^3.5.0"
     alien-signals "^3.2.1"
+    entities "^7.0.1"
     muggle-string "^0.4.1"
     path-browserify "^1.0.1"
     picomatch "^4.0.4"
@@ -2539,12 +2591,12 @@
   dependencies:
     "@vue/shared" "3.5.43"
 
-"@vue/reactivity@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/reactivity/-/reactivity-3.5.47.tgz#e076639548abcbefa6d81abef1c3d1a5b0080b4b"
-  integrity sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==
+"@vue/reactivity@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/reactivity/-/reactivity-3.5.48.tgz#9d5370c179375e1916b871b3ac810bf5e2539874"
+  integrity sha512-WRxdFLPq8nEx7/jMx69G36OE42K5eTqTYu/2j0Bq+CnaCnMWluWRrFTLCKzu5hVC/tTBwVvAElhR2weLnViY/g==
   dependencies:
-    "@vue/shared" "3.5.47"
+    "@vue/shared" "3.5.48"
 
 "@vue/runtime-core@3.5.43":
   version "3.5.43"
@@ -2554,13 +2606,13 @@
     "@vue/reactivity" "3.5.43"
     "@vue/shared" "3.5.43"
 
-"@vue/runtime-core@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/runtime-core/-/runtime-core-3.5.47.tgz#52e4cb9ffb8a1b6d798cf8f522861d9404cf19f5"
-  integrity sha512-hd5oji/0YlB14d4kLvma8nj9q0ltYuWLS9Oi7IBNdqhNTPNxzmMRi4iRfI6X7I6uf6a7GtD7PZYdGZb/9fvixw==
+"@vue/runtime-core@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/runtime-core/-/runtime-core-3.5.48.tgz#b32eb89f7dba8ceb5c85059763fad8494ba13096"
+  integrity sha512-aYR0CwrCpmObCzv/zAVmXTHGYmwANgobZohLw7AHP8Ixctcm3pIv62P8FgYgn0SiZfqFQeXURYQckf0sBbIyWg==
   dependencies:
-    "@vue/reactivity" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/reactivity" "3.5.48"
+    "@vue/shared" "3.5.48"
 
 "@vue/runtime-dom@3.5.43", "@vue/runtime-dom@^3.4.27":
   version "3.5.43"
@@ -2572,14 +2624,14 @@
     "@vue/shared" "3.5.43"
     csstype "^3.2.3"
 
-"@vue/runtime-dom@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/runtime-dom/-/runtime-dom-3.5.47.tgz#1f1a915ac33f9249c9ef5fad2881bc2457389512"
-  integrity sha512-uESQlsglAWF40lkSuO9Ymto+NCagWP1DbLpZpMvXNCV+AADqxuH5aaxJruy//Yuy0Vt2th/25PYcEawPl3YnBw==
+"@vue/runtime-dom@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/runtime-dom/-/runtime-dom-3.5.48.tgz#6e40f691d2591930b11705f3fa13f774605a5909"
+  integrity sha512-vypjP3sRZAfzfIjLjeFp2u7qwtQpuQFaML1fuXt6lRuYl5L5ssuJESHLO/nO9i5L5vBr3brf0Cd+7gqImeYu+A==
   dependencies:
-    "@vue/reactivity" "3.5.47"
-    "@vue/runtime-core" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/reactivity" "3.5.48"
+    "@vue/runtime-core" "3.5.48"
+    "@vue/shared" "3.5.48"
     csstype "^3.2.4"
 
 "@vue/server-renderer@3.5.43":
@@ -2591,24 +2643,24 @@
     "@vue/runtime-dom" "3.5.43"
     "@vue/shared" "3.5.43"
 
-"@vue/server-renderer@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/server-renderer/-/server-renderer-3.5.47.tgz#01da68f871360c1f9acc6031ef23d5b264aaaebf"
-  integrity sha512-WoHtOIi0msvWk85150TcCEWdKfeEcPO2wo8yQ0lWi1UWiNjiVWi+5ZKYhO4gHe4D5Nb0uBVBzZJOtJfS+JAstA==
+"@vue/server-renderer@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/server-renderer/-/server-renderer-3.5.48.tgz#682620c642d861b2de0110b5c32329fd20c992fd"
+  integrity sha512-8g8cj+B4v4FpusFq9GUSfK4MVEelMAo+0KW1Qb9T4MghAAfl1HL7QkvdsQWHoxcSwpSQrwXiniqJiuifSb9rKg==
   dependencies:
-    "@vue/compiler-ssr" "3.5.47"
-    "@vue/runtime-dom" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/compiler-ssr" "3.5.48"
+    "@vue/runtime-dom" "3.5.48"
+    "@vue/shared" "3.5.48"
 
 "@vue/shared@3.5.43", "@vue/shared@^3.5.0", "@vue/shared@^3.5.22":
   version "3.5.43"
   resolved "https://mirrors.tencent.com/npm/@vue/shared/-/shared-3.5.43.tgz#22c11ecf1304bfc6f6b745f3b4ba54c410074338"
   integrity sha512-uksS7YGMR5NZyr4JNq0Rp+QyLns0ueaz20KwzIPW9R0LH1Vnt4E+XUM29PNseEbf1www2gOuhuDi5AKOIXag9Q==
 
-"@vue/shared@3.5.47":
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/@vue/shared/-/shared-3.5.47.tgz#880f4aa0890806f88775595236c01feea4f16884"
-  integrity sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==
+"@vue/shared@3.5.48":
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/@vue/shared/-/shared-3.5.48.tgz#419ee0e1c0a4d4d3a6e268ea5fb223ad6cd083eb"
+  integrity sha512-ikUHOOKXU+tw2kbPWqEh++rIOXac/ruO7RCEn+iQV0QrtwZUTdBrfmx+i54QyNXLMx5FKxtXcX8jJolwA1WVgw==
 
 "@vue/tsconfig@0.9.1":
   version "0.9.1"
@@ -2837,6 +2889,11 @@ argparse@^3.0.3:
   version "3.0.4"
   resolved "https://mirrors.tencent.com/npm/argparse/-/argparse-3.0.4.tgz#ba802dd75fdc3d5bdcb4339b713d62c6c5d4565d"
   integrity sha512-fwWK3Zq22l4XJJjx5mcBHGikIk+hJqO+32dPm0Jur7+rtG5x1scOjSfdT9ZKeWHPpsya/l0HHK4tDImBkTrtvA==
+
+argparse@^3.0.4:
+  version "3.0.5"
+  resolved "https://mirrors.tencent.com/npm/argparse/-/argparse-3.0.5.tgz#a83453fb311e239c987ba94e76574f760bd9e789"
+  integrity sha512-U1dXhyJkpza1NJXMyVfCTWtELao3TFxb8BW060AdsHFNCOtfRxPCCB9vQTthvAJJv7WdSX1wFBc6r4/y/zeiyw==
 
 argsclopts@^1.1.1:
   version "1.1.1"
@@ -3976,10 +4033,10 @@ dompurify@3.4.17:
   optionalDependencies:
     "@types/trusted-types" "^2.0.7"
 
-dompurify@3.5.1:
-  version "3.5.1"
-  resolved "https://mirrors.tencent.com/npm/dompurify/-/dompurify-3.5.1.tgz#554f0ec067e61a0952c4d922e4a89b0809331558"
-  integrity sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==
+dompurify@3.5.2:
+  version "3.5.2"
+  resolved "https://mirrors.tencent.com/npm/dompurify/-/dompurify-3.5.2.tgz#073edeb7f76f6d6ad5a3a0c55acfb11efe5cf27e"
+  integrity sha512-RvrJuC66vrhoj+qX7KJCM8b4831WYkav0NakRZhnAT283CIBYTfl87wAkqO6r9OPKJDoaNcMexNQRIDW94azOg==
   optionalDependencies:
     "@types/trusted-types" "^2.0.7"
 
@@ -4026,12 +4083,12 @@ electron-to-chromium@^1.5.427:
   resolved "https://mirrors.tencent.com/npm/electron-to-chromium/-/electron-to-chromium-1.5.433.tgz#5c26b05c48030ff4a5566fcaa10dc452a1d1de3e"
   integrity sha512-5lCAbyZBjtmUt/RAGHRqrL2q0oEFRThDAsZHHDn9XHa89Qw7gMYOeSicBTy+AHfvo0r6vwsZvqNJTQIQy1BLzA==
 
-element-plus@2.14.9:
-  version "2.14.9"
-  resolved "https://mirrors.tencent.com/npm/element-plus/-/element-plus-2.14.9.tgz#b13e4e60031a1e41bcd9c7e33be77fafff4f1c03"
-  integrity sha512-ugBD9sxCQNLNhqzQLB2xdtkqGAE395pJ/p8ck8wzKS490lAf6OfANOuZN3+n97fFA7DfTgn/8W+p74e9IIMUYQ==
+element-plus@2.14.10:
+  version "2.14.10"
+  resolved "https://mirrors.tencent.com/npm/element-plus/-/element-plus-2.14.10.tgz#eb97804890b7bd43c3c54987494acf936cb17a78"
+  integrity sha512-L1a9UR+xlIWt0jnybHZhRAwT3aH8CXl3bl4GjIB0N4UmjZ6oTiQg65XkdnH2TRNAbjShK+gyoQAVqW4/oRikHA==
   dependencies:
-    "@ctrl/tinycolor" "^4.3.0"
+    "@ctrl/tinycolor" "^4.3.2"
     "@element-plus/icons-vue" "^2.3.2"
     "@floating-ui/dom" "^1.8.0"
     "@popperjs/core" "npm:@sxzz/popperjs-es@^2.11.8"
@@ -4045,7 +4102,7 @@ element-plus@2.14.9:
     lodash-unified "^1.0.3"
     memoize-one "^6.0.0"
     normalize-wheel-es "^1.2.0"
-    vue-component-type-helpers "^3.3.14"
+    vue-component-type-helpers "^3.4.1"
 
 emoji-regex@^10.3.0:
   version "10.6.0"
@@ -4381,10 +4438,10 @@ eslint-plugin-import@2.32.0, eslint-plugin-import@^2.31.0:
     string.prototype.trimend "^1.0.9"
     tsconfig-paths "^3.15.0"
 
-eslint-plugin-oxlint@1.96.0:
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/eslint-plugin-oxlint/-/eslint-plugin-oxlint-1.96.0.tgz#dfadf64475cf3a27f85375d4cf4948f388e088a8"
-  integrity sha512-SeHiUavS7sYsVFlO0JTE3WKTeMehGiycPgSY28sfcpDex1DVwac8+8xzSWPfPEnTtcBgmMBp8X+JwIQHZMssMA==
+eslint-plugin-oxlint@1.99.0:
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/eslint-plugin-oxlint/-/eslint-plugin-oxlint-1.99.0.tgz#309ee1d5dfffdc7f40c14066e05cf6147cf1e7cf"
+  integrity sha512-OTgL51sXSY9e2D9F0HPY/3JjgzH6m4DCdWiBq/AinTu6TGUpqmWiSX7Y5yPfL1Mi9IlCFTpYxnIuR1ijyC2Y9Q==
   dependencies:
     jsonc-parser "^3.3.1"
 
@@ -4441,10 +4498,10 @@ eslint-plugin-simple-import-sort@14.0.0:
   resolved "https://mirrors.tencent.com/npm/eslint-plugin-simple-import-sort/-/eslint-plugin-simple-import-sort-14.0.0.tgz#a07d4aa63ebf043e8d55497b4e2a3035bf800849"
   integrity sha512-NUJO0+XFCkk+o5EsAJruTgnfMEpeWrPWeJS15UVF60GgXmqz1BJ9/3hzlvG7lkL8Bubzos5cCLptThbFfPnSMQ==
 
-eslint-plugin-vue@10.13.0:
-  version "10.13.0"
-  resolved "https://mirrors.tencent.com/npm/eslint-plugin-vue/-/eslint-plugin-vue-10.13.0.tgz#138f7536a84da9537ebd6f3eb93c28586874cc44"
-  integrity sha512-6WJaRHDEhGw+aklA2byYXtlA4Nq6JpZXRfw9OZp8lSGDcNtWcQztNSmJk11/4WyoTj9qL2/gqNZMQPL9t1lbsA==
+eslint-plugin-vue@10.14.0:
+  version "10.14.0"
+  resolved "https://mirrors.tencent.com/npm/eslint-plugin-vue/-/eslint-plugin-vue-10.14.0.tgz#0c7e916c5d3301590575116add3e4f2e93b55d3c"
+  integrity sha512-TrP66gJuQh9IBL0QN0xV7uL/joJJosPgwo4NV5unyL9cjIJObis65NB3uDy14R+jSdh+Eyz+BsConeJCyE3zjA==
   dependencies:
     "@eslint-community/eslint-utils" "^4.9.1"
     natural-compare "^1.4.0"
@@ -4483,7 +4540,7 @@ eslint-scope@^7.1.1:
     esrecurse "^4.3.0"
     estraverse "^5.2.0"
 
-"eslint-scope@^8.2.0 || ^9.0.0", eslint-scope@^9.1.2:
+"eslint-scope@^8.2.0 || ^9.0.0":
   version "9.1.2"
   resolved "https://mirrors.tencent.com/npm/eslint-scope/-/eslint-scope-9.1.2.tgz#b9de6ace2fab1cff24d2e58d85b74c8fcea39802"
   integrity sha512-xS90H51cKw0jltxmvmHy2Iai1LIqrfbw57b79w/J7MfvDfkIkFZ+kj6zC3BjtUwh150HsSSdxXZcsuv72miDFQ==
@@ -4491,6 +4548,14 @@ eslint-scope@^7.1.1:
     "@types/esrecurse" "^4.3.1"
     "@types/estree" "^1.0.8"
     esrecurse "^4.3.0"
+    estraverse "^5.2.0"
+
+eslint-scope@^9.1.3:
+  version "9.1.3"
+  resolved "https://mirrors.tencent.com/npm/eslint-scope/-/eslint-scope-9.1.3.tgz#e47c587fc81343c4ac08390d241775203adf3582"
+  integrity sha512-2xcpwhZm063GTeitwFjQM9AXfCFCNVJVMbvCmNbFs1H+Q8RTx/VkH3HvfvDmDAvg3xiThSTqZ7XcTMsLsHfitQ==
+  dependencies:
+    "@types/estree" "^1.0.8"
     estraverse "^5.2.0"
 
 eslint-visitor-keys@^2.1.0:
@@ -4513,10 +4578,10 @@ eslint-visitor-keys@^4.2.0, eslint-visitor-keys@^4.2.1:
   resolved "https://mirrors.tencent.com/npm/eslint-visitor-keys/-/eslint-visitor-keys-5.0.1.tgz#9e3c9489697824d2d4ce3a8ad12628f91e9f59be"
   integrity sha512-tD40eHxA35h0PEIZNeIjkHoDR4YjjJp34biM0mDvplBe//mB+IHCqHDGV7pxF+7MklTvighcCPPZC7ynWyjdTA==
 
-eslint@10.16.0:
-  version "10.16.0"
-  resolved "https://mirrors.tencent.com/npm/eslint/-/eslint-10.16.0.tgz#2e0ea3be9faded0cba3862057513d9da2a12d1f8"
-  integrity sha512-Xu3PRLG/wCaZWZ20gkExUcNqL2mWWsXTR+Lln3Sof4Y9WuA678fH9hrlQ8B6UNwbTnsKdDdBYOd2jxtycXVTGQ==
+eslint@10.17.0:
+  version "10.17.0"
+  resolved "https://mirrors.tencent.com/npm/eslint/-/eslint-10.17.0.tgz#f5b1a41ed173da12a395dc714e2b647f302a425a"
+  integrity sha512-R1P81bAAOJ6qFbOHejCVcrTNSYJkXGLeCbl5Uv6nCUmJwZ5VhCMp/69aFerVxFLe2hfD14vudMFsI9JeLmoMgQ==
   dependencies:
     "@eslint-community/eslint-utils" "^4.8.0"
     "@eslint-community/regexpp" "^4.12.2"
@@ -4532,7 +4597,7 @@ eslint@10.16.0:
     cross-spawn "^7.0.6"
     debug "^4.3.2"
     escape-string-regexp "^4.0.0"
-    eslint-scope "^9.1.2"
+    eslint-scope "^9.1.3"
     eslint-visitor-keys "^5.0.1"
     espree "^11.2.0"
     esquery "^1.7.0"
@@ -4966,10 +5031,10 @@ global-directory@^5.0.0:
   dependencies:
     ini "6.0.0"
 
-globals@17.15.0:
-  version "17.15.0"
-  resolved "https://mirrors.tencent.com/npm/globals/-/globals-17.15.0.tgz#7d310b41777bcaa28fd4dfe893d6cf0c9250ca49"
-  integrity sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q==
+globals@17.15.1:
+  version "17.15.1"
+  resolved "https://mirrors.tencent.com/npm/globals/-/globals-17.15.1.tgz#3499d63c794f56c0cc0b90470fa578306d1e40b3"
+  integrity sha512-F38EYmQkyFjZRJYF47oJBW7OrGX7bwqDeMJVty5FjcsaP7yxt32w+cx+4unNrLBwfkGTiyDu1S+cHj+/ZL+7gQ==
 
 globals@^13.24.0:
   version "13.24.0"
@@ -5757,17 +5822,17 @@ lines-and-columns@^1.1.6:
   resolved "https://mirrors.tencent.com/npm/lines-and-columns/-/lines-and-columns-1.2.4.tgz#eca284f75d2965079309dc0ad9255abb2ebc1632"
   integrity sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==
 
-linkify-it@^6.1.0:
-  version "6.1.0"
-  resolved "https://mirrors.tencent.com/npm/linkify-it/-/linkify-it-6.1.0.tgz#cd750d70fe9295eb7169e632ee67a4ff43e7f62d"
-  integrity sha512-wJ/TwpSDTLepCrQoYWYIExIKg5Zchex2Nn5yk2mFnB+6PtdkHtyLx742md9csRjjOnGkKIS/RrbY7l8D6gT9Vw==
+linkify-it@^6.1.2:
+  version "6.1.2"
+  resolved "https://mirrors.tencent.com/npm/linkify-it/-/linkify-it-6.1.2.tgz#0dbd81d48966bec3be1b8272ba6ef7cb1cf775ce"
+  integrity sha512-cSnsAHdN6l53Dnq8OWZhivjOtShE/c39QDt891RYmA8KLN9Wt8szHE63V8Z7b2tTADnFnp5/i/Y07DHRzEUnTQ==
   dependencies:
     uc.micro "^3.0.0"
 
-lint-staged@17.7.0:
-  version "17.7.0"
-  resolved "https://mirrors.tencent.com/npm/lint-staged/-/lint-staged-17.7.0.tgz#45b7962c28887852e545d38098564e6d4529d853"
-  integrity sha512-Sd6NxkMgy7tSRicpCTSUWxnE6gIdAdaZvHGqo/AVlhkosx5YbN+TGAY5Vz8qMn/4KKTceXRQidrkYd6paMybRw==
+lint-staged@17.7.1:
+  version "17.7.1"
+  resolved "https://mirrors.tencent.com/npm/lint-staged/-/lint-staged-17.7.1.tgz#d3f34c3fe360545bd716c3cfca5fb63911bdf7c9"
+  integrity sha512-JdwpDBcnWeHQY1XLVQVErxcpt5ty2s0u4gAEQ36n8GuJIa32R6w9FDg6uRJlPHt9jPigKHpM/TQkpWqkTvxj5Q==
   dependencies:
     picomatch "^4.0.7"
     string-argv "^0.4.0"
@@ -5942,14 +6007,14 @@ markdown-it-task-checkbox@^1.0.6:
   resolved "https://mirrors.tencent.com/npm/markdown-it-task-checkbox/-/markdown-it-task-checkbox-1.0.6.tgz#9ebd7b6382e99162264605bc580f2ac118be4242"
   integrity sha512-7pxkHuvqTOu3iwVGmDPeYjQg+AIS9VQxzyLP9JCg9lBjgPAJXGEkChK6A2iFuj3tS0GV3HG2u5AMNhcQqwxpJw==
 
-markdown-it@15.0.3:
-  version "15.0.3"
-  resolved "https://mirrors.tencent.com/npm/markdown-it/-/markdown-it-15.0.3.tgz#2a69a26db9abb63340512bfde0c4f4ae6db671eb"
-  integrity sha512-+Az7Ojz3iRGu8KYMvJ6xVhvrxP3eE+vEtJX75Ow88XBpcQNV/0lGX5ZynIIBftREo4DC2jsveAMDaeltmm8QvQ==
+markdown-it@15.2.0:
+  version "15.2.0"
+  resolved "https://mirrors.tencent.com/npm/markdown-it/-/markdown-it-15.2.0.tgz#b6087b8390947adf1f815b03cff26fccb9c3eb33"
+  integrity sha512-VNZbudCJJe79woBxhGjMtsUuJ3tyh+G7hG0HQRv5QpXx0CgoprqUuGsgeFPF5SjDe1IREN5OchFqx9YWVLk3NQ==
   dependencies:
-    argparse "^3.0.3"
+    argparse "^3.0.4"
     entities "^8.1.0"
-    linkify-it "^6.1.0"
+    linkify-it "^6.1.2"
     mdurl "^2.1.0"
     punycode.js "^2.3.1"
     uc.micro "^3.0.0"
@@ -6180,11 +6245,6 @@ muggle-string@^0.4.1:
   resolved "https://mirrors.tencent.com/npm/muggle-string/-/muggle-string-0.4.1.tgz#3b366bd43b32f809dc20659534dd30e7c8a0d328"
   integrity sha512-VNTrAak/KhO2i8dqqnqnAHOa3cYBwXEZe9h+D5h/1ZqFSTEFHdM65lR7RoIqq3tBBYavsOXV84NoHXZ0AkPyqQ==
 
-muggle-string@^1.0.4:
-  version "1.0.6"
-  resolved "https://mirrors.tencent.com/npm/muggle-string/-/muggle-string-1.0.6.tgz#0e2fec9edf4a67061ddb501b7c9941a0fbb17e9d"
-  integrity sha512-kB/+YLCZXJP3ippQ1c3NG376og/Qz+pfojyYHKFQYf+2b43HJwGDy9tEY3HQfeAcrwqiuYg/Oe1ICQeNSviDTw==
-
 namespace-emitter@^2.0.1:
   version "2.0.1"
   resolved "https://mirrors.tencent.com/npm/namespace-emitter/-/namespace-emitter-2.0.1.tgz#978d51361c61313b4e6b8cf6f3853d08dfa2b17c"
@@ -6279,10 +6339,10 @@ normalize-wheel-es@^1.2.0:
   resolved "https://mirrors.tencent.com/npm/normalize-wheel-es/-/normalize-wheel-es-1.2.0.tgz#0fa2593d619f7245a541652619105ab076acf09e"
   integrity sha512-Wj7+EJQ8mSuXr2iWfnujrimU35R2W4FAErEyTmJoJ7ucwTn2hOUSsRehMb5RSYkxXGTM7Y9QpvPmp++w5ftoJw==
 
-nostics@^1.2.0, nostics@^1.3.0:
-  version "1.3.0"
-  resolved "https://mirrors.tencent.com/npm/nostics/-/nostics-1.3.0.tgz#e1d538463acb0207f9a0ef9ec551b075930559c4"
-  integrity sha512-wzRsrJwNlFbqIRQt8aCeL2WE8USip/uuvGSOZV1D02CxX8ABTMbw8IywKjH7yWHETMXbWJI4OBpihg9rmz2Vyg==
+nostics@^1.4.0:
+  version "1.4.0"
+  resolved "https://mirrors.tencent.com/npm/nostics/-/nostics-1.4.0.tgz#ad4636d6dc70ae98e7b117feaba83bb6ca357d33"
+  integrity sha512-WjXHOuNuzY3MPKOoCT2zL1Sa3cS2mOUe4o8F94JvBOH2cGfyNItbQmCb2pNHIxoodd5O+vtmmHq7PoSZVGgCHA==
 
 npm-normalize-package-bin@^6.0.0:
   version "6.0.0"
@@ -6411,30 +6471,30 @@ own-keys@^1.0.1:
     object-keys "^1.1.1"
     safe-push-apply "^1.0.0"
 
-oxlint@1.96.0:
-  version "1.96.0"
-  resolved "https://mirrors.tencent.com/npm/oxlint/-/oxlint-1.96.0.tgz#c5e893260d8b53d2eec689b425f1041879880bc1"
-  integrity sha512-jyiSvUjzM6GPHNbNQSk9ov63KDusn7FJaIX4LqxJYN/VnRrEgwMplyZaoAfmVclfzxCmVhaIXLixnRJ2IAa0Hw==
+oxlint@1.99.0:
+  version "1.99.0"
+  resolved "https://mirrors.tencent.com/npm/oxlint/-/oxlint-1.99.0.tgz#ddb2591c755290ae69c8138a90c73baa0e53146c"
+  integrity sha512-0zssG4TwCY0FtIsaSfanm4t/vPwb1jMhF0b58OMvQk/gwdC+Zexe3s074qfQrIGVN1sIORH0qNONfebafe9MqA==
   optionalDependencies:
-    "@oxlint/binding-android-arm-eabi" "1.96.0"
-    "@oxlint/binding-android-arm64" "1.96.0"
-    "@oxlint/binding-darwin-arm64" "1.96.0"
-    "@oxlint/binding-darwin-x64" "1.96.0"
-    "@oxlint/binding-freebsd-x64" "1.96.0"
-    "@oxlint/binding-linux-arm-gnueabihf" "1.96.0"
-    "@oxlint/binding-linux-arm-musleabihf" "1.96.0"
-    "@oxlint/binding-linux-arm64-gnu" "1.96.0"
-    "@oxlint/binding-linux-arm64-musl" "1.96.0"
-    "@oxlint/binding-linux-ppc64-gnu" "1.96.0"
-    "@oxlint/binding-linux-riscv64-gnu" "1.96.0"
-    "@oxlint/binding-linux-riscv64-musl" "1.96.0"
-    "@oxlint/binding-linux-s390x-gnu" "1.96.0"
-    "@oxlint/binding-linux-x64-gnu" "1.96.0"
-    "@oxlint/binding-linux-x64-musl" "1.96.0"
-    "@oxlint/binding-openharmony-arm64" "1.96.0"
-    "@oxlint/binding-win32-arm64-msvc" "1.96.0"
-    "@oxlint/binding-win32-ia32-msvc" "1.96.0"
-    "@oxlint/binding-win32-x64-msvc" "1.96.0"
+    "@oxlint/binding-android-arm-eabi" "1.99.0"
+    "@oxlint/binding-android-arm64" "1.99.0"
+    "@oxlint/binding-darwin-arm64" "1.99.0"
+    "@oxlint/binding-darwin-x64" "1.99.0"
+    "@oxlint/binding-freebsd-x64" "1.99.0"
+    "@oxlint/binding-linux-arm-gnueabihf" "1.99.0"
+    "@oxlint/binding-linux-arm-musleabihf" "1.99.0"
+    "@oxlint/binding-linux-arm64-gnu" "1.99.0"
+    "@oxlint/binding-linux-arm64-musl" "1.99.0"
+    "@oxlint/binding-linux-ppc64-gnu" "1.99.0"
+    "@oxlint/binding-linux-riscv64-gnu" "1.99.0"
+    "@oxlint/binding-linux-riscv64-musl" "1.99.0"
+    "@oxlint/binding-linux-s390x-gnu" "1.99.0"
+    "@oxlint/binding-linux-x64-gnu" "1.99.0"
+    "@oxlint/binding-linux-x64-musl" "1.99.0"
+    "@oxlint/binding-openharmony-arm64" "1.99.0"
+    "@oxlint/binding-win32-arm64-msvc" "1.99.0"
+    "@oxlint/binding-win32-ia32-msvc" "1.99.0"
+    "@oxlint/binding-win32-x64-msvc" "1.99.0"
 
 p-limit@^3.0.2:
   version "3.1.0"
@@ -6547,12 +6607,12 @@ pidtree@^1.0.0:
   resolved "https://mirrors.tencent.com/npm/pidtree/-/pidtree-1.0.0.tgz#55a9b149ba64519a8b46781165a122a34f4a6d31"
   integrity sha512-avfAvjB9Dd0wdj3rjJX//yS+G79OO0KrS5pJHFJENjYGX6N4SMgEDBBI/yFy0lloOYSaC6XQxzpOAMPfSYFV/Q==
 
-pinia@4.1.0:
-  version "4.1.0"
-  resolved "https://mirrors.tencent.com/npm/pinia/-/pinia-4.1.0.tgz#307b0d75db36375caccd85dd2afc479d1bbf59ec"
-  integrity sha512-+5/HMuVjYQfKlCD5xQ7zfXn1xUzYFEa7pd0DQK5SaMfZCaFRTHlaH/c02N1FoGOdlzSiwf5EOPgJx//1QDw6gw==
+pinia@4.1.1:
+  version "4.1.1"
+  resolved "https://mirrors.tencent.com/npm/pinia/-/pinia-4.1.1.tgz#8cea171e72917451b2dbad9ec21aba1233d192ba"
+  integrity sha512-ChgJwWN8iY/HDE2RISf+DXwmmjGhi9D6r6H5hcoesQmqoQQO34ufiwUN0kNT6NGM0DlQMlPdVWo+wnbTQG+Z/A==
   dependencies:
-    nostics "^1.2.0"
+    nostics "^1.4.0"
 
 pinyin-pro@3.29.5:
   version "3.29.5"
@@ -6618,10 +6678,10 @@ postcss-html@2.0.1:
     js-tokens "^9.0.0"
     postcss-safe-parser "^7.0.1"
 
-postcss-less@8.1.0:
-  version "8.1.0"
-  resolved "https://mirrors.tencent.com/npm/postcss-less/-/postcss-less-8.1.0.tgz#80e823f81ca1265edf68f3b883de4c5aec361a84"
-  integrity sha512-zxF4VAtac4EBH6ws1w7hVz7ygPnA8W5RVXi+BGvsjVUPd+TPqLaLI2JJXVYnBBpOFoux81na42SOrWCZykH80w==
+postcss-less@9.0.0:
+  version "9.0.0"
+  resolved "https://mirrors.tencent.com/npm/postcss-less/-/postcss-less-9.0.0.tgz#5516ee4e608c9013df64218d67147de6051241ae"
+  integrity sha512-o9z2tbbU5xMSHpTsfa6z7QDfQSrmO5Nazo/bNd8Jy9SAMSWDA03AM71N94+wzjQmNVohDgvJKWkz3eWphaJrWQ==
 
 postcss-safe-parser@^7.0.1, postcss-safe-parser@^7.1.0:
   version "7.1.0"
@@ -6687,6 +6747,15 @@ postcss@^8.5.33, postcss@^8.5.34:
     picocolors "^1.1.1"
     source-map-js "^1.2.4"
 
+postcss@^8.5.35:
+  version "8.5.35"
+  resolved "https://mirrors.tencent.com/npm/postcss/-/postcss-8.5.35.tgz#ca6d3988e25df51374f02e983615dcf48f3f3e4c"
+  integrity sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==
+  dependencies:
+    nanoid "^3.3.20"
+    picocolors "^1.1.1"
+    source-map-js "^1.3.0"
+
 preact@^10.5.13:
   version "10.29.8"
   resolved "https://mirrors.tencent.com/npm/preact/-/preact-10.29.8.tgz#fc85b82dc2474e245b1430b51781d417361f5fc3"
@@ -6704,10 +6773,10 @@ prettier-linter-helpers@^1.0.0, prettier-linter-helpers@^1.0.1:
   dependencies:
     fast-diff "^1.1.2"
 
-prettier@3.10.2:
-  version "3.10.2"
-  resolved "https://mirrors.tencent.com/npm/prettier/-/prettier-3.10.2.tgz#b5cecbafb490b54f749723ca735ee3407a5834c9"
-  integrity sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==
+prettier@3.10.3:
+  version "3.10.3"
+  resolved "https://mirrors.tencent.com/npm/prettier/-/prettier-3.10.3.tgz#8f1122175905f7538bb46dd98520d4c256a97431"
+  integrity sha512-BTnIlluKDaNehpeqxmLdnGWzqQymkp9A7bk0oPcKBeXaTGreVa0Kc/Wmu/T1baKNCbxvDPBVCaRP4ZGCfL16QA==
 
 prismjs@^1.23.0:
   version "1.30.0"
@@ -6762,10 +6831,10 @@ qified@^0.10.1:
   dependencies:
     hookified "^2.1.1"
 
-qs@6.17.1:
-  version "6.17.1"
-  resolved "https://mirrors.tencent.com/npm/qs/-/qs-6.17.1.tgz#43ac71d29ca0e9d0eed16a218e35b6cde5628e81"
-  integrity sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==
+qs@6.17.2:
+  version "6.17.2"
+  resolved "https://mirrors.tencent.com/npm/qs/-/qs-6.17.2.tgz#f244a87940535edcae6881abb023aa196d1faa2f"
+  integrity sha512-bvpC1/FAyCs9N4zOou5SfKHfyzEnDadNuspMmBKFU7enxU6Mx2DMtDhXavBs2G3SC1SpyDhJkOk5InIIMMEksw==
   dependencies:
     es-define-property "^1.0.1"
     side-channel "^1.1.1"
@@ -6914,30 +6983,30 @@ robust-predicates@^3.0.2:
   resolved "https://mirrors.tencent.com/npm/robust-predicates/-/robust-predicates-3.0.3.tgz#1099061b3349e2c5abec6c2ab0acd440d24d4062"
   integrity sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==
 
-rolldown@~1.3.4:
-  version "1.3.4"
-  resolved "https://mirrors.tencent.com/npm/rolldown/-/rolldown-1.3.4.tgz#56e84ee6af56e29d01f005f6f6154d104defb3b1"
-  integrity sha512-p2rq4bfBmF0M6yaR8+A89fbkBQynZI2fxUW4G07eq9kpctAkpo7q5BZ4X4Mo4XZ7HHROu33cX9PeopUFN6u+2Q==
+rolldown@~1.5.1:
+  version "1.5.1"
+  resolved "https://mirrors.tencent.com/npm/rolldown/-/rolldown-1.5.1.tgz#265a5010299be1185520d2d9d81fe7a6599b8727"
+  integrity sha512-KWyt0TfYKmhdnGQk1+fXT2KWrH6bwdBL3hbUk4or2hA5NO3pVaKSY4905CwzntZi1pXIp9tcKNazviqlm0JAwQ==
   dependencies:
-    "@oxc-project/types" "=0.160.0"
+    "@oxc-project/types" "=0.163.0"
     "@rolldown/pluginutils" "^1.0.0"
   optionalDependencies:
-    "@rolldown/binding-android-arm-eabi" "1.3.4"
-    "@rolldown/binding-android-arm64" "1.3.4"
-    "@rolldown/binding-darwin-arm64" "1.3.4"
-    "@rolldown/binding-darwin-x64" "1.3.4"
-    "@rolldown/binding-freebsd-x64" "1.3.4"
-    "@rolldown/binding-linux-arm-gnueabihf" "1.3.4"
-    "@rolldown/binding-linux-arm64-gnu" "1.3.4"
-    "@rolldown/binding-linux-arm64-musl" "1.3.4"
-    "@rolldown/binding-linux-ppc64-gnu" "1.3.4"
-    "@rolldown/binding-linux-s390x-gnu" "1.3.4"
-    "@rolldown/binding-linux-x64-gnu" "1.3.4"
-    "@rolldown/binding-linux-x64-musl" "1.3.4"
-    "@rolldown/binding-openharmony-arm64" "1.3.4"
-    "@rolldown/binding-wasm32-wasi" "1.3.4"
-    "@rolldown/binding-win32-arm64-msvc" "1.3.4"
-    "@rolldown/binding-win32-x64-msvc" "1.3.4"
+    "@rolldown/binding-android-arm-eabi" "1.5.1"
+    "@rolldown/binding-android-arm64" "1.5.1"
+    "@rolldown/binding-darwin-arm64" "1.5.1"
+    "@rolldown/binding-darwin-x64" "1.5.1"
+    "@rolldown/binding-freebsd-x64" "1.5.1"
+    "@rolldown/binding-linux-arm-gnueabihf" "1.5.1"
+    "@rolldown/binding-linux-arm64-gnu" "1.5.1"
+    "@rolldown/binding-linux-arm64-musl" "1.5.1"
+    "@rolldown/binding-linux-ppc64-gnu" "1.5.1"
+    "@rolldown/binding-linux-s390x-gnu" "1.5.1"
+    "@rolldown/binding-linux-x64-gnu" "1.5.1"
+    "@rolldown/binding-linux-x64-musl" "1.5.1"
+    "@rolldown/binding-openharmony-arm64" "1.5.1"
+    "@rolldown/binding-wasm32-wasi" "1.5.1"
+    "@rolldown/binding-win32-arm64-msvc" "1.5.1"
+    "@rolldown/binding-win32-x64-msvc" "1.5.1"
 
 roughjs@^4.6.6:
   version "4.6.6"
@@ -7225,10 +7294,10 @@ source-map@~0.6.0:
   resolved "https://mirrors.tencent.com/npm/source-map/-/source-map-0.6.1.tgz#74722af32e9614e9c287a8d0bbde48b5e2f1a263"
   integrity sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==
 
-sql-formatter@15.10.0:
-  version "15.10.0"
-  resolved "https://mirrors.tencent.com/npm/sql-formatter/-/sql-formatter-15.10.0.tgz#145fae90b01710668001880f50ddcb47636b52f5"
-  integrity sha512-9cdsDFzPQukym8i9Eedc72L9y/2wEi2pQZVE/3eXthFjDOnvvmzCIk+N6miWbBixdWXU2qdV92V7PLnvlNgEfA==
+sql-formatter@15.10.1:
+  version "15.10.1"
+  resolved "https://mirrors.tencent.com/npm/sql-formatter/-/sql-formatter-15.10.1.tgz#a7cf1c461861e2781d8edc760a63f365acf4c451"
+  integrity sha512-27Jm3FNVyxE9eDBqCamhUv841pPUs9cZDOdhQ19hHQD+9DTrJH2TkYvN63BDnnhJBShQumKIzD5yKUeYdrjP0Q==
   dependencies:
     argparse "^2.0.1"
     nearley "^2.20.1"
@@ -7450,10 +7519,10 @@ tdesign-icons-vue-next@^0.4.12:
   dependencies:
     "@babel/runtime" "^7.16.5"
 
-tdesign-vue-next@1.21.0:
-  version "1.21.0"
-  resolved "https://mirrors.tencent.com/npm/tdesign-vue-next/-/tdesign-vue-next-1.21.0.tgz#d584a078431f1998ed84e148993cc0cd8178ffc9"
-  integrity sha512-svs6aI+6PFyhyc1B4GeIZfEki6X+9DG3JPNrMKYbhUZOGhKpumd26ezqF5uwscYwK7z8/erWl0wS7VIhFqXZUA==
+tdesign-vue-next@1.21.1:
+  version "1.21.1"
+  resolved "https://mirrors.tencent.com/npm/tdesign-vue-next/-/tdesign-vue-next-1.21.1.tgz#31708d3009d1916a0e812e4bdb60fe19e970f103"
+  integrity sha512-Nl1X2FvZIn9G71XeriX+qqQJyAlHsw/A9OKIK+mWaQw1GL0bAD6RFGULSg8abhTRON5uDdy/gbJbNiWdt6V6JQ==
   dependencies:
     "@babel/runtime" "^7.22.6"
     "@popperjs/core" "^2.11.8"
@@ -7747,10 +7816,10 @@ uri-js@^4.2.2:
   dependencies:
     punycode "^2.1.0"
 
-url-join@6.0.0:
-  version "6.0.0"
-  resolved "https://mirrors.tencent.com/npm/url-join/-/url-join-6.0.0.tgz#7c6366428eb8abd0d83ac02df6a01df2ea11db37"
-  integrity sha512-GrPbZO5/Il4fCWGbvu9nWsanTvCBOPluHf3lzCA+NlfTyObhpt4T6MufVyRj4HAkh3XARV1OTPGHmJfj6LI/jg==
+url-join@6.0.1:
+  version "6.0.1"
+  resolved "https://mirrors.tencent.com/npm/url-join/-/url-join-6.0.1.tgz#a47fbfe5ba5a6a4b4175e2bb4b4df6637e6b905b"
+  integrity sha512-GnxPqmfpKlhsqkfIbSeVbQEHWMHAQdK04XAhPx+xIC8ysjS60n2TCfHl3ZV0McoeoMFEtxV0QSjFK/3GKWat4Q==
 
 util-deprecate@^1.0.2:
   version "1.0.2"
@@ -7794,15 +7863,15 @@ vite-plugin-static-copy@4.1.1:
     picocolors "^1.1.1"
     tinyglobby "^0.2.17"
 
-vite@8.4.1:
-  version "8.4.1"
-  resolved "https://mirrors.tencent.com/npm/vite/-/vite-8.4.1.tgz#f0a2420d6965e21b7876d3076132ca93ac7d9e82"
-  integrity sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==
+vite@8.4.5:
+  version "8.4.5"
+  resolved "https://mirrors.tencent.com/npm/vite/-/vite-8.4.5.tgz#679c8e32c2fa173c78759c513c50839aa8f21f89"
+  integrity sha512-D1pBGmAqvuYEVw9z3VK+O6fJfBwr5/C8DFo7oTls79y0gf3lLyXI1zGn8T1mQMenZtdcSPtsB6ag0VsX3sLAhA==
   dependencies:
     lightningcss "^1.33.0"
     picomatch "^4.0.7"
-    postcss "^8.5.34"
-    rolldown "~1.3.4"
+    postcss "^8.5.35"
+    rolldown "~1.5.1"
     tinyglobby "^0.2.17"
   optionalDependencies:
     fsevents "~2.3.3"
@@ -7836,10 +7905,10 @@ vscode-uri@^3.0.8:
   resolved "https://mirrors.tencent.com/npm/vscode-uri/-/vscode-uri-3.2.0.tgz#1cb1fd3cee7426b66732afc3fb86343d596d5fb4"
   integrity sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==
 
-vue-component-type-helpers@3.4.1, vue-component-type-helpers@^3.3.14:
-  version "3.4.1"
-  resolved "https://mirrors.tencent.com/npm/vue-component-type-helpers/-/vue-component-type-helpers-3.4.1.tgz#7db361ded8234172fe3dab930d6fffd7c3c8df4c"
-  integrity sha512-kQnhP/qB9F6tWk3vzGXXXYFBbLSDn8KGM+V1TkxzCPJCdcXyArxKUpcJwFoUDUzJ6fnBoXlcxX+RYPeNupQeBg==
+vue-component-type-helpers@3.4.4, vue-component-type-helpers@^3.4.1:
+  version "3.4.4"
+  resolved "https://mirrors.tencent.com/npm/vue-component-type-helpers/-/vue-component-type-helpers-3.4.4.tgz#17d225561fcfc21f29bb17fdb47050b59bd3c247"
+  integrity sha512-+UnAbTiMIaUl9WftpaJo9AcoZFinI6WDFH095S/CaSlbcP/fuPtKWEfk3V62CiK07m/hz5ZwT+5GA2cn95Yn7g==
 
 vue-component-type-helpers@^2.2.8:
   version "2.2.12"
@@ -7886,14 +7955,14 @@ vue-eslint-parser@^9.4.3:
     lodash "^4.17.21"
     semver "^7.3.6"
 
-vue-i18n@11.4.26:
-  version "11.4.26"
-  resolved "https://mirrors.tencent.com/npm/vue-i18n/-/vue-i18n-11.4.26.tgz#7436b38ba9ed9805c392c0eef1d3f845cf56fe39"
-  integrity sha512-Hsn+5ZxPK1Os8+zv2rSQf3YShJPrKs7NTozxfZBheeLYIyXExEil7er7uHS0WA7adIhTchOyhFif8+iv6PiDRw==
+vue-i18n@11.5.3:
+  version "11.5.3"
+  resolved "https://mirrors.tencent.com/npm/vue-i18n/-/vue-i18n-11.5.3.tgz#16dedee0b94955d86322968ee8a438d1e8051f5b"
+  integrity sha512-4gsMlEhHg1+WCnhkx/9S3kWnydk5W7h4xINmhoPM+r9KIRU2gKVpUjDH4gPoJuag1ei0gqSjTwy4SY+I5UTnyQ==
   dependencies:
-    "@intlify/core-base" "11.4.26"
-    "@intlify/devtools-types" "11.4.26"
-    "@intlify/shared" "11.4.26"
+    "@intlify/core-base" "11.5.3"
+    "@intlify/devtools-types" "11.5.3"
+    "@intlify/shared" "11.5.3"
     "@vue/devtools-api" "^6.5.0"
 
 vue-i18n@8.14.1:
@@ -7908,10 +7977,10 @@ vue-request@2.0.4:
   dependencies:
     vue-demi latest
 
-vue-router@5.6.1:
-  version "5.6.1"
-  resolved "https://mirrors.tencent.com/npm/vue-router/-/vue-router-5.6.1.tgz#c6483c2e4bd01dd67391c7afef09203704c6ed23"
-  integrity sha512-CgcxR/XBuqaDKwu0QnSEzosjPq7hbLXVhov5SD8CHmnh6NYjJRHuWFOfJhZvB6XCc7NGYl6sttHRxai+VUJ30g==
+vue-router@5.7.6:
+  version "5.7.6"
+  resolved "https://mirrors.tencent.com/npm/vue-router/-/vue-router-5.7.6.tgz#46817b021283edfed7e8ef3d99f857687a682248"
+  integrity sha512-bOdyiLOAwf+f5Kzr65M3Ab72mNpLc1mSrS0G+Bq0isu0wxK8D4aYVQLW/jac1s5NRn0+nEYwqEH66PTEWxpu2g==
   dependencies:
     "@vue-macros/common" "^3.1.4"
     "@vue/devtools-api" "^8.2.1"
@@ -7921,8 +7990,7 @@ vue-router@5.6.1:
     local-pkg "^2.0.0"
     magic-string "^1.4.5"
     mlly "^1.8.2"
-    muggle-string "^1.0.4"
-    nostics "^1.3.0"
+    nostics "^1.4.0"
     pathe "^2.0.3"
     picomatch "^4.0.7"
     scule "^1.3.0"
@@ -7937,13 +8005,13 @@ vue-tippy@^6.7.1, vue-tippy@v6:
   dependencies:
     tippy.js "^6.3.7"
 
-vue-tsc@3.4.1:
-  version "3.4.1"
-  resolved "https://mirrors.tencent.com/npm/vue-tsc/-/vue-tsc-3.4.1.tgz#09202056667feab33ea241c369edbf83d718e6f5"
-  integrity sha512-0ACJCrew8n0/eEMGcLNlBii7rBfQ4DK8l0SnNtA7PC9M91rCkRw9daYBkakAShJwOMhJPxOa6dgKA+m6qtIzsQ==
+vue-tsc@3.4.4:
+  version "3.4.4"
+  resolved "https://mirrors.tencent.com/npm/vue-tsc/-/vue-tsc-3.4.4.tgz#c50bc8a101af0ab891fb5370448b028cc65e4178"
+  integrity sha512-30Igwsx8RSOw2/KgDFWRr4wOtcJUXukRzlB8VTLrdNqObCcsFpI/mFs7/0K08YB4L+qe7FugeRKzUEKJIMKojg==
   dependencies:
-    "@volar/typescript" "2.4.33"
-    "@vue/language-core" "3.4.1"
+    "@volar/typescript" "2.4.35"
+    "@vue/language-core" "3.4.4"
 
 vue-types@~4.1.1:
   version "4.1.1"
@@ -7957,16 +8025,16 @@ vue-types@~6.0.0:
   resolved "https://mirrors.tencent.com/npm/vue-types/-/vue-types-6.0.0.tgz#3a9be5624491d5936652f3d1f2469ae3f53c6a94"
   integrity sha512-fBgCA4nrBrB8SCU/AN40tFq8HUxLGBvU2ds7a5+SEDse6dYc+TJyvy8mWiwwL8oWIC/aGS/8nTqmhwxApgU5eA==
 
-vue@3.5.47:
-  version "3.5.47"
-  resolved "https://mirrors.tencent.com/npm/vue/-/vue-3.5.47.tgz#23d55012b2fc84d7a7a5bb82c10af5c5666232bd"
-  integrity sha512-eb2WX28Y895u9wSVVDXr5pvipHb3U8wSvYqoT5UUqG5idmNjT169BDnhigOfkEP+zI6nDVnhHqZgrERpJ90M0w==
+vue@3.5.48:
+  version "3.5.48"
+  resolved "https://mirrors.tencent.com/npm/vue/-/vue-3.5.48.tgz#97ec1b16d055b719ebd9e514044fc0b2d5abc6a8"
+  integrity sha512-gKZNTRN5XnjUZsCxzP8FmJPh2CjeyQhigwnmCFugna0DrXhPFm6MQJvq2VBaE5sFcargITTOkpExdhUXzn6SOQ==
   dependencies:
-    "@vue/compiler-dom" "3.5.47"
-    "@vue/compiler-sfc" "3.5.47"
-    "@vue/runtime-dom" "3.5.47"
-    "@vue/server-renderer" "3.5.47"
-    "@vue/shared" "3.5.47"
+    "@vue/compiler-dom" "3.5.48"
+    "@vue/compiler-sfc" "3.5.48"
+    "@vue/runtime-dom" "3.5.48"
+    "@vue/server-renderer" "3.5.48"
+    "@vue/shared" "3.5.48"
 
 vue@^3.5.24:
   version "3.5.43"

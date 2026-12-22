@@ -15,6 +15,7 @@ import {
   specialOptionLabelMap,
   SpecialOptions,
 } from '@common/const';
+import { isValidIpv4SearchValue } from '@common/regex';
 
 import MultipleSelect from '@components/db-table/components/MultipleSelect.vue';
 
@@ -30,6 +31,7 @@ export default (props: any) => {
         id: 'hosts',
         name: 'IP',
         type: 'multiple-input' as const,
+        validator: isValidIpv4SearchValue,
       },
       {
         id: 'for_biz',
@@ -74,7 +76,7 @@ export default (props: any) => {
         type: 'single' as const,
       },
       {
-        id: 'mount_point',
+        id: 'os_type',
         list: osTypeList.value?.map((item) => ({
           label: item,
           value: item,

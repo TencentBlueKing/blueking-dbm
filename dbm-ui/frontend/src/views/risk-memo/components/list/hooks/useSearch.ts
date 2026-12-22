@@ -6,6 +6,7 @@ import { getUserList } from '@services/source/user';
 import { useGlobalBizs } from '@stores';
 
 import { DBTypeInfos } from '@common/const';
+import { isValidIntegerSearchValue } from '@common/regex';
 
 import DbQuickSearch from '@components/db-quick-search/Index.vue';
 
@@ -41,6 +42,7 @@ export default function useSearch(
       {
         id: 'name__icontains',
         name: props.isSpecial ? t('标题') : t('风险名称'),
+        type: 'input',
       },
       {
         id: 'status',
@@ -75,6 +77,7 @@ export default function useSearch(
       {
         id: 'description__icontains',
         name: props.isSpecial ? t('具体要求') : t('风险描述'),
+        type: 'input',
       },
       {
         id: 'creator',
@@ -86,6 +89,8 @@ export default function useSearch(
       {
         id: 'id',
         name: 'ID',
+        type: 'input',
+        validator: isValidIntegerSearchValue,
       },
       {
         id: 'follow_user',

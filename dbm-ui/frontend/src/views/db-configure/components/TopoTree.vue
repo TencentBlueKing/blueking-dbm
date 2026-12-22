@@ -91,6 +91,7 @@
   import { useRoute } from 'vue-router';
 
   import { clusterTypeInfos, ClusterTypes, ConfLevels, DBTypes } from '@common/const';
+  import { isValidIntegerSearchValue } from '@common/regex';
 
   import AuthButton from '@components/auth-component/button.vue';
   import type { Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
@@ -133,6 +134,7 @@
       id: 'moduleId',
       name: t('模块 ID'),
       type: 'input',
+      validator: isValidIntegerSearchValue,
     },
     {
       id: 'charset',
@@ -311,7 +313,6 @@
           background-color: #3a84ff;
         }
       }
-
     }
   }
 </style>

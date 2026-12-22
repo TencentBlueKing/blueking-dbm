@@ -76,6 +76,8 @@
 
   import { useGlobalBizs } from '@stores';
 
+  import { isValidDomainSearchValue } from '@common/regex';
+
   import DbTable from '@components/db-table/IndexNew.vue';
 
   type Parameters = ServiceParameters<typeof getGlobalCluster>;
@@ -98,6 +100,8 @@
     {
       id: 'domain',
       name: t('域名'),
+      type: 'input' as const,
+      validator: isValidDomainSearchValue,
     },
   ];
 

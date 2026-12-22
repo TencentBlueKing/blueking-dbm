@@ -167,6 +167,8 @@
   import DnsDomainModel from '@services/model/dns-domain/dns-domain';
   import { getDnsDomainList } from '@services/source/dnsDomain';
 
+  import { isValidDomainSearchValue } from '@common/regex';
+
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
 
@@ -210,6 +212,7 @@
       id: 'domain',
       name: t('域名'),
       type: 'input',
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'maintain_type',

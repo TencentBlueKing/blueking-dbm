@@ -202,6 +202,7 @@
   import { useTableMaxHeight } from '@hooks';
 
   import { DBTypes, OccupiedInnerHeight } from '@common/const';
+  import { isValidIpOrIpPortSearchValue } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -246,7 +247,7 @@
   };
 
   const searchSelectData = [
-    { id: 'instances', name: t('IP 或 IP:Port'), type: 'multiple-input' },
+    { id: 'instances', name: t('IP 或 IP:Port'), type: 'multiple-input', validator: isValidIpOrIpPortSearchValue },
   ] as QuickSearchProps['data'];
 
   // 表格数据源：缓存命中时前端分页 / 排序，未命中时全量拉取列表

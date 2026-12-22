@@ -62,6 +62,7 @@
   import { useGlobalBizs } from '@stores';
 
   import { DBTypeInfos, DBTypes } from '@common/const';
+  import { isValidDomainSearchValue } from '@common/regex';
 
   import DbDayQuickSelect from '@components/db-day-quick-select/Index.vue';
   import DbQuickSearch from '@components/db-quick-search/Index.vue';
@@ -137,6 +138,8 @@
         {
           id: 'cluster',
           name: t('集群'),
+          type: 'input' as const,
+          validator: isValidDomainSearchValue,
         },
         !isOnlyAbnormal.value && {
           id: 'state',

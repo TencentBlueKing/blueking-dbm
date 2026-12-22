@@ -84,6 +84,8 @@
 
   import { useGlobalBizs } from '@stores';
 
+  import { isValidIpv4SearchValue } from '@common/regex';
+
   import DbTable from '@components/db-table/IndexNew.vue';
 
   type Parameters = ServiceParameters<typeof getGlobalMachine>;
@@ -106,6 +108,8 @@
     {
       id: 'ip',
       name: 'IP',
+      type: 'multiple-input' as const,
+      validator: isValidIpv4SearchValue,
     },
   ];
 

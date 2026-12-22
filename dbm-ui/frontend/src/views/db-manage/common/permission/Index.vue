@@ -315,10 +315,12 @@
     {
       id: 'user',
       name: t('账号名称'),
+      type: 'input',
     },
     {
       id: 'access_db',
       name: t('DB名称'),
+      type: 'input',
     },
     {
       id: 'privilege',

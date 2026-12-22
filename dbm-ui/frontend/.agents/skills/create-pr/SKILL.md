@@ -1,7 +1,6 @@
 ---
 name: create-pr
 description: 把当前分支从个人 fork 向上游 TencentBlueKing/blueking-dbm 创建 Pull Request
-disable-model-invocation: true
 ---
 
 # 创建 Pull Request
@@ -9,14 +8,14 @@ disable-model-invocation: true
 **Input**：`/create-pr` 之后可选传入目标分支与 issue 编号，顺序不限。
 
 - 形如 `#12345` 或纯数字的入参为 issue 编号，未传入时从提交标题末尾的 `#\d+` 提取。
-- 其余入参为目标分支（如 `frontend_dev`、`frontend_master`、`v1.5.0`），未传入时用 **AskQuestion tool**
-  询问，`frontend_dev` 作为推荐项。
+- 其余入参为目标分支（如 `frontend_dev`、`frontend_master`、`v1.5.0`），未传入时用当前环境可用的提问工具询问
+  （没有专用工具时直接文字提问），`frontend_dev` 作为推荐项。
 
 **输出方式**：创建成功后在对话中给出 PR 链接、标题与正文；创建前必须先让用户确认预览。
 
 ## 执行流程
 
-用 **TodoWrite tool** 跟踪以下清单并逐项推进：
+用当前环境可用的任务清单工具跟踪以下清单并逐项推进（没有专用工具时直接在回复中维护清单）：
 
 ```
 - [ ] 1. 解析仓库：上游仓库、个人 fork、当前分支、目标分支
@@ -42,7 +41,7 @@ git branch --show-current
 
 ### 2. 前置检查
 
-逐项检查，命中即用 **AskQuestion tool** 让用户决定，不擅自处理：
+逐项检查，命中即用当前环境可用的提问工具让用户决定，不擅自处理：
 
 | 检查项                   | 命令                                                                | 命中时                                                       |
 | ------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -72,7 +71,7 @@ diff 过大时先看 `--stat`，再按目录挑关键文件读，不要只凭提
 
 ### 4. 确认 Test plan 的验证项
 
-AGENTS.md 约定验证命令执行前要经用户确认，所以这里用 **AskQuestion tool**（多选）询问本次要跑哪些：
+AGENTS.md 约定验证命令执行前要经用户确认，所以这里用当前环境可用的提问工具（支持多选时用多选）询问本次要跑哪些：
 
 - `yarn type-check`
 - 改动文件 `npx eslint <改动文件>`
