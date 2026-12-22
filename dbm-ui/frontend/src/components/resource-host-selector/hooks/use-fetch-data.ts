@@ -13,7 +13,7 @@ export default (defaultParams?: {
     for_biz?: number;
     for_bizs?: number[];
     hosts?: HostInfo[];
-    os_names?: string[];
+    os_names?: string;
     os_type?: string;
     resource_type?: string;
     resource_types?: string[];

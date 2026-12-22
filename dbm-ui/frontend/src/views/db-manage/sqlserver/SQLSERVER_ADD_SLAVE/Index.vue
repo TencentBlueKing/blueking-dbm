@@ -43,7 +43,7 @@
             :params="{
               for_bizs: [currentBizId, 0],
               resource_types: [DBTypes.SQLSERVER, 'PUBLIC'],
-              os_names: item.cluster.system_version.split(','),
+              os_names: item.cluster.system_version || undefined,
             }" />
           <OperationColumn
             v-model:table-data="formData.tableData"

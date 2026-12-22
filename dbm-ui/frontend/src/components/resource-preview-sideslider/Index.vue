@@ -146,7 +146,7 @@
       hosts?: HostInfo[];
       label_names?: string;
       labels?: string;
-      os_names?: string[];
+      os_names?: string;
       os_type?: string;
       resource_type?: string;
       resource_types?: string[];
