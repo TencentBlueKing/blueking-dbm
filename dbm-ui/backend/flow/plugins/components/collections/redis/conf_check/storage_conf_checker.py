@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from django.conf import settings
 from django.utils.translation import gettext as _
@@ -28,6 +28,8 @@ from .registry import redis_conf_checker
 from .script_templates import build_storage_conf_check_snippet
 from .storage_conf_parse import (
     DEFAULT_STORAGE_CONF_WHITELIST,
+    SEVERITY_ABNORMAL,
+    SEVERITY_WARNING,
     SUBCHECK_LOADMODULE,
     SUBCHECK_ROLE,
     WHITELIST_WILDCARD,
@@ -37,6 +39,8 @@ from .storage_conf_parse import (
     normalize_whitelist,
     parse_storage_host_block,
     resolve_expected_conf,
+    resolve_row_severity,
+    resolve_subcheck_severity,
 )
 
 logger = logging.getLogger("flow")
@@ -217,20 +221,33 @@ class StorageConfChecker(BaseConfChecker):
         config = checker_config or {}
         raw_whitelist = config.get("whitelist")
         whitelist = normalize_whitelist(DEFAULT_STORAGE_CONF_WHITELIST if raw_whitelist is None else raw_whitelist)
+        directive_rules = config.get("directive_rules")
 
+        findings: List[Tuple[str, str]] = []
         if data.collection_error:
-            findings = ["[collect] {}".format(_("主机采集失败({})").format(data.collection_error))]
+            findings.append((SEVERITY_ABNORMAL, "[collect] {}".format(_("主机采集失败({})").format(data.collection_error))))
         else:
-            findings = self._collect_findings(data)
+            findings.extend((SEVERITY_ABNORMAL, text) for text in self._collect_findings(data))
             if self._subcheck_enabled(config, whitelist, "check_role", SUBCHECK_ROLE):
-                findings += self._role_findings(target, data, ctx)
+                role_sev = resolve_subcheck_severity(SUBCHECK_ROLE, directive_rules)
+                findings.extend((role_sev, text) for text in self._role_findings(target, data, ctx))
             if self._subcheck_enabled(config, whitelist, "check_loadmodule", SUBCHECK_LOADMODULE):
-                findings += self._module_findings(data, ctx)
-            findings += self._conf_findings(target, data, ctx, whitelist, config.get("directive_rules"))
+                mod_sev = resolve_subcheck_severity(SUBCHECK_LOADMODULE, directive_rules)
+                findings.extend((mod_sev, text) for text in self._module_findings(data, ctx))
+            findings.extend(self._conf_findings(target, data, ctx, whitelist, directive_rules))
 
         if findings:
-            state = ReportStateType.ABNORMAL.value
-            msg = _("存储实例 {} 配置异常: {}").format(target.address, "; ".join(findings))
+            row_sev = resolve_row_severity(sev for sev, _text in findings)
+            has_mixed = row_sev == SEVERITY_ABNORMAL and any(sev == SEVERITY_WARNING for sev, _text in findings)
+            rendered = [
+                "[warn]{}".format(text) if (has_mixed and sev == SEVERITY_WARNING) else text for sev, text in findings
+            ]
+            if row_sev == SEVERITY_WARNING:
+                state = ReportStateType.WARNING.value
+                msg = _("存储实例 {} 配置预警: {}").format(target.address, "; ".join(rendered))
+            else:
+                state = ReportStateType.ABNORMAL.value
+                msg = _("存储实例 {} 配置异常: {}").format(target.address, "; ".join(rendered))
         else:
             state = ReportStateType.NORMAL.value
             msg = _("存储实例 {} 配置一致: 角色/同步/module/dbconfig检查通过").format(target.address)
@@ -317,11 +334,13 @@ class StorageConfChecker(BaseConfChecker):
         ctx: Optional[StorageClusterContext],
         whitelist: frozenset,
         directive_rules: Optional[Dict[str, Dict]] = None,
-    ) -> List[str]:
+    ) -> List[Tuple[str, str]]:
         if ctx is None:
-            return ["[conf] {}".format(_("集群上下文缺失, 无法比对dbconfig"))]
+            return [(SEVERITY_ABNORMAL, "[conf] {}".format(_("集群上下文缺失, 无法比对dbconfig")))]
         if ctx.dbconfig is None:
-            return ["[conf] {}".format(_("dbconfig查询失败({})").format(ctx.dbconfig_error or "unknown"))]
+            return [
+                (SEVERITY_ABNORMAL, "[conf] {}".format(_("dbconfig查询失败({})").format(ctx.dbconfig_error or "unknown")))
+            ]
         if data.disk is None and data.mem is None:
             return []
         meta_role = target.extra.get("meta_role", "")
@@ -343,7 +362,24 @@ class StorageConfChecker(BaseConfChecker):
         drifts = compare_directives(expected, data.disk, data.mem, directive_rules=directive_rules)
         if not drifts:
             return []
-        shown = ", ".join(d.render() for d in drifts[:MAX_DRIFTS_IN_MSG])
-        if len(drifts) > MAX_DRIFTS_IN_MSG:
-            shown += " ... and {} more".format(len(drifts) - MAX_DRIFTS_IN_MSG)
-        return ["[conf] {}".format(shown)]
+        abnormal_drifts = [d for d in drifts if d.severity != SEVERITY_WARNING]
+        warning_drifts = [d for d in drifts if d.severity == SEVERITY_WARNING]
+        findings: List[Tuple[str, str]] = []
+        budget = MAX_DRIFTS_IN_MSG
+        if abnormal_drifts:
+            shown = abnormal_drifts[:budget]
+            budget -= len(shown)
+            text = ", ".join(d.render() for d in shown)
+            if len(abnormal_drifts) > len(shown):
+                text += " ... and {} more".format(len(abnormal_drifts) - len(shown))
+            findings.append((SEVERITY_ABNORMAL, "[conf] {}".format(text)))
+        if warning_drifts:
+            shown = warning_drifts[:budget]
+            if shown:
+                text = ", ".join(d.render() for d in shown)
+                if len(warning_drifts) > len(shown):
+                    text += " ... and {} more".format(len(warning_drifts) - len(shown))
+            else:
+                text = "{} more".format(len(warning_drifts))
+            findings.append((SEVERITY_WARNING, "[conf] {}".format(text)))
+        return findings

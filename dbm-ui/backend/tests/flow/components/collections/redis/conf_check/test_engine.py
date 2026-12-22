@@ -39,7 +39,7 @@ from backend.flow.plugins.components.collections.redis.conf_check.dbmon_conf_che
 from backend.flow.plugins.components.collections.redis.conf_check.predixy_servers_checker import PredixyServersChecker
 from backend.flow.plugins.components.collections.redis.conf_check.storage_conf_checker import StorageConfChecker
 
-from .helpers import ABNORMAL, COMPONENTS, NORMAL
+from .helpers import ABNORMAL, COMPONENTS, NORMAL, WARNING
 
 
 class TestConfCheckReportCollapse:
@@ -74,6 +74,21 @@ class TestConfCheckReportCollapse:
         assert "配置检查通过" in by_cluster[1]["msg"]
         assert by_cluster[2]["instance"] == "2.2.2.3:30000"
         assert by_cluster[2]["state"] == ABNORMAL
+
+    def test_warning_rows_preserved_without_collapsing_to_normal(self):
+        rows = [
+            self._row(1, "1.1.1.1:30000", NORMAL),
+            self._row(1, "1.1.1.2:30000", WARNING),
+            self._row(2, "2.2.2.2:30000", WARNING),
+            self._row(2, "2.2.2.3:30000", ABNORMAL),
+            self._row(2, "2.2.2.4:30000", NORMAL),
+        ]
+        collapsed = _collapse_conf_check_report_rows(rows)
+        assert [(r["cluster_id"], r["instance"], r["state"]) for r in collapsed] == [
+            (1, "1.1.1.2:30000", WARNING),
+            (2, "2.2.2.2:30000", WARNING),
+            (2, "2.2.2.3:30000", ABNORMAL),
+        ]
 
 
 class TestConfCheckDrsChunking:

@@ -33,9 +33,9 @@ from .dbmon_conf_parse import (
     DbmonHostData,
     ExpectedServerItem,
     active_dbconfig_files,
-    compare_dbmon_global,
-    compare_dbmon_servers,
-    evaluate_runtime,
+    compare_dbmon_global_findings,
+    compare_dbmon_servers_findings,
+    evaluate_runtime_findings,
     needs_any_global_check,
     needs_bkm_report,
     needs_orphan_domains,
@@ -45,6 +45,7 @@ from .dbmon_conf_parse import (
 )
 from .registry import redis_conf_checker
 from .script_templates import DBMON_CONF_DEFAULT_PORT, build_dbmon_conf_check_snippet
+from .storage_conf_parse import SEVERITY_ABNORMAL, SEVERITY_WARNING, resolve_row_severity
 
 logger = logging.getLogger("flow")
 
@@ -257,22 +258,35 @@ class DbmonConfChecker(BaseConfChecker):
         ctx: Optional[DbmonClusterContext] = target.extra.get(DBMON_CTX_KEY)
         config = checker_config or {}
 
+        findings: List[Tuple[str, str]] = []
         if data.collection_error:
-            findings = ["[collect] {}".format(_("主机采集失败({})").format(data.collection_error))]
+            findings.append((SEVERITY_ABNORMAL, "[collect] {}".format(_("主机采集失败({})").format(data.collection_error))))
         else:
-            findings = ["[collect] conf={}".format(data.conf_error)] if data.conf_error else []
-            findings.extend(evaluate_runtime(data, config))
+            if data.conf_error:
+                findings.append((SEVERITY_ABNORMAL, "[collect] conf={}".format(data.conf_error)))
+            findings.extend(evaluate_runtime_findings(data, config))
             if data.yaml_conf is not None:
                 findings.extend(self._global_findings(data, ctx, config))
                 findings.extend(self._servers_findings(target, data, ctx, config))
 
         if findings:
+            row_sev = resolve_row_severity(sev for sev, _text in findings)
+            has_mixed = row_sev == SEVERITY_ABNORMAL and any(sev == SEVERITY_WARNING for sev, _text in findings)
+            rendered = [
+                "[warn]{}".format(text) if (has_mixed and sev == SEVERITY_WARNING) else text for sev, text in findings
+            ]
+            if row_sev == SEVERITY_WARNING:
+                state = ReportStateType.WARNING.value
+                msg = _("存储主机 {} bk-dbmon配置预警: {}").format(target.address, "; ".join(rendered))
+            else:
+                state = ReportStateType.ABNORMAL.value
+                msg = _("存储主机 {} bk-dbmon配置异常: {}").format(target.address, "; ".join(rendered))
             return [
                 ConfCheckResult(
                     ip=target.ip,
                     port=target.port,
-                    state=ReportStateType.ABNORMAL.value,
-                    msg=_("存储主机 {} bk-dbmon配置异常: {}").format(target.address, "; ".join(findings)),
+                    state=state,
+                    msg=msg,
                 )
             ]
         return [
@@ -285,19 +299,23 @@ class DbmonConfChecker(BaseConfChecker):
         ]
 
     @staticmethod
-    def _global_findings(data: DbmonHostData, ctx: Optional[DbmonClusterContext], config: Dict[str, Any]) -> List[str]:
+    def _global_findings(
+        data: DbmonHostData, ctx: Optional[DbmonClusterContext], config: Dict[str, Any]
+    ) -> List[Tuple[str, str]]:
         if not needs_any_global_check(config):
             return []
         if ctx is None:
-            return ["[conf] {}".format(_("集群上下文缺失, 无法比对dbconfig"))]
+            return [(SEVERITY_ABNORMAL, "[conf] {}".format(_("集群上下文缺失, 无法比对dbconfig")))]
 
-        findings = [
-            "[conf] {}".format(_("dbconfig({})查询失败({})").format(cf, ctx.dbconfig_errors[cf]))
+        findings: List[Tuple[str, str]] = [
+            (SEVERITY_ABNORMAL, "[conf] {}".format(_("dbconfig({})查询失败({})").format(cf, ctx.dbconfig_errors[cf])))
             for cf in sorted(active_dbconfig_files(config))
             if cf in ctx.dbconfig_errors
         ]
         if needs_bkm_report(config) and ctx.bkm_report_error:
-            findings.append("[conf] {}".format(_("BKM_DBM_REPORT查询失败({})").format(ctx.bkm_report_error)))
+            findings.append(
+                (SEVERITY_ABNORMAL, "[conf] {}".format(_("BKM_DBM_REPORT查询失败({})").format(ctx.bkm_report_error)))
+            )
 
         expected = resolve_expected_dbmon_global(
             ctx.dbconfigs,
@@ -306,22 +324,38 @@ class DbmonConfChecker(BaseConfChecker):
             keylife_stat_dir=DirEnum.REDIS_KEY_LIFE_DIR.value,
             checker_config=config,
         )
-        drifts = compare_dbmon_global(expected, data.yaml_conf, field_rules=config.get("field_rules"))
-        if drifts:
-            shown = ", ".join(drifts[:MAX_DRIFTS_IN_MSG])
-            if len(drifts) > MAX_DRIFTS_IN_MSG:
-                shown += " ... and {} more".format(len(drifts) - MAX_DRIFTS_IN_MSG)
-            findings.append("[conf] {}".format(shown))
+        drifts = compare_dbmon_global_findings(expected, data.yaml_conf, field_rules=config.get("field_rules"))
+        abnormal_drifts = [msg for sev, msg in drifts if sev != SEVERITY_WARNING]
+        warning_drifts = [msg for sev, msg in drifts if sev == SEVERITY_WARNING]
+        budget = MAX_DRIFTS_IN_MSG
+        if abnormal_drifts:
+            shown = abnormal_drifts[:budget]
+            budget -= len(shown)
+            text = ", ".join(shown)
+            if len(abnormal_drifts) > len(shown):
+                text += " ... and {} more".format(len(abnormal_drifts) - len(shown))
+            findings.append((SEVERITY_ABNORMAL, "[conf] {}".format(text)))
+        if warning_drifts:
+            shown = warning_drifts[:budget]
+            if shown:
+                text = ", ".join(shown)
+                if len(warning_drifts) > len(shown):
+                    text += " ... and {} more".format(len(warning_drifts) - len(shown))
+            else:
+                text = "{} more".format(len(warning_drifts))
+            findings.append((SEVERITY_WARNING, "[conf] {}".format(text)))
         return findings
 
     @staticmethod
     def _servers_findings(
         target: CheckTarget, data: DbmonHostData, ctx: Optional[DbmonClusterContext], config: Dict[str, Any]
-    ) -> List[str]:
-        findings: List[str] = []
+    ) -> List[Tuple[str, str]]:
+        findings: List[Tuple[str, str]] = []
         eff_config = config
         if ctx is not None and ctx.shards_error and needs_server_shards(config):
-            findings.append("[servers] {}".format(_("server_shards查询失败({})").format(ctx.shards_error)))
+            findings.append(
+                (SEVERITY_ABNORMAL, "[servers] {}".format(_("server_shards查询失败({})").format(ctx.shards_error)))
+            )
             excl = config.get("exclude") or []
             if isinstance(excl, str):
                 excl = [x.strip() for x in excl.split(",") if x.strip()]
@@ -329,7 +363,9 @@ class DbmonConfChecker(BaseConfChecker):
 
         extra = target.extra
         if extra.get(HOST_DOMAINS_ERR_KEY) and needs_orphan_domains(config):
-            findings.append("[servers] {}".format(_("主机运行集群列表查询失败({})").format(extra[HOST_DOMAINS_ERR_KEY])))
+            findings.append(
+                (SEVERITY_ABNORMAL, "[servers] {}".format(_("主机运行集群列表查询失败({})").format(extra[HOST_DOMAINS_ERR_KEY])))
+            )
 
         expected_item = ExpectedServerItem(
             cluster_domain=ctx.cluster_domain if ctx else str(extra.get("cluster_domain") or ""),
@@ -345,12 +381,16 @@ class DbmonConfChecker(BaseConfChecker):
             if (ctx and "fullbackup" in ctx.dbconfigs)
             else None,
         )
-        issues = compare_dbmon_servers(
+        issues = compare_dbmon_servers_findings(
             data.yaml_conf,
             expected_item,
             host_expected_domains=extra.get(HOST_DOMAINS_KEY),
             checker_config=eff_config,
         )
-        if issues:
-            findings.append("[servers] {}".format(", ".join(issues)))
+        abnormal_issues = [msg for sev, msg in issues if sev != SEVERITY_WARNING]
+        warning_issues = [msg for sev, msg in issues if sev == SEVERITY_WARNING]
+        if abnormal_issues:
+            findings.append((SEVERITY_ABNORMAL, "[servers] {}".format(", ".join(abnormal_issues))))
+        if warning_issues:
+            findings.append((SEVERITY_WARNING, "[servers] {}".format(", ".join(warning_issues))))
         return findings

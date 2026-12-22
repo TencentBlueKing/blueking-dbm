@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
-from .storage_conf_parse import decode_section
+from .storage_conf_parse import SEVERITY_ABNORMAL, decode_section, normalize_severity
 
 WHITELIST_WILDCARD = "*"
 ABSENT = "<absent>"
@@ -306,6 +306,22 @@ def merge_field_rules(custom: Optional[Dict[str, Dict]] = None) -> Dict[str, Dic
     return rules
 
 
+def resolve_item_severity(item: str, rules: Optional[Dict[str, Dict[str, Any]]]) -> str:
+    """Resolve severity for a dbmon item: exact normalized key > parent prefix > abnormal."""
+    if not rules:
+        return SEVERITY_ABNORMAL
+    norm = _norm_item(item)
+    if not norm:
+        return SEVERITY_ABNORMAL
+    parts = norm.split(".")
+    for idx in range(len(parts), 0, -1):
+        prefix = ".".join(parts[:idx])
+        rule = rules.get(prefix)
+        if isinstance(rule, dict) and rule.get("severity") is not None:
+            return normalize_severity(rule["severity"])
+    return SEVERITY_ABNORMAL
+
+
 def _absent_allowed(field_name: str, rule: Dict[str, Any], expected_norm: str) -> bool:
     policy = rule.get("allow_absent")
     if policy is None:
@@ -339,11 +355,19 @@ def _fmt_ts(ts: int) -> str:
         return str(ts)
 
 
-def evaluate_runtime(host_data: DbmonHostData, checker_config: Optional[Dict] = None) -> List[str]:
-    """Evaluate bk-dbmon process liveness and reload staleness."""
-    findings: List[str] = []
+def evaluate_runtime_findings(
+    host_data: DbmonHostData, checker_config: Optional[Dict] = None
+) -> List[Tuple[str, str]]:
+    """Evaluate bk-dbmon process liveness and reload staleness with per-item severities."""
+    rules = merge_field_rules((checker_config or {}).get("field_rules"))
+    findings: List[Tuple[str, str]] = []
     if is_item_enabled("runtime.proc_alive", checker_config) and host_data.proc_alive is False:
-        findings.append("[runtime] bk-dbmon process is not running (proc_alive=0)")
+        findings.append(
+            (
+                resolve_item_severity("runtime.proc_alive", rules),
+                "[runtime] bk-dbmon process is not running (proc_alive=0)",
+            )
+        )
     if (
         is_item_enabled("runtime.restart_pending", checker_config)
         and host_data.proc_alive is True
@@ -352,10 +376,18 @@ def evaluate_runtime(host_data: DbmonHostData, checker_config: Optional[Dict] = 
         and host_data.conf_mtime > host_data.proc_start_ts
     ):
         findings.append(
-            "[runtime] restart_pending: dbmon-config.yaml mtime({}) > bk-dbmon start_time({}), "
-            "changes not yet reloaded".format(_fmt_ts(host_data.conf_mtime), _fmt_ts(host_data.proc_start_ts))
+            (
+                resolve_item_severity("runtime.restart_pending", rules),
+                "[runtime] restart_pending: dbmon-config.yaml mtime({}) > bk-dbmon start_time({}), "
+                "changes not yet reloaded".format(_fmt_ts(host_data.conf_mtime), _fmt_ts(host_data.proc_start_ts)),
+            )
         )
     return findings
+
+
+def evaluate_runtime(host_data: DbmonHostData, checker_config: Optional[Dict] = None) -> List[str]:
+    """Evaluate bk-dbmon process liveness and reload staleness."""
+    return [msg for _sev, msg in evaluate_runtime_findings(host_data, checker_config)]
 
 
 def _build_global_candidates(
@@ -421,6 +453,30 @@ def _lookup_yaml_field(yaml_conf: Dict[str, Any], field_path: str) -> Tuple[bool
     return (True, cur[leaf]) if isinstance(cur, dict) and leaf in cur else (False, None)
 
 
+def compare_dbmon_global_findings(
+    expected: Dict[str, str],
+    yaml_conf: Optional[Dict[str, Any]],
+    *,
+    field_rules: Optional[Dict[str, Dict]] = None,
+) -> List[Tuple[str, str]]:
+    """Compare expected global section fields against parsed dbmon-config.yaml with severities."""
+    if not isinstance(yaml_conf, dict):
+        return []
+    rules = merge_field_rules(field_rules)
+    drifts: List[Tuple[str, str]] = []
+    for field_path in sorted(expected):
+        want = expected[field_path]
+        present, raw_disk = _lookup_yaml_field(yaml_conf, field_path)
+        if not present:
+            if not _absent_allowed(field_path, rules.get(field_path, {}), want):
+                drifts.append((resolve_item_severity(field_path, rules), _fmt_drift(field_path, want, ABSENT)))
+        else:
+            have = normalize_scalar(raw_disk, field_path)
+            if have != want:
+                drifts.append((resolve_item_severity(field_path, rules), _fmt_drift(field_path, want, have)))
+    return drifts
+
+
 def compare_dbmon_global(
     expected: Dict[str, str],
     yaml_conf: Optional[Dict[str, Any]],
@@ -428,21 +484,7 @@ def compare_dbmon_global(
     field_rules: Optional[Dict[str, Dict]] = None,
 ) -> List[str]:
     """Compare expected global section fields against parsed dbmon-config.yaml."""
-    if not isinstance(yaml_conf, dict):
-        return []
-    rules = merge_field_rules(field_rules)
-    drifts: List[str] = []
-    for field_path in sorted(expected):
-        want = expected[field_path]
-        present, raw_disk = _lookup_yaml_field(yaml_conf, field_path)
-        if not present:
-            if not _absent_allowed(field_path, rules.get(field_path, {}), want):
-                drifts.append(_fmt_drift(field_path, want, ABSENT))
-        else:
-            have = normalize_scalar(raw_disk, field_path)
-            if have != want:
-                drifts.append(_fmt_drift(field_path, want, have))
-    return drifts
+    return [msg for _sev, msg in compare_dbmon_global_findings(expected, yaml_conf, field_rules=field_rules)]
 
 
 def _normalize_ports(raw_ports: Any) -> Optional[List[int]]:
@@ -454,25 +496,36 @@ def _normalize_ports(raw_ports: Any) -> Optional[List[int]]:
         return None
 
 
-def _compare_server_entry(entry: Dict[str, Any], expected: ExpectedServerItem, enabled: Set[str]) -> List[str]:
-    issues: List[str] = []
+def _compare_server_entry(
+    entry: Dict[str, Any],
+    expected: ExpectedServerItem,
+    enabled: Set[str],
+    rules: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[Tuple[str, str]]:
+    issues: List[Tuple[str, str]] = []
     for key in ("bk_biz_id", "bk_cloud_id", "cluster_name", "cluster_type", "meta_role"):
         if key not in enabled:
             continue
         want = normalize_scalar(getattr(expected, key))
+        sev = resolve_item_severity("servers.{}".format(key), rules)
         if key not in entry:
-            issues.append(_fmt_drift(key, want, ABSENT))
+            issues.append((sev, _fmt_drift(key, want, ABSENT)))
         else:
             have = normalize_scalar(entry.get(key))
             if have != want:
-                issues.append(_fmt_drift(key, want, have))
+                issues.append((sev, _fmt_drift(key, want, have)))
 
     if "server_ports" in enabled:
         want_ports = sorted({int(p) for p in expected.server_ports})
         disk_ports = _normalize_ports(entry.get("server_ports"))
         if disk_ports != want_ports:
             disk_repr = disk_ports if disk_ports is not None else entry.get("server_ports", ABSENT)
-            issues.append("server_ports(expected={}, disk={})".format(want_ports, disk_repr))
+            issues.append(
+                (
+                    resolve_item_severity("servers.server_ports", rules),
+                    "server_ports(expected={}, disk={})".format(want_ports, disk_repr),
+                )
+            )
 
     if "server_shards" in enabled and expected.cluster_type in SEG_RANGE_CLUSTER_TYPES:
         want_shards = {str(k): normalize_scalar(v) for k, v in (expected.server_shards or {}).items()}
@@ -487,7 +540,12 @@ def _compare_server_entry(entry: Dict[str, Any], expected: ExpectedServerItem, e
             disk_repr = (
                 disk_shards if disk_shards is not None else (ABSENT if "server_shards" not in entry else raw_shards)
             )
-            issues.append("server_shards(expected={}, disk={})".format(want_shards, disk_repr))
+            issues.append(
+                (
+                    resolve_item_severity("servers.server_shards", rules),
+                    "server_shards(expected={}, disk={})".format(want_shards, disk_repr),
+                )
+            )
 
     if (
         "cache_backup_mode" in enabled
@@ -498,7 +556,12 @@ def _compare_server_entry(entry: Dict[str, Any], expected: ExpectedServerItem, e
         has_mode = "cache_backup_mode" in entry
         have_mode = normalize_scalar(entry.get("cache_backup_mode")) if has_mode else ""
         if (not has_mode and want_mode != "") or (has_mode and have_mode != want_mode):
-            issues.append(_fmt_drift("cache_backup_mode", want_mode, have_mode if has_mode else ABSENT))
+            issues.append(
+                (
+                    resolve_item_severity("servers.cache_backup_mode", rules),
+                    _fmt_drift("cache_backup_mode", want_mode, have_mode if has_mode else ABSENT),
+                )
+            )
 
     return issues
 
@@ -528,14 +591,14 @@ def _select_server_entry(
     return ip_matching[0], None
 
 
-def compare_dbmon_servers(
+def compare_dbmon_servers_findings(
     yaml_conf: Optional[Dict[str, Any]],
     expected: ExpectedServerItem,
     *,
     host_expected_domains: Optional[Iterable[str]] = None,
     checker_config: Optional[Dict] = None,
-) -> List[str]:
-    """Compare dbmon-config.yaml servers[] against expected cluster topology and host domains."""
+) -> List[Tuple[str, str]]:
+    """Compare dbmon-config.yaml servers[] against expected topology with per-item severities."""
     if not isinstance(yaml_conf, dict):
         return []
     enabled = {sub for sub in SERVER_SUBITEMS if is_item_enabled("servers.{}".format(sub), checker_config)}
@@ -544,15 +607,16 @@ def compare_dbmon_servers(
 
     raw_servers = yaml_conf.get("servers")
     if not isinstance(raw_servers, list):
-        return ["servers_missing_or_invalid"]
+        return [(SEVERITY_ABNORMAL, "servers_missing_or_invalid")]
 
-    issues: List[str] = []
+    rules = merge_field_rules((checker_config or {}).get("field_rules"))
+    issues: List[Tuple[str, str]] = []
     if (enabled - {"orphan"}) or is_item_enabled("servers.present", checker_config):
         entry, select_err = _select_server_entry(raw_servers, expected)
         if select_err:
-            issues.append(select_err)
+            issues.append((SEVERITY_ABNORMAL, select_err))
         elif entry is not None:
-            issues.extend(_compare_server_entry(entry, expected, enabled))
+            issues.extend(_compare_server_entry(entry, expected, enabled, rules=rules))
 
     if "orphan" in enabled and host_expected_domains is not None:
         expected_set = {str(d).strip() for d in host_expected_domains if str(d).strip()}
@@ -563,5 +627,29 @@ def compare_dbmon_servers(
         }
         orphans = sorted(disk_domains - expected_set)
         if orphans:
-            issues.append("orphan_cluster_domains={}".format(orphans))
+            issues.append(
+                (
+                    resolve_item_severity("servers.orphan", rules),
+                    "orphan_cluster_domains={}".format(orphans),
+                )
+            )
     return issues
+
+
+def compare_dbmon_servers(
+    yaml_conf: Optional[Dict[str, Any]],
+    expected: ExpectedServerItem,
+    *,
+    host_expected_domains: Optional[Iterable[str]] = None,
+    checker_config: Optional[Dict] = None,
+) -> List[str]:
+    """Compare dbmon-config.yaml servers[] against expected cluster topology and host domains."""
+    return [
+        msg
+        for _sev, msg in compare_dbmon_servers_findings(
+            yaml_conf,
+            expected,
+            host_expected_domains=host_expected_domains,
+            checker_config=checker_config,
+        )
+    ]
