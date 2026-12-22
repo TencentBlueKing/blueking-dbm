@@ -22,6 +22,10 @@ from backend.ticket.builders.mysql.mysql_authorize_rules import (
     MySQLExcelAuthorizeDataSerializer,
     MySQLPluginInfoSerializer,
 )
+from backend.ticket.builders.sqlserver.sqlserver_authorize import (
+    SQLServerAuthorizeRulesSerializer,
+    SQLServerExcelAuthorizeRulesSerializer,
+)
 
 
 @pytest.mark.parametrize("serializer", [MySQLPluginInfoSerializer, MySQLExcelAuthorizeDataSerializer])
@@ -37,6 +41,18 @@ def test_empty_source_list_is_rejected(serializer):
     slz = serializer(data={**AUTHORIZE_DATA, "bk_biz_id": 1, "source_ips": []})
     assert not slz.is_valid()
     assert "source_ips" in slz.errors
+
+
+def test_sqlserver_authorize_allows_empty_source_ips():
+    rule = {**AUTHORIZE_DATA, "cluster_type": "sqlserver_ha", "source_ips": []}
+    assert PreCheckAuthorizeRulesSerializer(data=rule).is_valid()
+    with patch.object(SQLServerAuthorizeRulesSerializer, "validate", side_effect=lambda attrs: attrs):
+        form_slz = SQLServerAuthorizeRulesSerializer(data={"authorize_uid": "uid", "authorize_data": [rule]})
+        assert form_slz.is_valid(), form_slz.errors
+    excel_slz = SQLServerExcelAuthorizeRulesSerializer(
+        data={"authorize_uid": "uid", "excel_url": "http://example.com/a.xlsx", "authorize_data_list": [rule]}
+    )
+    assert excel_slz.is_valid(), excel_slz.errors
 
 
 @pytest.mark.parametrize(
