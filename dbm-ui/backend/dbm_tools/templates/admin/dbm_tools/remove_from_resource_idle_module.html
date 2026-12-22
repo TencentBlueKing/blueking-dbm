@@ -1,0 +1,40 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate "Home" %}</a>
+  &rsaquo; {% translate "移除资源空闲模块" %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>
+    {% translate "对于同时位于 CMDB 多个模块且包含 resource.idle.module 的主机，将其从 resource.idle.module 中移除，并保留其余模块。只在空闲模块、或不在空闲模块的主机会跳过。" %}
+  </p>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <p class="errornote">{{ form.non_field_errors }}</p>
+    {% endif %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row{% if field.errors %} errors{% endif %}">
+          {{ field.errors }}
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row">
+      <input type="submit" class="default" value="{% translate "执行" %}">
+    </div>
+  </form>
+  {% if logs %}
+    <h2>{% translate "执行结果" %}</h2>
+    <pre style="white-space: pre-wrap;">{{ logs }}</pre>
+  {% endif %}
+</div>
+{% endblock %}
