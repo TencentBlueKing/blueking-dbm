@@ -167,7 +167,7 @@
       for_biz?: number;
       for_bizs?: number[];
       hosts?: HostInfo[];
-      os_names?: string[];
+      os_names?: string;
       os_type?: string;
       resource_type?: string;
       resource_types?: string[];
@@ -234,6 +234,14 @@
     // 搜索条件为空时 DbQuickSearch 首次回显的值与 quickSearchValue 相等，不会回写触发本 watch，首屏数据靠 immediate 拉取
     immediate: true,
   });
+
+  // params 中的内容异步变化（如 os_names）时按最新条件重新拉取，避免按首次空条件过滤
+  watch(
+    () => JSON.stringify(props.params),
+    () => {
+      search();
+    },
+  );
 
   watch(isShow, () => {
     if (!isShow.value) {
