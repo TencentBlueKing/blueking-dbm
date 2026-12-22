@@ -121,6 +121,8 @@ class ResourceHcmReplenishKwargs:
     os_name: str
     spec_id: int
     count: int
+    device_classes: list = field(default_factory=list)
+    disk_capacities: list = field(default_factory=list)
 
 
 @dataclass

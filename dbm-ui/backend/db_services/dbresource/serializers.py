@@ -762,6 +762,11 @@ class CalcResourceWaterLevelSerializer(serializers.Serializer):
     cache = serializers.BooleanField(help_text=_("是否获取缓存"), required=True)
 
 
+class ReplenishDiskCapacitySerializer(serializers.Serializer):
+    mount_point = serializers.CharField(help_text=_("挂载点"))
+    capacity = serializers.IntegerField(help_text=_("磁盘容量"), min_value=1)
+
+
 class ResourceHcmReplenishSerializer(serializers.Serializer):
     db_type = serializers.ChoiceField(help_text=_("数据库类型"), choices=DBType.get_choices())
     spec_id = serializers.IntegerField(help_text=_("规格ID"))
@@ -774,10 +779,23 @@ class ResourceHcmReplenishSerializer(serializers.Serializer):
     spec = serializers.JSONField(help_text=_("规格展示信息"), required=False)
     for_biz = serializers.IntegerField(help_text=_("业务ID"), required=False, default=0)
     resource_type = serializers.CharField(help_text=_("专属DB"), allow_blank=True, allow_null=True, required=False)
+    device_classes = serializers.ListField(
+        help_text=_("指定机型，须为所选规格绑定机型的子集；不传则沿用原机型选择规则"),
+        child=serializers.CharField(),
+        required=False,
+    )
+    disk_capacities = ReplenishDiskCapacitySerializer(
+        help_text=_("指定磁盘容量，按规格挂载点填写；不传则沿用规格原容量"),
+        many=True,
+        required=False,
+    )
 
     def to_internal_value(self, data):
         data = super().to_representation(data)
-        spec = Spec.objects.get(spec_id=data["spec_id"])
+        try:
+            spec = Spec.objects.get(spec_id=data["spec_id"])
+        except Spec.DoesNotExist:
+            raise serializers.ValidationError(_("规格{}不存在").format(data.get("spec_id")))
         data["os_type"] = BkOsType.db_type_to_os_type(data["db_type"])
         data["spec"] = spec.to_dict()
         # 资源申请到公共池对应组件
@@ -789,7 +807,57 @@ class ResourceHcmReplenishSerializer(serializers.Serializer):
     def validate(self, attrs):
         if not env.HCM_APIGW_DOMAIN:
             raise serializers.ValidationError(_("没有合法海磊域名，不支持主机资源补货"))
+
+        spec = Spec.objects.get(spec_id=attrs["spec_id"])
+        if spec.spec_cluster_type != attrs["db_type"]:
+            raise serializers.ValidationError(_("规格类型{}与数据库类型{}不匹配").format(spec.spec_cluster_type, attrs["db_type"]))
+
+        if "device_classes" in attrs:
+            self._validate_device_classes(attrs["device_classes"], spec)
+        if "disk_capacities" in attrs:
+            self._validate_disk_capacities(attrs["disk_capacities"], spec)
         return attrs
+
+    @staticmethod
+    def _validate_device_classes(device_classes, spec):
+        if not device_classes:
+            raise serializers.ValidationError({"device_classes": _("指定机型不能为空列表")})
+        if len(device_classes) != len(set(device_classes)):
+            raise serializers.ValidationError({"device_classes": _("指定机型不能重复")})
+        spec_devices = set(spec.device_class or [])
+        invalid = [device for device in device_classes if device not in spec_devices]
+        if invalid:
+            raise serializers.ValidationError(
+                {"device_classes": _("机型{}未绑定在规格{}上").format(",".join(invalid), spec.spec_name)}
+            )
+
+    @staticmethod
+    def _validate_disk_capacities(disk_capacities, spec):
+        if not disk_capacities:
+            raise serializers.ValidationError({"disk_capacities": _("指定磁盘容量不能为空列表")})
+
+        storage_map = {item["mount_point"]: item for item in (spec.storage_spec or [])}
+        seen = set()
+        for item in disk_capacities:
+            mount_point = item["mount_point"]
+            capacity = item["capacity"]
+            if mount_point in seen:
+                raise serializers.ValidationError({"disk_capacities": _("挂载点{}重复填写").format(mount_point)})
+            seen.add(mount_point)
+            storage = storage_map.get(mount_point)
+            if not storage:
+                raise serializers.ValidationError(
+                    {"disk_capacities": _("挂载点{}未在规格{}中配置").format(mount_point, spec.spec_name)}
+                )
+            min_size, max_size = storage.get("min"), storage.get("max")
+            if (min_size is not None and capacity < min_size) or (max_size is not None and capacity > max_size):
+                raise serializers.ValidationError(
+                    {
+                        "disk_capacities": _("挂载点{}容量{}不在规格范围[{}, {}]内").format(
+                            mount_point, capacity, min_size, max_size
+                        )
+                    }
+                )
 
 
 class CreateResourceReplenishSerializer(serializers.Serializer):
