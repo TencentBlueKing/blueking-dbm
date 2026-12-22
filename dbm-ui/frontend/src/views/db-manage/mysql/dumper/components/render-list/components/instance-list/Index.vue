@@ -297,7 +297,12 @@
   import { useCreateTicket } from '@hooks';
 
   import { TicketTypes } from '@common/const';
-  import { ipPort, ipv4 } from '@common/regex';
+  import {
+    isValidDomainSearchValue,
+    isValidIntegerSearchValue,
+    isValidIpPortSearchValue,
+    isValidIpv4SearchValue,
+  } from '@common/regex';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
@@ -328,21 +333,26 @@
     {
       id: 'address',
       name: t('实例'),
-      type: 'multiple-input',
-      validator: (value: string) => ipPort.test(value) || t('格式错误'),
+      type: 'input',
+      validator: (value: string) => (isValidIpPortSearchValue(value) ? true : t('格式错误')),
     },
     {
       id: 'ip',
       name: 'IP',
-      validator: (value: string) => ipv4.test(value) || t('格式错误'),
+      type: 'input',
+      validator: (value: string) => (isValidIpv4SearchValue(value) ? true : t('格式错误')),
     },
     {
       id: 'dumper_id',
       name: t('实例ID'),
+      type: 'input',
+      validator: isValidIntegerSearchValue,
     },
     {
       id: 'source_cluster',
       name: t('数据源集群'),
+      type: 'input',
+      validator: isValidDomainSearchValue,
     },
     {
       id: 'protocol_type',
@@ -366,6 +376,7 @@
     {
       id: 'target_address',
       name: t('接收端地址'),
+      type: 'input',
     },
     {
       id: 'add_type',
