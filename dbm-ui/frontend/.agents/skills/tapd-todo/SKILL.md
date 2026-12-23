@@ -55,7 +55,7 @@ TAPD 工具统一调用方式：先用 `lookup_tool_param_schema` 获取参数 s
 
 1. **需求 ID**：TAPD 长 ID 为 19 位。用户给短 ID 时不用单独转换，`stories_get` 的 `id`
    参数支持短 ID 自动转长 ID；用户给需求链接（形如
-   `https://tapd.woa.com/tapd_fe/{workspace_id}/story/detail/{long_id}`）时，只取链接末尾的长 ID，**不要用链接里的
+   `https://tapd.example.com/tapd_fe/{workspace_id}/story/detail/{long_id}`）时，只取链接末尾的长 ID，**不要用链接里的
    `workspace_id`**——它是 TAPD 项目 ID，与 `agent-flow.config.json` 的 `projectId` 是两套体系，`workspace_id`
    始终用配置文件里的 `projectId`。
 2. **需求详情**：用 `stories_get` 按 ID 取标题、状态、描述。返回 `count`
