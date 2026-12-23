@@ -699,7 +699,7 @@ class TestDBMResourceManagerAppMode:
                 "credential_type": manager_module.CredentialType.BLUEAPPS.value,
             },
             "bkmemory": {
-                "url": "https://bkmemory.apigw.o.woa.com/prod/mcp/",
+                "url": "https://bkmemory.example.com/prod/mcp/",
                 "credential_type": manager_module.CredentialType.BLUEAPPS.value,
             },
             "custom-suffix": {
@@ -743,7 +743,7 @@ class TestDBMResourceManagerAppMode:
             agent_config.mcp_server_config["already-app"]["url"]
             == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/application/mcp/"
         )
-        assert agent_config.mcp_server_config["bkmemory"]["url"] == "https://bkmemory.apigw.o.woa.com/prod/mcp/"
+        assert agent_config.mcp_server_config["bkmemory"]["url"] == "https://bkmemory.example.com/prod/mcp/"
         assert (
             agent_config.mcp_server_config["custom-suffix"]["url"]
             == "https://bkapi.example.com/prod/api/v2/mcp-servers/bkdbm-mcp-prod-x/custom/"
