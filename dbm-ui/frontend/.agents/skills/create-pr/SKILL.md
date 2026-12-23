@@ -36,7 +36,7 @@ git branch --show-current
 
 - 上游仓库（`-R`）：取 URL 指向 `TencentBlueKing/blueking-dbm` 的远端，名称优先 `upstream`，其次 `base`。
 - 个人 fork（`--head` 的 owner）：取 `origin` 的 github.com 远端 owner。
-- `git.woa.com` 等非 GitHub 远端一律忽略。
+- 非 GitHub 远端一律忽略。
 - 目标分支先 `git fetch <上游远端> <目标分支> --quiet`，再用 `git rev-parse --verify <上游远端>/<目标分支>`
   校验存在；不存在时终止并提示分支名可能写错。
 
