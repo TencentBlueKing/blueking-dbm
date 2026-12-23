@@ -43,7 +43,7 @@ const (
 	Name = "redis"
 
 	minCollectInterval     = 1 * time.Second
-	defaultCollectInterval = 20 * time.Second
+	defaultCollectInterval = 5 * time.Second
 )
 
 // Redis redis harvester

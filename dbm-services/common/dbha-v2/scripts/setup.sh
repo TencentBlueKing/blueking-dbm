@@ -374,7 +374,9 @@ workflow:
   scanInterval: 3s
   updateDbmCacheInterval: 10s
   readDbMetaOffsetDuration: -24h
-  readDbMetricOffsetDuration: -60s
+  readDbMetricOffsetDuration:
+    common: -30s
+    redis: -15s
   readDbEventOffsetDuration: -10m
   enableSwitching: true
   switchflow:
@@ -528,8 +530,8 @@ harvester:
 
   redis:
     password: ""
-    interval: 20s
-    timeout: 5s
+    interval: 5s
+    timeout: 3s
     endpoints: []
 
 log:

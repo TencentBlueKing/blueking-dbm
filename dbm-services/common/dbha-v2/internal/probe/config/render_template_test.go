@@ -125,7 +125,7 @@ func TestRenderedProbeTemplateParsesInGo(t *testing.T) {
 		if redis == nil {
 			t.Fatal("expected harvester.redis to be parsed")
 		}
-		if redis.Interval != 20*time.Second || redis.Timeout != 5*time.Second || redis.Password != "" {
+		if redis.Interval != 5*time.Second || redis.Timeout != 3*time.Second || redis.Password != "" {
 			t.Fatalf("unexpected redis config: %+v", redis)
 		}
 		if len(redis.Endpoints) != 1 || redis.Endpoints[0].Ip != "127.0.0.1" || redis.Endpoints[0].ClusterID != 0 {

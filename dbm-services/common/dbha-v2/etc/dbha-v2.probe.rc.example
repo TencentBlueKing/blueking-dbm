@@ -104,8 +104,8 @@ PROBE_MYSQL_PROXY_ADMIN_EP_PASSWORD=""
 # 1/true/yes/on: render harvester.redis; 0/false/no/off: omit it.
 # Any other value makes rendering fail.
 PROBE_REDIS_SHARD_ENABLED=1
-PROBE_REDIS_INTERVAL=20s
-PROBE_REDIS_TIMEOUT=5s
+PROBE_REDIS_INTERVAL=5s
+PROBE_REDIS_TIMEOUT=3s
 # redis endpoints[0] (matches DbEndpointConfig)
 PROBE_REDIS_EP_PROTO=tcp
 PROBE_REDIS_EP_CLUSTER_TYPE=""
