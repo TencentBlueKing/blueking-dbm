@@ -115,28 +115,29 @@ func (v *VMClusterConfigBuilder) buildComponentsInSelect(
 ) ([]coreentity.ComponentResource, error) {
 	var componentList []coreentity.ComponentResource
 	for _, component := range installRequest.ResourceConfig.ComponentList {
-		if component.ComponentName == coreconst.VMSelect {
-			componentResource := buildComponentResource(component, serviceVersion)
-			storageNode := component.StorageNode
-			// DBM sends the query cluster storage addresses in the component
-			// EXTRA_ARGS map. Keep accepting the historical top-level
-			// storageNode field, but fall back to the nested value so the
-			// selected storage source is not discarded while building the CR.
-			if storageNode == "" {
-				if extraArgs, ok := component.Env["EXTRA_ARGS"].(map[string]interface{}); ok {
-					if value, ok := extraArgs["storageNode"].(string); ok {
-						storageNode = value
-					}
+		if component.ComponentName != coreconst.VMSelect {
+			continue
+		}
+		componentResource := buildComponentResource(component, serviceVersion)
+		storageNode := component.StorageNode
+		// DBM sends the query cluster storage addresses in the component
+		// EXTRA_ARGS map. Keep accepting the historical top-level
+		// storageNode field, but fall back to the nested value so the
+		// selected storage source is not discarded while building the CR.
+		if storageNode == "" {
+			if extraArgs, ok := component.Env["EXTRA_ARGS"].(map[string]interface{}); ok {
+				if value, ok := extraArgs["storageNode"].(string); ok {
+					storageNode = value
 				}
 			}
-			componentResource.Env = map[string]interface{}{
-				"EXTRA_ARGS": map[string]interface{}{
-					"storageNode": storageNode,
-				},
-			}
-			componentList = append(componentList, componentResource)
-			break
 		}
+		componentResource.Env = map[string]interface{}{
+			"EXTRA_ARGS": map[string]interface{}{
+				"storageNode": storageNode,
+			},
+		}
+		componentList = append(componentList, componentResource)
+		break
 	}
 	if len(componentList) == 0 {
 		return nil, fmt.Errorf("failed to find the vmselect component")
