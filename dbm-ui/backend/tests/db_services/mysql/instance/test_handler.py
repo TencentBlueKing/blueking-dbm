@@ -44,3 +44,5 @@ class TestInstanceHandler:
         assert (
             len(InstanceHandler(bk_biz_id).check_instances([f"{proxy.machine.ip}{IP_PORT_DIVIDER}{proxy.port}"])) == 1
         )
+        # 未指定 bk_biz_id(0) 时应可正常查询实例，不抛出 list index out of range
+        assert len(InstanceHandler(0).check_instances([f"{proxy.machine.ip}{IP_PORT_DIVIDER}{proxy.port}"])) == 1

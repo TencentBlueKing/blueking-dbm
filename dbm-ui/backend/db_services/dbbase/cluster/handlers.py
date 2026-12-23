@@ -367,19 +367,25 @@ class ClusterServiceHandler:
         根据instance(属DBInstance类)查询数据库实例，注意这里要考虑混布的情况(在各自组件继承实现)
         eg: Tendbcluster的中控节点和spider master节点就是混布
         """
+        if not instances:
+            return []
+
         bk_host_ids = [instance.bk_host_id for instance in instances]
+        query_filter = Q(machine__bk_host_id__in=bk_host_ids)
+        if self.bk_biz_id:
+            query_filter &= Q(bk_biz_id=self.bk_biz_id)
         # 获得基本的instance_objs
         instance_objs = [
             *list(
                 StorageInstance.objects.select_related("machine")
                 .prefetch_related("cluster")
-                .filter(machine__bk_host_id__in=bk_host_ids, bk_biz_id=self.bk_biz_id)
+                .filter(query_filter)
                 .annotate(role=F("instance_role"))
             ),
             *list(
                 ProxyInstance.objects.select_related("machine")
                 .prefetch_related("cluster")
-                .filter(machine__bk_host_id__in=bk_host_ids, bk_biz_id=self.bk_biz_id)
+                .filter(query_filter)
                 .annotate(role=F("access_layer"))
             ),
         ]
