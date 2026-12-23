@@ -114,7 +114,7 @@
 
   interface Exposes {
     checkAndInitCanvas: () => Promise<void>;
-    focusFirstNode: (status: NodeDisplayStatus) => void;
+    focusCurrentNode: () => void;
     setTreeStatus: (status: string) => void;
   }
 
@@ -255,17 +255,30 @@
     return undefined;
   };
 
+  // 当前节点的查找顺序：失败 > 待继续 > 执行中 > 准备中 > 待执行。
+  // 失败任务定位失败节点，等待人工确认时定位待继续节点，执行中定位执行中的节点
+  const FOCUS_STATUS_ORDER: NodeDisplayStatus[] = ['FAILED', 'TODO', 'RUNNING', 'READY', 'CREATED'];
+
   /**
-   * 进页面用：把画布定位到第一个指定状态的节点。
+   * 进页面用：非完成态任务展开流程并定位到当前节点。
+   * 目标节点可能藏在未展开的子流程里，先展开各级父级再居中；
    * 流程没跑完时画布停在起点，节点多半在可视区域外，所以要居中而不是只挪进可视区域
    */
-  const focusFirstNode = (status: NodeDisplayStatus) => {
-    const target = findFirstNodeByStatus(treeData.value, status);
-    if (!target) {
+  const focusCurrentNode = () => {
+    const taskStatus = props.data?.flow_info.status;
+    // 已完成、已终止、已过期的任务没有当前节点，保持画布默认视口
+    if (!taskStatus || ['EXPIRED', 'FINISHED', 'REVOKED'].includes(taskStatus)) {
       return;
     }
-    expandParents(target.parents);
-    flowCanvasRef.value!.focusNode(target.node.id, true);
+    for (const status of FOCUS_STATUS_ORDER) {
+      const target = findFirstNodeByStatus(treeData.value, status);
+      if (!target) {
+        continue;
+      }
+      expandParents(target.parents);
+      flowCanvasRef.value?.focusNode(target.node.id, true);
+      return;
+    }
   };
 
   // 画布节点与树节点都会走到这里，两者字段不同，只取用得到的
@@ -291,7 +304,7 @@
 
   defineExpose<Exposes>({
     checkAndInitCanvas: () => flowCanvasRef.value!.checkContainerInitCanvas(),
-    focusFirstNode,
+    focusCurrentNode,
     setTreeStatus: (status: string) => searchTreeRef.value!.setStatus(status),
   });
 </script>
