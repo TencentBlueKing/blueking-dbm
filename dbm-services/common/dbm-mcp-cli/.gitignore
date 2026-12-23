@@ -3,6 +3,7 @@ build/
 
 # Go binary
 go-mcporter
+dbm-mcp-cli
 
 # IDE
 .idea/
