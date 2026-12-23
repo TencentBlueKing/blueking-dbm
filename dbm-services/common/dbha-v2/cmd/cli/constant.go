@@ -130,7 +130,8 @@ const (
 	flagUsageTimezone        = "time zone name (IANA), e.g. Asia/Shanghai; defaults to host local time zone"
 	flagUsageOutput          = "output format: table or json"
 
-	flagUsageLimit        = "items per page (1-1000)"
+	flagUsageLimit = "items per page (1-1000); defaults to terminal-height adaptive size in interactive table mode, " +
+		"otherwise defaults to 10"
 	flagUsageCursor       = "cursor from the previous page; refetch when an old cursor cannot resume"
 	flagUsageAll          = "fetch all pages and stream them, at most 100000 rows; json becomes JSON Lines"
 	flagUsageNoPager      = "disable the interactive table viewer"

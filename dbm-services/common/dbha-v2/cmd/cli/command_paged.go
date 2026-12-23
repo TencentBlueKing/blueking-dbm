@@ -47,6 +47,7 @@ func newSwitchQueueCmd(a *app) *cobra.Command {
 				return err
 			}
 
+			attachPager(cmd, &opts.Page)
 			if err := page.ValidateLimit(opts.Page.Limit); err != nil {
 				return err
 			}
@@ -61,7 +62,6 @@ func newSwitchQueueCmd(a *app) *cobra.Command {
 				return err
 			}
 
-			attachPager(cmd, &opts.Page)
 			_, err = handler.SwitchQueue(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},
@@ -97,8 +97,11 @@ func newSwitchLogCmd(a *app) *cobra.Command {
 			req := discover.NeedStorage
 			if opts.Source() == handler.SwitchLogSourceAPI {
 				req = discover.NeedAdmin
-			} else if err := page.ValidateLimit(opts.Page.Limit); err != nil {
-				return err
+			} else {
+				attachPager(cmd, &opts.Page)
+				if err := page.ValidateLimit(opts.Page.Limit); err != nil {
+					return err
+				}
 			}
 
 			sess, err := a.sessionFor(cmd.Context(), cmd, req)
@@ -106,9 +109,6 @@ func newSwitchLogCmd(a *app) *cobra.Command {
 				return err
 			}
 
-			if req == discover.NeedStorage {
-				attachPager(cmd, &opts.Page)
-			}
 			_, err = handler.SwitchLog(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},
@@ -150,6 +150,7 @@ func newProbeVersionCmd(a *app) *cobra.Command {
 			}
 
 			if opts.List {
+				attachPager(cmd, &opts.Page)
 				if err := page.ValidateLimit(opts.Page.Limit); err != nil {
 					return err
 				}
@@ -160,9 +161,6 @@ func newProbeVersionCmd(a *app) *cobra.Command {
 				return err
 			}
 
-			if opts.List {
-				attachPager(cmd, &opts.Page)
-			}
 			_, err = handler.ProbeVersion(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},

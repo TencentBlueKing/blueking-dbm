@@ -110,6 +110,7 @@ func newStatusCmd(a *app) *cobra.Command {
 			}
 
 			if !opts.Precise() {
+				attachPager(cmd, &opts.Page)
 				if err := page.ValidateLimit(opts.Page.Limit); err != nil {
 					return err
 				}
@@ -120,9 +121,6 @@ func newStatusCmd(a *app) *cobra.Command {
 				return err
 			}
 
-			if !opts.Precise() {
-				attachPager(cmd, &opts.Page)
-			}
 			return handler.Status(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 		},
 	}

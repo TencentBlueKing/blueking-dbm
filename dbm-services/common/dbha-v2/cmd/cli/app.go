@@ -164,6 +164,8 @@ func attachPager(cmd *cobra.Command, opts *handler.PageOptions) {
 
 	terminal := pager.New(cmd.InOrStdin(), cmd.OutOrStdout())
 	if terminal != nil {
+		_, height, err := terminal.Size()
+		opts.Limit = resolveAdaptivePageLimit(*opts, cmd.Flags().Changed(flagLimit), height, err)
 		opts.Pager = &handler.Pager{
 			Terminal: terminal,
 			ResumeCommand: func(cursor string) string {
