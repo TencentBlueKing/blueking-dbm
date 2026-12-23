@@ -1694,7 +1694,7 @@ class MysqlRenameMigrateSerializerTest(SimpleTestCase):
         self.assertEqual(mock_perm_cls.call_args_list[0].kwargs["instance_ids_getter"](None, None), [100])
         self.assertEqual(mock_perm_cls.call_args_list[1].kwargs["instance_ids_getter"](None, None), [201])
 
-    def test_hetero_action_is_single_tendbcluster_resource(self):
+    def test_hetero_action_is_two_resource_and(self):
         from iam import Resource
 
         from backend import env
@@ -1703,24 +1703,28 @@ class MysqlRenameMigrateSerializerTest(SimpleTestCase):
         from backend.iam_app.handlers.backends.v3 import IAMV3Backend
         from backend.iam_app.handlers.backends.v4 import IAMV4Backend
         from backend.iam_app.handlers.drf_perm.ticket import (
+            CreateTicketMoreResourcePermission,
             CreateTicketMysqlOrTendbclusterPermission,
-            CreateTicketOneResourcePermission,
             create_ticket_permission,
         )
         from backend.iam_app.serializers import SimpleIamActionResourceRequestSerializer
 
         action = ActionEnum.MYSQL_DTS_DATA_MIGRATE_HETERO
-        self.assertEqual(action.related_resource_types, [ResourceEnum.TENDBCLUSTER])
+        self.assertEqual(action.related_resource_types, [ResourceEnum.TENDBCLUSTER, ResourceEnum.MYSQL])
         self.assertIs(action.get_related_resource_type_v4(), ResourceEnum.TENDBCLUSTER)
 
         perms = create_ticket_permission(TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO)
         self.assertEqual(len(perms), 1)
-        self.assertIsInstance(perms[0], CreateTicketOneResourcePermission)
+        self.assertIsInstance(perms[0], CreateTicketMoreResourcePermission)
         self.assertNotIsInstance(perms[0], CreateTicketMysqlOrTendbclusterPermission)
-        self.assertIs(perms[0].resource_meta, ResourceEnum.TENDBCLUSTER)
+        self.assertEqual(perms[0].resource_metes, [ResourceEnum.TENDBCLUSTER, ResourceEnum.MYSQL])
+        self.assertEqual(
+            perms[0].instance_ids_getters.__func__,
+            CreateTicketMoreResourcePermission.instance_hetero_target_cluster_ids_getter,
+        )
 
         request = SimpleNamespace(data={"details": _minimal_layered_details()})
-        self.assertEqual(perms[0].instance_hetero_target_cluster_ids_getter(request, None), [200])
+        self.assertEqual(perms[0].instance_hetero_target_cluster_ids_getter(request, None), [(200, 100)])
 
         batch_perm = create_ticket_permission(TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO, batch=True)[0]
         batch_request = SimpleNamespace(
@@ -1732,26 +1736,55 @@ class MysqlRenameMigrateSerializerTest(SimpleTestCase):
                 ]
             }
         )
-        self.assertEqual(batch_perm.instance_hetero_target_cluster_ids_getter(batch_request, None), [200, 201])
+        self.assertEqual(
+            batch_perm.instance_hetero_target_cluster_ids_getter(batch_request, None),
+            [(200, 100), (201, 101), (201, 102)],
+        )
 
+        # simple_* 接口只支持业务下一个动作关联一种资源，双资源动作需走 check_allowed/get_apply_data
         serializer = SimpleIamActionResourceRequestSerializer(
             data={"action_id": action.id, "bk_biz_id": 1, "resource_id": "201"}
         )
-        self.assertTrue(serializer.is_valid(), serializer.errors)
-        represented = serializer.to_representation(serializer.validated_data)
-        self.assertEqual(represented["resources"], [{"type": ResourceEnum.TENDBCLUSTER.id, "id": "201"}])
+        self.assertFalse(serializer.is_valid())
 
         target = Resource(env.BK_IAM_SYSTEM_ID, ResourceEnum.TENDBCLUSTER.id, "201", {"name": "dst"})
-        application = IAMV3Backend(None).make_application([action.id], [[target]])
+        source = Resource(env.BK_IAM_SYSTEM_ID, ResourceEnum.MYSQL.id, "100", {"name": "src"})
+        application = IAMV3Backend(None).make_application([action.id], [[target, source]])
         related = application.actions[0].related_resource_types
-        self.assertEqual(len(related), 1)
-        self.assertEqual(related[0].type, ResourceEnum.TENDBCLUSTER.id)
-        self.assertEqual(len(related[0].instances), 1)
+        self.assertEqual([r.type for r in related], [ResourceEnum.TENDBCLUSTER.id, ResourceEnum.MYSQL.id])
+        self.assertEqual([len(r.instances) for r in related], [1, 1])
 
         auth_resource = IAMV4Backend.make_resource(action, [target])
         self.assertEqual(auth_resource, {"id": "201"})
-        mysql = Resource(env.BK_IAM_SYSTEM_ID, ResourceEnum.MYSQL.id, "100", {"name": "src"})
-        self.assertIsNone(IAMV4Backend.make_resource(action, [mysql]))
+        self.assertIsNone(IAMV4Backend.make_resource(action, [source]))
+
+    @patch("backend.iam_app.handlers.drf_perm.base.IAMPermission.add_audit_event")
+    @patch("backend.iam_app.handlers.drf_perm.base.Permission")
+    def test_hetero_more_resource_permission_builds_target_source_pair(self, mock_permission_cls, _mock_audit):
+        from backend.iam_app.dataclass.actions import ActionEnum
+        from backend.iam_app.dataclass.resources import ResourceEnum
+        from backend.iam_app.handlers.drf_perm.ticket import create_ticket_permission
+
+        mock_permission_cls.return_value.is_allowed.return_value = True
+        created = []
+
+        def make_create(resource_type):
+            return lambda instance_id: created.append((resource_type, instance_id)) or instance_id
+
+        with patch.object(
+            ResourceEnum.TENDBCLUSTER, "create_instance", side_effect=make_create("tendbcluster")
+        ), patch.object(ResourceEnum.MYSQL, "create_instance", side_effect=make_create("mysql")):
+            perm = create_ticket_permission(TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO)[0]
+            request = SimpleNamespace(
+                data={"details": _minimal_layered_details()}, user=SimpleNamespace(is_superuser=False)
+            )
+            self.assertTrue(perm.has_permission(request, view=None))
+
+        self.assertEqual(created, [("tendbcluster", 200), ("mysql", 100)])
+        self.assertEqual(perm.resources, [[200, 100]])
+        mock_permission_cls.return_value.is_allowed.assert_called_once_with(
+            action=ActionEnum.MYSQL_DTS_DATA_MIGRATE_HETERO, resources=[200, 100], is_raise_exception=True
+        )
 
     @patch("backend.ticket.builders.mysql.dts.mysql_dts_tickets.Ticket.create_ticket")
     def test_destroy_after_migrate_reads_top_level_lifecycle(self, mock_create):

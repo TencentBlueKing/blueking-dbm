@@ -191,22 +191,6 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
             cluster_ids.extend(sub_cluster_ids)
         return list(dict.fromkeys(cluster_ids))
 
-    def instance_hetero_target_cluster_ids_getter(self, request, view):
-        """异构迁移只鉴权 one_to_one.target.cluster_id，源 cluster_id 不是 TenDBCluster 资源。"""
-        tickets = request.data.get("tickets", []) if self.batch else [request.data]
-        cluster_ids = []
-        seen = set()
-        for ticket in tickets:
-            if not isinstance(ticket, dict):
-                continue
-            details = ticket.get("details") or ticket
-            for cluster_id in _hetero_target_cluster_ids(details):
-                if cluster_id in seen:
-                    continue
-                seen.add(cluster_id)
-                cluster_ids.append(cluster_id)
-        return cluster_ids
-
     @staticmethod
     def instance_influxdb_ids_getter(request, view):
         details = request.data.get("details") or request.data
@@ -231,6 +215,43 @@ class CreateTicketOneResourcePermission(ResourceActionPermission):
                         )
                     )
         return cluster_ids
+
+
+def _coerce_cluster_id(cluster_id):
+    if isinstance(cluster_id, bool):
+        return None
+    if isinstance(cluster_id, int):
+        return cluster_id
+    if isinstance(cluster_id, str) and cluster_id.isdigit():
+        return int(cluster_id)
+    return None
+
+
+def _hetero_resource_tuples(details) -> List[tuple]:
+    """从异构迁移单据取出 (目标 TenDBCluster id, 源 MySQL id)，顺序与动作关联资源一致。"""
+    if not isinstance(details, dict):
+        return []
+    infos = details.get("infos")
+    rows = infos if isinstance(infos, list) and infos else [details]
+    pairs = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        migrate = row.get("migrate")
+        if not isinstance(migrate, dict):
+            continue
+        one_to_one = migrate.get("one_to_one")
+        if not isinstance(one_to_one, dict):
+            continue
+        source = one_to_one.get("source")
+        target = one_to_one.get("target")
+        if not isinstance(source, dict) or not isinstance(target, dict):
+            continue
+        source_id = _coerce_cluster_id(source.get("cluster_id"))
+        target_id = _coerce_cluster_id(target.get("cluster_id"))
+        if source_id is not None and target_id is not None:
+            pairs.append((target_id, source_id))
+    return pairs
 
 
 class CreateTicketMoreResourcePermission(MoreResourceActionPermission):
@@ -258,6 +279,9 @@ class CreateTicketMoreResourcePermission(MoreResourceActionPermission):
         # 授权 - 关联：开区模板 + 集群
         elif ticket_type in [TicketType.MYSQL_OPEN_AREA, TicketType.TENDBCLUSTER_OPEN_AREA]:
             instance_ids_getters = self.openarea_instance_ids_getters
+        # 异构迁移：目标 TenDBCluster + 源 MySQL
+        elif ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO:
+            instance_ids_getters = self.instance_hetero_target_cluster_ids_getter
 
         super().__init__(actions=[action], resource_metes=resource_metes, instance_ids_getters=instance_ids_getters)
 
@@ -289,6 +313,22 @@ class CreateTicketMoreResourcePermission(MoreResourceActionPermission):
     def openarea_instance_ids_getters(self, request, view):
         openarea_details = request.data["tickets"] if self.batch else [request.data]
         return [(details["details"]["config_id"], details["details"]["cluster_id"]) for details in openarea_details]
+
+    def instance_hetero_target_cluster_ids_getter(self, request, view):
+        """异构迁移返回 (目标 TenDBCluster id, 源 MySQL id)，顺序与 related_resource_types 一致。"""
+        tickets = request.data.get("tickets", []) if self.batch else [request.data]
+        resource_tuples = []
+        seen = set()
+        for ticket in tickets:
+            if not isinstance(ticket, dict):
+                continue
+            details = ticket.get("details") or ticket
+            for pair in _hetero_resource_tuples(details):
+                if pair in seen:
+                    continue
+                seen.add(pair)
+                resource_tuples.append(pair)
+        return resource_tuples
 
 
 class CreateTicketMysqlOrTendbclusterPermission(IAMPermission):
@@ -337,33 +377,6 @@ class CreateTicketMysqlOrTendbclusterPermission(IAMPermission):
         return self.has_permission(request, view)
 
 
-def _hetero_target_cluster_ids(details) -> List[int]:
-    """从异构迁移单据里取出目标 TenDBCluster。只认 one_to_one.target.cluster_id。"""
-    if not isinstance(details, dict):
-        return []
-    infos = details.get("infos")
-    rows = infos if isinstance(infos, list) and infos else [details]
-    cluster_ids = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        migrate = row.get("migrate")
-        if not isinstance(migrate, dict):
-            continue
-        one_to_one = migrate.get("one_to_one")
-        if not isinstance(one_to_one, dict):
-            continue
-        target = one_to_one.get("target")
-        if not isinstance(target, dict):
-            continue
-        cluster_id = target.get("cluster_id")
-        if isinstance(cluster_id, bool):
-            continue
-        if isinstance(cluster_id, int) or (isinstance(cluster_id, str) and cluster_id.isdigit()):
-            cluster_ids.append(int(cluster_id))
-    return cluster_ids
-
-
 def create_ticket_permission(ticket_type: TicketType, batch: bool = False) -> List[IAMPermission]:
     action = BuilderFactory.get_ticket_iam_action(ticket_type)
     if not action:
@@ -371,7 +384,6 @@ def create_ticket_permission(ticket_type: TicketType, batch: bool = False) -> Li
         logger.warning(_("单据动作ID:{} 不存在").format(action))
         return [RejectPermission()]
     # 库改名的目标可能是 MySQL 或 TenDBCluster，按集群类型拆开鉴同一个单资源动作。
-    # 异构迁移是目标 TenDBCluster 单资源，走 CreateTicketOneResourcePermission，不能进这个拆分器。
     if ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME:
         return [CreateTicketMysqlOrTendbclusterPermission(ticket_type=ticket_type, batch=batch)]
     if len(action.related_resource_types) <= 1:
