@@ -89,6 +89,7 @@
 
   import DbStatus from '@components/db-status/index.vue';
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorHost = TendbInstanceModel;
 
@@ -122,12 +123,13 @@
   const { t } = useI18n();
 
   const dataSourceMap = {
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
-      getTendbclusterInstanceList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         // 后端 pre_check_spider_role 只放行 spider_master / spider_slave，运维节点（spider_mnt）不支持原地重建
         role: 'spider_master,spider_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterInstanceList>) => getTendbclusterInstanceList(params),
+    ),
   };
 
   const statusTheme = computed(() => {

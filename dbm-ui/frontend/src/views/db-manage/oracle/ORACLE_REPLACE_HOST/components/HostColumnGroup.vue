@@ -112,6 +112,7 @@
   import ClusterInstanceStatus from '@components/cluster-instance-status/Index.vue';
   import HostSelector from '@components/host-selector/Index.vue';
   import type { HostSelectorValues } from '@components/host-selector/types';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import type { ReplaceHost, SelectorMachine } from '../types';
   import { computeReplicationSource, createReplaceHost } from '../types';
@@ -138,13 +139,16 @@
 
   // 主从 tab 只列从库主机（instance_role=standby），单节点 tab 列单点主机
   const dataSourceMap = {
-    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: (params: ServiceParameters<typeof getOracleHaMachineList>) =>
-      getOracleHaMachineList({
-        ...params,
+    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: withFixedParams(
+      {
         instance_role: 'standby',
-      }),
-    [ClusterTypes.ORACLE_SINGLE_NONE]: (params: ServiceParameters<typeof getOracleSingleMachineList>) =>
-      getOracleSingleMachineList(params),
+      },
+      (params: ServiceParameters<typeof getOracleHaMachineList>) => getOracleHaMachineList(params),
+    ),
+    [ClusterTypes.ORACLE_SINGLE_NONE]: withFixedParams(
+      {},
+      (params: ServiceParameters<typeof getOracleSingleMachineList>) => getOracleSingleMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

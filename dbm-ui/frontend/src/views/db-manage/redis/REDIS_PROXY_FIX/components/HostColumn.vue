@@ -52,6 +52,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorHost = HostModel<ClusterTypes.REDIS>;
 
@@ -88,11 +89,12 @@
 
   // Proxy 主机：角色过滤 proxy
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         instance_role: 'proxy',
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

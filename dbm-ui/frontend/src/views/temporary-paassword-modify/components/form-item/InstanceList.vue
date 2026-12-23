@@ -90,6 +90,7 @@
   import { clusterTypeInfos, ClusterTypes } from '@common/const';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type IRowData =
     TendbhaInstanceModel | TendbclusterInstanceModel | SqlServerHaInstanceModel | SqlServerSingleInstanceModel;
@@ -104,21 +105,24 @@
     `${instance.bk_cloud_id}:${instance.ip}:${instance.port}`;
 
   const dataSourceMap = {
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
-      getTendbclusterInstanceList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         spider_ctl: true,
-      }),
-    [ClusterTypes.TENDBHA]: (params: ServiceParameters<typeof getTendbhaInstanceList>) =>
-      getTendbhaInstanceList({
-        ...params,
+      },
+      (params: ServiceParameters<typeof getTendbclusterInstanceList>) => getTendbclusterInstanceList(params),
+    ),
+    [ClusterTypes.TENDBHA]: withFixedParams(
+      {
         role_exclude: 'proxy',
-      }),
-    [ClusterTypes.TENDBSINGLE]: (params: ServiceParameters<typeof getTendbsingleInstanceList>) =>
-      getTendbsingleInstanceList({
-        ...params,
+      },
+      (params: ServiceParameters<typeof getTendbhaInstanceList>) => getTendbhaInstanceList(params),
+    ),
+    [ClusterTypes.TENDBSINGLE]: withFixedParams(
+      {
         extra: 1,
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbsingleInstanceList>) => getTendbsingleInstanceList(params),
+    ),
   };
 
   const isShowInstanceSelector = shallowRef(false);

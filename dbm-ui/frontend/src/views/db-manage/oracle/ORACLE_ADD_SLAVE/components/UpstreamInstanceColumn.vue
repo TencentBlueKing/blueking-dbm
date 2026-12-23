@@ -54,6 +54,7 @@
   import { ipPort } from '@common/regex';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import type { UpstreamInstance, UpstreamMode } from '../types';
   import { createUpstreamInstance } from '../types';
@@ -85,13 +86,16 @@
 
   // 主从集群按 mode 过滤角色：master → primary，slave → standby
   const dataSourceMap = {
-    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: (params: ServiceParameters<typeof getOracleHaInstanceList>) =>
-      getOracleHaInstanceList({
-        ...params,
+    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: withFixedParams(
+      {
         role: props.mode === 'master' ? 'primary' : 'standby',
-      }),
-    [ClusterTypes.ORACLE_SINGLE_NONE]: (params: ServiceParameters<typeof getOracleSingleInstanceList>) =>
-      getOracleSingleInstanceList(params),
+      },
+      (params: ServiceParameters<typeof getOracleHaInstanceList>) => getOracleHaInstanceList(params),
+    ),
+    [ClusterTypes.ORACLE_SINGLE_NONE]: withFixedParams(
+      {},
+      (params: ServiceParameters<typeof getOracleSingleInstanceList>) => getOracleSingleInstanceList(params),
+    ),
   };
 
   const showSelector = ref(false);

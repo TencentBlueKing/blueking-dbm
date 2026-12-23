@@ -70,6 +70,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorItem = HostModel<ClusterTypes.TENDBHA>;
 
@@ -106,11 +107,12 @@
 
   // Proxy 主机：默认角色过滤改为 proxy
   const dataSourceMap = {
-    [ClusterTypes.TENDBHA]: (params: ServiceParameters<typeof getTendbhaMachineList>) =>
-      getTendbhaMachineList({
-        ...params,
+    [ClusterTypes.TENDBHA]: withFixedParams(
+      {
         instance_role: 'proxy',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbhaMachineList>) => getTendbhaMachineList(params),
+    ),
   };
 
   const rules = [

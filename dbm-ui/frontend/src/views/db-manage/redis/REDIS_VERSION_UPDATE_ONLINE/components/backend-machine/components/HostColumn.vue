@@ -48,6 +48,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -85,11 +86,12 @@
 
   // 存储层主机：主从角色均可见（与旧实现 firsrColumn.role 的接口过滤语义一致）
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         instance_role: 'redis_master,redis_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const rules = [

@@ -75,6 +75,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorHost = HostModel<ClusterTypes.TENDBCLUSTER>;
 
@@ -118,11 +119,12 @@
 
   // 接入层主机：spider_master/spider_slave 两种角色
   const dataSourceMap = {
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterMachineList>) =>
-      getTendbclusterMachineList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         instance_role: 'spider_master,spider_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterMachineList>) => getTendbclusterMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

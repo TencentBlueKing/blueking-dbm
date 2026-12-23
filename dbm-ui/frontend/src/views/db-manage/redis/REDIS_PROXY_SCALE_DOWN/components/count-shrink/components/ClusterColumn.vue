@@ -53,6 +53,7 @@
   import { domainRegex } from '@common/regex';
 
   import ClusterSelector, { type TabConfig } from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -91,11 +92,12 @@
           tip: t('数量不足，Proxy至少保留 2 台'),
         },
       ],
-      getResourceList: (params: ServiceParameters<typeof getRedisList>) =>
-        getRedisList({
+      getResourceList: withFixedParams(
+        {
           cluster_type: clusterRedisTypeList,
-          ...params,
-        }),
+        },
+        (params: ServiceParameters<typeof getRedisList>) => getRedisList(params),
+      ),
     },
   } as unknown as Record<string, TabConfig>;
 

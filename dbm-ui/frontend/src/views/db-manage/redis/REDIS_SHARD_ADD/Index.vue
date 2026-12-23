@@ -123,6 +123,7 @@
   import { ClusterTypes, DBTypes, TicketTypes } from '@common/const';
 
   import { type TabItem } from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import AvailableResourceColumn from '@views/db-manage/common/toolbox-field/column/available-resource-column/Index.vue';
@@ -247,8 +248,8 @@
 
   const tabListConfig = {
     [ClusterTypes.REDIS]: {
-      getResourceList: (params: ServiceParameters<typeof getRedisList>) =>
-        getRedisList({
+      getResourceList: withFixedParams(
+        {
           // 暂不支持 TendisPlus 标准版
           cluster_type: [
             // ClusterTypes.TWEMPROXY_REDIS_INSTANCE,
@@ -257,8 +258,9 @@
             // ClusterTypes.TWEMPROXY_TENDIS_SSD_INSTANCE,
             ClusterTypes.PREDIXY_REDIS_CLUSTER,
           ].join(','),
-          ...params,
-        }),
+        },
+        (params: ServiceParameters<typeof getRedisList>) => getRedisList(params),
+      ),
     },
   } as unknown as Record<ClusterTypes, TabItem>;
 

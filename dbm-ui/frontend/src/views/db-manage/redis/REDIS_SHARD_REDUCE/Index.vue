@@ -112,6 +112,7 @@
   import { ClusterTypes, TicketTypes } from '@common/const';
 
   import { type TabItem } from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import TicketPayload, {
@@ -219,8 +220,8 @@
 
   const tabListConfig = {
     [ClusterTypes.REDIS]: {
-      getResourceList: (params: ServiceParameters<typeof getRedisList>) =>
-        getRedisList({
+      getResourceList: withFixedParams(
+        {
           cluster_type: [
             // ClusterTypes.TWEMPROXY_REDIS_INSTANCE,
             ClusterTypes.PREDIXY_TENDISPLUS_CLUSTER,
@@ -228,8 +229,9 @@
             // ClusterTypes.TWEMPROXY_TENDIS_SSD_INSTANCE,
             ClusterTypes.PREDIXY_REDIS_CLUSTER,
           ].join(','),
-          ...params,
-        }),
+        },
+        (params: ServiceParameters<typeof getRedisList>) => getRedisList(params),
+      ),
     },
   } as unknown as Record<ClusterTypes, TabItem>;
 

@@ -87,6 +87,7 @@
   import { ClusterTypes, DBTypes, TicketTypes } from '@common/const';
 
   import { type HostModel } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import AvailableResourceColumn from '@views/db-manage/common/toolbox-field/column/available-resource-column/Index.vue';
@@ -243,11 +244,12 @@
 
   // 限定单节点集群（RedisInstance）主机，异常主机/实例禁选
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         cluster_type: ClusterTypes.REDIS_INSTANCE,
-        ...params,
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const disableSelectMethod = (data: RedisMachineModel) => {

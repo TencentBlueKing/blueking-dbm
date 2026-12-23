@@ -95,6 +95,8 @@
 
   import { ClusterTypes, TicketTypes } from '@common/const';
 
+  import { withFixedParams } from '@components/selector-with-fixed-params';
+
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import TicketPayload, {
     createTicketPayload,
@@ -122,16 +124,17 @@
   ];
 
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisInstances>) =>
-      getRedisInstances({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         cluster_type: [
           ClusterTypes.TWEMPROXY_REDIS_INSTANCE,
           ClusterTypes.PREDIXY_REDIS_CLUSTER,
           ClusterTypes.REDIS_INSTANCE,
         ].join(','),
         role: 'redis_master',
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisInstances>) => getRedisInstances(params),
+    ),
   };
 
   const formRef = useTemplateRef('form');

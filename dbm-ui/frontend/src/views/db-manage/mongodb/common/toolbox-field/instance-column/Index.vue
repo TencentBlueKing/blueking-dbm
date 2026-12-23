@@ -52,6 +52,7 @@
   import { ipPort } from '@common/regex';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     clusterTypes: (ClusterTypes.MONGO_SHARED_CLUSTER | ClusterTypes.MONGO_REPLICA_SET)[];
@@ -86,16 +87,18 @@
   const { t } = useI18n();
 
   const dataSourceMap = {
-    [ClusterTypes.MONGO_REPLICA_SET]: (params: ServiceParameters<typeof getMongoInstancesList>) =>
-      getMongoInstancesList({
-        ...params,
+    [ClusterTypes.MONGO_REPLICA_SET]: withFixedParams(
+      {
         cluster_type: ClusterTypes.MONGO_REPLICA_SET,
-      }),
-    [ClusterTypes.MONGO_SHARED_CLUSTER]: (params: ServiceParameters<typeof getMongoInstancesList>) =>
-      getMongoInstancesList({
-        ...params,
+      },
+      (params: ServiceParameters<typeof getMongoInstancesList>) => getMongoInstancesList(params),
+    ),
+    [ClusterTypes.MONGO_SHARED_CLUSTER]: withFixedParams(
+      {
         cluster_type: ClusterTypes.MONGO_SHARED_CLUSTER,
-      }),
+      },
+      (params: ServiceParameters<typeof getMongoInstancesList>) => getMongoInstancesList(params),
+    ),
   };
 
   const showSelector = ref(false);

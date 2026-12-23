@@ -123,6 +123,7 @@
   import { ClusterTypes, DBTypes } from '@common/const';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchEditColumn from '@views/db-manage/common/batch-edit-column/Index.vue';
 
@@ -216,12 +217,13 @@
   ];
 
   const dataSourceMap = computed(() => ({
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
-      getTendbclusterInstanceList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         cluster_id: props.cluster.id,
         role: 'backend_slave,backend_repeater,remote_slave,remote_repeater',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterInstanceList>) => getTendbclusterInstanceList(params),
+    ),
   }));
 
   const { loading: isSlaveLoading, run: checkExist } = useRequest(checkInstance, {

@@ -52,6 +52,7 @@
 
   import HostSelector from '@components/host-selector/Index.vue';
   import type { HostSelectorValues } from '@components/host-selector/types';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import type { FailOverMaster, SelectorMachine } from '../types';
   import { createFailOverMaster } from '../types';
@@ -76,11 +77,12 @@
 
   // 主从 tab 只列主库主机（instance_role=primary）
   const dataSourceMap = {
-    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: (params: ServiceParameters<typeof getOracleHaMachineList>) =>
-      getOracleHaMachineList({
-        ...params,
+    [ClusterTypes.ORACLE_PRIMARY_STANDBY]: withFixedParams(
+      {
         instance_role: 'primary',
-      }),
+      },
+      (params: ServiceParameters<typeof getOracleHaMachineList>) => getOracleHaMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

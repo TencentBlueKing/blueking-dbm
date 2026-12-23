@@ -52,6 +52,7 @@
   import { domainRegex } from '@common/regex';
 
   import ClusterSelector from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -84,11 +85,12 @@
 
   const tabListConfig = {
     [ClusterTypes.SQLSERVER_HA]: {
-      getResourceList: (params: ServiceParameters<typeof getHaClusterList>) =>
-        getHaClusterList({
-          ...params,
+      getResourceList: withFixedParams(
+        {
           sys_mode: 'always_on',
-        }),
+        },
+        (params: ServiceParameters<typeof getHaClusterList>) => getHaClusterList(params),
+      ),
       id: ClusterTypes.SQLSERVER_HA,
       name: t('SqlServer 主从'),
     },

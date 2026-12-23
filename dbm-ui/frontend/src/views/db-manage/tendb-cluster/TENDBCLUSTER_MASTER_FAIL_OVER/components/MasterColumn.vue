@@ -52,6 +52,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorHost = HostModel<ClusterTypes.TENDBCLUSTER>;
 
@@ -81,11 +82,12 @@
 
   // Master 主机：角色过滤 remote_master
   const dataSourceMap = {
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterMachineList>) =>
-      getTendbclusterMachineList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         instance_role: 'remote_master',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterMachineList>) => getTendbclusterMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

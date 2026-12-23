@@ -175,6 +175,7 @@
   import { ClusterTypes } from '@common/const';
 
   import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
+  import type { TaggedDataSource } from '@components/selector-with-fixed-params';
 
   import { execCopy, messageWarn } from '@utils';
 
@@ -209,7 +210,10 @@
 
   export type TabItem = TabListType[number];
 
-  export type TabConfig = Omit<TabItem, 'tableContent' | 'resultContent'>;
+  // 调用方配置的查询接口必须带固定参数元数据，漏挂时 TS 报错；组件内置默认 tab 不受此约束
+  export type TabConfig = {
+    getResourceList?: TaggedDataSource;
+  } & Omit<TabItem, 'tableContent' | 'resultContent' | 'getResourceList'>;
 
   // 按 tab id 索引的选中结果，与 Props['selected'] 同构
   export type SelectMapValueType<T> = Record<string, T[]>;
