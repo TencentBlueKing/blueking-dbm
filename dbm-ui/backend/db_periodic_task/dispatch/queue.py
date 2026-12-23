@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from typing import ClassVar, Optional
 
@@ -41,6 +42,10 @@ TASK_COUNTS_TTL_SECONDS = 24 * 3600
 
 # ``dispatch:registered`` is the only namespace-agnostic dispatch key.
 KEY_REGISTERED = "dispatch:registered"
+# Grace period before the stats publisher prunes a task absent from local
+# DISPATCH_REGISTRY. Covers rolling deployments where old and new workers
+# coexist and keeps retired task metrics visible for one day.
+REGISTERED_METADATA_GRACE_SECONDS = 24 * 3600
 
 # Namespace-scoped key families. Everything namespace-derivable travels
 # together as ``dispatch:{ns}:*`` so one glob sweeps a whole shard.
@@ -392,60 +397,156 @@ class DispatchQueue:
         )
 
     @classmethod
-    def register_task_metadata(cls, task_key: str, metadata: dict) -> None:
+    def _local_registered_metadata(cls) -> dict[str, dict]:
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        result: dict[str, dict] = {}
+        for task_key, task_cls in DISPATCH_REGISTRY.items():
+            stored = DISPATCH_TASK_METADATA.get(task_key)
+            if isinstance(stored, dict):
+                meta = dict(stored)
+            else:
+                module_name = getattr(task_cls, "__module__", "") or ""
+                class_name = getattr(task_cls, "__name__", type(task_cls).__name__)
+                meta = {
+                    "task_key": task_key,
+                    "namespace": getattr(task_cls, "namespace", "") or "",
+                    "class": f"{module_name}.{class_name}" if module_name else class_name,
+                }
+            meta.setdefault("task_key", task_key)
+            if not meta.get("namespace"):
+                meta["namespace"] = getattr(task_cls, "namespace", "") or ""
+            result[task_key] = meta
+        return result
+
+    @staticmethod
+    def _is_stale_registered_entry(
+        raw_value,
+        *,
+        known_namespaces: set[str],
+        current_time: float,
+        grace_seconds: int,
+    ) -> bool:
         try:
-            routing.global_conn().hset(KEY_REGISTERED, task_key, json.dumps(metadata, ensure_ascii=False))
-            cls.reconcile_registered_metadata()
-        except Exception as exc:
-            logger.warning("dispatch: register_task_metadata failed: %s", exc)
+            payload = raw_value.decode() if isinstance(raw_value, bytes) else raw_value
+            meta = json.loads(payload) if payload else None
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return True
+        if not isinstance(meta, dict):
+            return True
+        namespace = str(meta.get("namespace") or "")
+        if namespace and namespace not in known_namespaces:
+            return True
+        last_seen_raw = meta.get("last_seen_at")
+        if isinstance(last_seen_raw, bool) or last_seen_raw is None:
+            return True
+        try:
+            last_seen_at = float(last_seen_raw)
+        except (TypeError, ValueError):
+            return True
+        return not math.isfinite(last_seen_at) or (current_time - last_seen_at) > grace_seconds
 
     @classmethod
-    def reconcile_registered_metadata(cls) -> int:
-        """Drop ``dispatch:registered`` fields for unknown tasks or missing queues.
+    def sync_registered_metadata(
+        cls,
+        *,
+        now: Optional[float] = None,
+        grace_seconds: int = REGISTERED_METADATA_GRACE_SECONDS,
+    ) -> int:
+        """Synchronize local ``DISPATCH_REGISTRY`` into Redis ``dispatch:registered``.
 
-        Called on every task registration so process startup rewrites Redis to match
-        the in-memory ``DISPATCH_REGISTRY`` / ``DISPATCH_QUEUE_REGISTRY``.
+        Intended to run from the single locked ``publish_dispatch_stats`` writer
+        after full task discovery. Active tasks are refreshed in one batched
+        ``HSET`` with ``last_seen_at``; absent entries are pruned only after
+        ``grace_seconds`` (or immediately if malformed / pointing to an unknown
+        queue namespace / lacking a valid ``last_seen_at``).
         """
-        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
-
+        current_time = time.time() if now is None else float(now)
         cls.ensure_queues_loaded()
-        known_tasks = set(DISPATCH_REGISTRY)
-        known_namespaces = set(DISPATCH_QUEUE_REGISTRY)
-        for task_cls in DISPATCH_REGISTRY.values():
-            namespace = getattr(task_cls, "namespace", "") or ""
-            if namespace:
-                known_namespaces.add(namespace)
+        local_meta = cls._local_registered_metadata()
+        known_namespaces = set(DISPATCH_QUEUE_REGISTRY) | {
+            str(meta.get("namespace") or "") for meta in local_meta.values() if meta.get("namespace")
+        }
+
         try:
-            raw = routing.global_conn().hgetall(KEY_REGISTERED) or {}
+            client = routing.global_conn()
         except Exception as exc:
-            logger.warning("dispatch: reconcile_registered_metadata hgetall failed: %s", exc)
+            logger.warning("dispatch: sync_registered_metadata global_conn failed: %s", exc)
+            return 0
+
+        if local_meta:
+            mapping = {
+                task_key: json.dumps({**meta, "last_seen_at": current_time}, ensure_ascii=False)
+                for task_key, meta in local_meta.items()
+            }
+            try:
+                client.hset(KEY_REGISTERED, mapping=mapping)
+            except Exception as exc:
+                logger.warning("dispatch: sync_registered_metadata hset failed: %s", exc)
+
+        try:
+            raw = client.hgetall(KEY_REGISTERED) or {}
+        except Exception as exc:
+            logger.warning("dispatch: sync_registered_metadata hgetall failed: %s", exc)
             return 0
 
         stale: list[str] = []
         for raw_key, raw_value in raw.items():
             field = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
-            if field not in known_tasks:
-                stale.append(field)
-                continue
-            try:
-                payload = raw_value.decode() if isinstance(raw_value, bytes) else raw_value
-                meta = json.loads(payload) if payload else {}
-            except (TypeError, ValueError, json.JSONDecodeError):
-                stale.append(field)
-                continue
-            namespace = str(meta.get("namespace") or "")
-            if namespace and namespace not in known_namespaces:
+            if field not in local_meta and cls._is_stale_registered_entry(
+                raw_value,
+                known_namespaces=known_namespaces,
+                current_time=current_time,
+                grace_seconds=grace_seconds,
+            ):
                 stale.append(field)
 
         if not stale:
             return 0
         try:
-            routing.global_conn().hdel(KEY_REGISTERED, *stale)
+            client.hdel(KEY_REGISTERED, *stale)
         except Exception as exc:
-            logger.warning("dispatch: reconcile_registered_metadata hdel failed: %s", exc)
+            logger.warning("dispatch: sync_registered_metadata hdel failed: %s", exc)
             return 0
-        logger.info("dispatch: reconciled registered metadata removed=%s", stale)
+        logger.info("dispatch: synced registered metadata removed=%s", stale)
         return len(stale)
+
+    @classmethod
+    def registered_task_metadata(cls) -> dict[str, dict]:
+        """Return merged task metadata: Redis ``dispatch:registered`` overlaid by local ``DISPATCH_REGISTRY``."""
+        merged: dict[str, dict] = {}
+        try:
+            raw = routing.global_conn().hgetall(KEY_REGISTERED) or {}
+            for raw_key, raw_value in raw.items():
+                field = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
+                try:
+                    payload = raw_value.decode() if isinstance(raw_value, bytes) else raw_value
+                    meta = json.loads(payload) if isinstance(payload, str) else payload
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if isinstance(meta, dict):
+                    merged[field] = meta
+        except Exception as exc:
+            logger.debug("dispatch: registered_task_metadata hgetall failed: %s", exc)
+
+        merged.update(cls._local_registered_metadata())
+        return merged
+
+    @classmethod
+    def registered_task_keys(cls) -> list[str]:
+        """Return known task keys from local ``DISPATCH_REGISTRY`` union Redis ``dispatch:registered``."""
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
+
+        keys: set[str] = set(DISPATCH_REGISTRY)
+        try:
+            raw_keys = routing.global_conn().hkeys(KEY_REGISTERED) or []
+            for raw_key in raw_keys:
+                key = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
+                if key:
+                    keys.add(key)
+        except Exception as exc:
+            logger.debug("dispatch: registered_task_keys hkeys failed: %s", exc)
+        return sorted(keys)
 
     @classmethod
     def outcomes_for_task(cls, task_key: str) -> dict[str, int]:

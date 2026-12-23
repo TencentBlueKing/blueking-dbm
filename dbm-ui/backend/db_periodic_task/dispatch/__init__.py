@@ -34,11 +34,17 @@ from backend.db_periodic_task.dispatch.observability import (
 )
 from backend.db_periodic_task.dispatch.outcomes import DispatchOutcome, DispatchOutcomeType
 from backend.db_periodic_task.dispatch.queue import DispatchQueue, DispatchQueueError
-from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, register_dispatch_task
+from backend.db_periodic_task.dispatch.registry import (
+    DISPATCH_REGISTRY,
+    DISPATCH_TASK_METADATA,
+    ensure_tasks_loaded,
+    register_dispatch_task,
+)
 from backend.db_periodic_task.dispatch.scheduling import at_front, spread
 
 __all__ = [
     "DISPATCH_REGISTRY",
+    "DISPATCH_TASK_METADATA",
     "DispatchPumpConfig",
     "DispatchTaskConfig",
     "DispatchJob",
@@ -56,6 +62,7 @@ __all__ = [
     "TaskDispatchReport",
     "at_front",
     "build_job_id",
+    "ensure_tasks_loaded",
     "register_dispatch_task",
     "spread",
 ]

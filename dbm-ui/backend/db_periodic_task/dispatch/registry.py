@@ -9,15 +9,31 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from importlib import import_module
 from typing import Optional, Type
 
 from blueapps.core.celery.celery import app
+from django.conf import settings
+from django.utils.module_loading import autodiscover_modules
 
 from backend.db_periodic_task.dispatch.base import DispatchTask
 
 logger = logging.getLogger("root")
 
 DISPATCH_REGISTRY: dict[str, Type[DispatchTask]] = {}
+DISPATCH_TASK_METADATA: dict[str, dict] = {}
+_tasks_discovered = False
+
+
+def ensure_tasks_loaded() -> None:
+    """Import configured ``CELERY_IMPORTS`` and each app's ``dispatch_tasks`` once."""
+    global _tasks_discovered
+    if _tasks_discovered:
+        return
+    for module_path in getattr(settings, "CELERY_IMPORTS", ()) or ():
+        import_module(module_path)
+    autodiscover_modules("dispatch_tasks")
+    _tasks_discovered = True
 
 
 @app.task(bind=True, name="backend.db_periodic_task.dispatch.registry.dispatch_execute_job")
@@ -91,15 +107,12 @@ def register_dispatch_task(
         cls.config_cls.queue_namespace = namespace
 
         DISPATCH_REGISTRY[task_key] = cls
-        cls.queue_cls.register_task_metadata(
-            task_key,
-            {
-                "task_key": task_key,
-                "namespace": namespace,
-                "class": f"{cls.__module__}.{cls.__name__}",
-                **(metadata or {}),
-            },
-        )
+        DISPATCH_TASK_METADATA[task_key] = {
+            "task_key": task_key,
+            "namespace": namespace,
+            "class": f"{cls.__module__}.{cls.__name__}",
+            **(metadata or {}),
+        }
 
         return cls
 

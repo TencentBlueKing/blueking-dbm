@@ -41,13 +41,17 @@ from backend.db_periodic_task.dispatch.task_counts import TaskCounts
 @pytest.fixture(scope="module")
 def pump_module(django_db_setup, django_db_blocker):
     with django_db_blocker.unblock():
-        return importlib.import_module("backend.db_periodic_task.dispatch.pump")
+        mod = importlib.import_module("backend.db_periodic_task.dispatch.pump")
+        mod.ensure_tasks_loaded()
+        return mod
 
 
 @pytest.fixture(scope="module")
 def maintenance_module(django_db_setup, django_db_blocker):
     with django_db_blocker.unblock():
-        return importlib.import_module("backend.db_periodic_task.dispatch.maintenance")
+        mod = importlib.import_module("backend.db_periodic_task.dispatch.maintenance")
+        mod.ensure_tasks_loaded()
+        return mod
 
 
 class TestDispatchConfigModels:
@@ -1857,52 +1861,168 @@ class TestRateLimitRequeue:
         pipeline.delete.assert_any_call("dispatch:ghost:job:task:item")
         pipeline.delete.assert_any_call("dispatch:ghost:dedupe:task:item")
 
-    def test_reconcile_registered_metadata_drops_unknown_task_and_queue(self):
-        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
+    def test_sync_registered_metadata_refreshes_active_keeps_grace_and_prunes_stale(self):
+        from backend.db_periodic_task.dispatch.queue import KEY_REGISTERED, REGISTERED_METADATA_GRACE_SECONDS
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        now = 200_000.0
+        within_grace = now - 300.0
+        expired_grace = now - REGISTERED_METADATA_GRACE_SECONDS - 1.0
 
         raw = {
-            b"alive.task": b'{"task_key":"alive.task","namespace":"alive"}',
-            b"gone.task": b'{"task_key":"gone.task","namespace":"alive"}',
-            b"bad.queue": b'{"task_key":"bad.queue","namespace":"missing"}',
+            b"alive.task": json.dumps({"task_key": "alive.task", "namespace": "alive"}).encode(),
+            b"rolling.task": json.dumps(
+                {"task_key": "rolling.task", "namespace": "alive", "last_seen_at": within_grace}
+            ).encode(),
+            b"retired.task": json.dumps(
+                {"task_key": "retired.task", "namespace": "alive", "last_seen_at": expired_grace}
+            ).encode(),
+            b"legacy.no_ts": json.dumps({"task_key": "legacy.no_ts", "namespace": "alive"}).encode(),
+            b"bad.queue": json.dumps(
+                {"task_key": "bad.queue", "namespace": "missing", "last_seen_at": within_grace}
+            ).encode(),
+            b"corrupt.json": b"{not-json",
         }
         alive = MagicMock()
         alive.namespace = "alive"
-        previous = {
-            key: DISPATCH_REGISTRY.pop(key)
-            for key in list(DISPATCH_REGISTRY)
-            if key.startswith(("alive.", "gone.", "bad."))
-        }
-        DISPATCH_REGISTRY["alive.task"] = alive
-        DISPATCH_REGISTRY["bad.queue"] = alive
-        try:
-            client = MagicMock()
-            client.hgetall.return_value = raw
-            client.hdel.return_value = 2
-            with patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client), patch.object(
-                DispatchQueue, "ensure_queues_loaded"
-            ), patch.dict(
-                "backend.db_periodic_task.dispatch.queue.DISPATCH_QUEUE_REGISTRY",
-                {"alive": MagicMock()},
-                clear=True,
-            ):
-                removed = DispatchQueue.reconcile_registered_metadata()
-        finally:
-            DISPATCH_REGISTRY.pop("alive.task", None)
-            DISPATCH_REGISTRY.pop("bad.queue", None)
-            DISPATCH_REGISTRY.update(previous)
+        alive.__module__ = "tests.fake"
+        alive.__name__ = "AliveTask"
 
-        assert removed == 2
-        removed_fields = set(client.hdel.call_args.args[1:])
-        assert removed_fields == {"gone.task", "bad.queue"}
-
-    def test_register_task_metadata_triggers_reconcile(self):
         client = MagicMock()
-        with patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client) as conn, patch.object(
-            DispatchQueue, "reconcile_registered_metadata"
-        ) as reconcile:
-            DispatchQueue.register_task_metadata("task", {"task_key": "task", "namespace": "ai"})
-        conn.return_value.hset.assert_called_once()
-        reconcile.assert_called_once()
+        client.hgetall.return_value = raw
+        with patch.dict(DISPATCH_REGISTRY, {"alive.task": alive}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"alive.task": {"task_key": "alive.task", "namespace": "alive", "class": "tests.fake.AliveTask"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client), patch.object(
+            DispatchQueue, "ensure_queues_loaded"
+        ), patch.dict(
+            "backend.db_periodic_task.dispatch.queue.DISPATCH_QUEUE_REGISTRY",
+            {"alive": MagicMock()},
+            clear=True,
+        ):
+            removed = DispatchQueue.sync_registered_metadata(now=now)
+
+        client.hset.assert_called_once()
+        assert client.hset.call_args.args == (KEY_REGISTERED,)
+        written = client.hset.call_args.kwargs["mapping"]
+        assert set(written) == {"alive.task"}
+        written_payload = json.loads(written["alive.task"])
+        assert written_payload["namespace"] == "alive"
+        assert written_payload["last_seen_at"] == now
+
+        assert removed == 4
+        removed_fields = set(client.hdel.call_args.args[1:])
+        assert removed_fields == {"retired.task", "legacy.no_ts", "bad.queue", "corrupt.json"}
+        assert "rolling.task" not in removed_fields
+
+    def test_sync_registered_metadata_is_fail_open_on_redis_errors(self):
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
+
+        alive = MagicMock()
+        alive.namespace = "alive"
+        client = MagicMock()
+        client.hset.side_effect = RuntimeError("redis write failed")
+        client.hgetall.side_effect = RuntimeError("redis read failed")
+        with patch.dict(DISPATCH_REGISTRY, {"alive.task": alive}, clear=True), patch(
+            "backend.db_periodic_task.dispatch.routing.global_conn", return_value=client
+        ), patch.object(DispatchQueue, "ensure_queues_loaded"):
+            assert DispatchQueue.sync_registered_metadata(now=1000.0) == 0
+
+    def test_registered_task_metadata_merges_redis_and_local_with_local_precedence(self):
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        local_cls = MagicMock()
+        local_cls.namespace = "ai"
+        client = MagicMock()
+        client.hgetall.return_value = {
+            b"shared.task": json.dumps({"task_key": "shared.task", "namespace": "stale_ns"}).encode(),
+            b"rolling.only": json.dumps({"task_key": "rolling.only", "namespace": "ai"}).encode(),
+            b"bad.entry": b"not-json",
+        }
+        with patch.dict(DISPATCH_REGISTRY, {"shared.task": local_cls}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"shared.task": {"task_key": "shared.task", "namespace": "ai", "class": "local.Task"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client):
+            merged = DispatchQueue.registered_task_metadata()
+
+        assert set(merged) == {"shared.task", "rolling.only"}
+        assert merged["shared.task"]["namespace"] == "ai"
+        assert merged["shared.task"]["class"] == "local.Task"
+        assert merged["rolling.only"]["namespace"] == "ai"
+
+    def test_registered_task_metadata_and_keys_survive_redis_failure(self):
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        local_cls = MagicMock()
+        local_cls.namespace = "nameservice"
+        client = MagicMock()
+        client.hgetall.side_effect = RuntimeError("redis down")
+        client.hkeys.side_effect = RuntimeError("redis down")
+        with patch.dict(DISPATCH_REGISTRY, {"local.only": local_cls}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"local.only": {"task_key": "local.only", "namespace": "nameservice"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client):
+            assert list(DispatchQueue.registered_task_metadata()) == ["local.only"]
+            assert DispatchQueue.registered_task_keys() == ["local.only"]
+
+    def test_reaper_and_task_counts_resolve_union_of_local_and_redis_task_keys(self, pump_module, maintenance_module):
+        from backend.db_periodic_task.dispatch.reaper import OrphanReaper, _registered_task_keys
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
+        from backend.db_periodic_task.dispatch.task_counts import TaskCounts
+
+        local_cls = MagicMock()
+        local_cls.namespace = "ai"
+        global_redis = MagicMock()
+        global_redis.hkeys.return_value = [b"rolling.task"]
+
+        ns_redis = MagicMock()
+        ns_redis.zscan.side_effect = [
+            (0, [(b"local.task:item-1", 1.0), (b"rolling.task:item-2", 2.0)]),
+            (0, []),
+        ]
+        ns_redis.mget.return_value = [None, None]
+
+        with patch.dict(DISPATCH_REGISTRY, {"local.task": local_cls}, clear=True), patch(
+            "backend.db_periodic_task.dispatch.routing.global_conn", return_value=global_redis
+        ), patch("backend.db_periodic_task.dispatch.routing.conn_for_namespace", return_value=ns_redis), patch.object(
+            TaskCounts, "_replace_if_current", return_value=True
+        ) as replace_counts:
+            assert _registered_task_keys() == ["local.task", "rolling.task"]
+            rebuilt = TaskCounts.rebuild(DispatchQueue)
+
+        assert rebuilt == {"pending:local.task": 1, "pending:rolling.task": 1}
+        replace_counts.assert_called_once()
+
+        # Verify OrphanReaper attributes orphans using merged keys even when Redis KEY_REGISTERED is empty.
+        empty_global = MagicMock()
+        empty_global.hkeys.return_value = []
+        orphan_ns = MagicMock()
+        orphan_ns.zscan.side_effect = [(0, [(b"local.task:item-9", 1.0)]), (0, [])]
+        orphan_ns.mget.return_value = [None]
+        with patch.dict(DISPATCH_REGISTRY, {"local.task": local_cls}, clear=True), patch(
+            "backend.db_periodic_task.dispatch.routing.global_conn", return_value=empty_global
+        ), patch("backend.db_periodic_task.dispatch.routing.conn_for_namespace", return_value=orphan_ns), patch.object(
+            OrphanReaper, "discard_orphaned_job", return_value=True
+        ) as discard:
+            assert OrphanReaper.reap_orphaned_queue_jobs(DispatchQueue) == 1
+        assert discard.call_args.kwargs["task_key"] == "local.task"
+        assert discard.call_args.kwargs["work_item_id"] == "item-9"
+
+        # Verify pump & maintenance entry points invoke ensure_tasks_loaded().
+        with patch.object(pump_module, "ensure_tasks_loaded") as pump_load, patch.object(
+            DispatchQueue, "registered_queues", return_value=[]
+        ):
+            assert pump_module.dispatch_global_pump() == 0
+        pump_load.assert_called_once_with()
+
+        with patch.object(maintenance_module, "ensure_tasks_loaded") as maint_load, patch.object(
+            DispatchQueue, "registered_queues", return_value=[]
+        ):
+            assert maintenance_module.dispatch_task_counts_maintenance.run() == {"attempted": 0}
+        maint_load.assert_called_once_with()
 
     def test_resolve_reserved_ttl_uses_execution_timeout_plus_margin(self):
         from backend.db_periodic_task.dispatch.config import RESERVED_TTL_MARGIN_SECONDS, DispatchTaskConfig
@@ -1948,10 +2068,15 @@ class TestDispatchRegistry:
     def test_duplicate_task_key_raises(self):
         from backend.db_periodic_task.dispatch.base import DispatchTask
         from backend.db_periodic_task.dispatch.outcomes import DispatchOutcome, DispatchOutcomeType
-        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, register_dispatch_task
+        from backend.db_periodic_task.dispatch.registry import (
+            DISPATCH_REGISTRY,
+            DISPATCH_TASK_METADATA,
+            register_dispatch_task,
+        )
 
         dup_key = "test.registry.duplicate_key"
         DISPATCH_REGISTRY.pop(dup_key, None)
+        DISPATCH_TASK_METADATA.pop(dup_key, None)
 
         class RegistryTestQueueConfig(DispatchQueueConfig):
             namespace: ClassVar[str] = "test"
@@ -1962,35 +2087,141 @@ class TestDispatchRegistry:
         class RegistryTestConfig(DispatchTaskConfig):
             task_key: ClassVar[str] = dup_key
 
-        with patch.object(RegistryTestQueue, "register_task_metadata"):
+        @register_dispatch_task(config_cls=RegistryTestConfig)
+        class FirstTask(DispatchTask):
+            queue_cls = RegistryTestQueue
 
-            @register_dispatch_task(config_cls=RegistryTestConfig)
-            class FirstTask(DispatchTask):
-                queue_cls = RegistryTestQueue
+            def execute(self, item, *, job=None, overrides=None):
+                return DispatchOutcome(outcome=DispatchOutcomeType.SUCCESS)
 
-                def execute(self, item, *, job=None, overrides=None):
-                    return DispatchOutcome(outcome=DispatchOutcomeType.SUCCESS)
+            def build_job(self, item, *, overrides=None, ready_at=None, config=None):
+                return TestPumpQueue._job(task_key=dup_key)
 
-                def build_job(self, item, *, overrides=None, ready_at=None, config=None):
-                    return TestPumpQueue._job(task_key=dup_key)
+        try:
+            with pytest.raises(ValueError, match="already registered"):
 
+                @register_dispatch_task(config_cls=RegistryTestConfig)
+                class SecondTask(DispatchTask):
+                    queue_cls = RegistryTestQueue
+
+                    def execute(self, item, *, job=None, overrides=None):
+                        return DispatchOutcome(outcome=DispatchOutcomeType.SUCCESS)
+
+                    def build_job(self, item, *, overrides=None, ready_at=None, config=None):
+                        return TestPumpQueue._job(task_key=dup_key)
+
+            # Same class re-registration is idempotent (e.g. module reload).
+            assert register_dispatch_task(config_cls=RegistryTestConfig)(FirstTask) is FirstTask
+        finally:
+            DISPATCH_REGISTRY.pop(dup_key, None)
+            DISPATCH_TASK_METADATA.pop(dup_key, None)
+
+    def test_register_dispatch_task_performs_no_redis_io(self):
+        from backend.db_periodic_task.dispatch.base import DispatchTask
+        from backend.db_periodic_task.dispatch.outcomes import DispatchOutcome, DispatchOutcomeType
+        from backend.db_periodic_task.dispatch.registry import (
+            DISPATCH_REGISTRY,
+            DISPATCH_TASK_METADATA,
+            register_dispatch_task,
+        )
+
+        key = "test.registry.no_redis_io"
+        DISPATCH_REGISTRY.pop(key, None)
+        DISPATCH_TASK_METADATA.pop(key, None)
+
+        class NoIoQueueConfig(DispatchQueueConfig):
+            namespace: ClassVar[str] = "test-no-io"
+
+        class NoIoQueue(DispatchQueue):
+            config_cls = NoIoQueueConfig
+
+        class NoIoTaskConfig(DispatchTaskConfig):
+            task_key: ClassVar[str] = key
+
+        try:
+            with patch("backend.db_periodic_task.dispatch.routing.global_conn") as global_conn, patch(
+                "backend.db_periodic_task.dispatch.routing.conn_for_namespace"
+            ) as ns_conn:
+
+                @register_dispatch_task(config_cls=NoIoTaskConfig, metadata={"db_type": "redis"})
+                class NoIoTask(DispatchTask):
+                    queue_cls = NoIoQueue
+
+                    def execute(self, item, *, job=None, overrides=None):
+                        return DispatchOutcome(outcome=DispatchOutcomeType.SUCCESS)
+
+            global_conn.assert_not_called()
+            ns_conn.assert_not_called()
+            assert DISPATCH_REGISTRY[key] is NoIoTask
+            assert DISPATCH_TASK_METADATA[key] == {
+                "task_key": key,
+                "namespace": "test-no-io",
+                "class": f"{NoIoTask.__module__}.{NoIoTask.__name__}",
+                "db_type": "redis",
+            }
+        finally:
+            DISPATCH_REGISTRY.pop(key, None)
+            DISPATCH_TASK_METADATA.pop(key, None)
+            DISPATCH_QUEUE_REGISTRY.pop("test-no-io", None)
+
+    def test_ensure_tasks_loaded_autodiscovers_once(self):
+        import backend.db_periodic_task.dispatch.registry as registry_mod
+
+        previous = registry_mod._tasks_discovered
+        registry_mod._tasks_discovered = False
+        try:
+            with patch("backend.db_periodic_task.dispatch.registry.import_module") as mock_import, patch(
+                "backend.db_periodic_task.dispatch.registry.autodiscover_modules"
+            ) as mocked, patch.object(
+                registry_mod.settings, "CELERY_IMPORTS", ("backend.db_periodic_task.local_tasks",)
+            ):
+                registry_mod.ensure_tasks_loaded()
+                registry_mod.ensure_tasks_loaded()
+            mock_import.assert_called_once_with("backend.db_periodic_task.local_tasks")
+            mocked.assert_called_once_with("dispatch_tasks")
+        finally:
+            registry_mod._tasks_discovered = previous
+
+    def test_ensure_tasks_loaded_discovers_all_backend_dispatch_tasks(self, django_db_setup, django_db_blocker):
+        import ast
+        from pathlib import Path
+
+        import backend.db_periodic_task.dispatch.registry as registry_mod
+
+        backend_root = Path(__file__).resolve().parents[3]
+        decorated_classes: set[str] = set()
+        for py_file in backend_root.rglob("*.py"):
+            rel_parts = py_file.relative_to(backend_root).parts
+            if "tests" in rel_parts or "migrations" in rel_parts:
+                continue
+            tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                for decorator in node.decorator_list:
+                    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                    name = (
+                        target.id
+                        if isinstance(target, ast.Name)
+                        else target.attr
+                        if isinstance(target, ast.Attribute)
+                        else ""
+                    )
+                    if name in {"register_dispatch_task", "ai_task"}:
+                        decorated_classes.add(node.name)
+
+        assert decorated_classes, "expected at least one decorated DispatchTask under backend/"
+        with django_db_blocker.unblock():
+            previous = registry_mod._tasks_discovered
+            registry_mod._tasks_discovered = False
             try:
-                with pytest.raises(ValueError, match="already registered"):
-
-                    @register_dispatch_task(config_cls=RegistryTestConfig)
-                    class SecondTask(DispatchTask):
-                        queue_cls = RegistryTestQueue
-
-                        def execute(self, item, *, job=None, overrides=None):
-                            return DispatchOutcome(outcome=DispatchOutcomeType.SUCCESS)
-
-                        def build_job(self, item, *, overrides=None, ready_at=None, config=None):
-                            return TestPumpQueue._job(task_key=dup_key)
-
-                # Same class re-registration is idempotent (e.g. module reload).
-                assert register_dispatch_task(config_cls=RegistryTestConfig)(FirstTask) is FirstTask
+                registry_mod.ensure_tasks_loaded()
             finally:
-                DISPATCH_REGISTRY.pop(dup_key, None)
+                registry_mod._tasks_discovered = previous
+
+        registered_names = {cls.__name__ for cls in registry_mod.DISPATCH_REGISTRY.values()}
+        missing = decorated_classes - registered_names
+        assert not missing, f"DispatchTask classes missing from dispatch_tasks.py autodiscovery: {sorted(missing)}"
 
 
 class TestQueueBootstrap:

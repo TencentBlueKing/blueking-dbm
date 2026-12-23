@@ -35,7 +35,11 @@ from backend.db_periodic_task.dispatch.lua import RELEASE_LOCK_LUA, compile_scri
 from backend.db_periodic_task.dispatch.metrics import DispatchMetrics, decode_text, tick_id
 from backend.db_periodic_task.dispatch.queue import DispatchQueue, try_acquire_ttl_gate
 from backend.db_periodic_task.dispatch.reaper import OrphanReaper
-from backend.db_periodic_task.dispatch.registry import dispatch_execute_job, register_failure_handlers
+from backend.db_periodic_task.dispatch.registry import (
+    dispatch_execute_job,
+    ensure_tasks_loaded,
+    register_failure_handlers,
+)
 from backend.db_periodic_task.dispatch.reservation import BACKPRESSURE_STATUSES, QueueReservation, ReservationStatus
 from backend.db_periodic_task.dispatch.task_counts import TaskCounts
 from backend.db_periodic_task.register import register_periodic_task
@@ -624,6 +628,7 @@ def dispatch_global_pump():
     There is no explicit cap on queues per tick: the deadline is the cap. Queues
     the deadline leaves unsubmitted are reported through ``pump_not_started``.
     """
+    ensure_tasks_loaded()
     queues = DispatchQueue.registered_queues()
     if not queues:
         return 0

@@ -15,6 +15,7 @@ from backend.db_periodic_task.dispatch.config import (
 )
 from backend.db_periodic_task.dispatch.lua import compile_script, eval_script
 from backend.db_periodic_task.dispatch.queue import DispatchQueue
+from backend.db_periodic_task.dispatch.registry import ensure_tasks_loaded
 from backend.db_periodic_task.dispatch.task_counts import TaskCounts
 from backend.db_periodic_task.register import register_periodic_task
 
@@ -114,6 +115,7 @@ def _maintain_queue(queue_cls: type[DispatchQueue], trigger: str) -> Optional[bo
 @register_periodic_task(run_every=timedelta(seconds=TASK_COUNTS_REBUILD_PERIOD_SECONDS))
 def dispatch_task_counts_maintenance():
     """Attempt at most one requested or daily namespace rebuild per run."""
+    ensure_tasks_loaded()
     queues = DispatchQueue.registered_queues()
     requested = [queue_cls for queue_cls in queues if TaskCounts.rebuild_requested(queue_cls)]
     requested_set = set(requested)
