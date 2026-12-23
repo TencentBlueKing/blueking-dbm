@@ -16,10 +16,11 @@ from django.db import transaction
 from django.utils.translation import gettext as _
 
 from backend.components import ItsmApiAdapter as ItsmApi
-from backend.configuration.models import DBAdministrator
+from backend.configuration.models import BizSettings, DBAdministrator
 from backend.core import notify
-from backend.ticket.builders import BuilderFactory
+from backend.ticket.builders import BuilderFactory, TicketFlowBuilder
 from backend.ticket.constants import (
+    FLOW_TASK_TYPES,
     FlowContext,
     FlowType,
     OperateNodeActionType,
@@ -34,6 +35,7 @@ from backend.ticket.exceptions import (
     TicketContentChangedException,
     TicketContentVersionMissingException,
     TicketModifyForbiddenException,
+    TicketModifyNotSupportedException,
     TicketModifyStatusException,
 )
 from backend.ticket.flow_manager.manager import TicketFlowManager
@@ -41,6 +43,12 @@ from backend.ticket.handler import TicketHandler
 from backend.ticket.models import Flow, Ticket, TicketSnapshot
 
 logger = logging.getLogger("root")
+
+# 重写了 init_ticket_flows 但实际直接委托基类流程构建的兼容 builder
+COMPATIBLE_INIT_FLOW_BUILDERS = {
+    "MysqlDeleteClearDBFlowBuilder",
+    "TendbClusterDeleteClearDBFlowBuilder",
+}
 
 
 class TicketModifyHandler:
@@ -53,7 +61,7 @@ class TicketModifyHandler:
 
     改单后的 flow 操作规则：
       - 已结束的 flow 冻结为 SKIPPED + 出口词，不删除
-      - 未执行的 PENDING 尾巴用新的 ticket.details 覆盖(不删除、不重建 id)
+      - 未执行的 PENDING 尾巴按最新模板整段删除后 bulk_create 重建
       - 需要在中间插入新节点(确认修改 / 新一轮审批)时，用 context.next_flow 链表重建整单流程顺序
     """
 
@@ -91,9 +99,10 @@ class TicketModifyHandler:
                 raise TicketModifyForbiddenException()
 
             # 状态流转在 TicketFlowManager.update_ticket_status 中通过新的 ticket 实例落库，
-            # 这里刷新本地实例的状态，保证返回给前端/上层调用方的 ticket.status 与 DB 一致
-            ticket.refresh_from_db(fields=["status"])
-            return ticket
+            # 事务提交后再刷新本地实例的状态(此时 on_commit 中的流程流转已执行完)，
+            # 保证返回给前端/上层调用方的 ticket.status 与 DB 一致
+        ticket.refresh_from_db(fields=["status"])
+        return ticket
 
     @staticmethod
     def _current_version(ticket):
@@ -129,6 +138,11 @@ class TicketModifyHandler:
         """重新编辑后通知审批人：复用现网「进入待审批」通知，不新增通知类型"""
         transaction.on_commit(lambda: notify.send_msg.apply_async(args=(ticket.id,)))
 
+    @staticmethod
+    def _run_next_flow_on_commit(ticket):
+        """流程流转放到事务提交后：避免事务内创建外部 ITSM 单/投递通知导致读到未提交数据或回滚残留"""
+        transaction.on_commit(lambda: TicketFlowManager(ticket=ticket).run_next_flow())
+
     # ------------------------------------------------------------------
     # 代为修改：审批人 -> 拒绝外部 ITSM -> 待确认修改
     # ------------------------------------------------------------------
@@ -147,6 +161,8 @@ class TicketModifyHandler:
 
         if ticket.status != TicketStatus.APPROVE:
             raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
+
+        cls._check_flow_contract(ticket)
 
         itsm_flow = cls._get_running_itsm_flow(ticket)
         old_sn = itsm_flow.flow_obj_id
@@ -189,12 +205,12 @@ class TicketModifyHandler:
         cls._rebuild_pending_tail(ticket, builder.build_flows_after_itsm(), confirm_flow)
 
         if auto_confirm:
-            # 提单人自身具备审批权限时的代为修改：提交即同步完成确认，不产待办/通知
+            # 提单人自身具备审批权限时的代为修改：不产待办/通知，提交后直接流转下一节点
             cls._auto_confirm_modify(ticket)
-            TicketFlowManager(ticket=ticket).run_next_flow()
+            cls._run_next_flow_on_commit(ticket)
         else:
             # 运行确认修改节点：创建待确认修改待办，post_save 信号会把 status 置为 CONFIRM_PENDING
-            TicketFlowManager(ticket=ticket).run_next_flow()
+            cls._run_next_flow_on_commit(ticket)
             # 通知提单人：内容已被审批人代为修改
             # TODO: 暂时先注释，等通知模板出来再放开
             # cls._notify_creator(ticket, ticket.creator, TicketModifyType.ON_BEHALF, remark)
@@ -227,6 +243,10 @@ class TicketModifyHandler:
             cls._re_edit_from_approve(
                 ticket, operator, details, change_details, ticket_remark, remark, change_count, config
             )
+        elif ticket.status == TicketStatus.TODO:
+            cls._re_edit_from_todo(
+                ticket, operator, details, change_details, ticket_remark, remark, change_count, config
+            )
         else:
             raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
 
@@ -241,6 +261,8 @@ class TicketModifyHandler:
 
         if not confirm_flow:
             raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
+
+        cls._check_flow_contract(ticket)
 
         # 冻结确认修改节点并关闭其待办
         cls._freeze_flow(confirm_flow, remark=remark)
@@ -270,7 +292,7 @@ class TicketModifyHandler:
             # 免审批：直接覆盖尾巴并执行
             cls._rebuild_pending_tail(ticket, builder.build_flows_after_itsm(), confirm_flow)
 
-        TicketFlowManager(ticket=ticket).run_next_flow()
+        cls._run_next_flow_on_commit(ticket)
 
     @classmethod
     def _re_edit_from_approve(
@@ -281,6 +303,8 @@ class TicketModifyHandler:
         if not itsm_flow:
             # 审批节点已结束(已被审批/终止)，禁止编辑
             raise TicketAlreadyApprovedException()
+
+        cls._check_flow_contract(ticket)
 
         # 覆盖详情并重新初始化派生字段(快照存前端传入、未初始化的原始详情)
         raw_details = copy.deepcopy(ticket.details)
@@ -306,14 +330,14 @@ class TicketModifyHandler:
             cls._rebuild_pending_tail(ticket, builder.build_flows_after_itsm(), itsm_flow)
 
             # 撤销旧单放在事务提交后：冻结(SKIPPED)已提交，撤销旧单触发的 ITSM 回调读到的是已冻结的节点，
-            # 不会再走 _status 把流程置为终止
+            # 不会再走 _status 把流程置为终止；先启动下一节点再撤销旧单，保持原有执行顺序
+            cls._run_next_flow_on_commit(ticket)
             transaction.on_commit(
                 lambda: TicketHandler.operate_itsm_ticket(
                     ticket.id, action=OperateNodeActionType.WITHDRAW, operator=operator, sn=old_sn
                 )
             )
 
-            TicketFlowManager(ticket=ticket).run_next_flow()
             return
 
         # 仍需要审批：先撤销旧 ITSM 审批单，再重新提一张新审批单
@@ -324,6 +348,66 @@ class TicketModifyHandler:
 
         # 通知审批人：内容已被重新编辑(复用现网「进入待审批」通知)
         cls._notify_approvers(ticket)
+
+    @classmethod
+    def _re_edit_from_todo(
+        cls, ticket, operator, details, change_details, ticket_remark, remark, change_count, config=None
+    ):
+        """待执行阶段的重新编辑：
+        - 需审批：当前人工确认节点以「重新编辑」结束，一次性重建「单据审批 -> 人工确认 -> 后续节点」，
+          审批通过后由现有 ITSM 回调启动新的确认节点
+        - 免审批：保留原人工确认节点及其待办，仅重建其后的资源申请/inner 节点，单据保持待执行
+        """
+        pause_flow = ticket.flows.filter(flow_type=FlowType.PAUSE.value, status=TicketFlowStatus.RUNNING).first()
+        if not pause_flow:
+            raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
+
+        # 后置 PAUSE（之前已有任务/资源节点执行完成）重新编辑会重跑已完成步骤，直接拒绝
+        ordered_flows = ticket.ordered_flows()
+        pause_idx = next(i for i, f in enumerate(ordered_flows) if f.id == pause_flow.id)
+        blocked_prefix_types = {
+            *(t.value for t in FLOW_TASK_TYPES),
+            FlowType.RESOURCE_APPLY.value,
+            FlowType.RESOURCE_BATCH_APPLY.value,
+        }
+        if any(f.flow_type in blocked_prefix_types for f in ordered_flows[:pause_idx]):
+            raise TicketModifyForbiddenException()
+
+        # 重写 init_ticket_flows/build_flows_after_itsm 的非标流程无法按基类契约重建尾巴
+        # (如二级审批被降级、缺少 inner_flow_builder 崩溃)，除明确兼容类外直接拒绝
+        cls._check_flow_contract(ticket)
+
+        # 覆盖详情并重新初始化派生字段(快照存前端传入、未初始化的原始详情)
+        raw_details = copy.deepcopy(ticket.details)
+        raw_config = copy.deepcopy(ticket.config)
+        builder = cls._patch_details(ticket, details, ticket_remark, config)
+        cls._record(
+            ticket,
+            pause_flow,
+            TicketModifyType.RE_EDIT,
+            operator,
+            remark,
+            raw_details,
+            change_count,
+            change_details,
+            raw_config,
+        )
+
+        if builder.need_itsm:
+            # 重新审批：旧确认节点 -> 新单据审批 -> [定时] -> [人工确认] -> 后续节点
+            new_flows = [builder.build_itsm_flow(), *builder.build_flows_after_itsm()]
+            cls._rebuild_pending_tail(ticket, new_flows, pause_flow)
+
+            # 先重连再冻结：避免旧确认节点冻结瞬间所有 flow 处于完成态被误判单据成功
+            pause_flow.refresh_from_db(fields=["context"])
+            cls._freeze_flow(pause_flow, remark=remark)
+            cls._close_flow_todos(pause_flow, operator)
+            cls._run_next_flow_on_commit(ticket)
+        else:
+            # 免审批：不动原确认节点与待办，只重建后续待执行节点，单据保持待执行
+            cls._rebuild_pending_tail(ticket, builder.build_flows_after_pause(), pause_flow)
+            if config and "helpers" in config:
+                cls._sync_pause_todo_helpers(ticket, pause_flow)
 
     # ------------------------------------------------------------------
     # 调整申请：待补货阶段调整资源申请条件并重新申领
@@ -388,6 +472,19 @@ class TicketModifyHandler:
     # 权限校验
     # ------------------------------------------------------------------
     @staticmethod
+    def _check_flow_contract(ticket):
+        """重写 init_ticket_flows/build_flows_after_itsm 的非标流程无法按基类契约重建尾巴
+        (如二级审批被降级、缺少 inner_flow_builder 崩溃)，除明确兼容类外不支持改单"""
+        builder_cls = BuilderFactory.get_builder_cls(ticket.ticket_type)
+        if builder_cls.__name__ in COMPATIBLE_INIT_FLOW_BUILDERS:
+            return
+        if (
+            builder_cls.init_ticket_flows is not TicketFlowBuilder.init_ticket_flows
+            or builder_cls.build_flows_after_itsm is not TicketFlowBuilder.build_flows_after_itsm
+        ):
+            raise TicketModifyNotSupportedException(ticket_type=ticket.ticket_type)
+
+    @staticmethod
     def _check_dba_approver(ticket, operator):
         """
         判断是否是dba审批人员
@@ -450,6 +547,16 @@ class TicketModifyHandler:
         """关闭节点关联的待办"""
         for todo in flow.todo_of_flow.filter(status=TodoStatus.TODO):
             todo.set_status(operator, TodoStatus.DONE_SUCCESS)
+
+    @staticmethod
+    def _sync_pause_todo_helpers(ticket, pause_flow):
+        """待执行阶段重新编辑更新了单据协助人时，同步刷新运行中人工确认待办的协助人"""
+        helpers = ticket.helpers or BizSettings.get_assistance(ticket.bk_biz_id)
+        for todo in pause_flow.todo_of_flow.filter(status=TodoStatus.TODO):
+            new_helpers = [h for h in dict.fromkeys(helpers) if h not in todo.operators]
+            if new_helpers != todo.helpers:
+                todo.helpers = new_helpers
+                todo.save(update_fields=["helpers", "update_at"])
 
     @staticmethod
     def _patch_details(ticket, details, ticket_remark="", config=None):
@@ -520,59 +627,32 @@ class TicketModifyHandler:
 
     @classmethod
     def _rebuild_pending_tail(cls, ticket, new_flows, anchor_flow):
-        """用 new_flows 模板覆盖 anchor_flow 之后的 PENDING 尾巴，并重建整单 next_flow"""
+        """删除 anchor_flow 之后的 PENDING 节点，按 new_flows 模板整段重建并重连整单 next_flow。
+
+        旧 PENDING 节点均未执行、无待办与历史，直接删除后 bulk_create 新节点，避免按类型对齐时
+        多个同类节点(如多个 INNER_FLOW)错配；anchor 之后已结束的节点(如动态追加的关联交付 DELIVERY)
+        保留并按原相对顺序接在新尾部之后。
+        """
         ordered = ticket.ordered_flows()
         anchor_idx = next(i for i, f in enumerate(ordered) if f.id == anchor_flow.id)
         head = ordered[: anchor_idx + 1]
-        old_pending = [f for f in ordered[anchor_idx + 1 :] if f.status == TicketFlowStatus.PENDING]
+        old_tail = ordered[anchor_idx + 1 :]
+        old_pending_ids = [f.id for f in old_tail if f.status == TicketFlowStatus.PENDING]
+        extra_flows = [f for f in old_tail if f.status != TicketFlowStatus.PENDING]
 
-        next_flow_key = FlowContext.NEXT_FLOW.value
-        kept = []
-        for idx, new_flow in enumerate(new_flows):
-            # 预定义的flow type类型才考虑覆盖(注意比的是 flow_type，不是 Flow 实例)
-            # 定时/人工确认同样来自 build_flows_after_itsm 的流程模板，漏掉它们会变成游离节点、顺序错乱
-            if new_flow.flow_type not in [
-                FlowType.RESOURCE_BATCH_APPLY,
-                FlowType.RESOURCE_APPLY,
-                FlowType.INNER_FLOW,
-                FlowType.HOST_RECYCLE,
-                FlowType.TIMER,
-                FlowType.PAUSE,
-            ]:
-                continue
-            if idx < len(old_pending):
-                old_flow = old_pending[idx]
-                # 保留 next_flow 指针，其它上下文重置
-                next_id = old_flow.context.get(next_flow_key) if isinstance(old_flow.context, dict) else None
-                old_flow.flow_type = new_flow.flow_type
-                old_flow.flow_alias = new_flow.flow_alias
-                old_flow.details = new_flow.details
-                old_flow.retry_type = new_flow.retry_type
-                old_flow.context = {next_flow_key: next_id} if next_id else {}
-                old_flow.flow_obj_id = ""
-                old_flow.err_code = None
-                old_flow.err_msg = None
-                old_flow.status = TicketFlowStatus.PENDING
-                old_flow.save(
-                    update_fields=[
-                        "flow_type",
-                        "flow_alias",
-                        "details",
-                        "retry_type",
-                        "context",
-                        "flow_obj_id",
-                        "err_code",
-                        "err_msg",
-                        "status",
-                        "update_at",
-                    ]
-                )
-                kept.append(old_flow)
-            else:
-                new_flow.save()
-                kept.append(new_flow)
+        if old_pending_ids:
+            Flow.objects.filter(id__in=old_pending_ids).delete()
 
-        cls._relink_flows(head + kept)
+        for flow in new_flows:
+            flow.ticket = ticket
+            flow.status = TicketFlowStatus.PENDING
+            flow.context = {}
+        Flow.objects.bulk_create(new_flows)
+
+        # MySQL 的 bulk_create 不回填自增主键，按排除法回读新节点，id 升序即模板顺序
+        exists_ids = [f.id for f in head + extra_flows]
+        created_flows = list(Flow.objects.filter(ticket=ticket).exclude(id__in=exists_ids).order_by("id"))
+        cls._relink_flows(head + created_flows + extra_flows)
 
     @staticmethod
     def _auto_confirm_modify(ticket):

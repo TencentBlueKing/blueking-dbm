@@ -133,35 +133,40 @@ def sort_flows_by_next_flow(flows):
     - 存量数据未写入 next_flow，退化为按 id 排序(与建单顺序一致，即原 last-first 语义)
     - 改单在中间插入流程时会为整单流程补充 next_flow，形成完整单链表
     """
-    flows = list(flows)
+    flows = sorted(flows, key=lambda f: f.id)
     if not flows:
         return flows
 
     next_flow_key = FlowContext.NEXT_FLOW.value
     # 没有任何节点写入 next_flow，视为存量数据，按 id 排序
     if not any(f.context.get(next_flow_key) for f in flows):
-        return sorted(flows, key=lambda f: f.id)
+        return flows
 
     by_id = {f.id: f for f in flows}
-    # 头节点：未被任何其它节点指向的节点
-    pointed = {f.context.get(next_flow_key) for f in flows if f.context.get(next_flow_key)}
+
+    def get_next(flow):
+        return by_id.get(flow.context.get(next_flow_key))
+
+    # 头节点：未被任何其它节点指向的节点；输入已按 id 排序，多个头按 id 依次拼接
+    pointed = {get_next(f).id for f in flows if get_next(f)}
     heads = [f for f in flows if f.id not in pointed]
     if len(heads) > 1:
-        logger.error("ticket flow chain broken: multiple heads %s", [f.id for f in heads])
+        logger.warning("ticket flow chain broken: multiple heads %s", [f.id for f in heads])
 
     ordered = []
     visited = set()
-    node = heads[0] if heads else flows[0]
-    while node is not None and node.id not in visited:
-        visited.add(node.id)
-        ordered.append(node)
-        node = by_id.get(node.context.get(next_flow_key))
+    for head in heads:
+        node = head
+        while node is not None and node.id not in visited:
+            visited.add(node.id)
+            ordered.append(node)
+            node = get_next(node)
 
     missing = [f for f in flows if f.id not in visited]
     if missing:
         logger.error("ticket flow chain broken: unreachable flows %s", [f.id for f in missing])
-    # 兜底：链表断裂/多链时，把遗漏节点按 id 补在尾部
-    ordered.extend(sorted(missing, key=lambda f: f.id))
+    # 兜底：链表断裂/成环时，把遗漏节点按 id 补在尾部(flows 已按 id 排序)
+    ordered.extend(missing)
     return ordered
 
 

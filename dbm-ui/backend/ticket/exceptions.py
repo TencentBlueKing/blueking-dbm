@@ -118,3 +118,9 @@ class TicketAlreadyApprovedException(TicketBaseException):
     ERROR_CODE = "015"
     MESSAGE = _("该单据已被审批，无法重新编辑")
     MESSAGE_TPL = _("该单据已被审批，无法重新编辑")
+
+
+class TicketModifyNotSupportedException(TicketBaseException):
+    ERROR_CODE = "016"
+    MESSAGE = _("该单据暂不支持改单，需额外兼容")
+    MESSAGE_TPL = _("该单据[{ticket_type}]暂不支持改单，需额外兼容")
