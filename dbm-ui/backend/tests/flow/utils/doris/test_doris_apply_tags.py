@@ -81,6 +81,7 @@ def patched_create():
         "StorageInstance",
         "add_cluster_tag_keys",
         "DorisCCTopoOperator",
+        "Machine",
     )
     with ExitStack() as stack:
         patched = {name: stack.enter_context(mock.patch(f"{_API_MODULE}.{name}")) for name in names}
@@ -101,6 +102,7 @@ def _call_create(tags=_UNSET, **overrides):
         "immute_domain": "doris.doris01.demo.db",
         "db_module_id": 123,
         "major_version": "1.0.0",
+        "storages": [],
     }
     kwargs.update(overrides)
     if tags is not _UNSET:

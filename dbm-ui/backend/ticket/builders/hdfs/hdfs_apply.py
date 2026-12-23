@@ -18,7 +18,7 @@ from backend.db_services.dbbase.constants import HDFS_DEFAULT_HTTP_PORT, HDFS_DE
 from backend.flow.engine.controller.hdfs import HdfsController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
-from backend.ticket.builders.common.base import DeployClusterTagsField
+from backend.ticket.builders.common.base import DeployClusterTagsField, set_cloud_zone_list
 from backend.ticket.builders.common.bigdata import BaseHdfsTicketFlowBuilder, BigDataApplyDetailsSerializer
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
@@ -115,11 +115,17 @@ class HdfsApplyFlowParamBuilder(builders.FlowParamBuilder):
             "db_version": "2.7.1",
             "created_by": "admin",
             "cluster_name": "hdfs-cluster",
-            "city_code": "深圳",
+            "bk_cloud_region": "default",
+            "disaster_tolerance_level": "MAX_EACH_ZONE_EQUAL",
+            "bk_cloud_zone_list": [],
             "bk_biz_id": 2005000002,
             "db_app_abbr": "blueking"
         }
         """
+        # 补充云可用区数据
+        set_cloud_zone_list(
+            self.ticket_data, role=BigDataRole.Hdfs.NAMENODE.value, ticket_type=self.ticket.ticket_type
+        )
         # haproxy_passwd = get_random_string(8)
         self.ticket_data.update(
             {
@@ -144,7 +150,9 @@ class HdfsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.HDFS_APPLY, is_apply=True, cluster_type=ClusterType.Hdfs)
+@builders.BuilderFactory.register(
+    TicketType.HDFS_APPLY, is_apply=True, cluster_type=ClusterType.Hdfs, resource_apply_v2=True
+)
 class HdfsApplyFlowBuilder(BaseHdfsTicketFlowBuilder):
     serializer = HdfsApplyDetailSerializer
     inner_flow_builder = HdfsApplyFlowParamBuilder

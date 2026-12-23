@@ -241,7 +241,7 @@ class DorisApplyFlow(DorisBaseFlow):
             doris_pipeline=doris_pipeline,
             bk_biz_id=self.bk_biz_id,
             domain_name=self.domain,
-            region=self.city_code,
+            region=self.bk_cloud_region or self.city_code or "",
             version=self.db_version,
             query_port=self.query_port,
         )
