@@ -120,6 +120,9 @@ func newStatusCmd(a *app) *cobra.Command {
 				return err
 			}
 
+			if !opts.Precise() {
+				attachPager(cmd, &opts.Page)
+			}
 			return handler.Status(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 		},
 	}

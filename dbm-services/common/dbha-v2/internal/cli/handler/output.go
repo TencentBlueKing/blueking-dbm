@@ -50,23 +50,37 @@ const (
 
 	tableCellMaxRunes = 80
 	maxLikeRunes      = 256
-
-	shanghaiLocationName   = "Asia/Shanghai"
-	shanghaiFallbackZone   = "CST"
-	shanghaiFallbackOffset = 8 * 60 * 60
 )
 
-var displayLocation = loadDisplayLocation()
+var (
+	displayLocation = time.Local
+	filterLocation  = time.Local
+)
+
+// ConfigureTimeLocation sets the runtime location used for displaying and comparing times.
+func ConfigureTimeLocation(loc *time.Location) {
+	if loc == nil {
+		loc = time.Local
+	}
+	displayLocation = loc
+	filterLocation = loc
+}
+
+func currentTimeInLocation() time.Time {
+	return time.Now().In(filterLocation)
+}
 
 // Fetch receives a page limit, or the remaining row budget for expanded --all results.
 type Fetch[T any] func(ctx context.Context, cursor string, limit int) (page.Result[T], error)
 
 // PageOptions are the pagination flags of a paginated command.
 type PageOptions struct {
-	Output string
-	Limit  int
-	Cursor string
-	All    bool
+	Output  string
+	Limit   int
+	Cursor  string
+	All     bool
+	NoPager bool
+	Pager   *Pager
 }
 
 // PageMeta describes where a paginated command stopped.
@@ -136,7 +150,7 @@ func WriteJSON(w io.Writer, v any) error {
 	return nil
 }
 
-// RunPaged fetches and renders one page, or every page when opts.All is set.
+// RunPaged renders a single page, an interactive session, or the full --all stream.
 func RunPaged[T any](ctx context.Context, out, errOut io.Writer, opts PageOptions, t Table[T],
 	fetch Fetch[T]) (PageMeta, error) {
 	meta := PageMeta{Paged: true}
@@ -152,6 +166,22 @@ func RunPaged[T any](ctx context.Context, out, errOut io.Writer, opts PageOption
 		}
 
 		meta.NextCursor, meta.HasMore = res.NextCursor, res.HasMore
+		if opts.Output == OutputTable && !opts.NoPager && opts.Pager != nil && opts.Pager.Terminal != nil {
+			if width, height, err := opts.Pager.Terminal.Size(); err == nil {
+				first := logicalPage(t, res)
+				view := first.layout(1, width, height)
+				if view.Valid() && (res.HasMore || !view.Bottom()) {
+					load := func(ctx context.Context, cursor string) (*dataPage, error) {
+						result, err := fetch(ctx, cursor, opts.Limit)
+						if err != nil {
+							return nil, err
+						}
+						return logicalPage(t, result), nil
+					}
+					return opts.Pager.browse(ctx, out, opts.Cursor, first, view, load)
+				}
+			}
+		}
 
 		return meta, writePage(out, opts.Output, t, res)
 	}
@@ -232,15 +262,6 @@ func validateLike(v string) error {
 
 func containsFold(s, needleLower string) bool {
 	return strings.Contains(strings.ToLower(s), needleLower)
-}
-
-func loadDisplayLocation() *time.Location {
-	loc, err := time.LoadLocation(shanghaiLocationName)
-	if err != nil {
-		return time.FixedZone(shanghaiFallbackZone, shanghaiFallbackOffset)
-	}
-
-	return loc
 }
 
 func writePage[T any](out io.Writer, output string, t Table[T], res page.Result[T]) error {

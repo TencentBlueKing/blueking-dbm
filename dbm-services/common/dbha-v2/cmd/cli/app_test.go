@@ -63,7 +63,7 @@ func clearEnv(t *testing.T) {
 
 	for _, k := range []string{
 		config.EnvAdminEndpoint, config.EnvAdminTimeout, config.EnvStorageEndpoint,
-		config.EnvStorageUser, config.EnvStoragePassword, config.EnvStorageTimeout,
+		config.EnvStorageUser, config.EnvStoragePassword, config.EnvStorageTimeout, config.EnvTimezone,
 	} {
 		t.Setenv(k, "")
 	}
@@ -205,6 +205,16 @@ func TestRootHelpOnTerminalAndRemovedShellCommands(t *testing.T) {
 	}
 }
 
+func TestVersionValidatesTimezoneFlag(t *testing.T) {
+	clearEnv(t)
+
+	ta := newIsolatedApp(t, "", t.TempDir(), false, "")
+	err := ta.run("--timezone", "Mars/Phobos", cmdUseVersion)
+	if err == nil || !strings.Contains(err.Error(), "invalid timezone") {
+		t.Fatalf("invalid timezone must fail for version, err=%v", err)
+	}
+}
+
 func TestFlagsValidatedBeforeDiscoveryAndNonPagedIgnoresLimit(t *testing.T) {
 	clearEnv(t)
 
@@ -219,6 +229,9 @@ func TestFlagsValidatedBeforeDiscoveryAndNonPagedIgnoresLimit(t *testing.T) {
 		{cmdUseStatus, "--limit", "0"},
 		{cmdUseStatus, "--raw"},
 		{cmdUseStatus, "--ip", "127.0.0.1", "--port", "3306", "--all"},
+		{cmdUseStatus, "--ip", "127.0.0.1", "--port", "3306", "--no-pager", "--cursor", "bad"},
+		{cmdUseSwitchLog, "--uid", "1", "--ip", "127.0.0.1", "--port", "3306", "--no-pager", "--all"},
+		{cmdUseProbeVersion, "--no-pager", "--cursor", "bad"},
 		{cmdUseStatus, "--ip", "127.0.0.1", "--port", "3306", "-o", "xml"},
 		{cmdUseSwitchQueue, "--app", "-1"},
 		{cmdUseSwitchQueue, "--app", "0"},
@@ -230,7 +243,6 @@ func TestFlagsValidatedBeforeDiscoveryAndNonPagedIgnoresLimit(t *testing.T) {
 		{cmdUseProbeVersion, "--list", "--limit", "0"},
 		{cmdUseProbeVersion, "--active-within", "1h", "--start", "2026-01-02T00:00:00Z"},
 		{cmdUseProbeVersion, "--active-within", "0", "--start", "2026-01-02T00:00:00Z"},
-		{cmdUseSummary, "--active-within", "0"},
 		{cmdUseSummary, "--active-within", "5m", "--start", "2026-01-02T00:00:00Z"},
 		{cmdUseSummary, "--switch-within", "24h", "--end", "2026-01-02T00:00:00Z"},
 	}
@@ -246,23 +258,68 @@ func TestFlagsValidatedBeforeDiscoveryAndNonPagedIgnoresLimit(t *testing.T) {
 		}
 	}
 
+	taSummary := newIsolatedApp(t, "", rootDir, false, "")
+	if err := taSummary.run("--admin-endpoint", srv.URL, "--storage-endpoint", "127.0.0.1:3306", "--storage-user", "u",
+		cmdUseSummary, "--active-within", "0"); err != nil {
+		t.Fatalf("summary --active-within 0 must be accepted: %v", err)
+	}
+
 	// Non-paged branches (precise status, switch-log --uid and probe-version without --list) ignore --limit.
 	taAPI := newIsolatedApp(t, "", t.TempDir(), false, "")
 	if err := taAPI.run("--admin-endpoint", srv.URL,
-		cmdUseSwitchLog, "--uid", "1", "--ip", "127.0.0.1", "--port", "3306", "--limit", "0"); err != nil {
+		cmdUseSwitchLog, "--uid", "1", "--ip", "127.0.0.1", "--port", "3306", "--limit", "0", "--no-pager"); err != nil {
 		t.Fatalf("switch-log --uid must not validate --limit: %v", err)
 	}
 
 	taStatus := newIsolatedApp(t, "", t.TempDir(), false, "")
 	if err := taStatus.run("--storage-endpoint", "127.0.0.1:3306", "--storage-user", "u",
-		cmdUseStatus, "--ip", "127.0.0.1", "--port", "3306", "--limit", "0"); err != nil {
+		cmdUseStatus, "--ip", "127.0.0.1", "--port", "3306", "--limit", "0", "--no-pager"); err != nil {
 		t.Fatalf("precise status must not validate --limit: %v", err)
 	}
 
 	taAgg := newIsolatedApp(t, "", t.TempDir(), false, "")
 	if err := taAgg.run("--storage-endpoint", "127.0.0.1:3306", "--storage-user", "u",
-		cmdUseProbeVersion, "--limit", "0"); err != nil {
+		cmdUseProbeVersion, "--limit", "0", "--no-pager"); err != nil {
 		t.Fatalf("probe-version without --list must not validate --limit: %v", err)
+	}
+}
+
+// TestPagerHelp checks that only cursor-based commands expose the viewer.
+func TestPagerHelp(t *testing.T) {
+	for _, cmd := range newApp().newRootCmd().Commands() {
+		paged := cmd.Flags().Lookup(flagCursor) != nil
+		if (cmd.Flags().Lookup(flagNoPager) != nil) != paged || strings.Contains(cmd.Long, cmdPagerHelp) != paged {
+			t.Fatalf("unexpected pager help for %s", cmd.Name())
+		}
+	}
+}
+
+// TestNoPagerOutput compares redirected output with and without explicit opt-out.
+func TestNoPagerOutput(t *testing.T) {
+	clearEnv(t)
+	srv, _ := startMockAdmin(t)
+	for _, args := range [][]string{
+		{cmdUseStatus}, {cmdUseSwitchLog}, {cmdUseSwitchQueue},
+		{cmdUseSwitchQueue, "--app", "1"}, {cmdUseProbeVersion, "--list", "--active-within", "0"},
+	} {
+		for _, mode := range [][]string{nil, {"-o", "json"}, {"--all"}, {"--all", "-o", "json"}} {
+			base := []string{"--admin-endpoint", srv.URL, "--storage-endpoint", "127.0.0.1:3306", "--storage-user", "u"}
+			base = append(append(base, args...), mode...)
+			auto := newIsolatedApp(t, "", t.TempDir(), false, "")
+			off := newIsolatedApp(t, "", t.TempDir(), false, "")
+			if err := auto.run(base...); err != nil {
+				t.Fatalf("%v: %s", base, err)
+			}
+			if err := off.run(append(base, "--no-pager")...); err != nil {
+				t.Fatalf("%v --no-pager: %s", base, err)
+			}
+			auto.closeSession()
+			off.closeSession()
+			if auto.out.String() != off.out.String() || auto.errOut.String() != off.errOut.String() ||
+				strings.Contains(auto.out.String(), "\x1b") {
+				t.Fatalf("redirected output changed: %v", base)
+			}
+		}
 	}
 }
 

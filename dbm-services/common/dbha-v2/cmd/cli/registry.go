@@ -47,9 +47,14 @@ func commandFactories() []commandFactory {
 }
 
 func addPageFlags(cmd *cobra.Command, opts *handler.PageOptions) {
+	if cmd.Long == "" {
+		cmd.Long = cmd.Short
+	}
+	cmd.Long += cmdPagerHelp
 	cmd.Flags().IntVar(&opts.Limit, flagLimit, page.DefaultLimit, flagUsageLimit)
 	cmd.Flags().StringVar(&opts.Cursor, flagCursor, "", flagUsageCursor)
 	cmd.Flags().BoolVar(&opts.All, flagAll, false, flagUsageAll)
+	cmd.Flags().BoolVar(&opts.NoPager, flagNoPager, false, flagUsageNoPager)
 }
 
 // optionalInt returns a pointer to v only when the flag was set explicitly.

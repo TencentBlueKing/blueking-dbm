@@ -26,13 +26,17 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sync"
+	"time"
 
 	"dbm-services/common/dbha-v2/internal/cli/config"
 	"dbm-services/common/dbha-v2/internal/cli/discover"
 	"dbm-services/common/dbha-v2/internal/cli/handler"
+	"dbm-services/common/dbha-v2/internal/cli/pager"
 	"dbm-services/common/dbha-v2/internal/cli/session"
 
 	"github.com/mattn/go-isatty"
@@ -87,7 +91,7 @@ func (a *app) newRootCmd() *cobra.Command {
 		Long:              cmdLongRoot,
 		SilenceUsage:      true,
 		SilenceErrors:     true,
-		PersistentPreRunE: validateOutputFlag,
+		PersistentPreRunE: a.validatePersistentFlags,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
@@ -105,6 +109,7 @@ func (a *app) newRootCmd() *cobra.Command {
 	flags.StringVar(&a.overrides.StorageUser, flagStorageUser, "", flagUsageStorageUser)
 	flags.StringVar(&a.overrides.StoragePassword, flagStoragePassword, "", flagUsageStoragePassword)
 	flags.StringVar(&a.overrides.StorageTimeout, flagStorageTimeout, "", flagUsageStorageTimeout)
+	flags.StringVar(&a.overrides.Timezone, flagTimezone, "", flagUsageTimezone)
 	flags.StringVarP(&a.output, flagOutput, flagOutputShort, handler.OutputTable, flagUsageOutput)
 
 	for _, factory := range commandFactories() {
@@ -132,6 +137,11 @@ func (a *app) sessionFor(ctx context.Context, cmd *cobra.Command, req discover.R
 	if err != nil {
 		return nil, err
 	}
+	loc, err := cfg.TimeLocation()
+	if err != nil {
+		return nil, err
+	}
+	handler.ConfigureTimeLocation(loc)
 
 	a.sess = a.newSession(cfg)
 
@@ -144,6 +154,22 @@ func (a *app) closeSession() {
 
 	if a.sess != nil {
 		a.sess.Close()
+	}
+}
+
+func attachPager(cmd *cobra.Command, opts *handler.PageOptions) {
+	if opts.NoPager || opts.All || opts.Output != handler.OutputTable {
+		return
+	}
+
+	terminal := pager.New(cmd.InOrStdin(), cmd.OutOrStdout())
+	if terminal != nil {
+		opts.Pager = &handler.Pager{
+			Terminal: terminal,
+			ResumeCommand: func(cursor string) string {
+				return resumeCommand(cmd, resumeExecutable(os.Args[0]), cursor, runtime.GOOS)
+			},
+		}
 	}
 }
 
@@ -164,6 +190,32 @@ func validateOutputFlag(cmd *cobra.Command, _ []string) error {
 	}
 
 	return handler.ValidateOutput(output)
+}
+
+func (a *app) validatePersistentFlags(cmd *cobra.Command, args []string) error {
+	if err := validateOutputFlag(cmd, args); err != nil {
+		return err
+	}
+
+	return a.validateTimezoneSetting()
+}
+
+func (a *app) validateTimezoneSetting() error {
+	timezone := ""
+	if a.overrides.Timezone != "" {
+		timezone = a.overrides.Timezone
+	} else if env := os.Getenv(config.EnvTimezone); env != "" {
+		timezone = env
+	}
+	if timezone == "" {
+		return nil
+	}
+
+	if _, err := time.LoadLocation(timezone); err != nil {
+		return fmt.Errorf("invalid timezone: %s", timezone)
+	}
+
+	return nil
 }
 
 func outputOf(cmd *cobra.Command) string {

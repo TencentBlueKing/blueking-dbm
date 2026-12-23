@@ -61,6 +61,7 @@ func newSwitchQueueCmd(a *app) *cobra.Command {
 				return err
 			}
 
+			attachPager(cmd, &opts.Page)
 			_, err = handler.SwitchQueue(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},
@@ -105,6 +106,9 @@ func newSwitchLogCmd(a *app) *cobra.Command {
 				return err
 			}
 
+			if req == discover.NeedStorage {
+				attachPager(cmd, &opts.Page)
+			}
 			_, err = handler.SwitchLog(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},
@@ -156,6 +160,9 @@ func newProbeVersionCmd(a *app) *cobra.Command {
 				return err
 			}
 
+			if opts.List {
+				attachPager(cmd, &opts.Page)
+			}
 			_, err = handler.ProbeVersion(cmd.Context(), sess, cmd.OutOrStdout(), cmd.ErrOrStderr(), opts)
 			return err
 		},

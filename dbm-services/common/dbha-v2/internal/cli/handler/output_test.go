@@ -268,8 +268,9 @@ func TestFormatting(t *testing.T) {
 		t.Fatal("zero times must render empty")
 	}
 
-	if got := FormatUnix(1767225600); !strings.HasPrefix(got, "2026-01-01T08:00:00") {
-		t.Fatalf("FormatUnix = %s, want Asia/Shanghai time", got)
+	want := time.Unix(1767225600, 0).In(time.Local).Format(TimeFormat)
+	if got := FormatUnix(1767225600); got != want {
+		t.Fatalf("FormatUnix = %s, want %s", got, want)
 	}
 
 	long := strings.Repeat("x", 200)

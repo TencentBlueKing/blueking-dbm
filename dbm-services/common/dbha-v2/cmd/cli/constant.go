@@ -52,12 +52,14 @@ const (
 	flagStorageUser     = "storage-user"
 	flagStoragePassword = "storage-password"
 	flagStorageTimeout  = "storage-timeout"
+	flagTimezone        = "timezone"
 	flagOutput          = "output"
 	flagOutputShort     = "o"
 
 	flagLimit        = "limit"
 	flagCursor       = "cursor"
 	flagAll          = "all"
+	flagNoPager      = "no-pager"
 	flagApp          = "app"
 	flagIP           = "ip"
 	flagPort         = "port"
@@ -110,6 +112,11 @@ const (
 		"Any other filter queries t_db_switching_log read-only. A numeric --sw-id is not a snapshot id."
 	cmdLongProbeVersion = "By default probes are aggregated by version. --list lists every probe (machine) " +
 		"with keyset pagination."
+	cmdPagerHelp = "\n\nOn interactive terminals, paged tables open a viewer if more pages exist or rows overflow.\n" +
+		"Enter scrolls one screen, then advances at the bottom. PageUp/PageDown scroll within a page.\n" +
+		"Left/Up: previous page; Right/Down: next page; Home: first page; r: retry; q: quit.\n" +
+		"Resume from the current page start, or the next page at the bottom. Cursors are not encrypted.\n" +
+		"Use --no-pager for scripts attached to a terminal. JSON and --all never open the viewer."
 )
 
 const (
@@ -120,11 +127,13 @@ const (
 	flagUsageStorageUser     = "storage MySQL user"
 	flagUsageStoragePassword = "storage MySQL password (prefer DBHACLI_STORAGE_PASSWORD)"
 	flagUsageStorageTimeout  = "storage connect and query timeout, e.g. 10s"
+	flagUsageTimezone        = "time zone name (IANA), e.g. Asia/Shanghai; defaults to host local time zone"
 	flagUsageOutput          = "output format: table or json"
 
 	flagUsageLimit        = "items per page (1-1000)"
 	flagUsageCursor       = "cursor from the previous page; refetch when an old cursor cannot resume"
 	flagUsageAll          = "fetch all pages and stream them, at most 100000 rows; json becomes JSON Lines"
+	flagUsageNoPager      = "disable the interactive table viewer"
 	flagUsageApp          = "bk_biz_id; omit to query storage, or pass a positive id for Admin"
 	flagUsageIP           = "instance ip; narrows the default list"
 	flagUsagePort         = "instance port; narrows the default list"
@@ -138,10 +147,10 @@ const (
 	flagUsageActionScope  = "action scope: cluster, host or db_instance"
 	flagUsageLogStart     = "only log lines created at or after this RFC3339 time, e.g. " + handler.FilterTimeExamples
 	flagUsageLogEnd       = "only log lines created before this RFC3339 time, e.g. " + handler.FilterTimeExamples
-	flagUsageStatusStart  = "only status rows updated at or after this RFC3339 time, e.g. " + handler.FilterTimeExamples
-	flagUsageStatusEnd    = "only status rows updated before this RFC3339 time, e.g. " + handler.FilterTimeExamples
-	flagUsageProbeStart   = "only probe reports updated at or after this RFC3339 time, e.g. " + handler.FilterTimeExamples
-	flagUsageProbeEnd     = "only probe reports updated before this RFC3339 time, e.g. " + handler.FilterTimeExamples
+	flagUsageStatusStart  = "only status rows reported at or after this RFC3339 time, e.g. " + handler.FilterTimeExamples
+	flagUsageStatusEnd    = "only status rows reported before this RFC3339 time, e.g. " + handler.FilterTimeExamples
+	flagUsageProbeStart   = "only probe reports reported at or after this RFC3339 time, e.g. " + handler.FilterTimeExamples
+	flagUsageProbeEnd     = "only probe reports reported before this RFC3339 time, e.g. " + handler.FilterTimeExamples
 	flagUsageSummaryStart = "count active reports and switches at or after this RFC3339 time, e.g. " +
 		handler.FilterTimeExamples
 	flagUsageSummaryEnd = "count active reports and switches before this RFC3339 time, e.g. " +
@@ -153,7 +162,7 @@ const (
 	flagUsageHarvestType  = "harvest type: default, heartbeat or repldelay"
 	flagUsageRaw          = "include host and data JSON; requires both --ip and --port"
 	flagUsageActiveWithin = "only count rows updated within this duration (0 means all)"
-	flagUsageSummaryAct   = "window for counting a reporting instance as active"
+	flagUsageSummaryAct   = "window for counting a reporting instance as active (0 means all)"
 	flagUsageSwitchWithin = "window for counting switches"
 	flagUsageVersion      = "filter by probe version"
 	flagUsageList         = "list every probe instead of aggregating by version"
