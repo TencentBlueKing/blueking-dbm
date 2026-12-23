@@ -141,11 +141,11 @@ export const useStrategyQuickSearch = (isPlatform: boolean, dbType: DBTypes) => 
     if (Object.keys(localSearchValue).length === 0) {
       return tableOriginalData;
     }
-
     return tableOriginalData.filter((tableOriginalDataItem) => {
+      // 匹配前去除所有空格，容忍策略名与输入之间的空格差异
       if (
         Object.prototype.hasOwnProperty.call(localSearchValue, 'name') &&
-        !tableOriginalDataItem.name.includes(localSearchValue.name)
+        !tableOriginalDataItem.name.replace(/\s+/g, '').includes(localSearchValue.name.replace(/\s+/g, ''))
       ) {
         return false;
       }
