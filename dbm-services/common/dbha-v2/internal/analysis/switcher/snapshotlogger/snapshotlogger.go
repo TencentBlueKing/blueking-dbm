@@ -65,6 +65,7 @@ type StdSwitchingSnapshotData struct {
 	MetadataSetJSON      json.RawMessage `json:"metadata_set,omitempty"`
 	InstancesJSON        json.RawMessage `json:"instances,omitempty"`
 	OriginInstancesJSON  json.RawMessage `json:"origin_instances,omitempty"`
+	SwitchDetailJSON     json.RawMessage `json:"switch_detail,omitempty"`
 }
 
 // SwitchingSnapshotData is the data structure for switching snapshot logging.

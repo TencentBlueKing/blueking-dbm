@@ -175,7 +175,13 @@ func doFinalInInstanceSwitch(ctx context.Context, ins SwitchableInstance) error 
 }
 
 // SwitchSingleInstance executes the standardized switching procedure for a single database instance.
-func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSuccess bool, retErr error) {
+// When records is non-nil, it is cleared and filled with the switch start/finish time,
+// each step's start/finish time and the terminate step.
+func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
+	records map[string]string) (switchSuccess bool, retErr error) {
+	rec := beginSwitchRecord(records)
+	defer rec.finish()
+
 	ins.ReportLogf(switchlogger.SwitchInfo, "start to switch single instance: %s", ins.GetInstanceInfo())
 
 	// rollback when error occurs
@@ -191,6 +197,7 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 
 		ins.ReportLogf(switchlogger.SwitchError, "failed to switch single instance: %s", ins.GetInstanceInfo())
 
+		rec.enter(StepInstRollback)
 		if rollbackErr := ins.RollBack(); rollbackErr != nil {
 			ins.ReportLogf(switchlogger.SwitchError, "failed to rollback switch: %s", rollbackErr.Error())
 			retErr = gerrors.Newf(gerrors.Failure, "switch errmsg: %s, rollback errmsg: %s",
@@ -198,10 +205,12 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 		}
 	}()
 
+	rec.enter(StepInstCheckStatus)
 	if err := checkStatusForInstanceSwitch(ctx, ins); err != nil {
 		return false, err
 	}
 
+	rec.enter(StepInstSetStatus)
 	if err := setStatusForInstanceSwitch(ctx, ins); err != nil {
 		return false, err
 	}
@@ -210,6 +219,7 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 		return false, err
 	}
 
+	rec.enter(StepInstLockCluster)
 	// lock the cluster that the instance belongs to
 	clusterKey := GenerateClusterKey(ins.GetBkCloudID(), ins.GetClusterID())
 	unlock, lockErr := LockClusterWithTimeout(ctx, ins.ReportLogf, clusterKey, ClusterLockTimeout())
@@ -219,6 +229,7 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 	}
 	defer unlock()
 
+	rec.enter(StepInstCheckBeforeSwitch)
 	checkRes, checkErr := doCheckBeforeInstanceSwitch(ctx, ins)
 	if checkRes == SwitchCheckUnpass {
 		return false, checkErr
@@ -228,14 +239,17 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance) (switchSu
 		return true, checkErr
 	}
 
+	rec.enter(StepInstDoSwitch)
 	if err := doSwitchInInstanceSwitch(ctx, ins); err != nil {
 		return false, err
 	}
 
+	rec.enter(StepInstUpdateMetaInfo)
 	if err := doUpdateMetaInfoInInstanceSwitch(ctx, ins); err != nil {
 		return false, err
 	}
 
+	rec.enter(StepInstDoFinal)
 	if err := doFinalInInstanceSwitch(ctx, ins); err != nil {
 		return false, err
 	}

@@ -107,12 +107,17 @@ func (hdl *StdSnapshotHandler) PostSwitchLog(record *SwitchingSnapshotData) erro
 		return gerrors.Newf(gerrors.InvalidParameter, "dbSwitchingSnapshotLog is nil for after std switching snapshot")
 	}
 
+	switchDetailJSON := record.SwitchDetailJSON
+	if len(switchDetailJSON) == 0 {
+		switchDetailJSON = json.RawMessage("{}")
+	}
 	payload := StdSwitchingSnapshotData{
-		FinishedTime:  record.DbSwitchingSnapshotLog.FinishedTime,
-		Result:        record.DbSwitchingSnapshotLog.Result,
-		Status:        record.DbSwitchingSnapshotLog.Status.String(),
-		Action:        record.DbSwitchingSnapshotLog.Action.String(),
-		InstancesJSON: record.InstancesJSON,
+		FinishedTime:     record.DbSwitchingSnapshotLog.FinishedTime,
+		Result:           record.DbSwitchingSnapshotLog.Result,
+		Status:           record.DbSwitchingSnapshotLog.Status.String(),
+		Action:           record.DbSwitchingSnapshotLog.Action.String(),
+		InstancesJSON:    record.InstancesJSON,
+		SwitchDetailJSON: switchDetailJSON,
 	}
 
 	body, err := json.Marshal(&payload)
