@@ -153,11 +153,20 @@ def test_storage_sources_and_topology():
             "ns",
             [dict(source, id=i, cluster_name=clusters[i].name) for i, source in zip([2, 1], sources)],
         )
+        empty_bound = detail.scan_cluster(
+            cluster,
+            "target",
+            "ns",
+            [{"id": 2, "cluster_name": "vm2", "storage_nodes": []}],
+        )
         empty = detail.scan_cluster(cluster, "target", "ns", [{"storage_nodes": []}])
-    assert [node.node_id for node in graph.nodes] == ["select", "vm2.db:8000", "vm1.db:8000"]
-    assert [group.node_id for group in graph.groups] == ["vmselect", "vmstorage"]
-    assert graph.groups[1].group_name == "存储来源集群的 vmstorage"
-    assert graph.groups[1].children_id == ["vm2.db:8000", "vm1.db:8000"]
-    assert [line.target for line in graph.lines] == ["vmselect", "vmstorage"]
+    assert [node.node_id for node in graph.nodes] == ["select"]
+    assert [group.node_id for group in graph.groups] == ["vmselect", "vmstorage:2:0", "vmstorage:1:1"]
+    assert [group.group_name for group in graph.groups[1:]] == ["vm2", "vm1"]
+    assert [group.children_id for group in graph.groups[1:]] == [[], []]
+    assert [line.target for line in graph.lines] == ["vmselect", "vmstorage:2:0", "vmstorage:1:1"]
+    assert [group.node_id for group in empty_bound.groups] == ["vmselect", "vmstorage:2:0"]
+    assert empty_bound.groups[1].group_name == "vm2"
+    assert [line.target for line in empty_bound.lines] == ["vmselect", "vmstorage:2:0"]
     assert [group.node_id for group in empty.groups] == ["vmselect"]
     assert [line.target for line in empty.lines] == ["vmselect"]

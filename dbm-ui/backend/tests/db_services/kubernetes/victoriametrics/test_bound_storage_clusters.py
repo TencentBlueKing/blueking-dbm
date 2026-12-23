@@ -277,7 +277,10 @@ def test_display_legacy_sources_and_topology(dbs):
         assert list_bound(10, 1) == []
         with patch.object(KubernetesApi, "component_pods", return_value={"result": []}):
             graph = VictoriaMetricsSelectListRetrieveResource.get_topo_graph(10, 1, "BCS-A", "query-ns")
-        assert next(g for g in graph["groups"] if g["node_id"] == "vmstorage")["children_id"] == nodes
+        legacy_group = next(g for g in graph["groups"] if g["node_id"] == "vmstorage")
+        assert legacy_group["group_name"] == "存储来源集群的 vmstorage"
+        assert legacy_group["children_id"] == nodes
+        assert graph["lines"][-1]["target"] == "vmstorage"
         batch.assert_called_once()
 
 
