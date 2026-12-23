@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -421,5 +422,50 @@ func TestStdSnapshotHandler_ParameterValidation(t *testing.T) {
 		record := &SwitchingSnapshotData{}
 		err := hdl.PostSwitchLog(record)
 		assert.Error(t, err)
+	})
+}
+
+// TestStdSnapshotHandler_PostSwitchLog_SwitchDetail verifies the post-switch log always carries
+// a valid switch_detail JSON value, falling back to an empty JSON object when no detail is set.
+func TestStdSnapshotHandler_PostSwitchLog_SwitchDetail(t *testing.T) {
+	parsePayload := func(t *testing.T, message string) map[string]json.RawMessage {
+		t.Helper()
+		parts := strings.SplitN(message, "\t", 3)
+		assert.Len(t, parts, 3)
+		payload := map[string]json.RawMessage{}
+		assert.NoError(t, json.Unmarshal([]byte(parts[2]), &payload))
+		return payload
+	}
+
+	t.Run("EmptyDetailFallsBackToEmptyJSONObject", func(t *testing.T) {
+		ml := &mockLogger{}
+		hdl := NewStdSnapshotHandler(ml)
+		record := newTestSnapshotData()
+		record.DbSwitchingSnapshotLog.Action = hamodel.SnapshotActionTypePostSwitch
+
+		assert.NoError(t, hdl.PostSwitchLog(record))
+		assert.Len(t, ml.messages, 1)
+
+		payload := parsePayload(t, ml.messages[0])
+		detail, ok := payload["switch_detail"]
+		assert.True(t, ok, "switch_detail must be present in post-switch log")
+		assert.JSONEq(t, "{}", string(detail))
+	})
+
+	t.Run("DetailIsWrittenVerbatim", func(t *testing.T) {
+		ml := &mockLogger{}
+		hdl := NewStdSnapshotHandler(ml)
+		record := newTestSnapshotData()
+		record.DbSwitchingSnapshotLog.Action = hamodel.SnapshotActionTypePostSwitch
+		record.SwitchDetailJSON = json.RawMessage(
+			`{"count":1,"data":[{"start_time":"2026-01-01T00:00:00Z","finished_time":"2026-01-01T00:00:01Z"}]}`)
+
+		assert.NoError(t, hdl.PostSwitchLog(record))
+		assert.Len(t, ml.messages, 1)
+
+		payload := parsePayload(t, ml.messages[0])
+		detail, ok := payload["switch_detail"]
+		assert.True(t, ok)
+		assert.JSONEq(t, string(record.SwitchDetailJSON), string(detail))
 	})
 }

@@ -56,6 +56,7 @@ func publishedSchemaSteps() []schemaStep {
 		publishedSchemaStepsPart26(),
 		publishedSchemaStepsPart27(),
 		publishedSchemaStepsPart28(),
+		publishedSchemaStepsPart29(),
 	)
 }
 
@@ -795,8 +796,8 @@ func publishedSchemaStepsPart10() []schemaStep {
 				"es` json NULL,`bk_biz_id` bigint NULL,`bk_cloud_id` bigint NULL,`instanc" +
 				"es` json NULL,`origin_instances` json NULL,`reason` varchar(128) NULL,`r" +
 				"esult` mediumtext NULL,`status` varchar(128) NULL,`start_time` datetime " +
-				"NULL,`finished_time` datetime NULL,PRIMARY KEY (`id`)) ENGINE=InnoDB DEF" +
-				"AULT CHARSET=utf8mb4",
+				"NULL,`finished_time` datetime NULL,`switch_detail` json NULL,PRIMARY KEY " +
+				"(`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 		},
 		{
 			Version: 82,
@@ -2046,5 +2047,25 @@ func publishedSchemaStepsPart28() []schemaStep {
 			Kind:    objectIndex,
 			Index:   "idx_updated_at",
 			Apply:   "ALTER TABLE `t_dbm_metadata` ADD INDEX `idx_updated_at` (`updated_at`)",
+		}}
+}
+
+func publishedSchemaStepsPart29() []schemaStep {
+	return []schemaStep{
+		{
+			Version: 226,
+			Name:    "000226_t_db_switching_snapshot_log_switch_detail",
+			Table:   "t_db_switching_snapshot_log",
+			Kind:    objectColumn,
+			Column:  "switch_detail",
+			Apply:   "ALTER TABLE `t_db_switching_snapshot_log` ADD COLUMN `switch_detail` json NULL",
+		},
+		{
+			Version: 227,
+			Name:    "000227_t_db_switching_snapshot_log_switch_detail_definition",
+			Table:   "t_db_switching_snapshot_log",
+			Kind:    objectColumnDef,
+			Column:  "switch_detail",
+			Apply:   "CONVERGE COLUMN `t_db_switching_snapshot_log`.`switch_detail`",
 		}}
 }

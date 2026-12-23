@@ -402,6 +402,7 @@ func (ha *DbhaData) UpdateSwitchingSnapshotLog(ctx context.Context, record *hamo
 			hamodel.DbSwitchingSnapshotLogFieldInstances:    record.Instances,
 			hamodel.DbSwitchingSnapshotLogFieldResult:       record.Result,
 			hamodel.DbSwitchingSnapshotLogFieldFinishedTime: record.FinishedTime,
+			hamodel.DbSwitchingSnapshotLogFieldSwitchDetail: record.SwitchDetail,
 		}).Error
 	if err != nil {
 		return gerrors.NewE(gerrors.MysqlFailure, err)
