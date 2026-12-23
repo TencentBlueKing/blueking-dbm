@@ -38,7 +38,7 @@ func defaultWorkflowForRetention() WorkflowConfig {
 	return WorkflowConfig{
 		UpdateDbmCacheInterval:     10 * time.Second,
 		ReadDbMetaOffsetDuration:   -24 * time.Hour,
-		ReadDbMetricOffsetDuration: -60 * time.Second,
+		ReadDbMetricOffsetDuration: DefaultDbMetricOffsets(),
 		Retention:                  DefaultRetentionConfig(),
 	}
 }
@@ -130,7 +130,7 @@ func TestRetentionAgeBoundedByReadWindows(t *testing.T) {
 func TestRetentionHealthWindowsFollowWriters(t *testing.T) {
 	wf := defaultWorkflowForRetention()
 	wf.UpdateDbmCacheInterval = 20 * time.Minute
-	wf.ReadDbMetricOffsetDuration = -5 * time.Minute
+	wf.ReadDbMetricOffsetDuration.Common = -5 * time.Minute
 
 	got := NormalizeRetention(wf)
 	if got.MetadataHealthWindow != time.Hour {
@@ -138,6 +138,14 @@ func TestRetentionHealthWindowsFollowWriters(t *testing.T) {
 	}
 	if got.StatusHealthWindow != 15*time.Minute {
 		t.Fatalf("status health window must cover 3 status read windows, got: %s", got.StatusHealthWindow)
+	}
+
+	wf = defaultWorkflowForRetention()
+	wf.ReadDbMetricOffsetDuration.Redis = -10 * time.Minute
+	got = NormalizeRetention(wf)
+	if got.StatusHealthWindow != 30*time.Minute {
+		t.Fatalf("status health window must follow the widest per-type read window, got: %s",
+			got.StatusHealthWindow)
 	}
 }
 

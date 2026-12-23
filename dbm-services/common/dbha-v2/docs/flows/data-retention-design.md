@@ -242,10 +242,10 @@ filesort，由集成测试的 `EXPLAIN` 断言保证。删除语句写成 `DELET
 
 **判定依据可靠。** `updated_at` 由 GORM `autoUpdateTime` 在每次插入和 upsert 时写入当前时间，不存在零值或 NULL
 的歧义。GORM 未设置 `NowFunc`，写入方使用进程本地时间，DSN 为 `loc=Local`，与清理计算 cutoff 的时间基准、
-以及现有 60 秒 status 读窗口的时间基准一致。
+以及 status 读窗口的时间基准一致。
 
 **被删的行不参与检测。** 默认 14 天远大于所有现有读窗口：analysis 元数据 24h（`readDbMetaOffsetDuration`）、
-status 60s（`readDbMetricOffsetDuration`）、admin `probeMetadata.tombstoneAge` 默认 24h。切换建单直接查询 DBM，
+status 默认最长 30s（`readDbMetricOffsetDuration`，按 DB 类型分 `common` / `redis`）、admin `probeMetadata.tombstoneAge` 默认 24h。切换建单直接查询 DBM，
 不读本地表。因此删除这些行不改变检测和切换结果。
 
 **复核删除。** DELETE 按最新已提交版本判断 `updated_at < cutoff`，扫描后被刷新的行不会被删。删除后实例恢复上报，

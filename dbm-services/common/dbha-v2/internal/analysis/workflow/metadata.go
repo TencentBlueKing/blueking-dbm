@@ -110,17 +110,19 @@ func (r *MetadataReader) ReadBusinessSkipInstances(bizId int) (map[string]*hamod
 	return skipInsts, nil
 }
 
-// ReadDbStatusWithInstances reads DB status for the given instances and reports DB query metrics.
+// ReadDbStatusWithInstances reads DB status for the given instances, which is one shard of a
+// business status read, and reports its own query time or error as read_db_status_per_batch.
+// The caller reports the total time of the whole read as read_db_status.
 func (r *MetadataReader) ReadDbStatusWithInstances(conds []*storage.DbInstance,
 	offsetDuration time.Duration) ([]*hamodel.DbhaDataStatus, error) {
 
 	start := time.Now()
 	dbStatus, err := r.hadata.ReadDbStatusWithDbInstances(conds, offsetDuration)
 	if err != nil {
-		r.reportDbQueryError(apm.MetricQueryTypeReadDBStatus)
+		r.reportDbQueryError(apm.MetricQueryTypeReadDBStatusPerBatch)
 		return nil, err
 	}
-	r.reportDbQueryTime(apm.MetricQueryTypeReadDBStatus, start)
+	r.reportDbQueryTime(apm.MetricQueryTypeReadDBStatusPerBatch, start)
 
 	return dbStatus, nil
 }
