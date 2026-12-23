@@ -8,7 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
@@ -25,12 +25,12 @@ from backend.env import CLB_DOMAIN
 from backend.flow.utils import dns_manage
 
 
-def get_slave_dns_entry(cluster_id: int) -> str:
-    """获取slave dns entry"""
+def get_slave_dns_entry(cluster_id: int) -> Optional[str]:
+    """获取集群 slave DNS 入口域名，不存在时返回 None"""
     slave_dns_entry = ClusterEntry.objects.filter(
         cluster=cluster_id, cluster_entry_type=ClusterEntryType.DNS.value, role=ClusterEntryRole.SLAVE_ENTRY
     ).first()
-    return slave_dns_entry.entry
+    return slave_dns_entry.entry if slave_dns_entry else None
 
 
 def create_lb_and_register_target(cluster_id: int, role: str) -> Dict[str, Any]:
@@ -42,10 +42,13 @@ def create_lb_and_register_target(cluster_id: int, role: str) -> Dict[str, Any]:
     bk_biz_id = cluster.bk_biz_id
     region = cluster.region
     entry_role = ClusterEntryRole.MASTER_ENTRY
-    # 如果是spider slave，应该获取slave entry 作为注册clb的name
+    # spider_slave 的从库域名不在 Cluster.immute_domain 中，需从 ClusterEntry(slave_entry) 获取作为 CLB 名称，避免与 spider_master 冲突
     if role == TenDBClusterSpiderRole.SPIDER_SLAVE:
         entry_role = ClusterEntryRole.SLAVE_ENTRY
         immute_domain = get_slave_dns_entry(cluster_id=cluster_id)
+        if not immute_domain:
+            message = _("集群[{}]不存在从库 DNS 入口，无法创建 spider_slave CLB").format(cluster.immute_domain)
+            return response_fail(code=3, message=message)
     # 判断clb是否已经存在
     if ClusterEntry.objects.filter(
         cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role
@@ -192,8 +195,12 @@ def add_clb_domain_to_dns(cluster_id: int, role: str, creator: str) -> Dict[str,
     cluster = Cluster.objects.get(id=cluster_id)
     immute_domain = cluster.immute_domain
     entry_role = get_cluster_entry_role(role=role)
+    # spider_slave 的 CLB 域名需在从库 DNS 域名上拼接 clb. 前缀（clb.<slave_domain>），避免与 spider_master 撞名
     if role == TenDBClusterSpiderRole.SPIDER_SLAVE:
         immute_domain = get_slave_dns_entry(cluster_id=cluster_id)
+        if not immute_domain:
+            message = _("集群[{}]不存在从库 DNS 入口，无法生成 spider_slave CLB 域名").format(cluster.immute_domain)
+            return response_fail(code=3, message=message)
     cluster_entry = ClusterEntry.objects.get(
         cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role
     )
