@@ -30,10 +30,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"dbm-services/common/dbha-v2/pkg/hanet"
 )
 
 const (
@@ -128,21 +129,26 @@ type v1Response struct {
 // Client is an Admin Web HTTP client.
 type Client struct {
 	baseURL    string
-	httpClient *http.Client
+	httpClient *hanet.HttpClient
+	jsonClient *hanet.HttpClient
 }
 
 // New creates a client. endpoint may omit the scheme, in which case http is assumed.
 func New(endpoint string, timeout time.Duration) *Client {
+	httpClient := hanet.NewHttpClient().SetTimeout(timeout)
+	jsonClient := httpClient.Clone().SetHeader("Content-Type", "application/json")
+
 	return &Client{
 		baseURL:    NormalizeEndpoint(endpoint),
-		httpClient: &http.Client{Timeout: timeout},
+		httpClient: httpClient,
+		jsonClient: jsonClient,
 	}
 }
 
 // ListHaServers lists live admin, analysis and receiver instances.
 func (c *Client) ListHaServers(ctx context.Context) (*HaServerList, error) {
 	var out HaServerList
-	if err := c.do(ctx, http.MethodGet, pathHaServers, nil, &out); err != nil {
+	if err := c.do(ctx, hanet.HttpMethodGet, pathHaServers, nil, &out); err != nil {
 		return nil, err
 	}
 
@@ -152,7 +158,7 @@ func (c *Client) ListHaServers(ctx context.Context) (*HaServerList, error) {
 // ListSwitchQueue lists switch records of one business, newest first.
 func (c *Client) ListSwitchQueue(ctx context.Context, req SwitchLogRequest) ([]SwitchQueueItem, error) {
 	var out []SwitchQueueItem
-	if err := c.do(ctx, http.MethodPost, pathSwitchQueue, req, &out); err != nil {
+	if err := c.do(ctx, hanet.HttpMethodPost, pathSwitchQueue, req, &out); err != nil {
 		return nil, err
 	}
 
@@ -162,55 +168,46 @@ func (c *Client) ListSwitchQueue(ctx context.Context, req SwitchLogRequest) ([]S
 // ListSwitchLogs lists the log lines of one switch for one instance.
 func (c *Client) ListSwitchLogs(ctx context.Context, req SwitchLogRequest) ([]SwitchLogItem, error) {
 	var out []SwitchLogItem
-	if err := c.do(ctx, http.MethodPost, pathSwitchLogs, req, &out); err != nil {
+	if err := c.do(ctx, hanet.HttpMethodPost, pathSwitchLogs, req, &out); err != nil {
 		return nil, err
 	}
 
 	return out, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
-	var reader io.Reader
+func (c *Client) do(ctx context.Context, method hanet.HttpMethod, path string, body any, out any) error {
+	if ctx == nil {
+		return fmt.Errorf("build admin request failed, errmsg: nil context")
+	}
+
+	var payload []byte
+	cli := c.httpClient
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("encode admin request failed, errmsg: %s", err)
 		}
-		reader = bytes.NewReader(data)
+		payload = data
+		cli = c.jsonClient
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
-	if err != nil {
-		return fmt.Errorf("build admin request failed, errmsg: %s", err)
-	}
-
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := c.httpClient.Do(req)
+	statusCode, data, err := cli.Request(ctx, c.baseURL+path, method, payload)
 	if err != nil {
 		return fmt.Errorf("call admin api failed, path: %s, errmsg: %s", path, err)
-	}
-	defer resp.Body.Close()
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("read admin response failed, path: %s, errmsg: %s", path, err)
 	}
 
 	var v1 v1Response
 	decodeErr := json.Unmarshal(data, &v1)
 
-	if resp.StatusCode != http.StatusOK {
-		message := http.StatusText(resp.StatusCode)
+	if statusCode != http.StatusOK {
+		message := http.StatusText(statusCode)
 		if decodeErr == nil && v1.Message != "" {
 			message = v1.Message
 		} else if len(bytes.TrimSpace(data)) > 0 && decodeErr != nil {
 			message = truncate(strings.TrimSpace(string(data)), maxErrorBodyBytes)
 		}
 
-		return fmt.Errorf("admin api failed, path: %s, http_status: %d, message: %s", path, resp.StatusCode, message)
+		return fmt.Errorf("admin api failed, path: %s, http_status: %d, message: %s", path, statusCode, message)
 	}
 
 	if decodeErr != nil {

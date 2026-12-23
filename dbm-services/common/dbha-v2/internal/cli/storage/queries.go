@@ -194,6 +194,8 @@ func (s *Store) SwitchLogs(ctx context.Context, f SwitchLogFilter, beforeID int6
 // With an IP and port it can use idx_ip_port; otherwise it walks the primary key from newest to oldest.
 func SwitchLogsQuery(tx *gorm.DB, f SwitchLogFilter, beforeID int64, limit int) *gorm.DB {
 	q := tx.Model(&hamodel.DbSwitchingLog{})
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
 
 	if f.SwitchID != "" {
 		q = q.Where(fmt.Sprintf("%s = ?", hamodel.DbSwitchingLogFieldSwitchID), f.SwitchID)
@@ -231,12 +233,12 @@ func SwitchLogsQuery(tx *gorm.DB, f SwitchLogFilter, beforeID int64, limit int) 
 		q = q.Where(fmt.Sprintf("%s = ?", hamodel.DbSwitchingLogFieldActionScope), f.ActionScope)
 	}
 
-	if f.Start != nil {
-		q = q.Where(fmt.Sprintf("%s >= ?", hamodel.DbSwitchingLogFieldCreatedTime), *f.Start)
+	if start != nil {
+		q = q.Where(fmt.Sprintf("%s >= ?", hamodel.DbSwitchingLogFieldCreatedTime), *start)
 	}
 
-	if f.End != nil {
-		q = q.Where(fmt.Sprintf("%s < ?", hamodel.DbSwitchingLogFieldCreatedTime), *f.End)
+	if end != nil {
+		q = q.Where(fmt.Sprintf("%s < ?", hamodel.DbSwitchingLogFieldCreatedTime), *end)
 	}
 
 	q = applyLike(q, f.Like, switchLogLikeExprs...)
@@ -366,6 +368,9 @@ func applyStatusInstanceFilters(q *gorm.DB, f StatusFilter) *gorm.DB {
 }
 
 func applyStatusSharedFilters(q *gorm.DB, f StatusFilter) *gorm.DB {
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
+
 	if f.BkCloudID != nil {
 		q = q.Where("bk_cloud_id = ?", *f.BkCloudID)
 	}
@@ -374,12 +379,12 @@ func applyStatusSharedFilters(q *gorm.DB, f StatusFilter) *gorm.DB {
 		q = q.Where("harvest_type = ?", f.HarvestType)
 	}
 
-	if f.Start != nil {
-		q = q.Where("updated_at >= ?", *f.Start)
+	if start != nil {
+		q = q.Where("report_timestamp >= ?", start.Unix())
 	}
 
-	if f.End != nil {
-		q = q.Where("updated_at < ?", *f.End)
+	if end != nil {
+		q = q.Where("report_timestamp < ?", end.Unix())
 	}
 
 	return q
@@ -419,17 +424,19 @@ func (s *Store) Snapshots(ctx context.Context, f SnapshotListFilter, beforeID in
 // SnapshotsQuery lists switch snapshots by descending id. strategies and origin_instances are not selected.
 func SnapshotsQuery(tx *gorm.DB, f SnapshotListFilter, beforeID int64, limit int) *gorm.DB {
 	action := hamodel.DbSwitchingSnapshotLogFieldAction
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
 	q := tx.Table(hamodel.DbSwitchingSnapshotLogTableName).
 		Select("id", "bk_biz_id", "bk_cloud_id", "instances", "status", "result", "reason", "start_time",
 			"finished_time").
 		Where(fmt.Sprintf("(%s IS NULL OR %s != ?)", action, action), hamodel.SnapshotActionTypeNotify.String())
 
-	if f.Start != nil {
-		q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" > ?", *f.Start)
+	if start != nil {
+		q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" > ?", *start)
 	}
 
-	if f.End != nil {
-		q = q.Where(hamodel.DbSwitchingSnapshotLogFieldFinishedTime+" < ?", *f.End)
+	if end != nil {
+		q = q.Where(hamodel.DbSwitchingSnapshotLogFieldFinishedTime+" < ?", *end)
 	}
 
 	if beforeID > 0 {
@@ -519,6 +526,9 @@ func ProbeMachinesQuery(tx *gorm.DB, f ProbeVersionFilter, afterMachineID string
 }
 
 func probeBase(tx *gorm.DB, f ProbeVersionFilter) *gorm.DB {
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
+	now := f.Now
 	q := tx.Table(hamodel.DbhaDataStatusTableName).Where("probe IS NOT NULL AND deleted_at IS NULL")
 
 	if f.BkCloudID != nil {
@@ -529,16 +539,16 @@ func probeBase(tx *gorm.DB, f ProbeVersionFilter) *gorm.DB {
 		q = q.Where("db_ip = ?", f.IP)
 	}
 
-	if f.Start != nil || f.End != nil {
-		if f.Start != nil {
-			q = q.Where("updated_at >= ?", *f.Start)
+	if start != nil || end != nil {
+		if start != nil {
+			q = q.Where("report_timestamp >= ?", start.Unix())
 		}
 
-		if f.End != nil {
-			q = q.Where("updated_at < ?", *f.End)
+		if end != nil {
+			q = q.Where("report_timestamp < ?", end.Unix())
 		}
 	} else if f.ActiveWithin > 0 {
-		q = q.Where("updated_at >= ?", f.Now.Add(-f.ActiveWithin))
+		q = q.Where("report_timestamp >= ?", now.Add(-f.ActiveWithin).Unix())
 	}
 
 	return q
@@ -574,21 +584,26 @@ func ReportStatsQuery(tx *gorm.DB, f SummaryFilter) *gorm.DB {
 }
 
 func reportActiveWindow(f SummaryFilter) (string, []any) {
-	if f.Start == nil && f.End == nil {
-		return "updated_at >= ?", []any{f.Now.Add(-f.ActiveWithin)}
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
+	if start == nil && end == nil {
+		if f.ActiveWithin <= 0 {
+			return "1 = 1", nil
+		}
+		return "report_timestamp >= ?", []any{f.Now.Add(-f.ActiveWithin).Unix()}
 	}
 
 	var parts []string
 	var args []any
 
-	if f.Start != nil {
-		parts = append(parts, "updated_at >= ?")
-		args = append(args, *f.Start)
+	if start != nil {
+		parts = append(parts, "report_timestamp >= ?")
+		args = append(args, start.Unix())
 	}
 
-	if f.End != nil {
-		parts = append(parts, "updated_at < ?")
-		args = append(args, *f.End)
+	if end != nil {
+		parts = append(parts, "report_timestamp < ?")
+		args = append(args, end.Unix())
 	}
 
 	return strings.Join(parts, " AND "), args
@@ -597,16 +612,18 @@ func reportActiveWindow(f SummaryFilter) (string, []any) {
 // SwitchStatsQuery counts switch records per status, excluding notify records like the switch queue API.
 func SwitchStatsQuery(tx *gorm.DB, f SummaryFilter) *gorm.DB {
 	action := hamodel.DbSwitchingSnapshotLogFieldAction
+	start := normalizeFilterTime(f.Start)
+	end := normalizeFilterTime(f.End)
 	q := tx.Table(hamodel.DbSwitchingSnapshotLogTableName).
 		Select(hamodel.DbSwitchingSnapshotLogFieldStatus + " AS status, COUNT(*) AS cnt")
 
-	if f.Start != nil || f.End != nil {
-		if f.Start != nil {
-			q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" >= ?", *f.Start)
+	if start != nil || end != nil {
+		if start != nil {
+			q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" >= ?", *start)
 		}
 
-		if f.End != nil {
-			q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" < ?", *f.End)
+		if end != nil {
+			q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" < ?", *end)
 		}
 	} else {
 		q = q.Where(hamodel.DbSwitchingSnapshotLogFieldStartTime+" >= ?", f.Now.Add(-f.SwitchWithin))
@@ -614,4 +631,13 @@ func SwitchStatsQuery(tx *gorm.DB, f SummaryFilter) *gorm.DB {
 
 	return q.Where(fmt.Sprintf("(%s IS NULL OR %s != ?)", action, action), hamodel.SnapshotActionTypeNotify.String()).
 		Group(hamodel.DbSwitchingSnapshotLogFieldStatus).Order(hamodel.DbSwitchingSnapshotLogFieldStatus)
+}
+
+func normalizeFilterTime(v *time.Time) *time.Time {
+	if v == nil {
+		return nil
+	}
+	normalized := *v
+
+	return &normalized
 }

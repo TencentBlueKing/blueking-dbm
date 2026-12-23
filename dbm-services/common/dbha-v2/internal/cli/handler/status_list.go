@@ -131,7 +131,7 @@ func statusListViews(rows []storage.StatusListRow) []StatusListView {
 		views = append(views, StatusListView{
 			BkCloudID: r.BkCloudID, IP: r.DbIp, Port: r.DbPort, HarvestType: r.HarvestType, DbType: r.DbTypeName,
 			Role: r.InstanceRole, ReportTime: FormatUnix(r.ReportTimestamp),
-			UpdatedAt: FormatTime(r.UpdatedAt),
+			UpdatedAt: FormatUnix(r.ReportTimestamp),
 		})
 	}
 

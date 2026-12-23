@@ -352,6 +352,25 @@ func TestSwitchLogCursorBoundToParams(t *testing.T) {
 	}
 }
 
+func TestSwitchLogViewFetcherFormatsCreatedTime(t *testing.T) {
+	ConfigureTimeLocation(time.FixedZone("CST", 8*60*60))
+	t.Cleanup(func() { ConfigureTimeLocation(time.Local) })
+
+	fetch := switchLogViewFetcher(func(context.Context, string, int) (page.Result[storage.SwitchLogRow], error) {
+		return page.Result[storage.SwitchLogRow]{
+			Items: []storage.SwitchLogRow{{
+				ID: 1, SwitchID: "sw", BkBizID: 2, ClusterName: "c", DbIP: "127.0.0.1", DbPort: 3306,
+				Level: "info", ActionScope: "host", CreatedTime: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+				Content: "ok",
+			}},
+		}, nil
+	})
+	res, err := fetch(context.Background(), "", 10)
+	if err != nil || len(res.Items) != 1 || !strings.HasSuffix(res.Items[0].CreatedTime, "+08:00") {
+		t.Fatalf("result=%+v err=%v", res, err)
+	}
+}
+
 func TestSwitchLogOptions(t *testing.T) {
 	t.Parallel()
 
@@ -773,7 +792,8 @@ func TestOrdinaryPaginationContracts(t *testing.T) {
 		})
 	}
 	checkOrdinaryPages(t, statusListTable, StatusListFetcher(status, StatusOptions{}))
-	checkOrdinaryPages(t, storageSwitchLogTable, SwitchLogFetcher(&fakeSwitchLogs{total: 12}, SwitchLogOptions{}))
+	checkOrdinaryPages(t, storageSwitchLogTable, switchLogViewFetcher(
+		SwitchLogFetcher(&fakeSwitchLogs{total: 12}, SwitchLogOptions{})))
 	checkOrdinaryPages(t, probeMachineTable, ProbeMachineFetcher(machines, ProbeVersionOptions{List: true}, time.Now))
 }
 

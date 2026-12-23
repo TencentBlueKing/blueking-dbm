@@ -98,9 +98,9 @@ type SummaryOptions struct {
 // Validate checks the summary options.
 func (o SummaryOptions) Validate() error {
 	hasRange := o.Start != "" || o.End != ""
-	if ((!hasRange || o.ActiveWithinSet) && o.ActiveWithin <= 0) ||
+	if ((!hasRange || o.ActiveWithinSet) && o.ActiveWithin < 0) ||
 		((!hasRange || o.SwitchWithinSet) && o.SwitchWithin <= 0) {
-		return fmt.Errorf("--active-within and --switch-within must be positive")
+		return fmt.Errorf("--active-within must not be negative and --switch-within must be positive")
 	}
 
 	if err := validateTimeRange(o.Start, o.End); err != nil {
@@ -124,7 +124,7 @@ func Summary(ctx context.Context, sess *session.Session, out io.Writer, opts Sum
 		return err
 	}
 
-	now := time.Now()
+	now := currentTimeInLocation()
 	view := SummaryView{
 		Servers:       []RoleStat{},
 		Reports:       []storage.ReportStat{},
@@ -134,7 +134,11 @@ func Summary(ctx context.Context, sess *session.Session, out io.Writer, opts Sum
 	if opts.Start != "" || opts.End != "" {
 		view.Start, view.End = opts.Start, opts.End
 	} else {
-		view.ActiveWithin = opts.ActiveWithin.String()
+		if opts.ActiveWithin == 0 {
+			view.ActiveWithin = "all"
+		} else {
+			view.ActiveWithin = opts.ActiveWithin.String()
+		}
 		view.SwitchWithin = opts.SwitchWithin.String()
 	}
 

@@ -80,6 +80,19 @@ type SwitchLogOptions struct {
 	Page        PageOptions
 }
 
+type switchLogView struct {
+	ID          uint   `json:"id"`
+	SwitchID    string `json:"switch_id"`
+	BkBizID     int    `json:"bk_biz_id"`
+	ClusterName string `json:"cluster_name"`
+	DbIP        string `json:"db_ip"`
+	DbPort      int    `json:"db_port"`
+	Level       string `json:"level"`
+	ActionScope string `json:"action_scope"`
+	CreatedTime string `json:"created_time"`
+	Content     string `json:"content"`
+}
+
 var apiSwitchLogTable = Table[adminclient.SwitchLogItem]{
 	Header: []string{"SW_ID", "UID", "IP", "PORT", "RESULT", "DATETIME", "COMMENT"},
 	Row: func(i adminclient.SwitchLogItem) []string {
@@ -90,13 +103,13 @@ var apiSwitchLogTable = Table[adminclient.SwitchLogItem]{
 	},
 }
 
-var storageSwitchLogTable = Table[storage.SwitchLogRow]{
+var storageSwitchLogTable = Table[switchLogView]{
 	Header: []string{"ID", "SWITCH_ID", "BK_BIZ_ID", "CLUSTER", "IP", "PORT", "LEVEL", "ACTION_SCOPE", "CREATED_TIME",
 		"CONTENT"},
-	Row: func(r storage.SwitchLogRow) []string {
+	Row: func(r switchLogView) []string {
 		return []string{
 			strconv.FormatUint(uint64(r.ID), 10), r.SwitchID, strconv.Itoa(r.BkBizID), r.ClusterName, r.DbIP,
-			strconv.Itoa(r.DbPort), r.Level, r.ActionScope, FormatTime(r.CreatedTime), Cell(r.Content),
+			strconv.Itoa(r.DbPort), r.Level, r.ActionScope, r.CreatedTime, Cell(r.Content),
 		}
 	},
 }
@@ -183,7 +196,28 @@ func SwitchLog(ctx context.Context, sess *session.Session, out, errOut io.Writer
 		return PageMeta{}, err
 	}
 
-	return RunPaged(ctx, out, errOut, opts.Page, storageSwitchLogTable, SwitchLogFetcher(store, opts))
+	return RunPaged(ctx, out, errOut, opts.Page, storageSwitchLogTable, switchLogViewFetcher(SwitchLogFetcher(store,
+		opts)))
+}
+
+func switchLogViewFetcher(fetch Fetch[storage.SwitchLogRow]) Fetch[switchLogView] {
+	return func(ctx context.Context, token string, limit int) (page.Result[switchLogView], error) {
+		raw, err := fetch(ctx, token, limit)
+		if err != nil {
+			return page.Result[switchLogView]{}, err
+		}
+		out := page.Result[switchLogView]{NextCursor: raw.NextCursor, HasMore: raw.HasMore}
+		out.Items = make([]switchLogView, 0, len(raw.Items))
+		for _, row := range raw.Items {
+			out.Items = append(out.Items, switchLogView{
+				ID: row.ID, SwitchID: row.SwitchID, BkBizID: row.BkBizID, ClusterName: row.ClusterName, DbIP: row.DbIP,
+				DbPort: row.DbPort, Level: row.Level, ActionScope: row.ActionScope, CreatedTime: FormatTime(row.CreatedTime),
+				Content: row.Content,
+			})
+		}
+
+		return out, nil
+	}
 }
 
 // SwitchLogFetcher pages through t_db_switching_log by descending id.

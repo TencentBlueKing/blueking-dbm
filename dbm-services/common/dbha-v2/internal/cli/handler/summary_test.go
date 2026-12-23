@@ -214,6 +214,19 @@ func TestStatusNoRows(t *testing.T) {
 	if (StatusOptions{Like: "bad\x1b"}).Validate() == nil {
 		t.Fatal("status must reject control characters in --like")
 	}
+
+	if (StatusOptions{HarvestType: "bogus"}).Validate() == nil {
+		t.Fatal("status must reject unknown harvest type")
+	}
+	if (StatusOptions{HarvestType: "de\x1bfault"}).Validate() == nil {
+		t.Fatal("status must reject control characters in harvest type")
+	}
+
+	for _, known := range []string{"default", "heartbeat", "repldelay"} {
+		if (StatusOptions{HarvestType: known}).Validate() != nil {
+			t.Fatalf("status must accept known harvest type: %s", known)
+		}
+	}
 }
 
 func TestPrintedOutputOmitsMachineID(t *testing.T) {
@@ -350,8 +363,14 @@ func assertSummaryValidation(t *testing.T) {
 
 	if err := (SummaryOptions{
 		ActiveWithin: 0, ActiveWithinSet: true, SwitchWithin: 24 * time.Hour, Start: "2026-01-02T00:00:00Z",
-	}).Validate(); err == nil || !strings.Contains(err.Error(), "must be positive") {
-		t.Fatalf("zero explicit duration must report positive error, got: %v", err)
+	}).Validate(); err == nil {
+		t.Fatal("active-within with explicit range must be rejected even when set to zero")
+	}
+
+	if err := (SummaryOptions{
+		ActiveWithin: -time.Second, ActiveWithinSet: true, SwitchWithin: 24 * time.Hour,
+	}).Validate(); err == nil || !strings.Contains(err.Error(), "must not be negative") {
+		t.Fatalf("negative active-within must fail, got: %v", err)
 	}
 
 	for _, bad := range []SummaryOptions{

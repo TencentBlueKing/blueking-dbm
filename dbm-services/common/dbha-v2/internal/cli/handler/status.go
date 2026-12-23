@@ -30,6 +30,8 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"unicode"
+	"unicode/utf8"
 
 	"dbm-services/common/dbha-v2/internal/cli/session"
 	"dbm-services/common/dbha-v2/internal/cli/storage"
@@ -96,6 +98,20 @@ func (o StatusOptions) Validate() error {
 
 	if err := validateLike(o.Like); err != nil {
 		return err
+	}
+	if o.HarvestType != "" {
+		if !utf8.ValidString(o.HarvestType) {
+			return fmt.Errorf("--harvest-type must be valid UTF-8")
+		}
+		for _, r := range o.HarvestType {
+			if unicode.IsControl(r) {
+				return fmt.Errorf("--harvest-type must not contain control characters")
+			}
+		}
+	}
+	if o.HarvestType != "" && !haprobe.HarvestType(o.HarvestType).IsKnown() {
+		return fmt.Errorf("--harvest-type must be default, heartbeat or repldelay, got: %s",
+			sanitizeText(o.HarvestType))
 	}
 
 	if o.Raw && !o.Precise() {
@@ -197,7 +213,7 @@ func NewStatusView(r storage.StatusRow) StatusView {
 	v := StatusView{
 		StatusRow:  r,
 		ReportTime: FormatUnix(r.ReportTimestamp),
-		UpdatedAt:  FormatTime(r.UpdatedAt),
+		UpdatedAt:  FormatUnix(r.ReportTimestamp),
 		Probe:      r.Probe.Data,
 		Events:     r.Events.Data,
 	}

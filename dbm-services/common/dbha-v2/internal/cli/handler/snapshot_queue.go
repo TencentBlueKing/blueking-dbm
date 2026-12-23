@@ -133,6 +133,7 @@ func parseFilterTime(v string) (*time.Time, error) {
 	if err != nil {
 		return nil, invalidFilterTime(v)
 	}
+	t = t.In(filterLocation)
 
 	return &t, nil
 }
@@ -276,7 +277,7 @@ func validateOptionalCloud(cloud *int) error {
 
 func formatSnapshotTime(t *time.Time) string {
 	if t == nil {
-		return FormatTime(time.Now())
+		return FormatTime(currentTimeInLocation())
 	}
 
 	return FormatTime(*t)

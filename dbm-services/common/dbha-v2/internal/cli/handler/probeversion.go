@@ -137,10 +137,11 @@ func ProbeVersion(ctx context.Context, sess *session.Session, out, errOut io.Wri
 	}
 
 	if opts.List {
-		return RunPaged(ctx, out, errOut, opts.Page, probeMachineTable, ProbeMachineFetcher(store, opts, time.Now))
+		return RunPaged(ctx, out, errOut, opts.Page, probeMachineTable, ProbeMachineFetcher(store, opts,
+			currentTimeInLocation))
 	}
 
-	filter, err := opts.filter(time.Now())
+	filter, err := opts.filter(currentTimeInLocation())
 	if err != nil {
 		return PageMeta{}, err
 	}

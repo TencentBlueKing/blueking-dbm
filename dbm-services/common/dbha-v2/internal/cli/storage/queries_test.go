@@ -134,7 +134,7 @@ func TestInstanceStatusQuery(t *testing.T) {
 	ranged, vars := render(t, InstanceStatusQuery(db, StatusFilter{
 		IP: "127.0.0.1", Port: 3306, Start: &start, End: &end, Like: "MySQL_1!%",
 	}))
-	assertContains(t, ranged, "updated_at >= ?", "updated_at < ?",
+	assertContains(t, ranged, "report_timestamp >= ?", "report_timestamp < ?",
 		"DATE_FORMAT(updated_at, '%Y-%m-%dT%H:%i:%s')", "CAST(report_timestamp AS CHAR)",
 		"JSON_TYPE(event) = 'ARRAY'", "NULLIF(CAST(probe AS CHAR), 'null')",
 		"(LOWER(CAST(bk_cloud_id AS CHAR)) LIKE ? ESCAPE '!'")
@@ -199,7 +199,8 @@ func TestStatusListQuery(t *testing.T) {
 	sql, _ := render(t, StatusListQuery(db, StatusFilter{
 		IP: "127.0.0.1", Start: &start, End: &end, Like: "Master",
 	}, nil, 10))
-	assertContains(t, sql, "t_dbha_status", "deleted_at IS NULL", "db_ip = ?", "updated_at >= ?", "updated_at < ?",
+	assertContains(t, sql, "t_dbha_status", "deleted_at IS NULL", "db_ip = ?", "report_timestamp >= ?",
+		"report_timestamp < ?",
 		"DATE_FORMAT(DATE_ADD('1970-01-01 08:00:00', INTERVAL report_timestamp SECOND)",
 		"DATE_FORMAT(updated_at, '%Y-%m-%dT%H:%i:%s')", "ORDER BY updated_at DESC, machine_id DESC")
 	assertNotContains(t, sql, "db_port =", "bk_cloud_id =", "probe", "event", "`host`", "`data`",
@@ -261,11 +262,11 @@ func TestProbeVersionsQuery(t *testing.T) {
 	}))
 
 	assertContains(t, sql, "JSON_EXTRACT(probe, '$.version')", "probe IS NOT NULL AND deleted_at IS NULL",
-		"bk_cloud_id = ?", "updated_at >= ?", "GROUP BY `version`", "COUNT(DISTINCT machine_id)")
+		"bk_cloud_id = ?", "report_timestamp >= ?", "GROUP BY `version`", "COUNT(DISTINCT machine_id)")
 	assertNotContains(t, sql, "db_ip =")
 
 	all, _ := render(t, ProbeVersionsQuery(dryRunDB(t), ProbeVersionFilter{Now: time.Now()}))
-	assertNotContains(t, all, "updated_at >=", "bk_cloud_id =", "db_ip =")
+	assertNotContains(t, all, "report_timestamp >=", "bk_cloud_id =", "db_ip =")
 
 	byIP, _ := render(t, ProbeVersionsQuery(dryRunDB(t), ProbeVersionFilter{IP: "127.0.0.1", Now: time.Now()}))
 	assertContains(t, byIP, "db_ip = ?")
@@ -277,19 +278,19 @@ func TestProbeVersionsQuery(t *testing.T) {
 		ActiveWithin: time.Hour, Start: &start, End: &end, Like: "UNKNOWN", Now: now,
 	}))
 	where, having := sqlClauses(ranged)
-	assertContains(t, where, "updated_at >= ?", "updated_at < ?")
+	assertContains(t, where, "report_timestamp >= ?", "report_timestamp < ?")
 	assertNotContains(t, where, "LIKE")
 	assertContains(t, having, "LOWER(version) LIKE ? ESCAPE '!'", "CAST(COUNT(DISTINCT machine_id) AS CHAR)",
 		"MAX(report_timestamp)")
 	assertNotContains(t, having, "ips", "JSON_EXTRACT", "LOWER(db_ip)")
-	if strings.Count(ranged, "updated_at >= ?") != 1 || vars[0] != start || vars[1] != end {
+	if strings.Count(ranged, "report_timestamp >= ?") != 1 || vars[0] != start.Unix() || vars[1] != end.Unix() {
 		t.Fatalf("range must replace ActiveWithin, sql: %s, vars: %v", ranged, vars)
 	}
 
 	kept, _ := render(t, ProbeVersionsQuery(dryRunDB(t), ProbeVersionFilter{
 		ActiveWithin: time.Hour, Like: "1.2", Now: now,
 	}))
-	assertContains(t, kept, "updated_at >= ?")
+	assertContains(t, kept, "report_timestamp >= ?")
 
 	bothSQL, _ := render(t, ProbeVersionsQuery(dryRunDB(t), ProbeVersionFilter{
 		Version: "1.2.3", Like: "1.2", Now: now,
@@ -333,7 +334,7 @@ func TestSummaryQueries(t *testing.T) {
 	f := SummaryFilter{ActiveWithin: 5 * time.Minute, SwitchWithin: 24 * time.Hour, Now: time.Now()}
 
 	report, _ := render(t, ReportStatsQuery(dryRunDB(t), f))
-	assertContains(t, report, "deleted_at IS NULL", "GROUP BY `db_type_name`", "updated_at >= ?")
+	assertContains(t, report, "deleted_at IS NULL", "GROUP BY `db_type_name`", "report_timestamp >= ?")
 
 	switches, vars := render(t, SwitchStatsQuery(dryRunDB(t), f))
 	assertContains(t, switches, "t_db_switching_snapshot_log", "start_time >= ?",
@@ -350,17 +351,17 @@ func TestSummaryQueries(t *testing.T) {
 		Start: &start, End: &end, Now: start.Add(72 * time.Hour),
 	}
 	repRange, repVars := render(t, ReportStatsQuery(dryRunDB(t), ranged))
-	assertContains(t, repRange, "CASE WHEN updated_at >= ? AND updated_at < ? THEN")
-	if len(repVars) != 2 || repVars[0] != start || repVars[1] != end {
+	assertContains(t, repRange, "CASE WHEN report_timestamp >= ? AND report_timestamp < ? THEN")
+	if len(repVars) != 2 || repVars[0] != start.Unix() || repVars[1] != end.Unix() {
 		t.Fatalf("report range vars = %v, want [%v %v]", repVars, start, end)
 	}
 
 	endOnly, endVars := render(t, ReportStatsQuery(dryRunDB(t), SummaryFilter{
 		ActiveWithin: 5 * time.Minute, End: &end, Now: start,
 	}))
-	assertContains(t, endOnly, "CASE WHEN updated_at < ? THEN")
-	assertNotContains(t, endOnly, "updated_at >=")
-	if len(endVars) != 1 || endVars[0] != end {
+	assertContains(t, endOnly, "CASE WHEN report_timestamp < ? THEN")
+	assertNotContains(t, endOnly, "report_timestamp >=")
+	if len(endVars) != 1 || endVars[0] != end.Unix() {
 		t.Fatalf("end-only report vars = %v", endVars)
 	}
 
@@ -369,6 +370,34 @@ func TestSummaryQueries(t *testing.T) {
 	assertNotContains(t, swRange, "finished_time")
 	if len(swVars) != 3 || swVars[0] != start || swVars[1] != end || swVars[2] != "notify" {
 		t.Fatalf("switch range vars = %v", swVars)
+	}
+}
+
+func TestFilterTimesPreserveLocation(t *testing.T) {
+	t.Parallel()
+
+	loc := time.FixedZone("CST", 8*60*60)
+	startLocal := time.Date(2026, 1, 2, 21, 0, 0, 0, loc)
+	endLocal := startLocal.Add(2 * time.Hour)
+
+	_, statusVars := render(t, StatusListQuery(dryRunDB(t), StatusFilter{
+		Start: &startLocal, End: &endLocal,
+	}, nil, 10))
+	if got := statusVars[0].(int64); got != startLocal.Unix() {
+		t.Fatalf("status start var = %v, want %v", got, startLocal.Unix())
+	}
+	if got := statusVars[1].(int64); got != endLocal.Unix() {
+		t.Fatalf("status end var = %v, want %v", got, endLocal.Unix())
+	}
+
+	_, switchVars := render(t, SwitchLogsQuery(dryRunDB(t), SwitchLogFilter{
+		Start: &startLocal, End: &endLocal,
+	}, 0, 10))
+	if got := switchVars[0].(time.Time); !got.Equal(startLocal) || got.Location().String() != loc.String() {
+		t.Fatalf("switch start var = %v, want %v in %s", got, startLocal, loc)
+	}
+	if got := switchVars[1].(time.Time); !got.Equal(endLocal) || got.Location().String() != loc.String() {
+		t.Fatalf("switch end var = %v, want %v in %s", got, endLocal, loc)
 	}
 }
 

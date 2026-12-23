@@ -199,6 +199,15 @@ func TestBuildDSNStringNewOptions(t *testing.T) {
 			t.Fatalf("expected maxAllowedPacket=0, got: %s", dsn)
 		}
 	})
+
+	t.Run("timezone location is URL escaped", func(t *testing.T) {
+		t.Parallel()
+		opts := append(append([]Option{}, base...), OptionLoc("Asia/Shanghai"))
+		dsn := applyOpts(t, opts...).DSN()
+		if !strings.Contains(dsn, "loc=Asia%2FShanghai") {
+			t.Fatalf("expected escaped location in DSN, got: %s", dsn)
+		}
+	})
 }
 
 func TestOptionSessionVariables(t *testing.T) {
