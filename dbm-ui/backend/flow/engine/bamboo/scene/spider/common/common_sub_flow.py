@@ -251,7 +251,7 @@ def add_spider_slaves_sub_flow(
             status=InstanceStatus.RUNNING, tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_SLAVE
         )
         if spiders:
-            tmp_spider = spiders[0]
+            tmp_spider = spiders.exclude(machine__ip__in=[s["ip"] for s in add_spider_slaves])[0]
             spider_port = tmp_spider.port
             is_clone_sys_config = True
         else:
