@@ -53,9 +53,6 @@ dependencies:
 - name: backup-consumer
   repository: file://charts/backup-consumer
   version: 0.0.8
-- name: bkdata-kafka-consumer
-  repository: file://charts/bkdata-kafka-consumer
-  version: 0.0.9
 - name: db-event-consumer
   repository: file://charts/db-event-consumer
   version: 0.0.20
@@ -74,5 +71,5 @@ dependencies:
 - name: k8s-dbs
   repository: file://charts/k8s-dbs
   version: 3.0.12
-digest: sha256:6af899dd8621bd054fd1423a3bcc863c2c4347e2636e9a3eaaed28227dc66b63
-generated: "2026-12-03T19:54:51.957765+08:00"
+digest: sha256:e2109678167b3ec8f5c0a444c0cbf0f49e705ef59fe7439e8a090c84ddb3e26e
+generated: "2026-12-23T15:12:45.163291+08:00"
