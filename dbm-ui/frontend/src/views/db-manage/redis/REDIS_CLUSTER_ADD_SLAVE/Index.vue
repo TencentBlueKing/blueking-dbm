@@ -137,6 +137,7 @@
   import { ClusterTypes, DBTypes, TicketTypes } from '@common/const';
 
   import { type HostModel } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import AvailableResourceColumn from '@views/db-manage/common/toolbox-field/column/available-resource-column/Index.vue';
@@ -239,13 +240,14 @@
 
   // 待重建从库主机：仅列出从库有故障的机器
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         instance_role: 'redis_slave',
         instance_status: 'unavailable',
         limit: -1,
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const rules = {

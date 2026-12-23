@@ -195,6 +195,13 @@
   import MultipleSelect from '@components/db-table/components/MultipleSelect.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
   import HostAgentStatus from '@components/host-agent-status/Index.vue';
+  import {
+    type FixedParams,
+    getFixedParams,
+    mergeFixedParams,
+    restrictCandidates,
+    type TaggedDataSource,
+  } from '@components/selector-with-fixed-params';
   import SpecDetailPopover from '@components/spec-detail-popover/Index.vue';
 
   import RenderClusterRole from '@views/db-manage/common/RenderRole.vue';
@@ -208,7 +215,7 @@
   export interface Props<C extends ISupportHostType> {
     clusterType: ISupportHostType;
     dataSourceMap?: {
-      [key in C]?: (params: any) => Promise<any>;
+      [key in C]?: TaggedDataSource;
     };
     disableSelectMethod?: (data: HostModel<C>) => boolean | string;
     selected: HostModel<C>[];
@@ -227,6 +234,9 @@
   const hostTableRef = useTemplateRef('hostTable');
 
   const containerHeight = 570 - 32 - 16; // 去除搜索框的高度和margin bottom
+
+  // 调用方写在查询函数上的固定参数（含筛选项字段与隐藏字段）
+  const fixedParams = computed<FixedParams>(() => getFixedParams(props.dataSourceMap?.[props.clusterType as T]));
 
   // 搜索字段对齐集群详情页主机列表
   const machineAttrs = [
@@ -247,10 +257,13 @@
       cluster_type: props.clusterType,
       machine_attrs: machineAttrs.join(','),
     }).then((data) => {
-      const formatList = data[attr].map((item) => ({
-        label: attr === 'spec_id' ? `${item.text} [${item.value}]` : item.text,
-        value: item.value,
-      }));
+      const formatList = restrictCandidates(
+        data[attr].map((item) => ({
+          label: attr === 'spec_id' ? `${item.text} [${item.value}]` : item.text,
+          value: item.value,
+        })),
+        fixedParams.value[attr],
+      );
 
       if (emptyValueAttrs.includes(attr)) {
         const filterList = formatList.filter((item) => item.value !== null && item.value !== '');
@@ -374,14 +387,18 @@
     },
   };
 
+  // 命中筛选项的固定参数只在请求合并时兜底，不在打开时回填到筛选框
+  const filterFieldKeys = new Set(['ip', 'domain', ...machineAttrs]);
   const quickSearchValue = ref<Record<string, any>>({});
 
-  // 默认数据源：按主机类型映射 machine list 接口；调用方可通过 dataSourceMap 按类型覆盖（含角色过滤）
+  // 默认数据源：按主机类型映射 machine list 接口；调用方可通过 dataSourceMap 按类型覆盖
   const realDataSource = (params: any) => {
-    if (props.dataSourceMap?.[props.clusterType as T]) {
-      return props.dataSourceMap[props.clusterType as T]!(params);
+    const mergedParams = mergeFixedParams(params, fixedParams.value, filterFieldKeys);
+    const dataSource = props.dataSourceMap?.[props.clusterType as T];
+    if (dataSource) {
+      return dataSource(mergedParams);
     }
-    return hostMachineDataSourceMap[props.clusterType](params);
+    return hostMachineDataSourceMap[props.clusterType](mergedParams);
   };
 
   const fetchData = () => {
@@ -394,9 +411,8 @@
   };
 
   const handleFilterChange = (filterValue: Record<string, string | string[]>) => {
-    // 搜索栏与筛选面板都按逗号分隔字符串取值，多选列重置时表格会回传数组，入口处统一归一
+    // 搜索栏与筛选面板共用 quickSearchValue，只写状态，由 DbQuickSearch 回显 emit change 统一发请求，避免查两次
     quickSearchValue.value = _.mapValues(filterValue, (value) => (Array.isArray(value) ? value.join(',') : value));
-    fetchData();
   };
 
   const handleSelection = (_key: string[], list: IRowData[]) => {

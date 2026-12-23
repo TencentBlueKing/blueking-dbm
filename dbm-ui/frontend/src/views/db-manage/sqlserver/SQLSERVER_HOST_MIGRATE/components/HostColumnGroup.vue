@@ -73,6 +73,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorHost = HostModel<ClusterTypes.SQLSERVER_HA> | HostModel<ClusterTypes.SQLSERVER_SINGLE>;
 
@@ -106,16 +107,18 @@
 
   // 主从/单节点主机分别按角色过滤
   const dataSourceMap = {
-    [ClusterTypes.SQLSERVER_HA]: (params: ServiceParameters<typeof getMachineList>) =>
-      getMachineList({
-        ...params,
+    [ClusterTypes.SQLSERVER_HA]: withFixedParams(
+      {
         instance_role: 'backend_master',
-      }),
-    [ClusterTypes.SQLSERVER_SINGLE]: (params: ServiceParameters<typeof getMachineList>) =>
-      getMachineList({
-        ...params,
+      },
+      (params: ServiceParameters<typeof getMachineList>) => getMachineList(params),
+    ),
+    [ClusterTypes.SQLSERVER_SINGLE]: withFixedParams(
+      {
         instance_role: 'orphan',
-      }),
+      },
+      (params: ServiceParameters<typeof getMachineList>) => getMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

@@ -84,6 +84,8 @@
   import type { UnwrapRef } from 'vue';
   import { useI18n } from 'vue-i18n';
 
+  import type { TaggedDataSource } from '@components/selector-with-fixed-params';
+
   import PanelTab from './components/PanelTab.vue';
   import PreviewResult from './components/preview-result/Index.vue';
   import Table from './components/Table.vue';
@@ -99,7 +101,7 @@
     appendMode?: boolean;
     clusterTypes: C[];
     dataSourceMap?: {
-      [key in C]?: (params: any) => Promise<any>;
+      [key in C]?: TaggedDataSource;
     };
     disableSelectMethod?: (data: HostModel<C>) => boolean | string;
     single?: boolean;

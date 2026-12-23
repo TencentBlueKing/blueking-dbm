@@ -49,6 +49,7 @@
   import { domainPort, ipPort } from '@common/regex';
 
   import VisitEntrySelector, { type TabItem } from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -89,7 +90,7 @@
           showOverflowTooltip: true,
         },
       ],
-      getResourceList: getRollbackList,
+      getResourceList: withFixedParams({}, getRollbackList),
       previewResultKey: 'temp_cluster_proxy',
       searchSelectList: [
         {

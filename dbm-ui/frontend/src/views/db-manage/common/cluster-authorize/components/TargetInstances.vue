@@ -122,6 +122,7 @@
   import { AccountTypes, ClusterTypes } from '@common/const';
 
   import ClusterSelector, { type TabConfig } from '@components/cluster-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import { execCopy } from '@utils';
 
@@ -185,12 +186,12 @@
       showPreviewResultTitle: true,
     },
     [ClusterTypes.TENDBHA]: {
-      getResourceList: (params: ServiceParameters<typeof getTendbhaList>) => {
+      getResourceList: withFixedParams({}, (params: ServiceParameters<typeof getTendbhaList>) => {
         const realParams = { ...params };
         realParams.master_domain = params.domain;
         delete realParams.domain;
         return getTendbhaList(realParams);
-      },
+      }),
       name: t('MySQL主从-主域名'),
       showPreviewResultTitle: true,
     },
@@ -199,18 +200,18 @@
       showPreviewResultTitle: true,
     },
     tendbclusterSlave: {
-      getResourceList: (params: any) => {
+      getResourceList: withFixedParams({}, (params: any) => {
         // eslint-disable-next-line no-param-reassign
         params.slave_domain = params.domain;
         // eslint-disable-next-line no-param-reassign
         delete params.domain;
         return getTendbSlaveClusterList(params);
-      },
+      }),
       name: t('TendbCluster-从域名'),
       showPreviewResultTitle: true,
     },
     tendbhaSlave: {
-      getResourceList: (params: ServiceParameters<typeof getTendbhaSalveList>) => {
+      getResourceList: withFixedParams({}, (params: ServiceParameters<typeof getTendbhaSalveList>) => {
         const realParams = { ...params };
         realParams.slave_domain = realParams.domain;
         delete realParams.domain;
@@ -229,7 +230,7 @@
             return result;
           }, []),
         }));
-      },
+      }),
       name: t('MySQL主从-从域名'),
       showPreviewResultTitle: true,
     },

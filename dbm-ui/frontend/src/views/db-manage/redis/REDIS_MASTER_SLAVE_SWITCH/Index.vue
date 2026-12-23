@@ -106,6 +106,7 @@
   import { ClusterTypes, TicketTypes } from '@common/const';
 
   import { type HostModel } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import TicketPayload, {
@@ -210,11 +211,12 @@
   ];
 
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         instance_role: 'redis_master',
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const handleBatchInput = (data: Record<string, any>[], isClear: boolean) => {

@@ -22,7 +22,7 @@
     ref="tableRef"
     class="cluster-selector-table"
     :container-height="containerHeight"
-    :data-source="getResourceList"
+    :data-source="realDataSource"
     :disable-select-method="disableSelectMethod"
     :filter-value="searchValue"
     :row-class-name="getRowClass"
@@ -129,6 +129,12 @@
   import DbStatus from '@components/db-status/index.vue';
   import type { Exposes as DbTableExposes } from '@components/db-table/IndexNew.vue';
   import DbTable from '@components/db-table/IndexNew.vue';
+  import {
+    type FixedParams,
+    getFixedParams,
+    mergeFixedParams,
+    restrictCandidates,
+  } from '@components/selector-with-fixed-params';
   import { TableColumn } from '@components/tdesign-ui/table';
   import TextOverflowLayout from '@components/text-overflow-layout/Index.vue';
 
@@ -180,10 +186,43 @@
 
   const tableRef = useTemplateRef<DbTableExposes>('tableRef');
 
-  const { columnAttrs, searchSelectData, searchValue } = useSelectorSearch(
+  const {
+    columnAttrs,
+    searchSelectData: rawSearchSelectData,
+    searchValue,
+  } = useSelectorSearch(
     tableConfig.searchClusterType ?? props.activeTab,
     tableConfig.searchAttrs,
     props.searchSelectList,
+  );
+
+  // 调用方写在查询函数上的固定参数（含筛选项字段与隐藏字段）
+  const fixedParams = computed<FixedParams>(() => getFixedParams(props.getResourceList));
+
+  // 搜索栏与列筛选共用的字段集合，用于判断固定参数是否命中筛选项
+  const filterFieldKeys = computed(
+    () => new Set([...rawSearchSelectData.value.map((item) => item.id), ...Object.keys(columnAttrs.value)]),
+  );
+
+  // 候选项收敛到固定值：搜索栏与列筛选两个入口都处理
+  const searchSelectData = computed(() =>
+    rawSearchSelectData.value.map((item) => {
+      const value = fixedParams.value[item.id];
+      if (value === undefined) {
+        return item;
+      }
+      if (item.remoteMethod) {
+        return {
+          ...item,
+          remoteMethod: (params: { defaultValue?: string; keyword?: string }) =>
+            item.remoteMethod!(params).then((options) => restrictCandidates(options, value)),
+        };
+      }
+      if (item.list) {
+        return { ...item, list: restrictCandidates(item.list, value) };
+      }
+      return item;
+    }),
   );
 
   const customColumnList = computed<PrimaryTableCol[] | undefined>(() =>
@@ -191,31 +230,40 @@
   );
 
   const statusFilter = computed(() => ({
-    list: [
-      {
-        label: t('正常'),
-        value: 'normal',
-      },
-      {
-        label: t('异常'),
-        value: 'abnormal',
-      },
-    ],
+    list: restrictCandidates(
+      [
+        {
+          label: t('正常'),
+          value: 'normal',
+        },
+        {
+          label: t('异常'),
+          value: 'abnormal',
+        },
+      ],
+      fixedParams.value.status,
+    ),
     showConfirmAndReset: true,
     type: 'multiple' as const,
   }));
 
   // 列筛选候选项来自 queryBizClusterAttrs，searchAttrs 之外的字段取值为 undefined，对应列不挂筛选
   const columnFilter = computed(() =>
-    _.mapValues(columnAttrs.value, (list) => ({
-      list: list.map((item) => ({
-        label: item.text,
-        value: item.value,
-      })),
+    _.mapValues(columnAttrs.value, (list, key) => ({
+      list: restrictCandidates(
+        list.map((item) => ({
+          label: item.text,
+          value: item.value,
+        })),
+        fixedParams.value[key],
+      ),
       showConfirmAndReset: true,
       type: 'multiple' as const,
     })),
   );
+
+  const realDataSource = (params: any) =>
+    props.getResourceList(mergeFixedParams(params, fixedParams.value, filterFieldKeys.value));
 
   // 部分集群类型的正常判定不只看 status 字段，由调用方通过 columnStatusFilter 覆盖
   const isNormalStatus = (row: ResourceItem) =>

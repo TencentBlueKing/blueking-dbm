@@ -55,6 +55,7 @@
   import { ClusterTypes, TicketTypes } from '@common/const';
 
   import { type HostModel } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   import BatchInput from '@views/db-manage/common/batch-input/Index.vue';
   import HostColumn from '@views/db-manage/redis/common/toolbox-field/host-column/Index.vue';
@@ -170,11 +171,12 @@
 
   // 接入层主机：角色过滤 proxy
   const dataSourceMap = {
-    [ClusterTypes.REDIS]: (params: ServiceParameters<typeof getRedisMachineList>) =>
-      getRedisMachineList({
-        ...params,
+    [ClusterTypes.REDIS]: withFixedParams(
+      {
         instance_role: 'proxy',
-      }),
+      },
+      (params: ServiceParameters<typeof getRedisMachineList>) => getRedisMachineList(params),
+    ),
   };
 
   const tableData = ref([createRowData()]);

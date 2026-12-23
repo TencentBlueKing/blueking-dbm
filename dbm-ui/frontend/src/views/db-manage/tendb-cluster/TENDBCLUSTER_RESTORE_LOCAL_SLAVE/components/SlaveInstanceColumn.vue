@@ -52,6 +52,7 @@
   import { ipPort } from '@common/regex';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -82,11 +83,12 @@
   const { t } = useI18n();
 
   const dataSourceMap = {
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
-      getTendbclusterInstanceList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         role: 'remote_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterInstanceList>) => getTendbclusterInstanceList(params),
+    ),
   };
 
   const showSelector = ref(false);

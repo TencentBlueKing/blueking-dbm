@@ -78,6 +78,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   export type SelectorItem = HostModel<ClusterTypes.TENDBHA>;
 
@@ -114,11 +115,12 @@
 
   // Master 主机：角色过滤 backend_master
   const dataSourceMap = {
-    [ClusterTypes.TENDBHA]: (params: ServiceParameters<typeof getTendbhaMachineList>) =>
-      getTendbhaMachineList({
-        ...params,
+    [ClusterTypes.TENDBHA]: withFixedParams(
+      {
         instance_role: 'backend_master',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbhaMachineList>) => getTendbhaMachineList(params),
+    ),
   };
 
   let illegalInstances = '';

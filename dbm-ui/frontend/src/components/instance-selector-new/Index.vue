@@ -80,7 +80,7 @@
   import type { ComponentProps } from 'vue-component-type-helpers';
   import { useI18n } from 'vue-i18n';
 
-  import useClusterInstaceList from '@views/db-manage/hooks/useClusterInstaceList';
+  import type { TaggedDataSource } from '@components/selector-with-fixed-params';
 
   import PanelTab from './components/PanelTab.vue';
   import PreviewResult from './components/preview-result/Index.vue';
@@ -97,7 +97,7 @@
     appendMode?: boolean;
     clusterTypes: C[];
     dataSourceMap?: {
-      [key in C]?: ReturnType<typeof useClusterInstaceList<key>>;
+      [key in C]?: TaggedDataSource;
     };
     disableSelectMethod?: (data: InstanceModel<C>) => boolean | string;
     single?: boolean;

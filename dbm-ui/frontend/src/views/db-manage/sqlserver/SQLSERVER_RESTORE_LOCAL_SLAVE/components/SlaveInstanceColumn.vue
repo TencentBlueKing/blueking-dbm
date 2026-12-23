@@ -52,6 +52,7 @@
   import { ipPort } from '@common/regex';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -90,11 +91,12 @@
   const { t } = useI18n();
 
   const dataSourceMap = {
-    [ClusterTypes.SQLSERVER_HA]: (params: ServiceParameters<typeof getSqlServerInstanceList>) =>
-      getSqlServerInstanceList({
-        ...params,
+    [ClusterTypes.SQLSERVER_HA]: withFixedParams(
+      {
         role: 'backend_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getSqlServerInstanceList>) => getSqlServerInstanceList(params),
+    ),
   };
 
   const showSelector = ref(false);

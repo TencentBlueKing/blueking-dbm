@@ -165,6 +165,7 @@
 
   import { ClusterTypes, DBTypes, MachineTypes, TicketTypes } from '@common/const';
 
+  import { withFixedParams } from '@components/selector-with-fixed-params';
   import TimeZonePicker from '@components/time-zone-picker/index.vue';
 
   import CardCheckbox from '@views/db-manage/common/db-card-checkbox/CardCheckbox.vue';
@@ -241,7 +242,7 @@
 
   const clusterSelectorConfig = {
     [ClusterTypes.TENDBHA]: {
-      getResourceList: async (params: ServiceParameters<typeof getTendbhaList>) => {
+      getResourceList: withFixedParams({}, async (params: ServiceParameters<typeof getTendbhaList>) => {
         // 先过滤再分页，避免仅过滤当前页导致空页与总数不一致。
         const data = await getTendbhaList({ ...params, limit: -1, offset: 0 });
         const results = data.results.filter((cluster) => !clusterDisableRule.handler(cluster));
@@ -251,7 +252,7 @@
           count: results.length,
           results: limit === -1 ? results.slice(offset) : results.slice(offset, offset + limit),
         };
-      },
+      }),
       id: ClusterTypes.TENDBHA,
       multiple: false,
       name: 'TenDBHA',
@@ -319,9 +320,7 @@
         return acc;
       }
       const count =
-        roleConfig.machineType === MachineTypes.MYSQL_PROXY
-          ? 2
-          : specs.reduce((total, item) => total + item.count, 0);
+        roleConfig.machineType === MachineTypes.MYSQL_PROXY ? 2 : specs.reduce((total, item) => total + item.count, 0);
       const boundSpecs = specs.filter((item) => !isUnbound(item));
       let specId = boundSpecs[0]?.spec_ids[0] || 0;
       let specName = boundSpecs[0] ? boundSpecs[0].spec_name : '';

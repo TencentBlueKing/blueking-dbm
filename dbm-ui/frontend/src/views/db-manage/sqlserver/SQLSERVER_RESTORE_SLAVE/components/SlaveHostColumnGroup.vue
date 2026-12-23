@@ -69,6 +69,7 @@
   import { ipv4 } from '@common/regex';
 
   import HostSelector, { type HostModel, type HostSelectorValues } from '@components/host-selector/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     selected: {
@@ -111,11 +112,12 @@
 
   // 从库主机：默认角色过滤改为 backend_slave
   const dataSourceMap = {
-    [ClusterTypes.SQLSERVER_HA]: (params: ServiceParameters<typeof getMachineList>) =>
-      getMachineList({
-        ...params,
+    [ClusterTypes.SQLSERVER_HA]: withFixedParams(
+      {
         instance_role: 'backend_slave',
-      }),
+      },
+      (params: ServiceParameters<typeof getMachineList>) => getMachineList(params),
+    ),
   };
 
   const showSelector = ref(false);

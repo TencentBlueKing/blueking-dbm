@@ -77,6 +77,7 @@
 
   import DbStatus from '@components/db-status/index.vue';
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   interface Props {
     handleRowMerge: () => void;
@@ -129,11 +130,12 @@
   });
 
   const dataSourceMap = {
-    [ClusterTypes.TENDBHA]: (params: ServiceParameters<typeof getTendbhaInstanceList>) =>
-      getTendbhaInstanceList({
-        ...params,
+    [ClusterTypes.TENDBHA]: withFixedParams(
+      {
         role: 'proxy',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbhaInstanceList>) => getTendbhaInstanceList(params),
+    ),
   };
 
   const showSelector = ref(false);

@@ -62,6 +62,7 @@
   import { ipPort } from '@common/regex';
 
   import InstanceSelector from '@components/instance-selector-new/Index.vue';
+  import { withFixedParams } from '@components/selector-with-fixed-params';
 
   type Emits = (e: 'batch-edit', list: TendbClusterInstanceModel[]) => void;
 
@@ -88,11 +89,12 @@
   });
 
   const dataSourceMap = computed(() => ({
-    [ClusterTypes.TENDBCLUSTER]: (params: ServiceParameters<typeof getTendbclusterInstanceList>) =>
-      getTendbclusterInstanceList({
-        ...params,
+    [ClusterTypes.TENDBCLUSTER]: withFixedParams(
+      {
         role: 'remote_master',
-      }),
+      },
+      (params: ServiceParameters<typeof getTendbclusterInstanceList>) => getTendbclusterInstanceList(params),
+    ),
   }));
 
   const rules = [
