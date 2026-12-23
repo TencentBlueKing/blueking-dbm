@@ -1,0 +1,10 @@
+# This Dockerfile is used to build the image for the bkdbm-aidev-skills-base
+FROM python:3.11-slim
+
+WORKDIR /app
+COPY build/go-mcporter /usr/bin/go-mcporter
+RUN ln -s /usr/bin/go-mcporter /usr/bin/mcporter
+RUN ln -s /usr/bin/go-mcporter /usr/bin/dbm-mcp-cli
+# COPY dbm-mcp-cli /usr/bin/dbm-mcp-cli
+RUN chmod +x /usr/bin/mcporter && chmod +x /usr/bin/dbm-mcp-cli
+ENV PATH=$PATH:/usr/bin
