@@ -285,7 +285,7 @@
     }
   };
 
-  const handleReplaceInputChange = (event: Event) => {
+  const handleReplaceInputChange = async (event: Event) => {
     const target = event.target as HTMLInputElement;
     const file = target.files?.[0];
     const rowKey = replacingRowKey;
@@ -309,8 +309,9 @@
     if (!uploadRef) return;
 
     const oldRow = tableData.value[index];
-    // 先移除旧行，确保同名文件不会被上传组件的重名拦截过滤
+    // 移除旧行后等待 excludeNames 同步到上传组件，避免同名替换被拦截
     tableData.value.splice(index, 1);
+    await nextTick();
     const existedUids = new Set((uploadRef.fileList || []).map((f) => f.uid));
     uploadRef.handleFiles([file]);
     const newEntry = (uploadRef.fileList || []).find((f) => !existedUids.has(f.uid));
