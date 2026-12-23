@@ -155,15 +155,45 @@ func (r *RecoverBinlog) initBinlogSplitter() {
 }
 
 // splitterCli mysqlbinlog 与 mysql 客户端之间的管道命令，没有启用 binlogsplitter 时返回空串
-func (r *RecoverBinlog) splitterCli(binlogFilePath string) string {
+// force 为 true 时不判断 binlog 文件大小，总是使用 splitter
+func (r *RecoverBinlog) splitterCli(binlogFilePath string, force bool) string {
 	if !r.useBinlogSplitter {
 		return ""
 	}
-	if cmutil.GetFileSize(binlogFilePath) < 500*1024*1024 {
-		// 我们默认 binlog都是按照 256MB 来切的，这里做简单判断 小于 500MB 的 binlog 不需要 splitter
+	if !force && cmutil.GetFileSize(binlogFilePath) < 300*1024*1024 {
+		// 我们默认 binlog都是按照 256MB 来切的，这里做简单判断 小于 300MB 的 binlog 不需要 splitter
 		return ""
 	}
+	logger.Warn("use binlogsplitter to import %s", binlogFilePath)
 	return fmt.Sprintf("| %s -s %s -c ", r.ToolSet.MustGet(tools.ToolBinlogSplitter), binlogSplitterSize)
+}
+
+// importCmd 导入单个 binlog 文件的命令，splitter 是 mysqlbinlog 与 mysql 客户端之间的管道命令，见 splitterCli
+func (r *RecoverBinlog) importCmd(oneFile string, isFirst bool, splitter, outFile, errFile string) string {
+	if isFirst {
+		return fmt.Sprintf(
+			`cd %s; %s %s %s %s| %s >>%s 2>%s`,
+			r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, splitter,
+			r.mysqlCli, outFile, errFile,
+		)
+	}
+	return fmt.Sprintf(
+		`cd %s; %s %s %s| %s >>%s 2>%s`,
+		r.BinlogDir, r.binlogCli, oneFile, splitter, r.mysqlCli, outFile, errFile,
+	)
+}
+
+// errMySQLServerHasGoneAway mysql 客户端的连接被 server 断开时的报错，
+// 没有启用 binlogsplitter 时，binlog 里的事务过大会报这个错
+const errMySQLServerHasGoneAway = "MySQL server has gone away"
+
+// needRetryWithSplitter 导入 binlog 报 MySQL server has gone away 时，返回是否要改用 binlogsplitter 重新导入。
+// 重新导入会从文件开头再应用一遍，失败点之前的事务已经提交，重复应用需要 idempotent_mode
+func (r *RecoverBinlog) needRetryWithSplitter(errStr string) bool {
+	if !r.useBinlogSplitter || !r.RecoverOpt.IdempotentMode {
+		return false
+	}
+	return strutil.ContainsIgnoreCase(errStr, errMySQLServerHasGoneAway)
 }
 
 // MySQLClientOpt TODO
@@ -1060,22 +1090,31 @@ func (r *RecoverBinlog) Start() error {
 			outFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.log", r.WorkID))
 			errFile := filepath.Join(r.taskDir, fmt.Sprintf("import_binlog_%s.err", r.WorkID))
 			binlogFilePath := filepath.Join(r.BinlogDir, oneFile)
-			cmd := fmt.Sprintf(
-				`cd %s; %s %s %s| %s >>%s 2>%s`,
-				r.BinlogDir, r.binlogCli, oneFile, r.splitterCli(binlogFilePath), r.mysqlCli, outFile, errFile,
-			)
-			if i == 0 {
-				cmd = fmt.Sprintf(
-					`cd %s; %s %s %s %s| %s >>%s 2>%s`,
-					r.BinlogDir, r.binlogCli, r.RecoverOpt.optStartPos, oneFile, r.splitterCli(binlogFilePath),
-					r.mysqlCli, outFile, errFile,
-				)
-			}
+			cmd := r.importCmd(oneFile, i == 0, r.splitterCli(binlogFilePath, false), outFile, errFile)
 			logger.Info("[%d/%d] command: %s", i+1, fileCount,
 				mysqlcomm.ClearSensitiveInformation(mysqlcomm.RemovePassword(cmd)))
+			var errStr string
 			stdoutStr, err := mysqlutil.ExecCommandMySQLShell(cmd)
 			if err != nil {
-				errStr, _ := cmutil.NewGrepLines(errFile, true, false).MatchWords(nil, 2)
+				errStr, _ = cmutil.NewGrepLines(errFile, true, false).MatchWords(nil, 5)
+				if r.needRetryWithSplitter(errStr) {
+					logger.Warn("[%d/%d] import %s failed: %s\nretry it with binlogsplitter",
+						i+1, fileCount, oneFile, errStr)
+					cmd = r.importCmd(oneFile, i == 0, r.splitterCli(binlogFilePath, true), outFile, errFile)
+					logger.Warn("[%d/%d] command retry: %s", i+1, fileCount,
+						mysqlcomm.ClearSensitiveInformation(mysqlcomm.RemovePassword(cmd)))
+					// 重试的结果放在单独的变量里，重试失败时仍然返回第一次导入的错误信息
+					retryStdout, retryErr := mysqlutil.ExecCommandMySQLShell(cmd)
+					if retryErr != nil {
+						retryErrStr, _ := cmutil.NewGrepLines(errFile, true, false).MatchWords(nil, 2)
+						logger.Error("[%d/%d] import retry failed: %s\n%s",
+							i+1, fileCount, oneFile, retryErrStr)
+					} else {
+						stdoutStr, err = retryStdout, retryErr
+					}
+				}
+			}
+			if err != nil {
 				return errors.WithMessagef(err, "errFile: %s\nstdoutStr:%s\nerrContent:%s\n",
 					errFile, stdoutStr, errStr)
 			}
