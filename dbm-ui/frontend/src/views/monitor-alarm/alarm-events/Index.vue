@@ -695,6 +695,7 @@
         db_type: data.db_type,
         edit_type: editType,
         id: data.id,
+        name: data.name,
       },
     });
     const bizDimension = dimensions.find((item) => item.key === 'appid' || item.display_key === 'appid');
