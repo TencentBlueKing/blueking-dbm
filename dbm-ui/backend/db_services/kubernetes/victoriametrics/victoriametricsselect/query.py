@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
@@ -160,7 +161,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
         sources, legacy_nodes = get_display_storage(bk_biz_id, cluster_id, cluster.phase, match_legacy=False)
         if legacy_nodes:
             # 拓扑只需要原始地址，无需反查标准集群，也不能丢掉无法匹配的节点。
-            sources = [{"storage_nodes": legacy_nodes}]
+            sources = [*sources, {"storage_nodes": legacy_nodes}]
         return scan_cluster(cluster, bcs_cluster_name, namespace, sources).to_dict()
 
     @staticmethod
