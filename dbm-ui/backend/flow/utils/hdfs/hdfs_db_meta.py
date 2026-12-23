@@ -17,6 +17,7 @@ from backend.db_meta import api
 from backend.db_meta.enums import InstanceRole, MachineType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.flow.consts import HdfsRoleEnum, LevelInfoEnum
 from backend.flow.utils.hdfs.consts import DATANODE_DEFAULT_PORT, JOURNAL_NODE_DEFAULT_PORT, ZOOKEEPER_DEFAULT_PORT
 from backend.flow.utils.hdfs.hdfs_flow_data_initializer import get_node_ips_in_ticket_by_role
@@ -63,6 +64,10 @@ class HdfsDBMeta(object):
         # 部署hdfs，更新cmdb
         machines = self.__generate_machine()
         storage_instances = self.__generate_storage_instance()
+        bk_cloud_region = self.ticket_data.get("bk_cloud_region") or ""
+        if not bk_cloud_region and self.ticket_data.get("city_code") == RANDOM_REGION:
+            # 兼容发版前已提交的旧随机地域单据（仅有 city_code="default"），保留 region="default" 语义
+            bk_cloud_region = RANDOM_REGION
 
         cluster = {
             "bk_cloud_id": self.ticket_data["bk_cloud_id"],
@@ -74,9 +79,10 @@ class HdfsDBMeta(object):
             "major_version": self.ticket_data["db_version"],
             "storages": storage_instances,
             "creator": self.ticket_data["created_by"],
-            "region": self.ticket_data["city_code"],
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
             "tags": self.ticket_data.get("tags", []),
+            "bk_cloud_region": bk_cloud_region,
+            "cloud_zone_list": self.ticket_data.get("bk_cloud_zone_list") or [],
         }
 
         with atomic():

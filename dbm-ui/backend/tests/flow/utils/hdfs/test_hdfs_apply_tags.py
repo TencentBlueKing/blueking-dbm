@@ -74,7 +74,15 @@ def test_hdfs_apply_without_tags_forwards_empty_list(patched_flow):
 @pytest.fixture
 def patched_create():
     cluster_obj = mock.MagicMock(id=1001)
-    names = ("request_validator", "common", "Cluster", "ClusterEntry", "StorageInstance", "add_cluster_tag_keys")
+    names = (
+        "request_validator",
+        "common",
+        "Cluster",
+        "ClusterEntry",
+        "StorageInstance",
+        "add_cluster_tag_keys",
+        "Machine",
+    )
     with ExitStack() as stack:
         patched = {name: stack.enter_context(mock.patch(f"{_API_MODULE}.{name}")) for name in names}
         validator = patched["request_validator"]
@@ -94,6 +102,7 @@ def _call_create(tags=_UNSET, **overrides):
         "immute_domain": "hdfs.hdfs01.demo.db",
         "db_module_id": 123,
         "major_version": "1.0.0",
+        "storages": [],
     }
     kwargs.update(overrides)
     if tags is not _UNSET:

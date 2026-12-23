@@ -24,8 +24,9 @@ from backend.flow.consts import DORIS_DEFAULT_INSTANCE_NUM
 from backend.flow.engine.controller.doris import DorisController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
-from backend.ticket.builders.common.base import DeployClusterTagsField
+from backend.ticket.builders.common.base import DeployClusterTagsField, set_cloud_zone_list
 from backend.ticket.builders.common.bigdata import BaseDorisTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("root")
@@ -65,6 +66,10 @@ class DorisApplyFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_ticket_data(self):
         """ """
+        # 补充云可用区数据
+        set_cloud_zone_list(
+            self.ticket_data, role=BigDataRole.Doris.FOLLOWER.value, ticket_type=self.ticket.ticket_type
+        )
         self.ticket_data.update(
             {
                 # doris 用户名首位需要字母
@@ -94,7 +99,9 @@ class DorisApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.DORIS_APPLY, is_apply=True, cluster_type=ClusterType.Doris)
+@builders.BuilderFactory.register(
+    TicketType.DORIS_APPLY, is_apply=True, cluster_type=ClusterType.Doris, resource_apply_v2=True
+)
 class DorisApplyFlowBuilder(BaseDorisTicketFlowBuilder):
     serializer = DorisApplyDetailSerializer
     inner_flow_builder = DorisApplyFlowParamBuilder

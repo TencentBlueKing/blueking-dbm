@@ -23,6 +23,7 @@ from backend.configuration.models.system import SystemSettings
 from backend.db_meta.models.cluster import Cluster
 from backend.db_meta.models.doris_resource import DorisResource
 from backend.db_meta.models.storage_set_dtl import DorisResourceSet
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.engine.bamboo.scene.doris.doris_base_flow import DorisBaseFlow
 from backend.flow.plugins.components.collections.doris.doris_cos_manage import CosManageComponent
@@ -60,7 +61,11 @@ class DorisResourceFlow(DorisBaseFlow):
         self.data = data
         # 获取存储桶所属地域
         cos_regeion_map = SystemSettings.get_setting_value(key=SystemSettingsEnum.DORIS_COS_REGION, default={})
-        cos_region = cos_regeion_map.get(data["city_code"], "")
+        bk_cloud_region = (data.get("bk_cloud_region") or "").strip()
+        city_code = (data.get("city_code") or "").strip()
+        cos_region = cos_regeion_map.get(bk_cloud_region) or cos_regeion_map.get(city_code) or ""
+        if not cos_region and bk_cloud_region and bk_cloud_region != RANDOM_REGION:
+            cos_region = bk_cloud_region
         self.data["cos_region"] = cos_region
         # 获取公共存储桶信息
         public_res = DorisResource.objects.filter(

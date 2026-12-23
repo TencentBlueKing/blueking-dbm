@@ -22,7 +22,8 @@ HDFS_APPLY_DATA = {
     "bk_biz_id": BK_BIZ_ID,
     "details": {
         "bk_cloud_id": 0,
-        "city_code": "default",
+        "bk_cloud_region": "default",
+        "city_code": "",
         "cluster_alias": "",
         "cluster_name": "testhdfs",
         "db_app_abbr": "1",
@@ -42,7 +43,7 @@ HDFS_APPLY_DATA = {
                     {"min": 10, "max": 2147483647, "type": "ALL", "mount_point": "/data", "_X_ROW_KEY": "row_93"}
                 ],
                 "affinity": "MAX_EACH_ZONE_EQUAL",
-                "location_spec": {"city": "default"},
+                "location_spec": {"bk_cloud_region": "default"},
             },
             "namenode": {
                 "count": 2,
@@ -55,7 +56,7 @@ HDFS_APPLY_DATA = {
                     {"min": 10, "max": 2147483647, "type": "ALL", "mount_point": "/data", "_X_ROW_KEY": "row_53"}
                 ],
                 "affinity": "MAX_EACH_ZONE_EQUAL",
-                "location_spec": {"city": "default"},
+                "location_spec": {"bk_cloud_region": "default"},
             },
             "zookeeper": {
                 "count": 3,
@@ -68,11 +69,10 @@ HDFS_APPLY_DATA = {
                     {"min": 10, "max": 2147483647, "type": "ALL", "mount_point": "/data", "_X_ROW_KEY": "row_69"}
                 ],
                 "affinity": "MAX_EACH_ZONE_EQUAL",
-                "location_spec": {"city": "default"},
+                "location_spec": {"bk_cloud_region": "default"},
             },
         },
         "rpc_port": 9000,
-        "city_name": "无限制",
     },
     "remark": "",
     "ticket_type": "HDFS_APPLY",
