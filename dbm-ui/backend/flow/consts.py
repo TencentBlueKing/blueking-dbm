@@ -699,6 +699,7 @@ class KafkaActuatorActionEnum(StrStructuredEnum):
     ExecuteReassignment = EnumField("execute_reassignment", _("execute_reassignment"))
     BrokerIsEmpty = EnumField("broker_isempty", _("broker_isempty"))
     CheckBrokerConfigs = EnumField("check_broker_configs", _("check_broker_configs"))
+    UnregisterBroker = EnumField("unregister_broker", _("unregister_broker"))
 
 
 class InfluxdbActuatorActionEnum(StrStructuredEnum):
