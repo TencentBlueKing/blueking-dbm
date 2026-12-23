@@ -32,22 +32,6 @@
     "since_version": ""
   },
   {
-    "conf_name": "client.default-character-set",
-    "value_default": "{{.Mysqld.CharacterSetServer}}",
-    "value_allowed": "latin1 | utf8 | utf8mb4 | gbk | {{.Mysqld.CharacterSetServer}}",
-    "value_type": "STRING",
-    "value_type_sub": "ENUM",
-    "conf_name_lc": "",
-    "description": "",
-    "need_restart": 0,
-    "flag_readonly": 1,
-    "flag_visible": 1,
-    "flag_status": 2,
-    "flag_locked": 0,
-    "flag_encrypt": 0,
-    "since_version": ""
-  },
-  {
     "conf_name": "mysql.port",
     "value_default": "{{.Mysqld.Port}}",
     "value_allowed": "",

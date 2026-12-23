@@ -15,11 +15,13 @@ all: build-all
 build:
 	@mkdir -p $(BUILD_DIR)
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(APP_NAME) .
+	cp $(BUILD_DIR)/$(APP_NAME) bkdbm-aidev-skills-env/$(APP_NAME)
 
 # 交叉编译
 build-linux:
 	@mkdir -p $(BUILD_DIR)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 .
+	cp $(BUILD_DIR)/$(APP_NAME)-linux-amd64 bkdbm-aidev-skills-env/$(APP_NAME)
 
 build-darwin:
 	@mkdir -p $(BUILD_DIR)

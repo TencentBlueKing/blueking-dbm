@@ -17,3 +17,8 @@ ENV PIP_EXTRA_INDEX_URL=https://mirrors.tencent.com/tencent_pypi/simple/
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 RUN pip cache purge
+
+
+# COPY dbm-mcp-cli /usr/bin/dbm-mcp-cli
+RUN ln -s /usr/bin/go-mcporter /usr/bin/dbm-mcp-cli
+RUN chmod +x /usr/bin/mcporter && chmod +x /usr/bin/dbm-mcp-cli
