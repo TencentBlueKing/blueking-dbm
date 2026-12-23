@@ -53,13 +53,29 @@ def scan_cluster(
         graph.add_node(vmselect, to_group=vmselect_group)
 
     graph.add_line(source=entry_group, target=vmselect_group, label=LineLabel.Bind)
-    vmstorage_group = Group(node_id=COMPONENT_VMSTORAGE, group_name=_("存储来源集群的 vmstorage"))
-    for source in storage_clusters or []:
-        for node in source["storage_nodes"]:
-            _node, vmstorage_group = graph.add_node(
-                {"pod_name": node, "component_name": COMPONENT_VMSTORAGE, "status": ""},
-                to_group=vmstorage_group,
+    for index, source in enumerate(storage_clusters or []):
+        cluster_name = source.get("cluster_name")
+        if cluster_name:
+            # 绑定来源展示标准集群
+            storage_group = graph.get_or_create_group(
+                group_id=f"{COMPONENT_VMSTORAGE}:{source.get('id', index)}:{index}",
+                group_name=cluster_name,
             )
-    if vmstorage_group.children_id:
-        graph.add_line(source=vmselect_group, target=vmstorage_group, label=LineLabel.Bind)
+            graph.add_line(source=vmselect_group, target=storage_group, label=LineLabel.Bind)
+            continue
+
+        # 无法匹配标准集群名的地址仍保留在可识别的分组中
+        nodes = source.get("storage_nodes", [])
+        if not nodes:
+            continue
+        storage_group = graph.get_or_create_group(
+            group_id=COMPONENT_VMSTORAGE,
+            group_name=_("存储来源集群的 vmstorage"),
+        )
+        for node in nodes:
+            graph.add_node(
+                {"pod_name": node, "component_name": COMPONENT_VMSTORAGE, "status": ""},
+                to_group=storage_group,
+            )
+        graph.add_line(source=vmselect_group, target=storage_group, label=LineLabel.Bind)
     return graph
