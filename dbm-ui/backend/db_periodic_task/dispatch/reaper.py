@@ -18,12 +18,7 @@ from backend.db_periodic_task.dispatch.job import resolve_task_key_from_job_id, 
 from backend.db_periodic_task.dispatch.lua import compile_script, eval_script
 from backend.db_periodic_task.dispatch.metrics import decode_text
 from backend.db_periodic_task.dispatch.outcomes import DispatchOutcomeType
-from backend.db_periodic_task.dispatch.queue import (
-    KEY_JOB_PREFIX,
-    KEY_REGISTERED,
-    TASK_COUNTS_TTL_SECONDS,
-    DispatchQueue,
-)
+from backend.db_periodic_task.dispatch.queue import KEY_JOB_PREFIX, TASK_COUNTS_TTL_SECONDS, DispatchQueue
 
 logger = logging.getLogger("root")
 
@@ -60,10 +55,7 @@ _purge_job_script = compile_script(PURGE_JOB_LUA)
 
 
 def _registered_task_keys() -> list[str]:
-    try:
-        return [decode_text(key) for key in (routing.global_conn().hkeys(KEY_REGISTERED) or [])]
-    except Exception:
-        return []
+    return DispatchQueue.registered_task_keys()
 
 
 class OrphanReaper:

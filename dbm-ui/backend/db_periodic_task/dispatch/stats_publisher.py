@@ -19,6 +19,8 @@ from typing import Any, Optional
 from backend.db_periodic_task.dispatch import routing
 from backend.db_periodic_task.dispatch.lua import RELEASE_LOCK_LUA, compile_script, eval_script
 from backend.db_periodic_task.dispatch.observability import DispatchStats, QueueDispatchReport
+from backend.db_periodic_task.dispatch.queue import DispatchQueue
+from backend.db_periodic_task.dispatch.registry import ensure_tasks_loaded
 from backend.db_periodic_task.register import register_periodic_task
 
 """Publish one compact schema-v2 cumulative snapshot to global Redis.
@@ -161,6 +163,11 @@ def publish_dispatch_stats() -> None:
         return
     try:
         _update_heartbeat(client, now)
+        ensure_tasks_loaded()
+        try:
+            DispatchQueue.sync_registered_metadata(now=now)
+        except Exception:
+            logger.exception("dispatch stats publisher: registered metadata sync failed; continuing")
         try:
             snapshot = DispatchStats.snapshot()
         except Exception:

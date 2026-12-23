@@ -13,7 +13,9 @@ from backend.db_periodic_task.dispatch.observability import DispatchStats, Queue
 @pytest.fixture(scope="module")
 def sp(django_db_setup, django_db_blocker):
     with django_db_blocker.unblock():
-        return importlib.import_module("backend.db_periodic_task.dispatch.stats_publisher")
+        mod = importlib.import_module("backend.db_periodic_task.dispatch.stats_publisher")
+        mod.ensure_tasks_loaded()
+        return mod
 
 
 def _make_queue_report(ns="ai", **overrides):
@@ -182,3 +184,81 @@ class TestStatsPublisher:
 
     def test_periodic_task_registered(self, sp):
         assert callable(sp.dispatch_publish_stats)
+
+    def test_publish_runs_discovery_and_sync_before_snapshot(self, sp):
+        client = MagicMock()
+        client.set.return_value = True
+        order: list[str] = []
+
+        def _load():
+            order.append("ensure_tasks_loaded")
+
+        def _sync(*, now=None):
+            order.append(f"sync:{now is not None}")
+            return 0
+
+        def _snap():
+            order.append("snapshot")
+            return _make_snapshot()
+
+        with patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client), patch.object(
+            sp, "ensure_tasks_loaded", side_effect=_load
+        ), patch.object(sp.DispatchQueue, "sync_registered_metadata", side_effect=_sync), patch.object(
+            DispatchStats, "snapshot", side_effect=_snap
+        ):
+            sp.publish_dispatch_stats()
+
+        assert order == ["ensure_tasks_loaded", "sync:True", "snapshot"]
+
+    def test_publish_self_heals_empty_registered_hash(self, sp):
+        from backend.db_periodic_task.dispatch.queue import KEY_REGISTERED
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        store: dict[str, dict[str, str]] = {}
+        kv: dict[str, str] = {}
+
+        client = MagicMock()
+        client.set.side_effect = lambda key, value, **kwargs: (kv.__setitem__(key, value) or True)
+        client.hset.side_effect = lambda key, mapping=None: store.setdefault(key, {}).update(mapping or {})
+        client.hgetall.side_effect = lambda key: dict(store.get(key, {}))
+        client.hdel.side_effect = lambda key, *fields: sum(
+            1 for f in fields if store.get(key, {}).pop(f, None) is not None
+        )
+
+        fake_cls = MagicMock()
+        fake_cls.namespace = "ai"
+        with patch.dict(DISPATCH_REGISTRY, {"ai.healed": fake_cls}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"ai.healed": {"task_key": "ai.healed", "namespace": "ai", "class": "tests.HealedTask"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client), patch.object(
+            sp, "ensure_tasks_loaded"
+        ), patch.object(
+            sp.DispatchQueue, "ensure_queues_loaded"
+        ), patch.object(
+            DispatchStats, "snapshot", return_value=_make_snapshot()
+        ):
+            sp.publish_dispatch_stats()
+
+        assert "ai.healed" in store[KEY_REGISTERED]
+        repopulated = json.loads(store[KEY_REGISTERED]["ai.healed"])
+        assert repopulated["namespace"] == "ai"
+        assert isinstance(repopulated["last_seen_at"], float)
+        assert sp.KEY_LATEST in kv
+
+    def test_publish_continues_when_metadata_sync_raises(self, sp):
+        client = MagicMock()
+        client.set.return_value = True
+        with patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=client), patch.object(
+            sp, "ensure_tasks_loaded"
+        ), patch.object(
+            sp.DispatchQueue, "sync_registered_metadata", side_effect=RuntimeError("sync boom")
+        ), patch.object(
+            DispatchStats,
+            "snapshot",
+            return_value=_make_snapshot(),
+        ):
+            sp.publish_dispatch_stats()
+
+        payload = _latest_written(client, sp.KEY_LATEST)
+        assert payload["schema_version"] == 2
