@@ -190,7 +190,6 @@
   import TendbhaModel from '@services/model/mysql/tendbha';
   import TendbClusterModel from '@services/model/tendbcluster/tendbcluster';
   import type { Mysql } from '@services/model/ticket/ticket';
-  import { checkAuthAllowed, getApplyDataLink } from '@services/source/iam';
 
   import { useCreateTicket, useTicketDetail } from '@hooks';
 
@@ -208,7 +207,7 @@
   import TableNameColumn from '@views/db-manage/mysql/common/toolbox-field/table-name-column/Index.vue';
   import DtsMigrateWrapper from '@views/db-manage/mysql/MYSQL_DTS_DATA_MIGRATE/components/DtsMigrateWrapper.vue';
 
-  import { permissionDialog, random } from '@utils';
+  import { random } from '@utils';
 
   import SchemaSql from './components/schema-sql/Index.vue';
   import SpiderMntColumn from './components/SpiderMntColumn.vue';
@@ -238,7 +237,6 @@
   const tableRef = useTemplateRef('table');
   const tableKey = ref(random());
   const currentBizId = window.PROJECT_CONFIG.BIZ_ID;
-  const DTS_MIGRATE_HETERO_ACTION_ID = 'mysql_dts_data_migrate_hetero';
   const showSql = ref(false);
   const focusMissing = ref(false);
   const editingRow = ref<RowData>();
@@ -522,20 +520,7 @@
         if (missingRow) handleOpenSql(missingRow, true);
         return;
       }
-      // 鉴权和提交使用同一份已校验快照，避免等待接口时修改集群造成检查对象与提交对象不一致。
       const snapshot = _.cloneDeep(formData);
-      const resourceIds = [
-        ...new Set(snapshot.tableData.flatMap((row) => [row.source_cluster.id, row.target_cluster.id])),
-      ];
-      const resources = resourceIds.map((resourceId) => ({ id: String(resourceId), type: 'mysql' }));
-      const actionIds = [DTS_MIGRATE_HETERO_ACTION_ID];
-      const allowedList = await checkAuthAllowed({ action_ids: actionIds, resources });
-      // 结果按动作返回，只查了一个动作，非空且全部放行才算有权限
-      const denied = allowedList.length < 1 || allowedList.some((item) => !item.is_allowed);
-      if (denied) {
-        permissionDialog(await getApplyDataLink({ action_ids: actionIds, resources }));
-        return;
-      }
       await createTicketRun({
         details: {
           backup_locale: snapshot.backupLocale,
