@@ -81,6 +81,8 @@ type StdSwitchingSnapshotData struct {
 	// OriginMetadataSetJSON holds the raw DBM metadata response for the IPs of the failure group,
 	// including the instances with unavailable status.
 	OriginMetadataSetJSON json.RawMessage `json:"origin_metadata_set,omitempty"`
+	// SwitchDetailJSON holds the per-step switch details of each switch record.
+	SwitchDetailJSON json.RawMessage `json:"switch_detail,omitempty"`
 }
 
 // SwitchingSnapshotData is the data structure for switching snapshot logging.
