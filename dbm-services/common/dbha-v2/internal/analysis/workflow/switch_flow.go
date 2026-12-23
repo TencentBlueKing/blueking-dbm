@@ -55,6 +55,16 @@ type MatchResult struct {
 	Strategies []*hamodel.DbSwitchingStrategy
 }
 
+// GroupMetadata holds the switch request and the metadata key sets for a failure group.
+// QueriedAt is the time the DBM metadata query was issued.
+type GroupMetadata struct {
+	Request           *switcher.Request
+	UnavailableKeys   map[string]struct{}
+	AvailableKeys     map[string]struct{}
+	AvailableHostKeys map[string]struct{}
+	QueriedAt         time.Time
+}
+
 // SwitchExecutor creates switcher requests from failure groups, matches strategies, and triggers switching.
 type SwitchExecutor struct {
 	hadata      *storage.DbhaData
@@ -73,9 +83,8 @@ func NewSwitchExecutor(
 	return &SwitchExecutor{hadata: hadata, dbmSync: dbmSync, switchers: switchers, myServiceID: serviceID}
 }
 
-// CreateRequestWithGroup creates a switcher request from a failure group.
-// It queries metadata from DBM for all instances in the group and filters out unavailable ones.
-func (e *SwitchExecutor) CreateRequestWithGroup(ctx context.Context, group *FailureGroup) *switcher.Request {
+// CreateRequestWithGroup creates a switch request and the metadata key sets for a failure group.
+func (e *SwitchExecutor) CreateRequestWithGroup(ctx context.Context, group *FailureGroup) *GroupMetadata {
 	ips := group.IPs()
 	if len(ips) == 0 {
 		logger.Warn("empty IP list in failure group, cloudId: %d, dbType: %s", group.BkCloudID, group.DbType)
@@ -84,20 +93,19 @@ func (e *SwitchExecutor) CreateRequestWithGroup(ctx context.Context, group *Fail
 
 	// Queried by host IP, so DBM returns every instance on those hosts, not just the failed ones.
 	// Host level switch relies on this to cover a whole machine.
+	queriedAt := time.Now()
 	metadatas, err := e.dbmSync.QueryMetadataFromDbm(ctx, group.BkCloudID, ips)
 	if err != nil {
-		if errors.Is(err, dbm.ErrNoResponse) {
-			return nil
-		}
-
-		logger.Warn("failed to query metadata from DBM, cloudId: %d, dbType: %s, instances: %d, errmsg: %s",
-			group.BkCloudID, group.DbType, len(group.Instances), err)
-
+		logger.Warn("failed to query metadata from DBM, cloudId: %d, dbType: %s, ips: [%s], instances: %d, errmsg: %s",
+			group.BkCloudID, group.DbType, strings.Join(ips, ", "), len(group.Instances), err)
 		return nil
 	}
+	group.OriginMetadataSet = metadatas
 
 	req := &switcher.Request{DbType: group.DbType}
-	skippedCount := 0
+	unavailableKeys := make(map[string]struct{})
+	availableKeys := make(map[string]struct{})
+	availableHostKeys := make(map[string]struct{})
 	metadataInfos := make([]string, 0, len(metadatas))
 	for _, meta := range metadatas {
 		metadataInfos = append(metadataInfos, fmt.Sprintf(
@@ -105,25 +113,27 @@ func (e *SwitchExecutor) CreateRequestWithGroup(ctx context.Context, group *Fail
 			meta.IP, meta.Port, meta.Cluster, meta.ClusterID, meta.ClusterType,
 			meta.Status, meta.InstanceRole, meta.MachineType, meta.BkBizID, meta.BkCloudID))
 
+		key := instanceKey(meta.BkCloudID, meta.IP, meta.Port)
 		if meta.Status == dbm.Unavailable {
-			logger.Info("the database instance is unavailable, skipping, inst: %s",
-				instanceKey(meta.BkCloudID, meta.IP, meta.Port))
-			skippedCount++
+			unavailableKeys[key] = struct{}{}
 			continue
 		}
 
+		availableKeys[key] = struct{}{}
+		availableHostKeys[hostKey(meta.BkCloudID, meta.IP)] = struct{}{}
 		req.AddDbInstMetadata(meta)
 	}
 
 	logger.Info("DBM metadata query result, requestedIps: [%s], metadatas: [%s]",
 		strings.Join(ips, ", "), strings.Join(metadataInfos, " | "))
 
-	if skippedCount > 0 {
-		logger.Debug("skipped %d unavailable instances, cloudId: %d, dbType: %s",
-			skippedCount, group.BkCloudID, group.DbType)
+	return &GroupMetadata{
+		Request:           req,
+		UnavailableKeys:   unavailableKeys,
+		AvailableKeys:     availableKeys,
+		AvailableHostKeys: availableHostKeys,
+		QueriedAt:         queriedAt,
 	}
-
-	return req
 }
 
 // MatchStrategies loads and sorts strategies, then greedily binds each unbound instance event.
@@ -170,12 +180,13 @@ func (e *SwitchExecutor) MatchStrategies(ctx context.Context, group *FailureGrou
 			bound[instanceEventKey(inst.BkCloudID, inst.IP, inst.Port, inst.EventName)] = struct{}{}
 		}
 		result.Groups = append(result.Groups, &FailureGroup{
-			BkBizID:         group.BkBizID,
-			BkCloudID:       group.BkCloudID,
-			DbType:          group.DbType,
-			Strategy:        s,
-			Instances:       matched,
-			OriginInstances: group.OriginInstances,
+			BkBizID:           group.BkBizID,
+			BkCloudID:         group.BkCloudID,
+			DbType:            group.DbType,
+			Strategy:          s,
+			Instances:         matched,
+			OriginInstances:   group.OriginInstances,
+			OriginMetadataSet: group.OriginMetadataSet,
 		})
 	}
 
@@ -187,11 +198,12 @@ func (e *SwitchExecutor) MatchStrategies(ctx context.Context, group *FailureGrou
 	}
 	if len(unmatched) > 0 {
 		result.Groups = append(result.Groups, &FailureGroup{
-			BkBizID:         group.BkBizID,
-			BkCloudID:       group.BkCloudID,
-			DbType:          group.DbType,
-			Instances:       unmatched,
-			OriginInstances: group.OriginInstances,
+			BkBizID:           group.BkBizID,
+			BkCloudID:         group.BkCloudID,
+			DbType:            group.DbType,
+			Instances:         unmatched,
+			OriginInstances:   group.OriginInstances,
+			OriginMetadataSet: group.OriginMetadataSet,
 		})
 	}
 
@@ -209,36 +221,55 @@ func filterUnboundInstances(instances []FailureInstanceInfo, bound map[string]st
 	return out
 }
 
-// excludeUnavailableInstances keeps only the group instances that appear in DBM's query result
-// (req.InstData); exclude unavailable instances.
-//
-// Problem it solves: after a successful switch the failed instance may not recover immediately,
-// so its stale failure event can be pushed into the sliding window again. Counting those already-switched
-// instances during strategy matching inflates the match count and matches a wrong strategy.
-//
-// The original group is left untouched so downstream logging and inflight cleanup still see the
-// full failure set.
-func excludeUnavailableInstances(groupInsts []FailureInstanceInfo, req *switcher.Request) []FailureInstanceInfo {
-	if req == nil || len(req.InstData) == 0 {
-		return nil
-	}
-
-	reqKeys := make(map[string]struct{}, len(req.InstData))
-	for _, meta := range req.InstData {
-		reqKeys[instanceKey(meta.BkCloudID, meta.IP, meta.Port)] = struct{}{}
-	}
-
-	out := make([]FailureInstanceInfo, 0, len(groupInsts))
+// classifyFailureInstancesByMetadata classifies failure instances by the DBM metadata of their hosts
+// and returns them as matchable (enter strategy matching), stale (missing from the response but on
+// a host with available metadata, cleaned and synced by the caller) and deferred (host without
+// available metadata, left to the next round). Instances on a host with stale metadata are left out
+// of matching as well, so the host is only cleaned and synced in this round.
+func classifyFailureInstancesByMetadata(
+	groupInsts []FailureInstanceInfo,
+	meta *GroupMetadata,
+) (matchable, stale, deferred []FailureInstanceInfo) {
+	matchable = make([]FailureInstanceInfo, 0, len(groupInsts))
+	excludedHosts := make(map[string]struct{})
 	for _, inst := range groupInsts {
-		if _, ok := reqKeys[instanceKey(inst.BkCloudID, inst.IP, inst.Port)]; ok {
-			out = append(out, inst)
-		} else {
-			logger.Warn("exclude failure instance that cannot match strategy, no consistent metadata found, "+
-				"cloudId: %d, dbType: %s, ip: %s, port: %d",
-				inst.BkCloudID, req.DbType, inst.IP, inst.Port)
+		key := instanceKey(inst.BkCloudID, inst.IP, inst.Port)
+		if _, ok := meta.AvailableKeys[key]; ok {
+			matchable = append(matchable, inst)
+			continue
 		}
+		if _, ok := meta.UnavailableKeys[key]; ok {
+			logger.Warn("exclude failure instance from strategy matching, inst: %s, reason: metadata unavailable", key)
+			continue
+		}
+		host := hostKey(inst.BkCloudID, inst.IP)
+		if _, ok := meta.AvailableHostKeys[host]; !ok {
+			logger.Warn("defer failure instance to next round: no metadata matched the instance and no available "+
+				"metadata was returned for its host; keep probing and querying DBM metadata every round "+
+				"so that it can still enter strategy matching once DBM metadata becomes available, "+
+				"inst: %s, host: %s", key, host)
+			deferred = append(deferred, inst)
+			continue
+		}
+		logger.Warn("possibly stale failure instance, notify only and refresh metadata, inst: %s", key)
+		stale = append(stale, inst)
+		excludedHosts[host] = struct{}{}
 	}
-	return out
+
+	if len(excludedHosts) == 0 {
+		return matchable, stale, deferred
+	}
+	out := make([]FailureInstanceInfo, 0, len(matchable))
+	for _, inst := range matchable {
+		if _, ok := excludedHosts[hostKey(inst.BkCloudID, inst.IP)]; ok {
+			logger.Warn("exclude failure instance from strategy matching, inst: %s, "+
+				"reason: host has stale metadata, strategy matching deferred to next round",
+				instanceKey(inst.BkCloudID, inst.IP, inst.Port))
+			continue
+		}
+		out = append(out, inst)
+	}
+	return out, stale, deferred
 }
 
 // filterRequestByHosts builds a request containing metadata for the requested hosts only.

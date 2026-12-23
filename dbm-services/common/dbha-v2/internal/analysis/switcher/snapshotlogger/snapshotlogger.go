@@ -49,22 +49,23 @@ type SnapshotLogger = SwitchSnapshotLogger[*SwitchingSnapshotData]
 
 // StdSwitchingSnapshotData is the data structure for switching snapshot logging to standard output.
 type StdSwitchingSnapshotData struct {
-	StartTime            *time.Time      `json:"start_time,omitempty"`
-	FinishedTime         *time.Time      `json:"finished_time,omitempty"`
-	BkBizID              int             `json:"bk_biz_id,omitempty"`
-	BkCloudID            int             `json:"bk_cloud_id"`
-	Reason               string          `json:"reason,omitempty"`
-	Result               string          `json:"result,omitempty"`
-	Status               string          `json:"status,omitempty"`
-	DbType               string          `json:"db_type,omitempty"`
-	ActionScope          string          `json:"action_scope,omitempty"`
-	Action               string          `json:"action,omitempty"`
-	StrategyJSON         json.RawMessage `json:"strategy,omitempty"`
-	StrategiesJSON       json.RawMessage `json:"strategies,omitempty"`
-	FailureInstancesJSON json.RawMessage `json:"failure_instances,omitempty"`
-	MetadataSetJSON      json.RawMessage `json:"metadata_set,omitempty"`
-	InstancesJSON        json.RawMessage `json:"instances,omitempty"`
-	OriginInstancesJSON  json.RawMessage `json:"origin_instances,omitempty"`
+	StartTime             *time.Time      `json:"start_time,omitempty"`
+	FinishedTime          *time.Time      `json:"finished_time,omitempty"`
+	BkBizID               int             `json:"bk_biz_id,omitempty"`
+	BkCloudID             int             `json:"bk_cloud_id"`
+	Reason                string          `json:"reason,omitempty"`
+	Result                string          `json:"result,omitempty"`
+	Status                string          `json:"status,omitempty"`
+	DbType                string          `json:"db_type,omitempty"`
+	ActionScope           string          `json:"action_scope,omitempty"`
+	Action                string          `json:"action,omitempty"`
+	StrategyJSON          json.RawMessage `json:"strategy,omitempty"`
+	StrategiesJSON        json.RawMessage `json:"strategies,omitempty"`
+	FailureInstancesJSON  json.RawMessage `json:"failure_instances,omitempty"`
+	MetadataSetJSON       json.RawMessage `json:"metadata_set,omitempty"`
+	InstancesJSON         json.RawMessage `json:"instances,omitempty"`
+	OriginInstancesJSON   json.RawMessage `json:"origin_instances,omitempty"`
+	OriginMetadataSetJSON json.RawMessage `json:"origin_metadata_set,omitempty"`
 }
 
 // SwitchingSnapshotData is the data structure for switching snapshot logging.
