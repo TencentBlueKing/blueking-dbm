@@ -651,12 +651,12 @@ sqlserver:
     full_version: 26.5.20.0.0.1
     os_type: "Windows"
     os_version:
-backupstm:
+common:
 - backup-client:
     buildPath: /toolkit/backup_client.tar.gz
+    bkrepo_formal_dir: /backupstm/backup_client
     name: backup_client.tar.gz
     version: 1.0.0
-    installation: true
     distribution_name: DBM
     version_series: latest
     full_version: 1.0.0

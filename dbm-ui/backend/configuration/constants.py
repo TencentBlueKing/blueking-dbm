@@ -372,8 +372,38 @@ DEFAULT_MACHINE_PROPERTY = {
 # 默认介质支持的操作系统
 DEFAULT_PACKAGE_SUPPORT_SYSTEMS = {"Linux": ["ubuntu", "centos7", "centos8"], "Windows": ["win7", "win10"]}
 
-# 默认智能体场景映射表
-DEFAULT_AI_CODE_SCENE_MAP = {"log_analysis": {"default": "LogAnalysis"}}
+# 默认智能体场景映射表（与 backend/dbm_aiagent/bkai-resources/bkai.yaml 内置智能体保持一致）
+DEFAULT_AI_CODE_SCENE_MAP = {
+    "log_analysis": {"default": "LogAnalysis"},
+    "workbench": {
+        "Common": [
+            {
+                "id": "ai-dbm",
+                "name": _("数据库管理-助手"),
+                "description": _("DBM 平台 AI 助手是DBM平台打造的智能辅助工具，专为降低 DBM 平台使用门槛、提升操作效率而生"),
+            },
+        ],
+        "MySQL": [
+            {
+                "id": "ai-mysql-inspect",
+                "name": _("数据库管理-MySQL智能诊断"),
+                "description": _("分析集群整体情况"),
+            },
+            {
+                "id": "ai-mysql-slowlog",
+                "name": _("数据库管理-MySQL慢日志分析"),
+                "description": _("对 mysql 集群慢日志分析交付"),
+            },
+        ],
+        "Redis": [
+            {
+                "id": "ai-tendis-agent",
+                "name": _("数据库管理-Redis智能助手"),
+                "description": _("一个专业的REDIS AI助手，协助人类DBA完成日常运维、自动化任务执行、问题诊断和提供最佳实践建议。"),
+            },
+        ],
+    },
+}
 
 # 默认集群状态展示字段
 DEFAULT_CLUSTER_STATE_DISPLAY_FIELDS = {

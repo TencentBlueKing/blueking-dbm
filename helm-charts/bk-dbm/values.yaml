@@ -134,6 +134,8 @@ dbm:
     mediumEnabled: true
     # 介质同步中的监控插件(蓝盾/监控平台)同步开关，默认开启；现网暂不需要可置为 false
     mediumMonitorEnabled: true
+    # 介质同步中的通用组件(如 backup_client)同步开关，默认开启；现网暂不需要可置为 false
+    mediumCommonEnabled: true
     bkmonitorEnabled: true
     bknoticeEnabled: true
     # TODO: 验证后开启
@@ -146,7 +148,7 @@ dbm:
 
   # 蓝鲸 AIDEV（Agent Package 同步）
   bkai:
-    enabled: false
+    enabled: true
     # 应用实际归属租户（多租户必填；留空回退 global.tenantId，均为空则多租户下报错；单租户忽略）
     tenantId: ""
     # 目标空间完整 ID（不会自动拼租户前缀）；留空时多租户默认 system-bkaidev，单租户默认 default-bkaidev
@@ -279,7 +281,7 @@ dbm:
 
   saas:
     aidevApi:
-      enabled: true
+      enabled: false
       replicaCount: 1
     api:
       enabled: true

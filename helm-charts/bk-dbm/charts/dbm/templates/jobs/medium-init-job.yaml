@@ -39,6 +39,9 @@ spec:
         {{- if .Values.serviceInit.mediumMonitorEnabled -}}
         {{- include "dbm.initMedium" (list . "monitor") | nindent 8 }}
         {{- end }}
+        {{- if .Values.serviceInit.mediumCommonEnabled -}}
+        {{- include "dbm.initMedium" (list . "common") | nindent 8 }}
+        {{- end }}
       volumes:
         - name: medium-install
           emptyDir: {}
