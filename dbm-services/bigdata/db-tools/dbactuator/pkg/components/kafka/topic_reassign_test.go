@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 // chdirTemp switches the test working directory to a temp dir and restores it after the test.
@@ -207,6 +210,198 @@ func TestCleanFiles_removesProgressFile(t *testing.T) {
 
 	if _, err := os.Stat(progressPath); !os.IsNotExist(err) {
 		t.Error("expected progress.json to be removed by cleanFiles(), but it still exists")
+	}
+}
+
+// TestBuildUpdateThrottleCmd_bootstrapIncludesAdditional verifies --bootstrap-server mode adds --additional
+func TestBuildUpdateThrottleCmd_bootstrapIncludesAdditional(t *testing.T) {
+	cmd := buildUpdateThrottleCmd(
+		"/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh",
+		"reassign-demo.json",
+		450000000,
+		"--bootstrap-server",
+		"127.0.0.1:9092 --command-config /data/kafkaenv/kafka/client.properties ",
+	)
+	expected := "/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh --execute --additional " +
+		"--reassignment-json-file reassign-demo.json --throttle 450000000 " +
+		"--bootstrap-server 127.0.0.1:9092 --command-config /data/kafkaenv/kafka/client.properties "
+	if cmd != expected {
+		t.Fatalf("unexpected bootstrap throttle cmd:\ngot:  %s\nwant: %s", cmd, expected)
+	}
+}
+
+// TestBuildUpdateThrottleCmd_zkOmitsAdditional verifies legacy --zookeeper mode does not pass --additional
+func TestBuildUpdateThrottleCmd_zkOmitsAdditional(t *testing.T) {
+	cmd := buildUpdateThrottleCmd(
+		"/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh",
+		"reassign-demo.json",
+		100000000,
+		"--zookeeper",
+		"127.0.0.1:2181/",
+	)
+	expected := "/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh --execute " +
+		"--reassignment-json-file reassign-demo.json --throttle 100000000 --zookeeper 127.0.0.1:2181/"
+	if cmd != expected {
+		t.Fatalf("unexpected zk throttle cmd:\ngot:  %s\nwant: %s", cmd, expected)
+	}
+}
+
+// TestWaitForNewKraftBrokersUnfenced verifies polling waits until new broker transitions from fenced to unfenced
+func TestWaitForNewKraftBrokersUnfenced(t *testing.T) {
+	t.Run("waits until new broker becomes unfenced and ignores historical fenced ID", func(t *testing.T) {
+		attempt := 0
+		out, ids, err := waitForNewKraftBrokersUnfenced(func() (string, error) {
+			attempt++
+			if attempt < 3 {
+				return `ID         HOST          PORT       RACK   STATE      ENDPOINT_TYPE
+2          127.0.0.4     9092       100    fenced     broker
+4          127.0.0.1     9092       100    unfenced   broker
+`, nil
+			}
+			return `ID         HOST          PORT       RACK   STATE      ENDPOINT_TYPE
+2          127.0.0.4     9092       100    fenced     broker
+4          127.0.0.1     9092       100    unfenced   broker
+8          127.0.0.4     9092       100    unfenced   broker
+`, nil
+		}, []string{"127.0.0.4"}, 5, time.Millisecond)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if attempt != 3 || out == "" {
+			t.Fatalf("expected success on attempt 3, got attempt=%d", attempt)
+		}
+		if !reflect.DeepEqual(ids, []int{8}) {
+			t.Fatalf("ids = %v, want [8]", ids)
+		}
+	})
+
+	t.Run("times out with explicit error if new broker stays fenced", func(t *testing.T) {
+		_, _, err := waitForNewKraftBrokersUnfenced(func() (string, error) {
+			return `ID         HOST          PORT       RACK   STATE      ENDPOINT_TYPE
+4          127.0.0.1     9092       100    unfenced   broker
+8          127.0.0.4     9092       100    fenced     broker
+`, nil
+		}, []string{"127.0.0.4"}, 2, time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "fenced") {
+			t.Fatalf("expected explicit fenced timeout error, got: %v", err)
+		}
+	})
+}
+
+func TestResolveReassignTool(t *testing.T) {
+	rollback := writeTempFile(t, `{"version":1,"partitions":[{"topic":"demo","partition":0,"replicas":[1,2]}]}`)
+	for _, tc := range []struct {
+		name, version, patch string
+		zk, patched          bool
+		wantErr              string
+	}{
+		{name: "legacy ZK ignores patch", version: "2.4.0", zk: true, patch: "exit 1"},
+		{name: "3.8 stock bootstrap", version: "3.8.0"},
+		{name: "4.1.2 missing patch", version: "4.1.2"},
+		{name: "4.1.2 patched", version: "4.1.2", patch: "echo 4.1.2", patched: true},
+		{name: "matching 3.8 wrapper", version: "3.8.0", patch: "echo 3.8.0", patched: true},
+		{name: "mismatch", version: "4.1.1", patch: "echo 4.1.2", wantErr: "does not match"},
+		{name: "invalid output", version: "4.1.2", patch: "echo invalid", wantErr: "does not match"},
+		{name: "broken patch", version: "4.1.2", patch: "echo 'bad jar' >&2; exit 1", wantErr: "bad jar"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			stock := filepath.Join(dir, "stock.sh")
+			patch := filepath.Join(dir, "dbm.sh")
+			wantFlag := "--bootstrap-server"
+			if tc.zk {
+				wantFlag = "--zookeeper"
+			}
+			if err := os.WriteFile(stock, []byte("#!/bin/sh\necho '"+wantFlag+"' >&2\nexit 1\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.patch != "" {
+				script := "#!/bin/sh\n[ \"$1\" = --version ] || exit 2\n" + tc.patch + "\n"
+				if err := os.WriteFile(patch, []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tool, err := resolveReassignTool(tc.version, stock, patch)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantBin := stock
+			if tc.patched {
+				wantBin = patch
+			}
+			if tool.bin != wantBin || tool.flag != wantFlag || tool.checkOfflineSources != (!tc.zk && !tc.patched) {
+				t.Fatalf("unexpected tool selection: %+v", tool)
+			}
+			if !tool.shouldThrottle(rollback, map[string]bool{"1": true, "2": true}) || !tool.shouldThrottle(rollback, nil) {
+				t.Fatal("online or unknown sources should retain throttling")
+			}
+			throttle := tool.shouldThrottle(rollback, map[string]bool{"1": true, "3": true})
+			if throttle != (tc.zk || tc.patched) {
+				t.Fatalf("unexpected throttle decision for offline broker 2: %v", throttle)
+			}
+			execute := buildExecuteReassignCmd(tool.bin, "plan.json", 10000, tool.flag, "endpoint", throttle)
+			verify := buildVerifyReassignCmd(tool.bin, "plan.json", tool.flag, "endpoint", !throttle)
+			if strings.Contains(execute, "--throttle 10000") != throttle || strings.Contains(verify, "--preserve-throttles") == throttle {
+				t.Fatalf("inconsistent throttle flags: %s; %s", execute, verify)
+			}
+			if tc.patched {
+				update := buildUpdateThrottleCmd(tool.bin, "plan.json", 20000, tool.flag, "endpoint")
+				if !strings.HasPrefix(update, patch+" --execute --additional ") || !strings.Contains(update, "--throttle 20000") {
+					t.Fatalf("unexpected patched update: %s", update)
+				}
+			}
+		})
+	}
+}
+
+// TestPlanReferencesOfflineBrokerAndCmdBuilders verifies offline source broker detection omits --throttle and preserves throttles on verify
+func TestPlanReferencesOfflineBrokerAndCmdBuilders(t *testing.T) {
+	dir := t.TempDir()
+	rollbackFile := filepath.Join(dir, "rollback-demo.json")
+	content := `{"version":1,"partitions":[{"topic":"demo","partition":0,"replicas":[4,5]}]}`
+	if err := os.WriteFile(rollbackFile, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Broker 5 is offline/fenced -> detected
+	hasOffline, offlineIDs := planReferencesOfflineBroker(rollbackFile, map[string]bool{"4": true, "6": true})
+	if !hasOffline || !reflect.DeepEqual(offlineIDs, []int{5}) {
+		t.Fatalf("expected offline broker [5], got (%v, %v)", hasOffline, offlineIDs)
+	}
+
+	// All brokers live -> false
+	hasOffline, offlineIDs = planReferencesOfflineBroker(rollbackFile, map[string]bool{"4": true, "5": true, "6": true})
+	if hasOffline || len(offlineIDs) != 0 {
+		t.Fatalf("expected no offline brokers, got (%v, %v)", hasOffline, offlineIDs)
+	}
+
+	execNoThrottle := buildExecuteReassignCmd(
+		"/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh",
+		"reassign-demo.json",
+		100000000,
+		"--bootstrap-server",
+		"'127.0.0.1:9092'",
+		false,
+	)
+	if strings.Contains(execNoThrottle, "--throttle") {
+		t.Fatalf("expected no --throttle when source broker offline, got: %s", execNoThrottle)
+	}
+
+	verifyPreserve := buildVerifyReassignCmd(
+		"/data/kafkaenv/kafka/bin/kafka-reassign-partitions.sh",
+		"reassign-demo.json",
+		"--bootstrap-server",
+		"'127.0.0.1:9092'",
+		true,
+	)
+	if !strings.Contains(verifyPreserve, "--preserve-throttles") {
+		t.Fatalf("expected --preserve-throttles on verify when throttle omitted, got: %s", verifyPreserve)
 	}
 }
 

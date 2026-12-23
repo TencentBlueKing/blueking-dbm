@@ -33,6 +33,8 @@ const (
 	DefaultTopicBin = DefaultKafkaDir + "/bin/kafka-topics.sh"
 	// DefaultReassignPartitionsBin kafka-reassign-partitions.sh路径
 	DefaultReassignPartitionsBin = DefaultKafkaDir + "/bin/kafka-reassign-partitions.sh"
+	// DBMReassignPartitionsBin 支持离线源 broker 限速的可选迁移工具
+	DBMReassignPartitionsBin = DefaultKafkaDir + "/bin/kafka-reassign-partitions-dbm.sh"
 	// Kafka0102 kafka 0.10.2
 	Kafka0102 = "0.10.2"
 	// PlanJSONFile kafka均衡计划路径

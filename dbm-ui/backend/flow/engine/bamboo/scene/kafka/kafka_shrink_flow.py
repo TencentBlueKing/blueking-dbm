@@ -40,7 +40,12 @@ from backend.flow.plugins.components.collections.kafka.exec_actuator_script impo
 from backend.flow.plugins.components.collections.kafka.kafka_db_meta import KafkaDBMetaComponent
 from backend.flow.plugins.components.collections.kafka.trans_flies import TransFileComponent
 from backend.flow.utils.extension_manage import BigdataManagerKwargs
-from backend.flow.utils.kafka.kafka_act_playload import KafkaActPayload, get_base_payload
+from backend.flow.utils.kafka.kafka_act_playload import (
+    KafkaActPayload,
+    get_base_payload,
+    get_unregister_broker_payload,
+    is_kafka_kraft_version,
+)
 from backend.flow.utils.kafka.kafka_context_dataclass import ActKwargs, ApplyContext, DnsKwargs
 
 logger = logging.getLogger("flow")
@@ -216,6 +221,28 @@ class KafkaShrinkFlow(object):
             sub_pipelines.append(sub_pipeline.build_sub_process(sub_name=_("禁用Kafka {}子流程").format(ip)))
         # 并发执行所有子流程
         kafka_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
+
+        # KRaft 集群（>= 4.0）：在存活节点单步执行停机后二次检查（补迁窗口期残留分区）并从 controller 注销已下架 broker，
+        # 避免残留 fenced 僵尸记录导致新分区副本被分到已下架节点（永久 URP）；同时兼容故障机失联场景
+        if is_kafka_kraft_version(self.data["db_version"]):
+            bootstrap_servers = ",".join(f"{ip}:{self.data['port']}" for ip in sorted(self.remain_brokers))
+            act_kwargs.exec_ip = [{"ip": exec_ip}]
+            act_kwargs.file_list = trans_files.get_db_actuator_package()
+            kafka_pipeline.add_act(
+                act_name=_("下发dbactuator"),
+                act_component_code=TransFileComponent.code,
+                kwargs=asdict(act_kwargs),
+            )
+            act_kwargs.template = get_unregister_broker_payload(
+                host=exec_ip,
+                exclude_brokers=all_ips,
+                bootstrap_servers=bootstrap_servers,
+            )
+            kafka_pipeline.add_act(
+                act_name=_("注销已下架broker"),
+                act_component_code=ExecuteDBActuatorScriptComponent.code,
+                kwargs=asdict(act_kwargs),
+            )
 
         # 清理数据
         logger.debug(_("清理数据"))
