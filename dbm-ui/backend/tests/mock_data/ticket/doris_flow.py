@@ -31,10 +31,15 @@ DORIS_APPLY_TICKET_DATA = {
         "db_version": "2.0.4",
         "cluster_name": "doristest1",
         "cluster_alias": "test1",
-        "city_code": "深圳",
+        "bk_cloud_region": "default",
+        "city_code": "",
         "bk_cloud_id": 0,
         "db_app_abbr": "dba-test",
-        "resource_spec": {"follower": {"spec_id": 1, "count": 3}, "observer": {}, "hot": {"spec_id": 3, "count": 2}},
+        "resource_spec": {
+            "follower": {"spec_id": 1, "count": 3, "location_spec": {"bk_cloud_region": "default"}},
+            "observer": {},
+            "hot": {"spec_id": 3, "count": 2, "location_spec": {"bk_cloud_region": "default"}},
+        },
     },
 }
 

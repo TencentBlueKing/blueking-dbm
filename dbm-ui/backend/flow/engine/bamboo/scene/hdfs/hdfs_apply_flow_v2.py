@@ -211,7 +211,7 @@ class HdfsApplyFlowV2(object):
             hdfs_pipeline=hdfs_pipeline,
             bk_biz_id=flow_data["bk_biz_id"],
             domain_name=flow_data["domain"],
-            region=flow_data.get("city_code", ""),
+            region=flow_data.get("bk_cloud_region") or flow_data.get("city_code", ""),
             version=flow_data["db_version"],
             rpc_port=flow_data["rpc_port"],
         )

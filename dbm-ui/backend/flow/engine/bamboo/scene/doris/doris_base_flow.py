@@ -105,6 +105,9 @@ class DorisBaseFlow(object):
             self.query_port = data.get("query_port")
             self.bk_cloud_id = data.get("bk_cloud_id")
             self.city_code = data.get("city_code")
+            self.bk_cloud_region = data.get("bk_cloud_region") or ""
+            self.bk_cloud_zone_list = data.get("bk_cloud_zone_list") or []
+            self.disaster_tolerance_level = data.get("disaster_tolerance_level") or ""
             # 从dbconfig获取配置信息
             dbconfig = DBConfigApi.query_conf_item(
                 {
@@ -148,6 +151,9 @@ class DorisBaseFlow(object):
             self.http_port = followers.first().port
             self.bk_cloud_id = cluster.bk_cloud_id
             self.city_code = cluster.region
+            self.bk_cloud_region = cluster.bk_cloud_region or ""
+            self.bk_cloud_zone_list = cluster.cloud_zone_list or []
+            self.disaster_tolerance_level = cluster.disaster_tolerance_level or ""
 
             # 从dbconfig获取配置信息
             dbconfig = DBConfigApi.query_conf_item(
@@ -213,6 +219,9 @@ class DorisBaseFlow(object):
             "runtime_config": self.runtime_config,
             "resource_spec": self.resource_spec,
             "city_code": self.city_code,
+            "bk_cloud_region": self.bk_cloud_region,
+            "bk_cloud_zone_list": self.bk_cloud_zone_list,
+            "disaster_tolerance_level": self.disaster_tolerance_level,
         }
         # 若单据类型非上架集群，需要从密码服务获取admin/root 密码用于集群变更
         if self.ticket_type != TicketType.DORIS_APPLY.value:

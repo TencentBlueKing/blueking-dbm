@@ -16,6 +16,7 @@ from django.utils.translation import gettext as _
 from backend.db_meta import api
 from backend.db_meta.enums import InstanceRole, MachineType
 from backend.db_services.dbbase.constants import IpSource
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.flow.consts import DorisRoleEnum, LevelInfoEnum
 from backend.flow.utils.doris.consts import DEFAULT_BE_WEB_PORT
 
@@ -114,6 +115,10 @@ class DorisDBMeta(object):
         # 部署doris，更新cmdb
         machines = self.__generate_machine()
         storage_instances = self.__generate_storage_instance()
+        bk_cloud_region = self.ticket_data.get("bk_cloud_region") or ""
+        if not bk_cloud_region and self.ticket_data.get("city_code") == RANDOM_REGION:
+            # 兼容发版前已提交的旧随机地域单据（仅有 city_code="default"），保留 region="default" 语义
+            bk_cloud_region = RANDOM_REGION
         cluster = {
             "bk_cloud_id": self.ticket_data["bk_cloud_id"],
             "bk_biz_id": int(self.ticket_data["bk_biz_id"]),
@@ -124,8 +129,10 @@ class DorisDBMeta(object):
             "storages": storage_instances,
             "creator": self.ticket_data["created_by"],
             "major_version": self.ticket_data["db_version"],
-            "region": self.ticket_data["city_code"],
             "tags": self.ticket_data.get("tags", []),
+            "disaster_tolerance_level": self.ticket_data.get("disaster_tolerance_level") or "",
+            "bk_cloud_region": bk_cloud_region,
+            "cloud_zone_list": self.ticket_data.get("bk_cloud_zone_list") or [],
         }
 
         with atomic():
