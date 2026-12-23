@@ -4,16 +4,26 @@ import (
 	"bytes"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/core/cst"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/tools"
+	"dbm-services/mysql/db-tools/dbactuator/pkg/util/osutil"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 
+	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/logger"
 
 	"github.com/pkg/errors"
 )
 
 func GenConfig(bkCloudId int64, nginxAddrs []string, ports []int) error {
+	chownCmd := fmt.Sprintf(`chown -R mysql %s`, cst.ChecksumInstallPath)
+	if _, err := osutil.ExecShellCommand(false, chownCmd); err != nil {
+		logger.Error("chown %s to mysql failed: %s", cst.ChecksumInstallPath, err.Error())
+		return err
+	}
+
 	t, err := tools.NewToolSetWithPick(tools.ToolMysqlTableChecksum)
 	if err != nil {
 		logger.Error(err.Error())
@@ -33,6 +43,23 @@ func GenConfig(bkCloudId int64, nginxAddrs []string, ports []int) error {
 
 	cmd := exec.Command("sh", "-c", genCmdStr)
 	cmd.Dir = cst.ChecksumInstallPath
+
+	uid, gid, err := cmutil.GetOSUserId("mysql")
+	if err != nil {
+		logger.Error(err.Error())
+		return err
+	}
+	if os.Getuid() != uid {
+		if os.Getuid() != 0 {
+			return fmt.Errorf("current user is not root, cannot switch to mysql")
+		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{
+				Uid: uint32(uid),
+				Gid: uint32(gid),
+			},
+		}
+	}
 	logger.Info(cmd.String())
 
 	var stderr bytes.Buffer
