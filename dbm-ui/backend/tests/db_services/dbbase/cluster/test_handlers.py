@@ -183,6 +183,18 @@ class TestClusterServiceHandler:
             assert hasattr(inst_obj, "machine")
             assert hasattr(inst_obj, "port")
 
+    def test_get_instance_objs_without_bk_biz_id(self, dbha_cluster):
+        """测试未传 bk_biz_id(0) 时不按业务过滤且空输入返回空列表"""
+        handler = ClusterServiceHandler(0)
+        assert handler._get_instance_objs([]) == []
+
+        masters = StorageInstance.objects.filter(cluster=dbha_cluster, instance_inner_role=InstanceInnerRole.MASTER)
+        instances = [DBInstance.from_inst_obj(master) for master in masters]
+
+        result = handler._get_instance_objs(instances)
+
+        assert len(result) > 0
+
     @patch("backend.db_services.mysql.sqlparse.handlers.SQLParseHandler")
     @patch("backend.components.DRSApi.rpc")
     def test_console_rpc_success(self, mock_drs_rpc, mock_sql_parser, bk_biz_id):
