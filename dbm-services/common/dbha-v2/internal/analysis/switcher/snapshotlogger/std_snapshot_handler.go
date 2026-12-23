@@ -66,18 +66,19 @@ func (hdl *StdSnapshotHandler) PreSwitchLog(record *SwitchingSnapshotData) error
 	}
 
 	payload := StdSwitchingSnapshotData{
-		StartTime:            record.DbSwitchingSnapshotLog.StartTime,
-		BkBizID:              record.DbSwitchingSnapshotLog.BkBizID,
-		BkCloudID:            record.DbSwitchingSnapshotLog.BkCloudID,
-		Reason:               record.DbSwitchingSnapshotLog.Reason,
-		DbType:               record.DbSwitchingSnapshotLog.DbType,
-		ActionScope:          record.DbSwitchingSnapshotLog.ActionScope,
-		Action:               record.DbSwitchingSnapshotLog.Action.String(),
-		StrategyJSON:         record.StrategyJSON,
-		StrategiesJSON:       record.StrategiesJSON,
-		FailureInstancesJSON: record.FailureInstancesJSON,
-		OriginInstancesJSON:  record.OriginInstancesJSON,
-		MetadataSetJSON:      record.MetadataSetJSON,
+		StartTime:             record.DbSwitchingSnapshotLog.StartTime,
+		BkBizID:               record.DbSwitchingSnapshotLog.BkBizID,
+		BkCloudID:             record.DbSwitchingSnapshotLog.BkCloudID,
+		Reason:                record.DbSwitchingSnapshotLog.Reason,
+		DbType:                record.DbSwitchingSnapshotLog.DbType,
+		ActionScope:           record.DbSwitchingSnapshotLog.ActionScope,
+		Action:                record.DbSwitchingSnapshotLog.Action.String(),
+		StrategyJSON:          record.StrategyJSON,
+		StrategiesJSON:        record.StrategiesJSON,
+		FailureInstancesJSON:  record.FailureInstancesJSON,
+		OriginInstancesJSON:   record.OriginInstancesJSON,
+		MetadataSetJSON:       record.MetadataSetJSON,
+		OriginMetadataSetJSON: record.OriginMetadataSetJSON,
 	}
 
 	body, err := json.Marshal(&payload)
