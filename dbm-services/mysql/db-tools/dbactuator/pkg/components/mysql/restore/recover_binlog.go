@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 
 	"dbm-services/common/go-pubpkg/mysqlcomm"
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/core/cst"
 
 	"github.com/spf13/cast"
@@ -145,12 +146,12 @@ func (r *RecoverBinlog) initBinlogSplitter() {
 	}
 	toolset, err := tools.NewToolSetWithPick(tools.ToolBinlogSplitter)
 	if err != nil {
-		logger.Info("binlogsplitter is not available, import binlog without it: %s", err.Error())
+		logger.Warn("binlogsplitter is not available, import binlog without it: %s", err.Error())
 		return
 	}
 	_ = r.ToolSet.Set(tools.ToolBinlogSplitter, toolset.MustGet(tools.ToolBinlogSplitter))
 	r.useBinlogSplitter = true
-	logger.Warn("MAYBE use binlogsplitter to split big transaction when import binlog")
+	logger.Info("MAYBE use binlogsplitter to split big transaction when import binlog")
 }
 
 // splitterCli mysqlbinlog 与 mysql 客户端之间的管道命令，没有启用 binlogsplitter 时返回空串
@@ -603,33 +604,26 @@ func (r *RecoverBinlog) buildFilterFromBackupIndex() error {
 	if indexObj.BackupFilter == "" {
 		return nil
 	}
-	var objFilter dbareport.BackupObjectFilter
-	if err := json.Unmarshal([]byte(indexObj.BackupFilter), &objFilter); err != nil {
+	var backupFilter dbareport.BackupObjectFilter
+	if err := json.Unmarshal([]byte(indexObj.BackupFilter), &backupFilter); err != nil {
 		// 旧版本备份的 backup_filter 存的是 regex 而不是 json，按无过滤处理
 		logger.Warn("backup_filter is not a json string, ignore it: %s", indexObj.BackupFilter)
 		return nil
 	}
-	databases := trimSplitNonEmpty(objFilter.Databases)
-	excludeDatabases := trimSplitNonEmpty(objFilter.ExcludeDatabases)
-	isAllDatabases := len(databases) == 0 || (len(databases) == 1 && databases[0] == "*")
-	if isAllDatabases && len(excludeDatabases) == 0 {
-		// 全库备份，binlog 不需要按库过滤
+	objectFilter := &tableObjectFilter{
+		Databases:        strutil.SplitAndTrim(backupFilter.Databases, ","),
+		ExcludeDatabases: strutil.SplitAndTrim(backupFilter.ExcludeDatabases, ","),
+		Tables:           strutil.SplitAndTrim(backupFilter.Tables, ","),
+		ExcludeTables:    strutil.SplitAndTrim(backupFilter.ExcludeTables, ","),
+	}
+	if objectFilter.isEmpty() {
+		// 全库全表备份，binlog 不需要过滤
 		return nil
 	}
 	return errors.Errorf(
 		"backup has db filter(databases=%v exclude_databases=%v) from %s, "+
 			"binlog should be applied by gomysqlbinlog(goapply-binlog) instead of mysqlbinlog",
-		databases, excludeDatabases, r.BackupIndexFile)
-}
-
-func trimSplitNonEmpty(s string) []string {
-	var items []string
-	for _, item := range strings.Split(s, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
+		backupFilter.Databases, backupFilter.ExcludeDatabases, r.BackupIndexFile)
 }
 
 // buildFilterOpts simpleFilter=true means only --databases support

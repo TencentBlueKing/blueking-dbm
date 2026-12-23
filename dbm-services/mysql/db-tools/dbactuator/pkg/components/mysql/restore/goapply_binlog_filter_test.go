@@ -30,14 +30,14 @@ func TestMergeObjectFilter(t *testing.T) {
 	cases := []struct {
 		name    string
 		opt     *GoApplyBinlog
-		backup  *backupObjectFilter
+		backup  *tableObjectFilter
 		want    *GoApplyBinlog
 		wantErr bool
 	}{
 		{
 			name: "caller has no filter, use backup filter",
 			opt:  newApplyBinlogWithFilter(nil, nil, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases:     []string{"db1"},
 				ExcludeTables: []string{"tb_ex"},
 			},
@@ -46,7 +46,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "caller filter is subset of backup filter",
 			opt:  newApplyBinlogWithFilter([]string{"db1"}, []string{"tb1"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db1", "db2"},
 				Tables:    []string{"tb1", "tb2"},
 			},
@@ -55,7 +55,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "backup filter is subset of caller filter, use backup filter",
 			opt:  newApplyBinlogWithFilter([]string{"db1", "db2"}, []string{"tb1", "tb2"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db1"},
 				Tables:    []string{"tb2"},
 			},
@@ -64,7 +64,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "caller wildcard is narrowed by backup exact list",
 			opt:  newApplyBinlogWithFilter([]string{"db%"}, []string{"%"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db1", "test"},
 				Tables:    []string{"tb1"},
 			},
@@ -73,7 +73,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "backup wildcard is narrowed by caller exact list",
 			opt:  newApplyBinlogWithFilter([]string{"db1"}, []string{"tb1"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db%"},
 				Tables:    []string{"tb%"},
 			},
@@ -82,7 +82,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "caller match all, use backup filter",
 			opt:  newApplyBinlogWithFilter([]string{"*"}, []string{"*"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db1"},
 				Tables:    []string{"tb1"},
 			},
@@ -91,7 +91,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "backup match all, keep caller filter",
 			opt:  newApplyBinlogWithFilter([]string{"db1"}, []string{"tb1"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"*"},
 				Tables:    []string{"*"},
 			},
@@ -100,7 +100,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "exclude filters are merged and deduplicated",
 			opt:  newApplyBinlogWithFilter([]string{"db1"}, nil, []string{"db_x"}, []string{"tb_x"}),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases:        []string{"db1"},
 				ExcludeDatabases: []string{"db_x", "db_y"},
 				ExcludeTables:    []string{"tb_y"},
@@ -110,7 +110,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "no overlap between caller and backup databases",
 			opt:  newApplyBinlogWithFilter([]string{"db1"}, nil, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Databases: []string{"db2"},
 			},
 			wantErr: true,
@@ -118,7 +118,7 @@ func TestMergeObjectFilter(t *testing.T) {
 		{
 			name: "no overlap between caller and backup tables",
 			opt:  newApplyBinlogWithFilter(nil, []string{"tb1"}, nil, nil),
-			backup: &backupObjectFilter{
+			backup: &tableObjectFilter{
 				Tables: []string{"tb2"},
 			},
 			wantErr: true,
