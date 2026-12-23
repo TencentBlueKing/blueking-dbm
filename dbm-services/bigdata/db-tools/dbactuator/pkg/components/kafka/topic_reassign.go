@@ -47,30 +47,65 @@ type Topic struct {
 	Topic string `json:"topic"`
 }
 
+type reassignTool struct {
+	bin                 string
+	flag                string
+	checkOfflineSources bool // 只有原版 bootstrap CLI 需要由执行器判断是否跳过限速
+}
+
+// resolveReassignTool 按迁移工具的能力选择入口，3.8 ZK 集群也可能使用 bootstrap CLI。
+// DBM 脚本自行校验配套 JAR 和版本；仅脚本未安装时允许回退，校验失败不能静默降级。
+func resolveReassignTool(version, stockBin, dbmBin string) (reassignTool, error) {
+	if hasZK, _ := supportsZookeeper(stockBin); hasZK {
+		return reassignTool{bin: stockBin, flag: cst.KafkaZKFlag}, nil
+	}
+	if _, err := os.Lstat(dbmBin); err != nil {
+		if os.IsNotExist(err) {
+			return reassignTool{bin: stockBin, flag: cst.KafkaBootstrapFlag, checkOfflineSources: true}, nil
+		}
+		return reassignTool{}, fmt.Errorf("inspect DBM reassignment tool %s: %w", dbmBin, err)
+	}
+	// 不使用 GetKafkaVersion 的 libs 兜底，否则脚本校验失败也可能被误判为可用。
+	out, err := osutil.ExecShellCommandJ(false, shellSingleQuote(dbmBin)+" --version")
+	if err != nil {
+		return reassignTool{}, fmt.Errorf("validate DBM reassignment tool %s: %w", dbmBin, err)
+	}
+	if v, ok := kafkautil.ParseKafkaVersion(out); !ok || v != version {
+		return reassignTool{}, fmt.Errorf("DBM reassignment tool %s version %q does not match Kafka %q", dbmBin, v, version)
+	}
+	logger.Info("Using DBM reassignment tool %s for Kafka %s with offline source throttling", dbmBin, version)
+	return reassignTool{bin: dbmBin, flag: cst.KafkaBootstrapFlag}, nil
+}
+
+func (tool reassignTool) shouldThrottle(rollbackFile string, liveBrokerIDs map[string]bool) bool {
+	if tool.checkOfflineSources {
+		if offline, ids := planReferencesOfflineBroker(rollbackFile, liveBrokerIDs); offline {
+			logger.Warn("DBM reassignment patch not installed; %s references offline/fenced brokers %v; "+
+				"proceeding without --throttle or dynamic rate updates", rollbackFile, ids)
+			return false
+		}
+	}
+	return true
+}
+
 // Init initializes the TopicReassignComp
 func (t *TopicReassignComp) Init() error {
 	logger.Info("Initializing topic reassignment component")
-	jaas := cst.KafkaJaasFilePath
-	clientProps := cst.KafkaClientProperties
-
-	if _, err := os.Stat(clientProps); err == nil {
-		// 已存在，直接返回
-		return nil
-	} else if !os.IsNotExist(err) {
-		// 发生其它错误（例如权限问题），返回错误以便上层处理
-		return fmt.Errorf("stat %s: %w", clientProps, err)
-	}
-
-	// 文件不存在，创建之
-	if err := kafkautil.GetClientProperties(jaas, clientProps); err != nil {
-		logger.Error("Failed to create client properties: %v", err)
-		return fmt.Errorf("create client properties: %w", err)
+	if _, err := prepareClientProperties(cst.KafkaConfigFile, cst.KafkaJaasFilePath, cst.KafkaClientProperties); err != nil {
+		logger.Error("Failed to prepare client properties: %v", err)
+		return fmt.Errorf("prepare client properties: %w", err)
 	}
 	return nil
 }
 
 // GenerateReassignmentPlans generates reassignment plans for all topics
 func (t *TopicReassignComp) GenerateReassignmentPlans() error {
+	version, verErr := kafkautil.GetKafkaVersion(cst.DefaultTopicBin)
+	logger.Info("Detected Kafka version: %s", version)
+	tool, err := resolveReassignTool(version, cst.DefaultReassignPartitionsBin, cst.DBMReassignPartitionsBin)
+	if err != nil {
+		return err
+	}
 	// 删除上次生成的文件
 	cleanFiles()
 	// 写入 ThrottleRate 到文件（原子写，防止并发读者读到截断内容）
@@ -78,35 +113,29 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 		return fmt.Errorf("failed to write throttle rate file: %w", err)
 	}
 
-	// Determine whether topic and reassignment binaries support --zookeeper or need --bootstrap-server
+	// Topic 和迁移 CLI 独立判断是否使用 --zookeeper。
 	topicBinHasZk, _ := supportsZookeeper(cst.DefaultTopicBin)
-	reassignBinHasZk, _ := supportsZookeeper(cst.DefaultReassignPartitionsBin)
 	topicFlag := cst.KafkaZKFlag
 	if !topicBinHasZk {
 		topicFlag = cst.KafkaBootstrapFlag
 	}
-	reassignFlag := cst.KafkaZKFlag
-	if !reassignBinHasZk {
-		reassignFlag = cst.KafkaBootstrapFlag
-	}
 
 	var bootstrapStr string
+	var hasClientProps bool
 	var zkHost, zkPath, zkStr string
 	var conn *zk.Conn
-	var err error
-	if topicFlag == cst.KafkaBootstrapFlag || reassignFlag == cst.KafkaBootstrapFlag {
+	useBootstrapAPI := verErr == nil && kafkautil.CompareVersion(version, cst.Kafka400) >= 0
+	if topicFlag == cst.KafkaBootstrapFlag || tool.flag == cst.KafkaBootstrapFlag || useBootstrapAPI {
 		bootstrapStr, err = kafkautil.GetBootstrapServers(cst.KafkaConfigFile)
 		if err != nil {
 			return fmt.Errorf("failed to get bootstrap servers: %w", err)
 		}
 		logger.Info("bootstrap servers: %s", bootstrapStr)
-	}
-	useBootstrapAPI := false
-	version, verErr := kafkautil.GetKafkaVersion(cst.DefaultTopicBin)
-	logger.Info("Detected Kafka version: %s", version)
-	if verErr == nil {
-		if kafkautil.CompareVersion(version, cst.Kafka400) >= 0 {
-			useBootstrapAPI = true
+		hasClientProps, err = prepareClientProperties(
+			cst.KafkaConfigFile, cst.KafkaJaasFilePath, cst.KafkaClientProperties,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to prepare client properties: %w", err)
 		}
 	}
 
@@ -129,7 +158,7 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 	topicEndpoint := zkStr
 	if topicFlag == cst.KafkaBootstrapFlag {
 		logger.Info(bootstrapStr)
-		topicEndpoint = bootstrapStr + fmt.Sprintf(" --command-config %s ", cst.KafkaClientProperties)
+		topicEndpoint = buildBootstrapEndpointValue(bootstrapStr, hasClientProps, "--command-config", cst.KafkaClientProperties)
 	}
 	logger.Info(topicEndpoint)
 	cmd := fmt.Sprintf("%s --list %s %s", cst.DefaultTopicBin, topicFlag, topicEndpoint)
@@ -170,27 +199,34 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 	var brokerListStr string
 	var excludeIDs, newIDs []int
 	var clusterOutput string
-	if useBootstrapAPI {
-		// 使用 kafka-cluster.sh list-endpoints 获取 broker 列表
-		// 请确保 cst.KafkaClusterBin 存在并指向 kafka-cluster.sh 路径
-		clusterCmd := fmt.Sprintf("%s list-endpoints --bootstrap-server %s --config %s",
-			cst.KafkaClusterBin, bootstrapStr, cst.KafkaClientProperties)
-		logger.Info("Executing cluster list-endpoints command: %s", clusterCmd)
-		var out string
-		out, err = osutil.ExecShellCommandJ(false, clusterCmd)
-		if err != nil {
-			return fmt.Errorf("failed to exec list-endpoints: %w; output: %s", err, out)
+	listEndpointsFn := func() (string, error) {
+		return listKraftEndpoints(bootstrapStr, hasClientProps, cst.KafkaClientProperties)
+	}
+	if useBootstrapAPI && !replaceMode {
+		// 使用 kafka-cluster.sh list-endpoints --bootstrap-server ... --include-fenced-brokers 获取完整 broker 列表
+		// （包含 fenced 节点，确保故障机缩容时也能按 IP 拿到旧 broker ID；目标承接列表另用 KraftUnfencedBrokerIDs 过滤）
+		out, listErr := listEndpointsFn()
+		if listErr != nil {
+			return fmt.Errorf("failed to exec list-endpoints: %w; output: %s", listErr, out)
 		}
 		clusterOutput = out
 	}
 	if replaceMode {
 		if useBootstrapAPI {
-			var allBrokerIDs []string
-			allBrokerIDs, err = kafkautil.KraftBrokerIDs(clusterOutput)
+			// 新 broker 必须处于 unfenced 状态才可用于承接副本；刚启动的新节点可能尚未完成注册激活，
+			// 短轮询等待所有 new_brokers 变为 unfenced，避免选到同 IP 历史 fenced 记录或未激活节点。
+			clusterOutput, newIDs, err = waitForNewKraftBrokersUnfenced(
+				listEndpointsFn, t.Params.NewBrokers, defaultNewBrokerWaitRetries, defaultNewBrokerWaitInterval,
+			)
 			if err != nil {
-				return fmt.Errorf("failed to parse broker ids from cluster output: %w", err)
+				return fmt.Errorf("new brokers not ready as unfenced via bootstrap: %w", err)
 			}
-			// exclude -> ids (string & int)
+			var allBrokerIDs []string
+			allBrokerIDs, err = kafkautil.KraftUnfencedBrokerIDs(clusterOutput)
+			if err != nil {
+				return fmt.Errorf("failed to parse unfenced broker ids from cluster output: %w", err)
+			}
+			// exclude 允许匹配 fenced（兼容已故障停机的旧 broker）
 			excludeStrs := make([]string, 0, len(t.Params.ExcludeBrokers))
 			for _, ip := range t.Params.ExcludeBrokers {
 				idStr, err := kafkautil.KraftBrokerIDByIP(clusterOutput, ip)
@@ -200,15 +236,6 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 				excludeStrs = append(excludeStrs, idStr)
 				if n, e := strconv.Atoi(idStr); e == nil {
 					excludeIDs = append(excludeIDs, n)
-				}
-			}
-			for _, ip := range t.Params.NewBrokers {
-				idStr, err := kafkautil.KraftBrokerIDByIP(clusterOutput, ip)
-				if err != nil {
-					return fmt.Errorf("failed to get broker ID for new %s via bootstrap: %w", ip, err)
-				}
-				if n, e := strconv.Atoi(idStr); e == nil {
-					newIDs = append(newIDs, n)
 				}
 			}
 			remainBrokers := difference(allBrokerIDs, excludeStrs)
@@ -275,9 +302,9 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 		bIDs := make([]string, 0, len(t.Params.ExcludeBrokers))        // 用于 ZK 分支（string IDs）
 		// a) collect exclude IDs from cluster (only collect those that actually exist)
 		if useBootstrapAPI {
-			allBrokerIDs, err = kafkautil.KraftBrokerIDs(clusterOutput)
+			allBrokerIDs, err = kafkautil.KraftUnfencedBrokerIDs(clusterOutput)
 			if err != nil {
-				return fmt.Errorf("failed to parse broker ids from cluster output: %w", err)
+				return fmt.Errorf("failed to parse unfenced broker ids from cluster output: %w", err)
 			}
 			// collect only those exclude brokers that exist in cluster
 			foundExcludeStrs := make([]string, 0, len(t.Params.ExcludeBrokers))
@@ -358,12 +385,12 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 
 		}
 	} else {
-		// 普通模式，获取所有 broker 的ID
+		// 普通模式，获取所有目标 broker 的ID（KRaft 下必须为 unfenced）
 		brokerIDs := make([]string, 0)
 		var id string
 		for _, brokerIP := range t.Params.Brokers {
 			if useBootstrapAPI {
-				id, err = kafkautil.KraftBrokerIDByIP(clusterOutput, brokerIP)
+				id, err = kafkautil.KraftUnfencedBrokerIDByIP(clusterOutput, brokerIP)
 			} else {
 				id, err = kafkautil.GetBrokerIDByHost(conn, brokerIP, zkPath)
 			}
@@ -377,8 +404,8 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 
 	// reassign endpoint depending on flag
 	reassignEndpoint := zkStr
-	if reassignFlag == cst.KafkaBootstrapFlag {
-		reassignEndpoint = bootstrapStr + fmt.Sprintf(" --command-config %s ", cst.KafkaClientProperties)
+	if tool.flag == cst.KafkaBootstrapFlag {
+		reassignEndpoint = buildBootstrapEndpointValue(bootstrapStr, hasClientProps, "--command-config", cst.KafkaClientProperties)
 	}
 
 	for _, topic := range filterTopics {
@@ -402,7 +429,7 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 
 		// 2. 生成分配计划
 		cmd = fmt.Sprintf("%s --broker-list %s --topics-to-move-json-file %s --generate %s %s",
-			cst.DefaultReassignPartitionsBin, brokerListStr, topicJSONFile, reassignFlag, reassignEndpoint)
+			tool.bin, brokerListStr, topicJSONFile, tool.flag, reassignEndpoint)
 		logger.Info("Executing command to generate reassignment plan: %s", cmd)
 		output, err := osutil.ExecShellCommandJ(false, cmd)
 
@@ -417,7 +444,7 @@ func (t *TopicReassignComp) GenerateReassignmentPlans() error {
 		if needRetry {
 			logger.Warn("Detected missing broker.rack info; retrying with --disable-rack-aware")
 			cmd = fmt.Sprintf("%s --broker-list %s --topics-to-move-json-file %s --generate %s %s --disable-rack-aware",
-				cst.DefaultReassignPartitionsBin, brokerListStr, topicJSONFile, reassignFlag, reassignEndpoint)
+				tool.bin, brokerListStr, topicJSONFile, tool.flag, reassignEndpoint)
 			logger.Info("Executing command to generate reassignment plan (disable rack aware): %s", cmd)
 			output, err = osutil.ExecShellCommandJ(false, cmd)
 			if err != nil {
@@ -475,37 +502,40 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 	}()
 	version, verErr := kafkautil.GetKafkaVersion(cst.DefaultTopicBin)
 	logger.Info("Detected Kafka version: %s", version)
-	useBootstrapAPI := false
-	if verErr == nil {
-		if kafkautil.CompareVersion(version, cst.Kafka400) >= 0 {
-			useBootstrapAPI = true
-		}
+	tool, err := resolveReassignTool(version, cst.DefaultReassignPartitionsBin, cst.DBMReassignPartitionsBin)
+	if err != nil {
+		return err
 	}
-	var err error
-	var zkStr string
+	useBootstrapAPI := verErr == nil && kafkautil.CompareVersion(version, cst.Kafka400) >= 0
+	var zkHost, zkPath, zkStr string
 	if !useBootstrapAPI {
 		// Get Zookeeper connection string
-		zkHost, zkPath, err := kafkautil.GetZookeeperConnect(cst.KafkaConfigFile)
+		zkHost, zkPath, err = kafkautil.GetZookeeperConnect(cst.KafkaConfigFile)
 		if err != nil {
 			return fmt.Errorf("failed to get zookeeper connection string: %w", err)
 		}
 		zkStr = zkHost + zkPath
 	}
 
-	// Determine whether reassign binary supports --zookeeper or needs --bootstrap-server
-	reassignBinHasZk, _ := supportsZookeeper(cst.DefaultReassignPartitionsBin)
-	reassignFlag := cst.KafkaZKFlag
-	if !reassignBinHasZk {
-		reassignFlag = cst.KafkaBootstrapFlag
-	}
-	// If bootstrap-server needed, fetch it
+	// If bootstrap-server needed, fetch it and prepare client.properties per listener security protocol
 	var bootstrapStr string
-	if reassignFlag == cst.KafkaBootstrapFlag {
+	var hasClientProps bool
+	var liveBrokerIDs map[string]bool
+	if tool.flag == cst.KafkaBootstrapFlag {
 		bootstrapStr, err = kafkautil.GetBootstrapServers(cst.KafkaConfigFile)
 		if err != nil {
 			return fmt.Errorf("failed to get bootstrap servers: %w", err)
 		}
 		logger.Info("bootstrap servers: %s", bootstrapStr)
+		hasClientProps, err = prepareClientProperties(
+			cst.KafkaConfigFile, cst.KafkaJaasFilePath, cst.KafkaClientProperties,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to prepare client properties: %w", err)
+		}
+		if tool.checkOfflineSources {
+			liveBrokerIDs = detectLiveBrokerIDs(useBootstrapAPI, bootstrapStr, hasClientProps, cst.KafkaClientProperties, zkHost, zkPath)
+		}
 	}
 
 	// Read list of topics
@@ -531,8 +561,8 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 
 	// reassign endpoint
 	reassignEndpoint := zkStr
-	if reassignFlag == cst.KafkaBootstrapFlag {
-		reassignEndpoint = bootstrapStr + fmt.Sprintf(" --command-config %s ", cst.KafkaClientProperties)
+	if tool.flag == cst.KafkaBootstrapFlag {
+		reassignEndpoint = buildBootstrapEndpointValue(bootstrapStr, hasClientProps, "--command-config", cst.KafkaClientProperties)
 	}
 
 	// doneCountRef 记录已真正完成的 topic 数量（含本次跳过的已完成项），
@@ -575,9 +605,12 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 
 		// Execute reassignment
 		planJSONFile := fmt.Sprintf("reassign-%s.json", topic)
+		rollbackJSONFile := fmt.Sprintf("rollback-%s.json", topic)
 
-		cmd := fmt.Sprintf("%s --execute --reassignment-json-file %s --throttle %d %s %s",
-			cst.DefaultReassignPartitionsBin, planJSONFile, throttleRate, reassignFlag, reassignEndpoint)
+		useThrottle := tool.shouldThrottle(rollbackJSONFile, liveBrokerIDs)
+		cmd := buildExecuteReassignCmd(
+			tool.bin, planJSONFile, throttleRate, tool.flag, reassignEndpoint, useThrottle,
+		)
 
 		logger.Info("Executing reassignment command: [%s]", cmd)
 		if output, err, exitCode := osutil.ExecShellCommandBd(false, cmd); exitCode != 0 {
@@ -586,8 +619,9 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 
 		// Wait for reassignment to complete
 		for {
-			cmd = fmt.Sprintf("%s --verify --reassignment-json-file %s %s %s",
-				cst.DefaultReassignPartitionsBin, planJSONFile, reassignFlag, reassignEndpoint)
+			cmd = buildVerifyReassignCmd(
+				tool.bin, planJSONFile, tool.flag, reassignEndpoint, !useThrottle,
+			)
 			logger.Info("Verifying reassignment status for topic %s: [%s]", topic, cmd)
 			output, err, exitCode := osutil.ExecShellCommandBd(false, cmd)
 			if exitCode != 0 {
@@ -599,21 +633,25 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 				break
 			}
 
-			// 动态感知 throttle 变化：每次 verify 轮询时重新读取 throttle_rate.txt，
-			// 若值发生变化则重跑 --execute 更新限速（--alter 在部分 Kafka 版本不存在，
-			// 重跑 --execute 在 reassignment 进行中只会更新 throttle，不会重置分区迁移进度）。
-			// 只有命令成功后才更新内存速率，避免 Kafka 实际速率与值守目标速率永久不一致
-			newRate, readErr := readThrottleRate(cst.ThrottleFile)
-			if readErr != nil {
-				logger.Warn("ignore invalid throttle rate update: %v", readErr)
-			} else if newRate != throttleRate {
-				alterCmd := fmt.Sprintf("%s --execute --reassignment-json-file %s --throttle %d %s %s",
-					cst.DefaultReassignPartitionsBin, planJSONFile, newRate, reassignFlag, reassignEndpoint)
-				logger.Info("Throttle rate changed %d -> %d, applying: [%s]", throttleRate, newRate, alterCmd)
-				if _, _, altExitCode := osutil.ExecShellCommandBd(false, alterCmd); altExitCode != 0 {
-					logger.Warn("failed to apply new throttle rate for topic %s, will retry next poll", topic)
-				} else {
-					throttleRate = newRate
+			// 动态感知 throttle 变化：仅当本次迁移启用了 --throttle 时才尝试动态调速；
+			// 若源 broker 离线跳过了 --throttle，继续下发 --throttle 同样会导致 AdminClient 超时。
+			if useThrottle {
+				newRate, readErr := readThrottleRate(cst.ThrottleFile)
+				if readErr != nil {
+					logger.Warn("ignore invalid throttle rate update: %v", readErr)
+				} else if newRate != throttleRate {
+					alterCmd := buildUpdateThrottleCmd(
+						tool.bin, planJSONFile, newRate, tool.flag, reassignEndpoint,
+					)
+					logger.Info("Throttle rate changed %d -> %d, applying: [%s]", throttleRate, newRate, alterCmd)
+					if altOut, altErr, altExitCode := osutil.ExecShellCommandBd(false, alterCmd); altExitCode != 0 {
+						logger.Warn(
+							"failed to apply new throttle rate for topic %s (exit=%d): %s %s, will retry next poll",
+							topic, altExitCode, altErr, altOut,
+						)
+					} else {
+						throttleRate = newRate
+					}
 				}
 			}
 
@@ -646,6 +684,182 @@ func (t *TopicReassignComp) ExecuteReassignment() (retErr error) {
 
 	return nil
 
+}
+
+const (
+	defaultNewBrokerWaitRetries  = 12
+	defaultNewBrokerWaitInterval = 5 * time.Second
+)
+
+// waitForNewKraftBrokersUnfenced 轮询 list-endpoints，确保替换场景下的所有 newBrokers 均已激活为 unfenced，
+// 并返回最后一次完整的 list-endpoints 输出与各 newBrokers 对应的整型 broker ID（顺序与 newBrokers 一致）。
+func waitForNewKraftBrokersUnfenced(
+	listFn func() (string, error),
+	newBrokers []string,
+	maxRetries int,
+	retryInterval time.Duration,
+) (string, []int, error) {
+	if maxRetries <= 0 {
+		maxRetries = defaultNewBrokerWaitRetries
+	}
+	if retryInterval <= 0 {
+		retryInterval = defaultNewBrokerWaitInterval
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		out, err := listFn()
+		if err != nil {
+			lastErr = fmt.Errorf("failed to exec list-endpoints: %w; output: %s", err, out)
+			logger.Warn("waitForNewKraftBrokersUnfenced attempt %d/%d list-endpoints failed: %v", attempt, maxRetries, lastErr)
+			if attempt < maxRetries {
+				time.Sleep(retryInterval)
+			}
+			continue
+		}
+
+		ids := make([]int, 0, len(newBrokers))
+		var pending []string
+		for _, ip := range newBrokers {
+			idStr, idErr := kafkautil.KraftUnfencedBrokerIDByIP(out, ip)
+			if idErr != nil {
+				pending = append(pending, fmt.Sprintf("%s (%v)", ip, idErr))
+				continue
+			}
+			n, convErr := strconv.Atoi(idStr)
+			if convErr != nil {
+				return "", nil, fmt.Errorf("invalid broker ID %q for new broker %s: %w", idStr, ip, convErr)
+			}
+			ids = append(ids, n)
+		}
+		if len(pending) == 0 {
+			logger.Info("All new KRaft brokers %v are unfenced (ids=%v) on attempt %d/%d",
+				newBrokers, ids, attempt, maxRetries)
+			return out, ids, nil
+		}
+
+		lastErr = fmt.Errorf("new brokers not unfenced yet: %s", strings.Join(pending, "; "))
+		logger.Warn("waitForNewKraftBrokersUnfenced attempt %d/%d: %v", attempt, maxRetries, lastErr)
+		if attempt < maxRetries {
+			time.Sleep(retryInterval)
+		}
+	}
+	return "", nil, fmt.Errorf("timed out after %d attempts waiting for new brokers to become unfenced: %w",
+		maxRetries, lastErr)
+}
+
+// detectLiveBrokerIDs 查询当前在线（KRaft 下为 unfenced，ZK 下为 /brokers/ids 在线）的 broker ID 集合。
+// 查询失败时返回 nil 并打印警告，调用方保守保持 --throttle 行为。
+func detectLiveBrokerIDs(
+	useBootstrapAPI bool,
+	bootstrapStr string,
+	hasClientProps bool,
+	clientPropsPath string,
+	zkHost, zkPath string,
+) map[string]bool {
+	var ids []string
+	var err error
+	if useBootstrapAPI {
+		out, listErr := listKraftEndpoints(bootstrapStr, hasClientProps, clientPropsPath)
+		if listErr != nil {
+			logger.Warn("detectLiveBrokerIDs: list-endpoints failed: %v", listErr)
+			return nil
+		}
+		ids, err = kafkautil.KraftUnfencedBrokerIDs(out)
+		if err != nil {
+			logger.Warn("detectLiveBrokerIDs: parse unfenced broker IDs failed: %v", err)
+			return nil
+		}
+	} else if zkHost != "" {
+		conn, _, connErr := zk.Connect([]string{zkHost}, 10*time.Second)
+		if connErr != nil {
+			logger.Warn("detectLiveBrokerIDs: connect zk failed: %v", connErr)
+			return nil
+		}
+		defer conn.Close()
+		ids, err = kafkautil.GetBrokerIds(conn, zkPath)
+		if err != nil {
+			logger.Warn("detectLiveBrokerIDs: get broker IDs from zk failed: %v", err)
+			return nil
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	live := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		live[strings.TrimSpace(id)] = true
+	}
+	return live
+}
+
+// planReferencesOfflineBroker 检查 rollback JSON（迁移前的 current assignment）是否包含不在 liveBrokerIDs 中的离线/fenced broker。
+func planReferencesOfflineBroker(rollbackJSONFile string, liveBrokerIDs map[string]bool) (bool, []int) {
+	if len(liveBrokerIDs) == 0 {
+		return false, nil
+	}
+	raw, err := os.ReadFile(rollbackJSONFile)
+	if err != nil {
+		return false, nil
+	}
+	var plan kafkautil.ReassignmentPlan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return false, nil
+	}
+	seen := make(map[int]bool)
+	var offline []int
+	for _, p := range plan.Partitions {
+		for _, r := range p.Replicas {
+			if !liveBrokerIDs[strconv.Itoa(r)] && !seen[r] {
+				seen[r] = true
+				offline = append(offline, r)
+			}
+		}
+	}
+	return len(offline) > 0, offline
+}
+
+// buildExecuteReassignCmd 构造 kafka-reassign-partitions.sh --execute 命令；
+// 当 useThrottle 为 false（例如 --bootstrap-server 下源 broker 已离线/fenced）时省略 --throttle。
+func buildExecuteReassignCmd(
+	bin, planJSONFile string,
+	rate int64,
+	reassignFlag, reassignEndpoint string,
+	useThrottle bool,
+) string {
+	if useThrottle {
+		return fmt.Sprintf("%s --execute --reassignment-json-file %s --throttle %d %s %s",
+			bin, planJSONFile, rate, reassignFlag, reassignEndpoint)
+	}
+	return fmt.Sprintf("%s --execute --reassignment-json-file %s %s %s",
+		bin, planJSONFile, reassignFlag, reassignEndpoint)
+}
+
+// buildVerifyReassignCmd 构造 kafka-reassign-partitions.sh --verify 命令；
+// 当 preserveThrottles 为 true 时附加 --preserve-throttles，避免未主动限速时误清集群限速配置。
+func buildVerifyReassignCmd(
+	bin, planJSONFile, reassignFlag, reassignEndpoint string,
+	preserveThrottles bool,
+) string {
+	if preserveThrottles {
+		return fmt.Sprintf("%s --verify --preserve-throttles --reassignment-json-file %s %s %s",
+			bin, planJSONFile, reassignFlag, reassignEndpoint)
+	}
+	return fmt.Sprintf("%s --verify --reassignment-json-file %s %s %s",
+		bin, planJSONFile, reassignFlag, reassignEndpoint)
+}
+
+// buildUpdateThrottleCmd builds the kafka-reassign-partitions.sh command to update the
+// throttle of an in-progress reassignment. Under --bootstrap-server (Kafka 2.5+/3.8/4.x),
+// --additional is required to alter an existing assignment without failing; under legacy
+// --zookeeper mode --additional does not exist and must be omitted.
+func buildUpdateThrottleCmd(bin, planJSONFile string, rate int64, reassignFlag, reassignEndpoint string) string {
+	if reassignFlag == cst.KafkaBootstrapFlag {
+		return fmt.Sprintf("%s --execute --additional --reassignment-json-file %s --throttle %d %s %s",
+			bin, planJSONFile, rate, reassignFlag, reassignEndpoint)
+	}
+	return fmt.Sprintf("%s --execute --reassignment-json-file %s --throttle %d %s %s",
+		bin, planJSONFile, rate, reassignFlag, reassignEndpoint)
 }
 
 // readThrottleRate 读取并校验限速文件，返回解析后的 int64 速率（bytes/s）。

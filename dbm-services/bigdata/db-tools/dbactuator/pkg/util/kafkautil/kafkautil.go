@@ -9,7 +9,9 @@ import (
 	"io"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -826,6 +828,98 @@ func GetBootstrapServers(kafkaConfigFile string) (string, error) {
 	return strings.Join(addrParts, ","), nil
 }
 
+// IsSASLAuthEnabled inspects server.properties and reports whether the broker's
+// client-facing listener requires SASL authentication.
+//
+// It resolves advertised.listeners (falling back to listeners) through
+// listener.security.protocol.map so custom listener names such as Kafka 4.1's
+// "BROKER://ip:9092" with "BROKER:SASL_PLAINTEXT" vs "BROKER:PLAINTEXT" are
+// classified accurately, regardless of whether a leftover JAAS file exists on disk.
+func IsSASLAuthEnabled(kafkaConfigFile string) (bool, error) {
+	f, err := os.Open(kafkaConfigFile)
+	if err != nil {
+		return false, fmt.Errorf("open kafka config file %s: %w", kafkaConfigFile, err)
+	}
+	defer f.Close()
+
+	props := make(map[string]string)
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:idx])
+		val := strings.TrimSpace(line[idx+1:])
+		props[key] = val
+	}
+	if err := scanner.Err(); err != nil {
+		return false, fmt.Errorf("read kafka config file %s: %w", kafkaConfigFile, err)
+	}
+
+	protoMap := make(map[string]string)
+	if rawMap := props["listener.security.protocol.map"]; rawMap != "" {
+		for _, entry := range strings.Split(rawMap, ",") {
+			entry = strings.TrimSpace(entry)
+			parts := strings.SplitN(entry, ":", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			name := strings.ToUpper(strings.TrimSpace(parts[0]))
+			proto := strings.ToUpper(strings.TrimSpace(parts[1]))
+			if name != "" && proto != "" {
+				protoMap[name] = proto
+			}
+		}
+	}
+
+	listenersRaw := props["advertised.listeners"]
+	if listenersRaw == "" {
+		listenersRaw = props["listeners"]
+	}
+	if listenersRaw != "" {
+		foundClientListener := false
+		for _, entry := range strings.Split(listenersRaw, ",") {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+			idx := strings.Index(entry, "://")
+			if idx <= 0 {
+				continue
+			}
+			name := strings.ToUpper(strings.TrimSpace(entry[:idx]))
+			if name == "CONTROLLER" {
+				continue
+			}
+			foundClientListener = true
+			proto := name
+			if mapped, ok := protoMap[name]; ok {
+				proto = mapped
+			}
+			if strings.HasPrefix(proto, "SASL_") || proto == "SASL" {
+				return true, nil
+			}
+		}
+		if foundClientListener {
+			return false, nil
+		}
+	}
+
+	// Fallback when no client listener is declared in server.properties
+	if props["sasl.enabled.mechanisms"] != "" {
+		return true, nil
+	}
+	if strings.HasPrefix(strings.ToUpper(props["security.inter.broker.protocol"]), "SASL_") {
+		return true, nil
+	}
+	return false, nil
+}
+
 // GetClientProperties reads a JAAS file (e.g. kafka_server_scram_jaas.conf),
 // extracts username and password and writes a Kafka client properties file
 // suitable for passing to Kafka CLI tools via --command-config.
@@ -872,31 +966,83 @@ sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule require
 	return nil
 }
 
-// GetKafkaVersion runs "<binPath> --version" via ExecShellCommandJ and returns the
-// first non-empty line that doesn't look like Jolokia/java bind exception noise.
-// It filters out lines containing "Jolokia", "Could not start Jolokia agent" and
-// "java.net.BindException" (case-insensitive).
-func GetKafkaVersion(binPath string) (string, error) {
-	cmd := binPath + " --version"
-	logger.Info("Getting Kafka version via command: [%s]", cmd)
-	out, err := osutil.ExecShellCommandJ(false, cmd)
-	// Parse and filter lines
+var (
+	kafkaVersionLineRe    = regexp.MustCompile(`^(\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.]+)?)(?:\s|$)`)
+	kafkaMainJarVersionRe = regexp.MustCompile(`^kafka_\d+\.\d+-(\d+\.\d+(?:\.\d+)*)\.jar$`)
+	kafkaClientsJarVerRe  = regexp.MustCompile(`^kafka-clients-(\d+\.\d+(?:\.\d+)*)\.jar$`)
+)
+
+// ParseKafkaVersion extracts the semantic version token from the output of
+// "<bin> --version", ignoring shell/JVM noise lines (e.g. egrep obsolescent
+// warnings on tlinux 4.4, SLF4J, Jolokia BindException, Java stack traces)
+// and stripping trailing metadata such as "(Commit:...)".
+func ParseKafkaVersion(out string) (string, bool) {
 	for _, raw := range strings.Split(out, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
 		}
-		lower := strings.ToLower(line)
-		if strings.Contains(lower, "jolokia") ||
-			strings.Contains(lower, "could not start jolokia") ||
-			strings.Contains(lower, "java.net.bindexception") {
-			continue
+		if m := kafkaVersionLineRe.FindStringSubmatch(line); len(m) >= 2 {
+			return m[1], true
 		}
-		// first remaining non-noise line is considered the version
-		return line, nil
+	}
+	return "", false
+}
+
+// detectKafkaVersionFromLibs inspects "<kafka_home>/libs" derived from binPath
+// (e.g. /data/kafkaenv/kafka/bin/kafka-topics.sh -> /data/kafkaenv/kafka/libs)
+// and extracts the Kafka version from kafka_<scala>-<version>.jar or
+// kafka-clients-<version>.jar. This serves as a fallback for legacy Kafka
+// releases (such as 0.10.2.1) whose CLI scripts do not support --version.
+func detectKafkaVersionFromLibs(binPath string) (string, bool) {
+	if strings.TrimSpace(binPath) == "" {
+		return "", false
+	}
+	libsDir := filepath.Join(filepath.Dir(filepath.Dir(binPath)), "libs")
+	entries, err := os.ReadDir(libsDir)
+	if err != nil {
+		return "", false
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		if m := kafkaMainJarVersionRe.FindStringSubmatch(name); len(m) >= 2 {
+			return m[1], true
+		}
+	}
+	for _, name := range names {
+		if m := kafkaClientsJarVerRe.FindStringSubmatch(name); len(m) >= 2 {
+			return m[1], true
+		}
+	}
+	return "", false
+}
+
+// GetKafkaVersion runs "<binPath> --version" via ExecShellCommandJ and extracts
+// the Kafka version token. If --version is unsupported (e.g. Kafka 0.10.2) or
+// yields no valid version line, it falls back to inspecting the sibling libs/
+// directory for kafka_<scala>-<version>.jar / kafka-clients-<version>.jar.
+func GetKafkaVersion(binPath string) (string, error) {
+	cmd := binPath + " --version"
+	logger.Info("Getting Kafka version via command: [%s]", cmd)
+	out, err := osutil.ExecShellCommandJ(false, cmd)
+	if err == nil {
+		if ver, ok := ParseKafkaVersion(out); ok {
+			return ver, nil
+		}
 	}
 
-	// If we get here, no acceptable version line found
+	if ver, ok := detectKafkaVersionFromLibs(binPath); ok {
+		logger.Info("Detected Kafka version %s from libs directory (fallback for %s --version)", ver, binPath)
+		return ver, nil
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("exec %s --version failed: %v; output: %s", binPath, err, out)
 	}
@@ -1031,46 +1177,24 @@ func CompareVersion(a, b string) int {
 	return 0
 }
 
-// KraftBrokerIDs parses the output of "kafka-cluster.sh list-endpoints" (or similar)
-// and returns a slice of broker ID strings in the order they appear.
-//
-// Expected input format (first line is a header):
-// ID         HOST          PORT       RACK STATE      ENDPOINT_TYPE
-// The function is forgiving: it skips empty lines and the header line.
-func KraftBrokerIDs(listOutput string) ([]string, error) {
-	var ids []string
-	scanner := bufio.NewScanner(strings.NewReader(listOutput))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		// skip header or non-data lines where first field is "ID"
-		if fields[0] == "ID" {
-			continue
-		}
-		// take first field as ID string (no integer conversion)
-		if fields[0] != "" {
-			ids = append(ids, fields[0])
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scan broker list output: %w", err)
-	}
-	if len(ids) == 0 {
-		return nil, fmt.Errorf("no broker ids found")
-	}
-	return ids, nil
+// KraftEndpoint 表示 kafka-cluster.sh list-endpoints [--include-fenced-brokers] 解析出的单条记录。
+// 典型输出格式：
+// ID         HOST          PORT       RACK   STATE      ENDPOINT_TYPE
+// 4          127.0.0.1     9092       126547 unfenced   broker
+// 5          127.0.0.2     9092       92533  fenced     broker
+type KraftEndpoint struct {
+	ID           string
+	Host         string
+	Port         string
+	Rack         string
+	State        string
+	EndpointType string
 }
 
-// KraftBrokerIDByIP searches the listOutput for a line with HOST matching the given ip
-// and returns the corresponding broker ID as a string.
-// If the IP is not found, an error is returned.
-func KraftBrokerIDByIP(listOutput, ip string) (string, error) {
+// ParseKraftEndpoints 解析 kafka-cluster.sh list-endpoints [--include-fenced-brokers] 的输出。
+// 兼容 RACK 列存在（6 列）或为空缺失（5 列）的情况：ID/HOST/PORT 从左侧取，STATE/ENDPOINT_TYPE 从右侧取。
+func ParseKraftEndpoints(listOutput string) ([]KraftEndpoint, error) {
+	var endpoints []KraftEndpoint
 	scanner := bufio.NewScanner(strings.NewReader(listOutput))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -1081,20 +1205,368 @@ func KraftBrokerIDByIP(listOutput, ip string) (string, error) {
 		if len(fields) < 2 {
 			continue
 		}
-		// skip header
+		// 跳过表头及非数据噪声行（例如 SLF4J / egrep 警告）；合法数据行首列必须是非负整数 ID
 		if fields[0] == "ID" {
 			continue
 		}
-		host := fields[1]
-		if host == ip {
-			// return the ID field as string (no integer conversion)
-			return fields[0], nil
+		if n, err := strconv.Atoi(fields[0]); err != nil || n < 0 {
+			continue
 		}
+		ep := KraftEndpoint{
+			ID:   fields[0],
+			Host: fields[1],
+		}
+		if len(fields) >= 3 {
+			ep.Port = fields[2]
+		}
+		switch {
+		case len(fields) >= 6:
+			ep.Rack = fields[3]
+			ep.State = fields[len(fields)-2]
+			ep.EndpointType = fields[len(fields)-1]
+		case len(fields) == 5:
+			ep.State = fields[3]
+			ep.EndpointType = fields[4]
+		case len(fields) == 4:
+			ep.State = fields[3]
+		}
+		endpoints = append(endpoints, ep)
 	}
 	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("scan broker list output: %w", err)
+		return nil, fmt.Errorf("scan broker list output: %w", err)
+	}
+	if len(endpoints) == 0 {
+		return nil, fmt.Errorf("no broker endpoints found")
+	}
+	return endpoints, nil
+}
+
+// KraftBrokerIDs parses the output of "kafka-cluster.sh list-endpoints" (or similar)
+// and returns a slice of broker ID strings in the order they appear.
+func KraftBrokerIDs(listOutput string) ([]string, error) {
+	endpoints, err := ParseKraftEndpoints(listOutput)
+	if err != nil {
+		return nil, fmt.Errorf("no broker ids found: %w", err)
+	}
+	ids := make([]string, 0, len(endpoints))
+	for _, ep := range endpoints {
+		ids = append(ids, ep.ID)
+	}
+	return ids, nil
+}
+
+// KraftUnfencedBrokerIDs 从 list-endpoints [--include-fenced-brokers] 输出中只返回处于 unfenced 状态的 broker ID，
+// 避免把已 fenced 的节点当作分区迁移目标。
+func KraftUnfencedBrokerIDs(listOutput string) ([]string, error) {
+	endpoints, err := ParseKraftEndpoints(listOutput)
+	if err != nil {
+		return nil, fmt.Errorf("no broker ids found: %w", err)
+	}
+	var ids []string
+	for _, ep := range endpoints {
+		if strings.EqualFold(ep.State, "fenced") {
+			continue
+		}
+		if ep.EndpointType != "" && !strings.EqualFold(ep.EndpointType, "broker") {
+			continue
+		}
+		ids = append(ids, ep.ID)
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("no unfenced broker ids found")
+	}
+	return ids, nil
+}
+
+// KraftBrokerIDByIP searches listOutput for a broker matching ip:
+//   - prefers unfenced broker endpoints (returns error if multiple unfenced brokers share the same IP);
+//   - falls back to fenced broker endpoints only when no unfenced broker matches (returns error if
+//     multiple fenced brokers share the same IP and cannot be uniquely identified).
+func KraftBrokerIDByIP(listOutput, ip string) (string, error) {
+	endpoints, err := ParseKraftEndpoints(listOutput)
+	if err != nil {
+		return "", err
+	}
+	var unfencedIDs []string
+	var fencedIDs []string
+	seenUnfenced := make(map[string]bool)
+	seenFenced := make(map[string]bool)
+	for _, ep := range endpoints {
+		if ep.Host != ip {
+			continue
+		}
+		if ep.EndpointType != "" && !strings.EqualFold(ep.EndpointType, "broker") {
+			continue
+		}
+		if strings.EqualFold(ep.State, "fenced") {
+			if !seenFenced[ep.ID] {
+				seenFenced[ep.ID] = true
+				fencedIDs = append(fencedIDs, ep.ID)
+			}
+			continue
+		}
+		if !seenUnfenced[ep.ID] {
+			seenUnfenced[ep.ID] = true
+			unfencedIDs = append(unfencedIDs, ep.ID)
+		}
+	}
+	if len(unfencedIDs) == 1 {
+		return unfencedIDs[0], nil
+	}
+	if len(unfencedIDs) > 1 {
+		return "", fmt.Errorf("multiple unfenced brokers found for ip %s (ids=%s)", ip, strings.Join(unfencedIDs, ","))
+	}
+	if len(fencedIDs) == 1 {
+		return fencedIDs[0], nil
+	}
+	if len(fencedIDs) > 1 {
+		return "", fmt.Errorf(
+			"multiple fenced brokers found for ip %s (ids=%s), cannot uniquely identify broker",
+			ip, strings.Join(fencedIDs, ","),
+		)
 	}
 	return "", fmt.Errorf("ip %s not found in broker list", ip)
+}
+
+// KraftUnfencedBrokerIDByIP searches listOutput for an unfenced broker endpoint matching ip.
+// If the IP only exists as fenced endpoint(s), it returns an explicit error instead of returning a fenced ID.
+func KraftUnfencedBrokerIDByIP(listOutput, ip string) (string, error) {
+	endpoints, err := ParseKraftEndpoints(listOutput)
+	if err != nil {
+		return "", err
+	}
+	var fencedIDs []string
+	for _, ep := range endpoints {
+		if ep.Host != ip {
+			continue
+		}
+		if ep.EndpointType != "" && !strings.EqualFold(ep.EndpointType, "broker") {
+			continue
+		}
+		if strings.EqualFold(ep.State, "fenced") {
+			fencedIDs = append(fencedIDs, ep.ID)
+			continue
+		}
+		return ep.ID, nil
+	}
+	if len(fencedIDs) > 0 {
+		return "", fmt.Errorf("broker for ip %s is currently fenced (id=%s), cannot use as unfenced target",
+			ip, strings.Join(fencedIDs, ","))
+	}
+	return "", fmt.Errorf("ip %s not found in unfenced broker list", ip)
+}
+
+// TopicPartitionAssignment 表示单个分区的当前副本分配与同步状态信息（从 kafka-topics.sh --describe 解析）。
+type TopicPartitionAssignment struct {
+	Topic     string
+	Partition int
+	Leader    int
+	Replicas  []int
+	ISR       []int
+}
+
+var (
+	describeTopicRe    = regexp.MustCompile(`Topic:\s*(\S+)`)
+	describePartRe     = regexp.MustCompile(`Partition:\s*(\d+)`)
+	describeLeaderRe   = regexp.MustCompile(`Leader:\s*(-?\d+|none)`)
+	describeReplicasRe = regexp.MustCompile(`Replicas:\s*([0-9,]+)`)
+	describeISRRe      = regexp.MustCompile(`Isr:\s*([0-9,]*)`)
+)
+
+func parseDescribeLeaderAndISR(line string) (int, []int) {
+	leader := -1
+	if lm := describeLeaderRe.FindStringSubmatch(line); len(lm) >= 2 {
+		if !strings.EqualFold(lm[1], "none") {
+			if n, err := strconv.Atoi(lm[1]); err == nil {
+				leader = n
+			}
+		}
+	}
+	var isr []int
+	if im := describeISRRe.FindStringSubmatch(line); len(im) >= 2 && strings.TrimSpace(im[1]) != "" {
+		for _, rawID := range strings.Split(im[1], ",") {
+			idStr := strings.TrimSpace(rawID)
+			if idStr == "" {
+				continue
+			}
+			if n, err := strconv.Atoi(idStr); err == nil {
+				isr = append(isr, n)
+			}
+		}
+	}
+	return leader, isr
+}
+
+// ParseResidualPartitionAssignments 从 kafka-topics.sh --describe 输出中解析出所有 Replicas 命中
+// targetBrokerIDs 的单个分区，完整保留其原有副本列表、Leader 与 ISR，供可恢复性校验与定点补迁使用。
+func ParseResidualPartitionAssignments(
+	describeOutput string,
+	targetBrokerIDs map[string]bool,
+) []TopicPartitionAssignment {
+	if len(targetBrokerIDs) == 0 {
+		return nil
+	}
+
+	var matched []TopicPartitionAssignment
+	for _, line := range strings.Split(describeOutput, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		pm := describePartRe.FindStringSubmatch(line)
+		if len(pm) < 2 {
+			continue
+		}
+		rm := describeReplicasRe.FindStringSubmatch(line)
+		if len(rm) < 2 {
+			continue
+		}
+		tm := describeTopicRe.FindStringSubmatch(line)
+		if len(tm) < 2 {
+			continue
+		}
+		partNum, err := strconv.Atoi(pm[1])
+		if err != nil {
+			continue
+		}
+
+		rawIDs := strings.Split(rm[1], ",")
+		replicas := make([]int, 0, len(rawIDs))
+		hit := false
+		valid := true
+		for _, rawID := range rawIDs {
+			idStr := strings.TrimSpace(rawID)
+			if idStr == "" {
+				continue
+			}
+			idInt, convErr := strconv.Atoi(idStr)
+			if convErr != nil {
+				valid = false
+				break
+			}
+			replicas = append(replicas, idInt)
+			if targetBrokerIDs[idStr] {
+				hit = true
+			}
+		}
+		if valid && hit && len(replicas) > 0 {
+			leader, isr := parseDescribeLeaderAndISR(line)
+			matched = append(matched, TopicPartitionAssignment{
+				Topic:     tm[1],
+				Partition: partNum,
+				Leader:    leader,
+				Replicas:  replicas,
+				ISR:       isr,
+			})
+		}
+	}
+	return matched
+}
+
+// GetResidualPartitionAssignments 执行 kafka-topics.sh --describe 并返回仍有副本落在 targetBrokerIDs 上的分区列表。
+func GetResidualPartitionAssignments(
+	endpoint string,
+	targetBrokerIDs map[string]bool,
+) ([]TopicPartitionAssignment, error) {
+	if strings.TrimSpace(endpoint) == "" {
+		return nil, fmt.Errorf("endpoint is empty")
+	}
+	if len(targetBrokerIDs) == 0 {
+		return nil, nil
+	}
+	cmd := fmt.Sprintf("%s --describe %s", cst.DefaultTopicBin, endpoint)
+	out, err := osutil.ExecShellCommandJ(false, cmd)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResidualPartitionAssignments(out, targetBrokerIDs), nil
+}
+
+// ParseOrphanPartitionAssignments 从 kafka-topics.sh --describe 输出中找出任意分区 Replicas
+// 引用了「不在 registeredBrokerIDs 中（已注销/孤儿）」的 broker ID 的分区，以及去重排序后的孤儿 broker ID 列表。
+func ParseOrphanPartitionAssignments(
+	describeOutput string,
+	registeredBrokerIDs map[string]bool,
+) ([]TopicPartitionAssignment, []string) {
+	var matched []TopicPartitionAssignment
+	orphanSet := make(map[string]bool)
+	for _, line := range strings.Split(describeOutput, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		pm := describePartRe.FindStringSubmatch(line)
+		if len(pm) < 2 {
+			continue
+		}
+		rm := describeReplicasRe.FindStringSubmatch(line)
+		if len(rm) < 2 {
+			continue
+		}
+		tm := describeTopicRe.FindStringSubmatch(line)
+		if len(tm) < 2 {
+			continue
+		}
+		partNum, err := strconv.Atoi(pm[1])
+		if err != nil {
+			continue
+		}
+
+		rawIDs := strings.Split(rm[1], ",")
+		replicas := make([]int, 0, len(rawIDs))
+		hitOrphan := false
+		valid := true
+		for _, rawID := range rawIDs {
+			idStr := strings.TrimSpace(rawID)
+			if idStr == "" {
+				continue
+			}
+			idInt, convErr := strconv.Atoi(idStr)
+			if convErr != nil {
+				valid = false
+				break
+			}
+			replicas = append(replicas, idInt)
+			if !registeredBrokerIDs[idStr] {
+				hitOrphan = true
+				orphanSet[idStr] = true
+			}
+		}
+		if valid && hitOrphan && len(replicas) > 0 {
+			leader, isr := parseDescribeLeaderAndISR(line)
+			matched = append(matched, TopicPartitionAssignment{
+				Topic:     tm[1],
+				Partition: partNum,
+				Leader:    leader,
+				Replicas:  replicas,
+				ISR:       isr,
+			})
+		}
+	}
+
+	orphanIDs := make([]string, 0, len(orphanSet))
+	for id := range orphanSet {
+		orphanIDs = append(orphanIDs, id)
+	}
+	sort.Strings(orphanIDs)
+	return matched, orphanIDs
+}
+
+// GetOrphanPartitionAssignments 执行 kafka-topics.sh --describe 并检测是否存在引用未注册 broker ID 的孤儿分区。
+func GetOrphanPartitionAssignments(
+	endpoint string,
+	registeredBrokerIDs map[string]bool,
+) ([]TopicPartitionAssignment, []string, error) {
+	if strings.TrimSpace(endpoint) == "" {
+		return nil, nil, fmt.Errorf("endpoint is empty")
+	}
+	cmd := fmt.Sprintf("%s --describe %s", cst.DefaultTopicBin, endpoint)
+	out, err := osutil.ExecShellCommandJ(false, cmd)
+	if err != nil {
+		return nil, nil, err
+	}
+	parts, ids := ParseOrphanPartitionAssignments(out, registeredBrokerIDs)
+	return parts, ids, nil
 }
 
 // GetBrokerPartitionCounts 通过执行 kafka-topics.sh --describe --zookeeper <endpoint>

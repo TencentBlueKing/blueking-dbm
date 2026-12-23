@@ -9,7 +9,11 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import copy
+import re
 from typing import Any
+
+from packaging import version
+from packaging.version import InvalidVersion
 
 from backend.components import DBConfigApi
 from backend.components.dbconfig.constants import ConfType, FormatType, LevelName
@@ -27,6 +31,32 @@ apply_list = [TicketType.MYSQL_SINGLE_APPLY.value, TicketType.MYSQL_HA_APPLY.val
 KAFKA_0102 = "0.10.2"
 
 
+def is_kafka_kraft_version(db_version: str) -> bool:
+    """
+    判断 Kafka 版本是否为 KRaft 模式（>= 4.0），解析逻辑与 KafkaApplyFlow 保持一致。
+    """
+    ver_str = (db_version or "").strip()
+    if not ver_str:
+        return False
+    try:
+        parsed = version.parse(ver_str)
+    except InvalidVersion:
+        m = re.search(r"(\d+(?:\.\d+)*)(?:[-_+.]?(.*))?", ver_str)
+        if not m:
+            return False
+        core = m.group(1)
+        rest = (m.group(2) or "").strip()
+        if rest:
+            local = re.sub(r"[^A-Za-z0-9.]+", ".", rest).strip(".")
+            try:
+                parsed = version.parse(f"{core}+{local}") if local else version.parse(core)
+            except InvalidVersion:
+                parsed = version.parse(core)
+        else:
+            parsed = version.parse(core)
+    return parsed >= version.parse("4.0")
+
+
 def get_base_payload(action, host) -> dict:
     """
     拼接安装payload参数
@@ -39,6 +69,31 @@ def get_base_payload(action, host) -> dict:
             "extend": {
                 "host": host,
             },
+        },
+    }
+
+
+def get_unregister_broker_payload(
+    host: str,
+    exclude_brokers: list,
+    bootstrap_servers: str = "",
+) -> dict:
+    """
+    拼接 KRaft 注销 broker 的 actuator payload 参数（在存活 broker 节点执行，
+    负责等待 fenced、注销前可恢复性预检、执行 kafka-cluster.sh unregister 并在注销后补迁残留分区）
+    """
+    extend = {
+        "host": host,
+        "exclude_brokers": exclude_brokers,
+    }
+    if bootstrap_servers:
+        extend["bootstrap_servers"] = bootstrap_servers
+    return {
+        "db_type": DBActuatorTypeEnum.Kafka.value,
+        "action": KafkaActuatorActionEnum.UnregisterBroker.value,
+        "payload": {
+            "general": {},
+            "extend": extend,
         },
     }
 

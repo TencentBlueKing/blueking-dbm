@@ -47,6 +47,7 @@ func NewKafkaCommand() *cobra.Command {
 				ExecuteReassignmentCommand(),
 				InstallKafkaUICommand(),
 				CheckBrokerConfigsCommand(),
+				UnregisterBrokerCommand(),
 			},
 		},
 	}

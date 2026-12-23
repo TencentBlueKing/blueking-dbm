@@ -49,7 +49,12 @@ from backend.flow.plugins.components.collections.kafka.kafka_config import Kafka
 from backend.flow.plugins.components.collections.kafka.kafka_db_meta import KafkaDBMetaComponent
 from backend.flow.plugins.components.collections.kafka.trans_flies import TransFileComponent
 from backend.flow.utils.extension_manage import BigdataManagerKwargs
-from backend.flow.utils.kafka.kafka_act_playload import KafkaActPayload, get_base_payload
+from backend.flow.utils.kafka.kafka_act_playload import (
+    KafkaActPayload,
+    get_base_payload,
+    get_unregister_broker_payload,
+    is_kafka_kraft_version,
+)
 from backend.flow.utils.kafka.kafka_context_dataclass import ActKwargs, ApplyContext, DnsKwargs
 from backend.ticket.constants import TicketType
 
@@ -511,7 +516,10 @@ class KafkaReplaceFlow(object):
                 },
             )
 
-            # 下架broker
+            # 下架broker（前段：下发dbactuator -> 检查为空 -> 停止进程）
+            is_kraft = is_kafka_kraft_version(self.data["db_version"])
+            surviving_brokers = sorted((set(self.data["broker_ip"]) - set(exclude_brokers)) | set(new_brokers))
+            bootstrap_servers = ",".join(f"{ip}:{self.data['port']}" for ip in surviving_brokers)
             sub_pipelines = []
             for broker in self.data["old_nodes"]["broker"]:
                 sub_pipeline = SubBuilder(root_id=self.root_id, data=self.data)
@@ -544,17 +552,57 @@ class KafkaReplaceFlow(object):
                     act_component_code=ExecuteDBActuatorScriptComponent.code,
                     kwargs=asdict(act_kwargs),
                 )
-                act_kwargs.template = get_base_payload(
-                    action=KafkaActuatorActionEnum.CleanData.value,
-                    host=broker["ip"],
+                if not is_kraft:
+                    act_kwargs.template = get_base_payload(
+                        action=KafkaActuatorActionEnum.CleanData.value,
+                        host=broker["ip"],
+                    )
+                    sub_pipeline.add_act(
+                        act_name=_("节点清理-{}").format(ip),
+                        act_component_code=ExecuteDBActuatorScriptComponent.code,
+                        kwargs=asdict(act_kwargs),
+                    )
+                sub_pipelines.append(sub_pipeline.build_sub_process(sub_name=_("下架broker-{}子流程").format(ip)))
+            kafka_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
+
+            # KRaft 集群（>= 4.0）：全部旧 broker 停进程后，在存活新节点上统一执行停机后二次检查（补迁窗口期残留分区）并注销旧 broker，
+            # 即使故障旧机不可达跳过前段子流程，存活节点仍能通过 --include-fenced-brokers 拿到 ID 完成补迁与注销；随后再清理旧节点数据
+            if is_kraft:
+                exec_broker = self.data["new_nodes"]["broker"][0]
+                act_kwargs.exec_ip = [exec_broker]
+                act_kwargs.file_list = trans_files.kafka_dbactuator()
+                kafka_pipeline.add_act(
+                    act_name=_("下发dbactuator"),
+                    act_component_code=TransFileComponent.code,
+                    kwargs=asdict(act_kwargs),
                 )
-                sub_pipeline.add_act(
-                    act_name=_("节点清理-{}").format(ip),
+                act_kwargs.template = get_unregister_broker_payload(
+                    host=exec_broker["ip"],
+                    exclude_brokers=exclude_brokers,
+                    bootstrap_servers=bootstrap_servers,
+                )
+                kafka_pipeline.add_act(
+                    act_name=_("注销已下架broker"),
                     act_component_code=ExecuteDBActuatorScriptComponent.code,
                     kwargs=asdict(act_kwargs),
                 )
-                sub_pipelines.append(sub_pipeline.build_sub_process(sub_name=_("下架broker-{}子流程").format(ip)))
-            kafka_pipeline.add_parallel_sub_pipeline(sub_flow_list=sub_pipelines)
+
+                clean_sub_pipelines = []
+                for broker in self.data["old_nodes"]["broker"]:
+                    sub_pipeline = SubBuilder(root_id=self.root_id, data=self.data)
+                    ip = broker["ip"]
+                    act_kwargs.exec_ip = [broker]
+                    act_kwargs.template = get_base_payload(
+                        action=KafkaActuatorActionEnum.CleanData.value,
+                        host=ip,
+                    )
+                    sub_pipeline.add_act(
+                        act_name=_("节点清理-{}").format(ip),
+                        act_component_code=ExecuteDBActuatorScriptComponent.code,
+                        kwargs=asdict(act_kwargs),
+                    )
+                    clean_sub_pipelines.append(sub_pipeline.build_sub_process(sub_name=_("清理Kafka {}子流程").format(ip)))
+                kafka_pipeline.add_parallel_sub_pipeline(sub_flow_list=clean_sub_pipelines)
 
             # 缩容DBMeta
             sub_pipeline = SubBuilder(
