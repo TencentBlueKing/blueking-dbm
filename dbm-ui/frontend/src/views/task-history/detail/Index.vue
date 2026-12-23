@@ -194,14 +194,9 @@
     await nextTick();
     isInitCanvas = true;
     await taskFlowRef.value?.checkAndInitCanvas();
-    // 等待执行时定位第一个待执行节点，执行中时定位第一个执行中的节点。
+    // 非完成态任务展开子流程并定位到当前节点（失败 > 待继续 > 执行中 > 准备中 > 待执行）。
     // 初始化会把视口重置回起点，定位必须排在它后面
-    const taskStatus = baseInfo.value.status;
-    if (taskStatus === 'CREATED' || taskStatus === 'READY') {
-      taskFlowRef.value?.focusFirstNode('CREATED');
-    } else if (taskStatus === 'RUNNING') {
-      taskFlowRef.value?.focusFirstNode('RUNNING');
-    }
+    taskFlowRef.value?.focusCurrentNode();
   });
 
   // 交付结果页签消失时如果正停在它上面，页签栏会剩一片空白，要主动切走
