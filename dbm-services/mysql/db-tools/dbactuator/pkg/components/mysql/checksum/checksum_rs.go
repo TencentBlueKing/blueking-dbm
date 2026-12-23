@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pingcap/errors"
 	"gopkg.in/yaml.v2"
@@ -108,6 +109,41 @@ func (c *ChecksumRsComp) GenerateConfig() (err error) {
 }
 
 func (c *ChecksumRsComp) DoChecksum() (err error) {
+	const stopWaitTimeout = 30 * time.Second
+	deadline := time.Now().Add(stopWaitTimeout)
+	backoff := time.Second
+	for {
+		stopOut, stopErrOut, stopErr := c.runAsMysql("-c", c.cfgFilePath, "terminate")
+		if stopErr == nil {
+			logger.Info("residual checksum task stopping: %s", strings.TrimSpace(string(stopOut)))
+		} else if strings.Contains(string(stopErrOut), "not stoppable") {
+			return fmt.Errorf(
+				"residual checksum task on port %d is not stoppable: %s",
+				c.Params.SourcePort, strings.TrimSpace(string(stopErrOut)),
+			)
+		} else if strings.Contains(string(stopErrOut), "instance not running") {
+			logger.Info("no residual checksum task on port %d", c.Params.SourcePort)
+			break
+		} else {
+			logger.Warn("stop residual checksum task failed: %s, %s", stopErr.Error(), string(stopErrOut))
+			break
+		}
+
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			logger.Warn(
+				"residual checksum task on port %d still running after %s",
+				c.Params.SourcePort, stopWaitTimeout,
+			)
+			break
+		}
+		if backoff > remaining {
+			backoff = remaining
+		}
+		time.Sleep(backoff)
+		backoff *= 2
+	}
+
 	stdout, stderr, err := c.runAsMysql("-c", c.cfgFilePath)
 	if err != nil {
 		logger.Error("checksum failed: %s, %s", err.Error(), string(stderr))
@@ -216,8 +252,8 @@ func (c *ChecksumRsComp) patchConfigFile() (err error) {
 		return err
 	}
 	cfg.Enable = true
-	cfg.Stoppable = true
 	//cfg.WithJitterSleep = false
+	cfg.Stoppable = false
 	cfg.Username = c.GeneralParam.RuntimeAccountParam.ChecksumUser
 	cfg.Password = c.GeneralParam.RuntimeAccountParam.ChecksumPwd
 	cfg.Workspace.Db = c.Params.WorkspaceDB
