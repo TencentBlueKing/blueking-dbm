@@ -9,10 +9,11 @@
 package monitoriteminterface
 
 import (
+	"log/slog"
+
 	"dbm-services/mysql/db-tools/mysql-monitor/pkg"
 	"dbm-services/mysql/db-tools/mysql-monitor/pkg/config"
 	"dbm-services/mysql/db-tools/mysql-monitor/pkg/monitoriteminterface/internal"
-	"log/slog"
 
 	"github.com/pkg/errors"
 )
