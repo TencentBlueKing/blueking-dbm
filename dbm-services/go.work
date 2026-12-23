@@ -2,7 +2,6 @@ go 1.26.0
 
 use (
 	bigdata/db-tools/dbactuator
-	common/bkdata-kafka-consumer
 	common/db-config
 	common/db-dns/dns-api
 	common/db-dns/dns-api/pkg
