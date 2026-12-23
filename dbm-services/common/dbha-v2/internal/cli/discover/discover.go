@@ -27,7 +27,6 @@
 package discover
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +36,7 @@ import (
 	"strings"
 
 	"dbm-services/common/dbha-v2/internal/cli/config"
+	"dbm-services/common/dbha-v2/internal/cli/pager"
 )
 
 // Requirement describes which backends a dbha-cli command needs.
@@ -59,11 +59,6 @@ type Request struct {
 	ConfigFile     string
 	ConfigExplicit bool
 	Overrides      config.Overrides
-}
-
-type lineReadResult struct {
-	line string
-	err  error
 }
 
 // MissingFields returns the required configuration field names still missing for req.
@@ -252,32 +247,15 @@ func promptAndConfirm(ctx context.Context, env Env, adminPath, writePath string,
 	}
 	fmt.Fprintf(out, "Write these values to %s? [yes/no]: ", writePath)
 
-	ch := make(chan lineReadResult, 1)
-	go func() {
-		if env.Stdin == nil {
-			ch <- lineReadResult{err: io.EOF}
-			return
-		}
-
-		line, err := bufio.NewReader(env.Stdin).ReadString('\n')
-		ch <- lineReadResult{line: line, err: err}
-	}()
-
-	select {
-	case <-ctx.Done():
+	line, err := pager.ReadLine(ctx, env.Stdin)
+	if ctx.Err() != nil {
 		return false, ctx.Err()
-
-	case res := <-ch:
-		if res.err != nil && !errors.Is(res.err, io.EOF) {
-			return false, fmt.Errorf("read confirmation failed, errmsg: %s", res.err)
-		}
-
-		if res.line == "" && errors.Is(res.err, io.EOF) {
-			return false, nil
-		}
-
-		return strings.EqualFold(strings.TrimSpace(res.line), confirmYes), nil
 	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read confirmation failed, errmsg: %s", err)
+	}
+
+	return strings.EqualFold(strings.TrimSpace(line), confirmYes), nil
 }
 
 func isPartialSummary(req Requirement, cfg *config.Config) bool {

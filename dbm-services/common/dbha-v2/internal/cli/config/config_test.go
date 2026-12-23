@@ -46,7 +46,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 
 	for _, k := range []string{EnvAdminEndpoint, EnvAdminTimeout, EnvStorageEndpoint, EnvStorageUser,
-		EnvStoragePassword, EnvStorageTimeout} {
+		EnvStoragePassword, EnvStorageTimeout, EnvTimezone} {
 		t.Setenv(k, "")
 	}
 }
@@ -100,6 +100,47 @@ func TestLoadPriority(t *testing.T) {
 	}
 }
 
+func TestTimezonePriority(t *testing.T) {
+	clearEnv(t)
+	path := filepath.Join(t.TempDir(), "cli.yaml")
+	if err := os.WriteFile(path, []byte("timezone: Asia/Shanghai\n"), 0o600); err != nil {
+		t.Fatalf("write config failed: %v", err)
+	}
+
+	t.Setenv(EnvTimezone, "UTC")
+	cfg, _, err := Load(path, Overrides{})
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Timezone != "Asia/Shanghai" || cfg.Storage.Timezone != "Asia/Shanghai" {
+		t.Fatalf("file must win over env for timezone, cfg: %+v", cfg)
+	}
+
+	cfg, _, err = Load(path, Overrides{Timezone: "America/New_York"})
+	if err != nil {
+		t.Fatalf("Load with override failed: %v", err)
+	}
+	if cfg.Timezone != "America/New_York" || cfg.Storage.Timezone != "America/New_York" {
+		t.Fatalf("flag must win for timezone, cfg: %+v", cfg)
+	}
+
+	cfg, _, err = Load("", Overrides{})
+	if err != nil {
+		t.Fatalf("Load from env failed: %v", err)
+	}
+	if cfg.Timezone != "UTC" || cfg.Storage.Timezone != "UTC" {
+		t.Fatalf("env timezone not applied: %+v", cfg)
+	}
+}
+
+func TestTimezoneValidation(t *testing.T) {
+	clearEnv(t)
+	if _, _, err := Load("", Overrides{Timezone: "Mars/Phobos"}); err == nil ||
+		!strings.Contains(err.Error(), "invalid timezone") {
+		t.Fatalf("invalid timezone must fail, err: %v", err)
+	}
+}
+
 func TestLoadMissingFileUsesDefaults(t *testing.T) {
 	clearEnv(t)
 
@@ -110,6 +151,9 @@ func TestLoadMissingFileUsesDefaults(t *testing.T) {
 
 	if cfg.Admin.Timeout != DefaultAdminTimeout || cfg.Storage.Timeout != DefaultStorageTimeout {
 		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+	if cfg.Storage.Timezone != DefaultStorageTimezone {
+		t.Fatalf("default storage timezone = %s, want %s", cfg.Storage.Timezone, DefaultStorageTimezone)
 	}
 
 	if cfg.ValidateAdmin() == nil || cfg.ValidateStorage() == nil {

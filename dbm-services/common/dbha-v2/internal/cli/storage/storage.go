@@ -58,6 +58,10 @@ func Open(ctx context.Context, cfg config.StorageConfig) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid storage endpoint, errmsg: %s", err)
 	}
+	timezone := cfg.Timezone
+	if timezone == "" {
+		timezone = config.DefaultStorageTimezone
+	}
 
 	gdb, err := hamysql.NewGormDB(
 		hamysql.OptionProto(endpoint.Proto),
@@ -66,6 +70,7 @@ func Open(ctx context.Context, cfg config.StorageConfig) (*Store, error) {
 		hamysql.OptionDBName(hamodel.DatabaseName),
 		hamysql.OptionUser(cfg.User),
 		hamysql.OptionPassword(cfg.Password),
+		hamysql.OptionLoc(timezone),
 		hamysql.OptionTimeout(cfg.Timeout),
 	)
 	if err != nil {

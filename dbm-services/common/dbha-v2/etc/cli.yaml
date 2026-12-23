@@ -9,6 +9,7 @@
 #        DBHACLI_STORAGE_USER
 #        DBHACLI_STORAGE_PASSWORD
 #        DBHACLI_STORAGE_TIMEOUT
+#        DBHACLI_TIMEZONE
 #   3. This YAML configuration file
 #
 # Leave endpoint, user and password empty. On a Linux terminal, dbha-cli can
@@ -18,6 +19,10 @@
 # Commands that only query MySQL do not require admin.
 # Prefer a read-only MySQL account. Prefer DBHACLI_STORAGE_PASSWORD over a
 # password in this file. install sets this file to mode 0600.
+#
+# timezone controls storage time interpretation, filtering and output rendering.
+# Priority for timezone only: --timezone > this file > DBHACLI_TIMEZONE >
+# host local timezone.
 
 admin:
   # Admin web.listenAddress. Scheme may be omitted.
@@ -26,6 +31,11 @@ admin:
 
   # HTTP timeout. Empty uses the default 30s.
   timeout: 30s
+
+# Optional IANA timezone name, for example:
+#   timezone: Asia/Shanghai
+# Leave empty to use the host local timezone.
+timezone: ""
 
 storage:
   # HA storage MySQL address. Same meaning as COMMON_STORAGE_TCP_ENDPOINT.

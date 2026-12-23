@@ -51,7 +51,7 @@ func clearConfigEnv(t *testing.T) {
 
 	for _, k := range []string{
 		config.EnvAdminEndpoint, config.EnvAdminTimeout, config.EnvStorageEndpoint,
-		config.EnvStorageUser, config.EnvStoragePassword, config.EnvStorageTimeout,
+		config.EnvStorageUser, config.EnvStoragePassword, config.EnvStorageTimeout, config.EnvTimezone,
 	} {
 		t.Setenv(k, "")
 	}

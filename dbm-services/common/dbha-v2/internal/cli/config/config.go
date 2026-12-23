@@ -45,6 +45,8 @@ const (
 	DefaultAdminTimeout = 30 * time.Second
 	// DefaultStorageTimeout is the default storage connect and query timeout.
 	DefaultStorageTimeout = 10 * time.Second
+	// DefaultStorageTimezone is the default location used to parse storage DATETIME fields.
+	DefaultStorageTimezone = "Local"
 
 	// EnvAdminEndpoint overrides admin.endpoint.
 	EnvAdminEndpoint = "DBHACLI_ADMIN_ENDPOINT"
@@ -58,6 +60,8 @@ const (
 	EnvStoragePassword = "DBHACLI_STORAGE_PASSWORD"
 	// EnvStorageTimeout overrides storage.timeout.
 	EnvStorageTimeout = "DBHACLI_STORAGE_TIMEOUT"
+	// EnvTimezone sets the time zone when config and flags do not set it.
+	EnvTimezone = "DBHACLI_TIMEZONE"
 
 	privateFileMode os.FileMode = 0o077
 	savedFileMode   os.FileMode = 0o600
@@ -72,6 +76,7 @@ type Overrides struct {
 	StorageUser     string
 	StoragePassword string
 	StorageTimeout  string
+	Timezone        string
 }
 
 // AdminConfig is the Admin Web HTTP API configuration.
@@ -91,6 +96,7 @@ type StorageConfig struct {
 	User     string        `yaml:"user,omitempty"`
 	Password string        `yaml:"password,omitempty"`
 	Timeout  time.Duration `yaml:"timeout,omitempty"`
+	Timezone string        `yaml:"-"`
 }
 
 // IsZero reports whether StorageConfig has no fields set for YAML omitempty.
@@ -100,8 +106,22 @@ func (c StorageConfig) IsZero() bool {
 
 // Config is the dbha-cli configuration.
 type Config struct {
-	Admin   AdminConfig   `yaml:"admin,omitempty"`
-	Storage StorageConfig `yaml:"storage,omitempty"`
+	Admin    AdminConfig   `yaml:"admin,omitempty"`
+	Storage  StorageConfig `yaml:"storage,omitempty"`
+	Timezone string        `yaml:"timezone,omitempty"`
+}
+
+// TimeLocation returns the configured display location, or the host local location when timezone is unset.
+func (c *Config) TimeLocation() (*time.Location, error) {
+	if c == nil || c.Timezone == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone: %s", c.Timezone)
+	}
+
+	return loc, nil
 }
 
 // ValidateAdmin checks the fields required by Admin API commands.
@@ -186,6 +206,8 @@ func Resolve(base *Config, overrides Overrides) (*Config, error) {
 		out = *base
 	}
 
+	applyTimezoneEnv(&out)
+
 	if err := applyEnv(&out); err != nil {
 		return nil, err
 	}
@@ -200,6 +222,18 @@ func Resolve(base *Config, overrides Overrides) (*Config, error) {
 
 	if out.Storage.Timeout <= 0 {
 		out.Storage.Timeout = DefaultStorageTimeout
+	}
+
+	explicitTimezone := out.Timezone != ""
+	loc, err := out.TimeLocation()
+	if err != nil {
+		return nil, err
+	}
+	if explicitTimezone {
+		out.Timezone = loc.String()
+		out.Storage.Timezone = out.Timezone
+	} else {
+		out.Storage.Timezone = DefaultStorageTimezone
 	}
 
 	return &out, nil
@@ -283,6 +317,15 @@ func applyEnv(cfg *Config) error {
 	})
 }
 
+func applyTimezoneEnv(cfg *Config) {
+	if cfg.Timezone != "" {
+		return
+	}
+	if timezone := os.Getenv(EnvTimezone); timezone != "" {
+		cfg.Timezone = timezone
+	}
+}
+
 func apply(cfg *Config, o Overrides) error {
 	if o.AdminEndpoint != "" {
 		cfg.Admin.Endpoint = o.AdminEndpoint
@@ -314,6 +357,9 @@ func apply(cfg *Config, o Overrides) error {
 			return fmt.Errorf("invalid storage timeout: %s", o.StorageTimeout)
 		}
 		cfg.Storage.Timeout = d
+	}
+	if o.Timezone != "" {
+		cfg.Timezone = o.Timezone
 	}
 
 	return nil
