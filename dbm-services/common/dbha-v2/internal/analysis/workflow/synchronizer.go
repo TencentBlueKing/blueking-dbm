@@ -28,6 +28,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -136,8 +137,46 @@ func (s *Synchronizer) saveRespond(resp *dbm.Response) error {
 		}
 	}()
 
+	return saveMetadata(s.db.DB(), resp.Data)
+}
+
+// SyncStaleInstances removes the cache rows of stale instances and writes the latest usable metadata
+// back in one transaction. A cache row refreshed by the periodic metadata sync after queriedAt is kept:
+// that sync only writes instances returned by DBM, so the instance is back in DBM since the query and
+// the stale judgment no longer holds.
+func (s *Synchronizer) SyncStaleInstances(
+	ctx context.Context,
+	stale []FailureInstanceInfo,
+	metadatas []*dbm.DbInstMetadata,
+	queriedAt time.Time,
+) error {
+	txCtx, cancel := context.WithTimeout(ctx, config.Cfg.Storage.Timeout)
+	defer cancel()
+	return s.db.DB().WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
+		for _, inst := range stale {
+			key := instanceKey(inst.BkCloudID, inst.IP, inst.Port)
+			res := tx.Where("bk_cloud_id = ? AND ip = ? AND port = ? AND (updated_at IS NULL OR updated_at < ?)",
+				inst.BkCloudID, inst.IP, inst.Port, queriedAt).
+				Delete(&hamodel.DbmMetadata{})
+			if res.Error != nil {
+				return fmt.Errorf("failed to delete stale metadata, inst: %s, errmsg: %w", key, res.Error)
+			}
+			if res.RowsAffected == 0 {
+				logger.Info("stale metadata row is not removed, it is absent or was refreshed after "+
+					"the DBM query, inst: %s", key)
+			}
+		}
+		if err := saveMetadata(tx, metadatas); err != nil {
+			return fmt.Errorf("failed to save metadata, errmsg: %w", err)
+		}
+		return nil
+	})
+}
+
+// saveMetadata writes DBM metadata into the local cache using the given handle.
+func saveMetadata(handle *gorm.DB, metadatas []*dbm.DbInstMetadata) error {
 	datas := []*hamodel.DbmMetadata{}
-	for _, rsp := range resp.Data {
+	for _, rsp := range metadatas {
 		meta := &hamodel.DbmMetadata{
 			BkIdcCityID:     rsp.BkIdcCityID,
 			BkBizID:         rsp.BkBizID,
@@ -191,7 +230,7 @@ func (s *Synchronizer) saveRespond(resp *dbm.Response) error {
 
 	// A zero DeletedAt is written as 0000-00-00, which strict MySQL rejects. That failure would
 	// skip the updated_at refresh retention relies on, so the column stays unset and stores NULL.
-	err := s.db.DB().Session(&gorm.Session{FullSaveAssociations: true}).
+	err := handle.Session(&gorm.Session{FullSaveAssociations: true}).
 		Omit(hamodel.DbmMetadataFieldDeletedAt).
 		Clauses(clause.OnConflict{UpdateAll: true}).
 		Create(datas).Error

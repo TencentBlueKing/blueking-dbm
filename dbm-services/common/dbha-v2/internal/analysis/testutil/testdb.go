@@ -66,6 +66,19 @@ func NewTestDbhaData(t *testing.T) *TestDbhaData {
 		t.Fatalf("failed to auto migrate DbSwitchingSnapshotLog: %v", err)
 	}
 
+	// SQLite index names are database-wide. DbSwitchingStrategy and DbmMetadata both declare
+	// idx_deleted_at / idx_updated_at, so drop the strategy indexes before migrating metadata.
+	for _, name := range []string{"idx_deleted_at", "idx_updated_at"} {
+		if gormDB.Migrator().HasIndex(&hamodel.DbSwitchingStrategy{}, name) {
+			if err := gormDB.Migrator().DropIndex(&hamodel.DbSwitchingStrategy{}, name); err != nil {
+				t.Fatalf("failed to drop index %s: %v", name, err)
+			}
+		}
+	}
+	if err := gormDB.AutoMigrate(&hamodel.DbmMetadata{}); err != nil {
+		t.Fatalf("failed to auto migrate DbmMetadata: %v", err)
+	}
+
 	t.Cleanup(func() {
 		sqlDB, _ := gormDB.DB()
 		if sqlDB != nil {
@@ -97,6 +110,22 @@ func InsertBlackWhiteList(t *testing.T, hadata *storage.DbhaData, records ...*ha
 			t.Fatalf("failed to insert black-white list: %v", err)
 		}
 	}
+}
+
+// CreateFailInsertTrigger installs a trigger that aborts inserts into t_dbm_metadata
+// and drops it when the test ends, so write-failure rollback can be exercised.
+func CreateFailInsertTrigger(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	const stmt = "CREATE TRIGGER fail_insert BEFORE INSERT ON t_dbm_metadata " +
+		"BEGIN SELECT RAISE(ABORT, 'forced'); END;"
+	if err := gdb.Exec(stmt).Error; err != nil {
+		t.Fatalf("failed to create trigger: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := gdb.Exec("DROP TRIGGER fail_insert").Error; err != nil {
+			t.Errorf("failed to drop trigger: %v", err)
+		}
+	})
 }
 
 // NewDbmMetadataTestServer creates a dbm metadata api test server.

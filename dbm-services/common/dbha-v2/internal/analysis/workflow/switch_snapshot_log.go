@@ -57,6 +57,7 @@ func NewSwitchingSnapshotData(
 	marshalSnapshotStrategies(data, strategies, swSnapshotLogger)
 	marshalSnapshotFailures(data, group, swSnapshotLogger)
 	marshalSnapshotOriginInstances(data, group, swSnapshotLogger)
+	marshalSnapshotOriginMetadataSet(data, group, swSnapshotLogger)
 	fillSnapshotInstances(data, group, req, strategyID, swSnapshotLogger)
 	return data
 }
@@ -170,6 +171,23 @@ func marshalSnapshotOriginInstances(
 	}
 	data.DbSwitchingSnapshotLog.SetOriginInstances(originJSON)
 	data.StdSwitchingSnapshotData.OriginInstancesJSON = originJSON
+}
+
+func marshalSnapshotOriginMetadataSet(
+	data *snapshotlogger.SwitchingSnapshotData,
+	group *FailureGroup,
+	swSnapshotLogger logger.Logger,
+) {
+	if group.OriginMetadataSet == nil {
+		return
+	}
+	body, err := json.Marshal(group.OriginMetadataSet)
+	if err != nil {
+		swSnapshotLogger.Warn("failed to marshal origin metadata set, switchId: %s, errmsg: %s",
+			data.DbSwitchingSnapshotLog.SwitchID, err)
+		return
+	}
+	data.StdSwitchingSnapshotData.OriginMetadataSetJSON = body
 }
 
 func fillSnapshotInstances(
