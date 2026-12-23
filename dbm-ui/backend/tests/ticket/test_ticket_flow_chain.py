@@ -87,6 +87,18 @@ class TestSortFlowsByNextFlow:
         flows = [make_flow(1, 2), make_flow(2, 3), make_flow(3), make_flow(4, 5), make_flow(5)]
         assert [f.id for f in sort_flows_by_next_flow(flows)] == [1, 2, 3, 4, 5]
 
+    def test_appended_unpointed_flow_with_unordered_input(self):
+        """改单重链后再追加无 next_flow 的节点(如关联交付)，输入乱序时仍应把新节点排在链尾"""
+        # 链: 1 -> 2 -> 3，4 为动态追加的无指针节点，输入顺序把 4 放在最前
+        flows = [make_flow(4), make_flow(2, 3), make_flow(1, 2), make_flow(3)]
+        assert [f.id for f in sort_flows_by_next_flow(flows)] == [1, 2, 3, 4]
+
+    def test_multiple_chains_keep_chain_order(self):
+        """多条链时各链内部顺序不被破坏，按链头 id 依次拼接"""
+        # 链1: 1 -> 5，链2: 2 -> 3 -> 4，输入乱序
+        flows = [make_flow(3, 4), make_flow(5), make_flow(2, 3), make_flow(1, 5), make_flow(4)]
+        assert [f.id for f in sort_flows_by_next_flow(flows)] == [1, 5, 2, 3, 4]
+
     def test_multiple_heads_falls_back_to_first_head(self):
         """多链(多头)时从第一个头开始遍历，其余按 id 补在尾部"""
         # 两条互不相连的链: 1 -> 2 与 3(孤立)
