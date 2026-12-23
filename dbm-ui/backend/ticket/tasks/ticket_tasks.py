@@ -287,33 +287,34 @@ class TicketTask(object):
             model_cls, filters = entry
             return list(model_cls.objects.filter(filters).values_list("ticket", flat=True))
 
-        def find_expire_flow_tickets(expire_type):
-            """获取超时过期的单据"""
+        def get_ticket_infos(expire_type):
+            """返回超时计时所需的 (ticket_id, ticket_type, 计时起点) 列表，统一以单据 update_at 为计时起点"""
             ticket_ids = filter_tickets(expire_type)
             tickets = Ticket.objects.filter(id__in=ticket_ids).values("id", "ticket_type", "update_at")
+            return [(ticket["id"], ticket["ticket_type"], ticket["update_at"]) for ticket in tickets]
 
-            for ticket in tickets:
-                if ticket["ticket_type"] not in ticket_type__config:
+        def find_expire_flow_tickets(expire_type, ticket_infos):
+            """获取超时过期的单据"""
+            for ticket_id, ticket_type, start_at in ticket_infos:
+                if ticket_type not in ticket_type__config:
                     continue
-                cnf = ticket_type__config[ticket["ticket_type"]]
+                cnf = ticket_type__config[ticket_type]
                 expire = cnf.configs.get(FlowTypeConfig.EXPIRE_CONFIG, {}).get(
                     expire_type
                 ) or TICKET_EXPIRE_DEFAULT_CONFIG.get(expire_type)
                 # -1表示无限制，不参与终止
-                if expire > 0 and ticket["update_at"] < now - timedelta(days=expire):
-                    expire_ticket_ids.append(ticket["id"])
+                if expire > 0 and start_at < now - timedelta(days=expire):
+                    expire_ticket_ids.append(ticket_id)
 
-        def notify_expire_tickets(expire_type):
+        def notify_expire_tickets(expire_type, ticket_infos):
             """获取即将超时需要提醒的单据"""
-            ticket_ids = filter_tickets(expire_type)
-            tickets = Ticket.objects.filter(id__in=ticket_ids).values("id", "ticket_type", "update_at")
             deadline_hours = [3, 72]
 
             for hour in deadline_hours:
-                for ticket in tickets:
-                    if ticket["ticket_type"] not in ticket_type__config:
+                for ticket_id, ticket_type, start_at in ticket_infos:
+                    if ticket_type not in ticket_type__config:
                         continue
-                    cnf = ticket_type__config[ticket["ticket_type"]]
+                    cnf = ticket_type__config[ticket_type]
                     expire = cnf.configs.get(FlowTypeConfig.EXPIRE_CONFIG, {}).get(
                         expire_type
                     ) or TICKET_EXPIRE_DEFAULT_CONFIG.get(expire_type)
@@ -321,17 +322,18 @@ class TicketTask(object):
                     if expire < 0:
                         continue
                     # 超时提醒的区间是1小时，左闭右开，
-                    # 即 terminate - hour - 1 <= now < terminate - hour; terminate = update_at + expire_days
+                    # 即 terminate - hour - 1 <= now < terminate - hour; terminate = start_at + expire_days
                     st = now - timedelta(days=expire) + timedelta(hours=hour)
                     ed = now - timedelta(days=expire) + timedelta(hours=hour + 1)
-                    if st <= ticket["update_at"] < ed:
-                        notify.send_msg.apply_async(args=(ticket["id"], hour))
+                    if st <= start_at < ed:
+                        notify.send_msg.apply_async(args=(ticket_id, hour))
 
         # 根据超时保护类型，获取需要过期处理的单据
         expire_ticket_ids = []
         for expire_type in TicketExpireType.get_values():
-            find_expire_flow_tickets(expire_type)
-            notify_expire_tickets(expire_type)
+            ticket_infos = get_ticket_infos(expire_type)
+            find_expire_flow_tickets(expire_type, ticket_infos)
+            notify_expire_tickets(expire_type, ticket_infos)
 
         # 终止单据
         remark = _("超时自动终止")
