@@ -31,5 +31,6 @@ type VMExposeInstanceRequest struct {
 	Namespace               string `json:"namespace" binding:"required" msg:"namespace 字段不能为空"`
 	Enable                  bool   `json:"enable"`
 	LoadBalancerID          string `json:"loadBalancerId" binding:"required" msg:"loadBalancerId 字段不能为空"`
+	SourceServiceSuffix     string `json:"sourceServiceSuffix,omitempty"`
 	commentity.BKAdditional `json:",inline"`
 }
