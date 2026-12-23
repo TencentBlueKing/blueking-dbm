@@ -9,17 +9,15 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-import json
 import sys
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional, TextIO
 
-from backend.db_periodic_task.dispatch import routing
 from backend.db_periodic_task.dispatch.config import PUMP_INTERVAL_SECONDS, DispatchPumpConfig
 from backend.db_periodic_task.dispatch.controller import PumpController
 from backend.db_periodic_task.dispatch.metrics import DispatchMetrics, HistogramSummary, tick_id
-from backend.db_periodic_task.dispatch.queue import KEY_REGISTERED, DispatchQueue
+from backend.db_periodic_task.dispatch.queue import DispatchQueue
 
 _BAR_WIDTH = 20
 _ANSI_CLEAR = "\033[2J\033[H"
@@ -558,16 +556,7 @@ class DispatchStats:
 
     @staticmethod
     def _load_registered() -> dict[str, Any]:
-        try:
-            raw = routing.global_conn().hgetall(KEY_REGISTERED) or {}
-            result = {}
-            for key, value in raw.items():
-                key = key.decode() if isinstance(key, bytes) else key
-                value = value.decode() if isinstance(value, bytes) else value
-                result[key] = json.loads(value) if isinstance(value, str) else value
-            return result
-        except Exception:
-            return {}
+        return DispatchQueue.registered_task_metadata()
 
     @staticmethod
     def _load_pump_config() -> dict[str, int]:

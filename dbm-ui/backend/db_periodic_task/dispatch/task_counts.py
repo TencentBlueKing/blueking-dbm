@@ -14,7 +14,6 @@ import time
 from collections import defaultdict
 from typing import Optional
 
-from backend.db_periodic_task.dispatch import routing
 from backend.db_periodic_task.dispatch.config import (
     TASK_COUNTS_REBUILD_FORCE_SECONDS,
     TASK_COUNTS_REBUILD_REQUEST_TTL_SECONDS,
@@ -25,12 +24,7 @@ from backend.db_periodic_task.dispatch.config import (
 from backend.db_periodic_task.dispatch.job import resolve_task_key_from_job_id
 from backend.db_periodic_task.dispatch.lua import compile_script, eval_script
 from backend.db_periodic_task.dispatch.metrics import decode_text
-from backend.db_periodic_task.dispatch.queue import (
-    KEY_REGISTERED,
-    TASK_COUNTS_TTL_SECONDS,
-    DispatchQueue,
-    try_acquire_ttl_gate,
-)
+from backend.db_periodic_task.dispatch.queue import TASK_COUNTS_TTL_SECONDS, DispatchQueue, try_acquire_ttl_gate
 
 logger = logging.getLogger("root")
 
@@ -316,10 +310,7 @@ class TaskCounts:
         changes abort without overwriting the live derived hash.
         """
         started_at = time.monotonic()
-        try:
-            registered = [decode_text(key) for key in (routing.global_conn().hkeys(KEY_REGISTERED) or [])]
-        except Exception:
-            registered = []
+        registered = DispatchQueue.registered_task_keys()
 
         try:
             pending_scan = cls._scan_zset(

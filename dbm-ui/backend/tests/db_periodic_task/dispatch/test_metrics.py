@@ -709,3 +709,129 @@ class TestDispatchReports:
         assert DispatchStats._diagnose(paused) == ["pump_paused"]
         assert "skipped=" in delayed.format_dashboard()
         assert "lock_contend=" in delayed.format_dashboard()
+
+    def test_snapshot_and_task_report_survive_empty_redis_registered_and_merge_rolling_tasks(self):
+        import json
+
+        from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY, DISPATCH_TASK_METADATA
+
+        local_cls = MagicMock()
+        local_cls.namespace = "ai"
+        ai_queue = MagicMock()
+        ai_queue.namespace = "ai"
+        ai_queue.task_counts.return_value = (4, 1)
+
+        # Case 1: Redis dispatch:registered is completely empty/flushed.
+        empty_client = MagicMock()
+        empty_client.hgetall.return_value = {}
+        with patch.dict(DISPATCH_REGISTRY, {"local.task": local_cls}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"local.task": {"task_key": "local.task", "namespace": "ai"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=empty_client), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.registered_queues",
+            return_value=[ai_queue],
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.queue_for_namespace",
+            return_value=ai_queue,
+        ), patch.object(
+            DispatchStats,
+            "queue_report",
+            return_value=QueueDispatchReport(
+                namespace="ai",
+                timestamp=1.0,
+                tick_seconds=10,
+                pending_total=4,
+                pending_ready=4,
+                pending_delayed=0,
+                reserved=1,
+                config={},
+                controller={},
+                events={},
+                histograms={},
+                metrics_started_at=1000.0,
+            ),
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_pending_count",
+            return_value=4,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_ready_count",
+            return_value=4,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_delayed_count",
+            return_value=0,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_reserved_count",
+            return_value=1,
+        ), patch.object(
+            DispatchStats, "_load_pump_config", return_value={}
+        ), patch.object(
+            DispatchMetrics, "read_task_outcomes", return_value={"success": 12}
+        ), patch.object(
+            DispatchMetrics, "read_started_at", return_value=1000.0
+        ):
+            snapshot = DispatchStats.snapshot()
+            report = DispatchStats.task_report("local.task")
+
+        assert [item.task_key for item in snapshot.task_reports] == ["local.task"]
+        assert snapshot.task_reports[0].outcomes == {"success": 12}
+        assert report.outcomes == {"success": 12}
+        assert report.partial is False
+
+        # Case 2: Rolling-deploy task exists only in Redis mirror; both appear in snapshot & task_report.
+        rolling_client = MagicMock()
+        rolling_client.hgetall.return_value = {
+            b"rolling.task": json.dumps({"task_key": "rolling.task", "namespace": "ai"}).encode(),
+        }
+        with patch.dict(DISPATCH_REGISTRY, {"local.task": local_cls}, clear=True), patch.dict(
+            DISPATCH_TASK_METADATA,
+            {"local.task": {"task_key": "local.task", "namespace": "ai"}},
+            clear=True,
+        ), patch("backend.db_periodic_task.dispatch.routing.global_conn", return_value=rolling_client), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.registered_queues",
+            return_value=[ai_queue],
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.queue_for_namespace",
+            return_value=ai_queue,
+        ), patch.object(
+            DispatchStats,
+            "queue_report",
+            return_value=QueueDispatchReport(
+                namespace="ai",
+                timestamp=1.0,
+                tick_seconds=10,
+                pending_total=4,
+                pending_ready=4,
+                pending_delayed=0,
+                reserved=1,
+                config={},
+                controller={},
+                events={},
+                histograms={},
+                metrics_started_at=1000.0,
+            ),
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_pending_count",
+            return_value=4,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_ready_count",
+            return_value=4,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_delayed_count",
+            return_value=0,
+        ), patch(
+            "backend.db_periodic_task.dispatch.observability.DispatchQueue.aggregate_reserved_count",
+            return_value=1,
+        ), patch.object(
+            DispatchStats, "_load_pump_config", return_value={}
+        ), patch.object(
+            DispatchMetrics, "read_task_outcomes", return_value={"success": 5}
+        ), patch.object(
+            DispatchMetrics, "read_started_at", return_value=1000.0
+        ):
+            snapshot = DispatchStats.snapshot()
+            rolling_report = DispatchStats.task_report("rolling.task")
+
+        assert {item.task_key for item in snapshot.task_reports} == {"local.task", "rolling.task"}
+        assert rolling_report.namespace == "ai"
+        assert rolling_report.outcomes == {"success": 5}
