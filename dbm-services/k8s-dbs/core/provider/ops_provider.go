@@ -987,7 +987,11 @@ func (o *OpsRequestProvider) validateVMStorageCluster(
 func validateVMStorageCLB(k8sClient *commutil.K8sClient, request *coreentity.VMExposeInstanceRequest) error {
 	sourceCLB := ""
 	for _, componentName := range []string{"vminsert", "vmselect"} {
-		sourceName := request.ClusterName + "-" + componentName + "-" + componentName + "-clb"
+		suffix := request.SourceServiceSuffix
+		if suffix == "" {
+			suffix = componentName + "-clb"
+		}
+		sourceName := request.ClusterName + "-" + componentName + "-" + suffix
 		service, getErr := k8sClient.ClientSet.CoreV1().Services(request.Namespace).
 			Get(context.TODO(), sourceName, metav1.GetOptions{})
 		if getErr != nil {
