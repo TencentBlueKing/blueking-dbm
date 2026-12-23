@@ -125,6 +125,21 @@ class TestMySQLClusterServiceHandler:
         if tendbcluster_cluster.cluster_type == ClusterType.TenDBCluster:
             assert spider_ctl_found
 
+    def test_get_instance_objs_empty(self, bk_biz_id):
+        """测试获取实例对象为空时不抛出 IndexError"""
+        handler = ClusterServiceHandler(bk_biz_id)
+        assert handler._get_instance_objs([]) == []
+
+    def test_get_instance_objs_without_bk_biz_id(self, dbha_cluster):
+        """测试未指定 bk_biz_id(0) 时可正常获取实例对象"""
+        handler = ClusterServiceHandler(0)
+        proxies = ProxyInstance.objects.filter(cluster=dbha_cluster)
+        instances = [DBInstance.from_inst_obj(proxy) for proxy in proxies]
+
+        result = handler._get_instance_objs(instances)
+
+        assert len(result) > 0
+
     def test_find_related_clusters_by_instances_same_role(self, bk_biz_id, dbha_cluster):
         """测试根据实例查找关联集群（同角色）"""
         handler = ClusterServiceHandler(bk_biz_id)

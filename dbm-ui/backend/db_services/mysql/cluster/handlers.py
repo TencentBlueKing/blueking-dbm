@@ -64,6 +64,9 @@ class ClusterServiceHandler(BaseClusterServiceHandler):
 
         # 获得基本的instance_objs
         instance_objs = super()._get_instance_objs(instances)
+        if not instance_objs:
+            return instance_objs
+
         cluster = instance_objs[0].cluster.first()
         if not cluster:
             return instance_objs
