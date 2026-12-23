@@ -13,6 +13,7 @@ use (
 	common/dbha/ha-module
 	common/dbha/hadb-api
 	common/dbm-backup-server/backup-consumer
+	common/dbm-mcp-cli
 	common/go-pubpkg
 	common/offsetlinescanner
 	common/reverseapi
