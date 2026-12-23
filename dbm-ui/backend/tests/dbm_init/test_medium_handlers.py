@@ -41,6 +41,11 @@ class TestMediumFormalDir:
 
         assert MediumHandler.medium_formal_dir("cloud", "cloud-dbha", info) == "/cloud/cloud-dbha/DBM/1.0.2.0.0.0"
 
+    def test_custom_bkrepo_formal_dir(self):
+        info = {"name": "backup_client.tar.gz", "version": "1.0.0", "bkrepo_formal_dir": "backupstm/backup_client/"}
+
+        assert MediumHandler.medium_formal_dir("common", "backup-client", info) == "/backupstm/backup_client"
+
 
 class TestBuildMedium:
     def test_copy_to_formal_dir(self, tmp_path):
@@ -104,6 +109,37 @@ class TestUploadMedium:
             MediumHandler(storage=storage).upload_medium(path="redis", bkrepo_tmp_dir=medium_dir)
 
         storage.save.assert_not_called()
+
+    def test_build_and_upload_common_with_custom_formal_dir(self, tmp_path):
+        build_file = tmp_path / "backup_client.tar.gz"
+        build_file.write_bytes(b"backup-client-bin")
+        lock_info = {
+            "common": [
+                {
+                    "backup-client": {
+                        "buildPath": str(build_file),
+                        "bkrepo_formal_dir": "/backupstm/backup_client",
+                        "name": "backup_client.tar.gz",
+                        "version": "1.0.0",
+                        "distribution_name": "DBM",
+                        "version_series": "latest",
+                        "full_version": "1.0.0",
+                        "os_type": "Linux",
+                    }
+                }
+            ]
+        }
+        medium_dir = str(tmp_path / "medium")
+        storage = Mock()
+        storage.listdir.return_value = ([], [])
+
+        with patch_lock(lock_info):
+            MediumHandler.build_medium(bkrepo_tmp_dir=medium_dir)
+            MediumHandler(storage=storage).upload_medium(path="common", bkrepo_tmp_dir=medium_dir)
+
+        storage.listdir.assert_called_once_with("/backupstm/backup_client")
+        storage.save.assert_called_once()
+        assert storage.save.call_args[0][0] == "backupstm/backup_client/backup_client.tar.gz"
 
 
 class TestSyncFromBkrepo:

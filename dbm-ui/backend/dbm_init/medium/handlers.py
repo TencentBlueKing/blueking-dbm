@@ -313,8 +313,11 @@ class MediumHandler:
     def medium_formal_dir(cls, db_type, medium_type, medium_info):
         """
         介质在制品库的正式目录: /{db_type}/{pkg_type}/{distribution}/{full_version}
+        若 medium.lock 显式声明了 bkrepo_formal_dir，则直接使用该目录（用于通用/第三方约定的非 5 级路径）
         本脚本独立打包进镜像，无法引用 backend，规则须与 Package.build_formal_path 保持一致
         """
+        if medium_info.get("bkrepo_formal_dir"):
+            return "/" + medium_info["bkrepo_formal_dir"].strip("/")
         full_version = cls.__format_full_version(str(medium_info.get("full_version", medium_info["version"])))
         distribution_name = medium_info.get("distribution_name", "DBM")
         return f"/{db_type}/{medium_type}/{distribution_name}/{full_version}"

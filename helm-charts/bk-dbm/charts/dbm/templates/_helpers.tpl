@@ -242,6 +242,8 @@ initContainers:
   args:
     {{- if eq $db_type "monitor" }}
     - "python main.py --type sync_monitor"
+    {{- else if eq $db_type "common" }}
+    - "python main.py --type upload --db {{ $db_type }}"
     {{- else }}
     - "python main.py --type upload --db {{ $db_type }} && python main.py --type sync --db {{ $db_type }}"
     {{- end }}
