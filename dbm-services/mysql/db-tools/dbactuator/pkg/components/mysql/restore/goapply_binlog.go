@@ -17,6 +17,7 @@ import (
 
 	"dbm-services/common/go-pubpkg/filecontext"
 	"dbm-services/common/go-pubpkg/mysqlcomm"
+	"dbm-services/common/go-pubpkg/strutil"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/core/cst"
 
 	"dbm-services/common/go-pubpkg/cmutil"
@@ -442,38 +443,13 @@ func (r *GoApplyBinlog) buildBinlogOptions() error {
 	return nil
 }
 
-// backupObjectFilter 全备的库表级过滤条件，来自 index 文件的 backup_filter。
-// gomysqlbinlog 支持完整的 --databases/--exclude-databases/--tables/--exclude-tables，
-// 所以这里不需要像 mysqlbinlog 那样用 database_list 去展开 exclude
-type backupObjectFilter struct {
-	// Databases 备份指定的库，为空 或者 ["*"] 表示全部库
-	Databases []string `json:"databases"`
-	// ExcludeDatabases 备份排除的库
-	ExcludeDatabases []string `json:"exclude_databases"`
-	// Tables 备份指定的表，为空 或者 ["*"] 表示全部表
-	Tables []string `json:"tables"`
-	// ExcludeTables 备份排除的表
-	ExcludeTables []string `json:"exclude_tables"`
-}
-
-// isEmpty 没有任何有效的过滤条件，即全库全表备份
-func (f *backupObjectFilter) isEmpty() bool {
-	return isMatchAllObjects(f.Databases) && isMatchAllObjects(f.Tables) &&
-		len(f.ExcludeDatabases) == 0 && len(f.ExcludeTables) == 0
-}
-
-// isMatchAllObjects 没有指定，或者指定为 * 都表示匹配全部
-func isMatchAllObjects(objects []string) bool {
-	return len(objects) == 0 || (len(objects) == 1 && objects[0] == "*")
-}
-
 // mergeObjectFilter 把调用方 binlog_opt 指定的库表过滤条件与全备 index 里的过滤条件合并：
 //   - databases/tables 表示"要应用哪些对象"，取交集。binlog 只会应用全备已经包含的对象，
 //     应用超出全备范围的对象没有基础数据，因此两边的范围取交集才安全；
 //   - exclude_databases/exclude_tables 表示"要排除哪些对象"，取并集。任意一方排除的对象都不应被应用。
 //
 // 合并后如果交集为空，说明调用方指定的对象与全备范围完全不重合，直接报错而不是悄悄应用 0 条数据
-func (r *GoApplyBinlog) mergeObjectFilter(objectFilter *backupObjectFilter) error {
+func (r *GoApplyBinlog) mergeObjectFilter(objectFilter *tableObjectFilter) error {
 	databases, err := mergeIncludeFilter("databases", r.BinlogOpt.Databases, objectFilter.Databases)
 	if err != nil {
 		return err
@@ -484,86 +460,19 @@ func (r *GoApplyBinlog) mergeObjectFilter(objectFilter *backupObjectFilter) erro
 	}
 	r.BinlogOpt.Databases = databases
 	r.BinlogOpt.Tables = tables
-	r.BinlogOpt.ExcludeDatabases = lo.Uniq(append(r.BinlogOpt.ExcludeDatabases, objectFilter.ExcludeDatabases...))
+	excludeDatabases := append(r.BinlogOpt.ExcludeDatabases, objectFilter.ExcludeDatabases...)
+	// infodba_schema 固定排除
+	excludeDatabases = append(excludeDatabases, native.INFODBA_SCHEMA)
+	r.BinlogOpt.ExcludeDatabases = lo.Uniq(excludeDatabases)
 	r.BinlogOpt.ExcludeTables = lo.Uniq(append(r.BinlogOpt.ExcludeTables, objectFilter.ExcludeTables...))
 	return nil
-}
-
-// mergeIncludeFilter 合并两边的正向过滤条件(databases 或者 tables)，取交集。
-// 任意一边为空或者 ["*"] 表示全部，此时取另一边的条件。
-// gomysqlbinlog 的模式匹配只支持 % 和单独的 *，没法表达两个模式的 AND，
-// 所以交集按覆盖关系计算：保留被对方模式覆盖的那个更具体的条件
-func mergeIncludeFilter(name string, callerObjects, backupObjects []string) ([]string, error) {
-	if isMatchAllObjects(backupObjects) {
-		return callerObjects, nil
-	}
-	if isMatchAllObjects(callerObjects) {
-		return backupObjects, nil
-	}
-	var merged []string
-	// 调用方的条件被备份条件覆盖(调用方更具体，或者完全相同)
-	for _, item := range callerObjects {
-		if objectCoveredBy(backupObjects, item) {
-			merged = append(merged, item)
-		}
-	}
-	// 备份的条件被调用方条件覆盖(备份更具体)
-	for _, item := range backupObjects {
-		if objectCoveredBy(callerObjects, item) && !objectCoveredBy(merged, item) {
-			merged = append(merged, item)
-		}
-	}
-	merged = lo.Uniq(merged)
-	if len(merged) == 0 {
-		return nil, errors.Errorf(
-			"%s filter conflict: binlog_opt=%v has no overlap with backup index %s=%v, "+
-				"please specify exact %s names contained in the backup",
-			name, callerObjects, name, backupObjects, name)
-	}
-	return merged, nil
-}
-
-// objectCoveredBy item 是否被 patterns 里的某个模式覆盖。覆盖是指两者指向同一批对象，
-// 或者 patterns 里的模式范围更大(比如 db% 覆盖 db1)。* 单独使用表示覆盖全部。
-// patterns 为空时不覆盖任何对象
-func objectCoveredBy(patterns []string, item string) bool {
-	if len(patterns) == 1 && patterns[0] == "*" {
-		return true
-	}
-	for _, pattern := range patterns {
-		if pattern == item || patternMatchObject(pattern, item) {
-			return true
-		}
-	}
-	return false
-}
-
-// patternMatchObject gomysqlbinlog 的库表模式匹配：% 和 * 匹配任意字符，其它字符按字面量匹配
-func patternMatchObject(pattern, object string) bool {
-	var sb strings.Builder
-	sb.WriteString("^")
-	for _, c := range pattern {
-		switch c {
-		case '%', '*':
-			sb.WriteString(".*")
-		default:
-			sb.WriteString(regexp.QuoteMeta(string(c)))
-		}
-	}
-	sb.WriteString("$")
-	matched, err := regexp.MatchString(sb.String(), object)
-	if err != nil {
-		logger.Warn("invalid object pattern %s: %s", pattern, err.Error())
-		return false
-	}
-	return matched
 }
 
 // loadBackupObjectFilter 从全备 .index 文件解析出库表级过滤条件
 // 返回 nil 表示全库全表备份(或者 backup_filter 是旧的 regex 格式)，binlog 应用不需要过滤。
 // 传了 backup_index_file 却读取/解析失败时必须报错：此时无法判断全备是否只备份了部分库表，
 // 继续执行可能把不属于本次恢复范围的数据写入目标实例
-func (r *GoApplyBinlog) loadBackupObjectFilter() (*backupObjectFilter, error) {
+func (r *GoApplyBinlog) loadBackupObjectFilter() (*tableObjectFilter, error) {
 	if r.BackupIndexFile == "" {
 		// 调用方不依赖 index(比如 flashback)，过滤条件完全由 binlog_opt 指定
 		logger.Warn("backup_index_file is empty, binlog object filter depends on binlog_opt only")
@@ -581,17 +490,17 @@ func (r *GoApplyBinlog) loadBackupObjectFilter() (*backupObjectFilter, error) {
 	if indexObj.BackupFilter == "" {
 		return nil, nil
 	}
-	var objFilter dbareport.BackupObjectFilter
-	if err := json.Unmarshal([]byte(indexObj.BackupFilter), &objFilter); err != nil {
+	var backupFilter dbareport.BackupObjectFilter
+	if err := json.Unmarshal([]byte(indexObj.BackupFilter), &backupFilter); err != nil {
 		// 旧版本备份的 backup_filter 存的是 regex 而不是 json，按无过滤处理
 		logger.Warn("backup_filter is not a json string, ignore it: %s", indexObj.BackupFilter)
 		return nil, nil
 	}
-	objectFilter := &backupObjectFilter{
-		Databases:        trimSplitNonEmpty(objFilter.Databases),
-		ExcludeDatabases: trimSplitNonEmpty(objFilter.ExcludeDatabases),
-		Tables:           trimSplitNonEmpty(objFilter.Tables),
-		ExcludeTables:    trimSplitNonEmpty(objFilter.ExcludeTables),
+	objectFilter := &tableObjectFilter{
+		Databases:        strutil.SplitAndTrim(backupFilter.Databases, ","),
+		ExcludeDatabases: strutil.SplitAndTrim(backupFilter.ExcludeDatabases, ","),
+		Tables:           strutil.SplitAndTrim(backupFilter.Tables, ","),
+		ExcludeTables:    strutil.SplitAndTrim(backupFilter.ExcludeTables, ","),
 	}
 	if objectFilter.isEmpty() {
 		// 全库全表备份，binlog 不需要过滤
@@ -605,19 +514,19 @@ func (r *GoApplyBinlog) loadBackupObjectFilter() (*backupObjectFilter, error) {
 // 如果调用方(binlog_opt)也指定了过滤条件，两者取交集/并集合并，见 mergeObjectFilter。
 // 最后根据最终的过滤条件推导 enableObjectFilter，调用方无需传入
 func (r *GoApplyBinlog) buildFilterFromBackupIndex() error {
-	objectFilter, err := r.loadBackupObjectFilter()
+	backupFilter, err := r.loadBackupObjectFilter()
 	if err != nil {
 		return err
 	}
-	if objectFilter == nil {
+	if backupFilter == nil {
 		// 全库全表备份，或者调用方没有提供 index
-	} else if err = r.mergeObjectFilter(objectFilter); err != nil {
+	} else if err = r.mergeObjectFilter(backupFilter); err != nil {
 		return err
-	} else {
-		logger.Info("binlog apply with --databases=%v --exclude-databases=%v --tables=%v --exclude-tables=%v"+
-			" from backup index %s", r.BinlogOpt.Databases, r.BinlogOpt.ExcludeDatabases,
-			r.BinlogOpt.Tables, r.BinlogOpt.ExcludeTables, r.BackupIndexFile)
 	}
+	logger.Info("binlog apply with --databases=%v --exclude-databases=%v --tables=%v --exclude-tables=%v"+
+		" from backup index %s", r.BinlogOpt.Databases, r.BinlogOpt.ExcludeDatabases,
+		r.BinlogOpt.Tables, r.BinlogOpt.ExcludeTables, r.BackupIndexFile)
+
 	// 走到这里说明过滤条件已经确定(index 解析成功，或者调用方自己指定)，可以据此决定是否开启过滤。
 	// 有过滤条件就必须让它生效，否则会把不属于本次恢复范围的数据写入目标实例。
 	// flashback 本身就是按库表闪回，也需要开启
