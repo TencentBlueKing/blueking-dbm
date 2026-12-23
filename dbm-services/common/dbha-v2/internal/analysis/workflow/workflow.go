@@ -69,6 +69,12 @@ const (
 	dbTableStatsInterval = 5 * time.Minute
 	readBatchCount       = 1000
 	popSwitchSemSize     = 10
+
+	// readDbStatusShardSize bounds the instances in one status query so the generated
+	// condition stays well below the MySQL prepared-statement placeholder limit.
+	readDbStatusShardSize = 1000
+	// readBusinessDbStatusMaxConcurrency bounds the concurrent status queries of one business.
+	readBusinessDbStatusMaxConcurrency = 4
 )
 
 // Workflow represents the workflow engine for DBHA.
@@ -391,10 +397,7 @@ func (w *Workflow) CheckBusinessWithBizID(ctx context.Context, bizId int) error 
 		return nil
 	}
 
-	dbStatus, err := w.metadataReader.ReadDbStatusWithInstances(
-		bizMeta.Conds,
-		config.Cfg.Workflow.ReadDbMetricOffsetDuration,
-	)
+	dbStatus, err := w.readBusinessDbStatus(bizMeta, config.Cfg.Workflow.ReadDbMetricOffsetDuration)
 	if err != nil {
 		logger.Warn("failed to read the DB status with the conditions: %v, bizId: %d, errmsg: %s", bizMeta.Conds, bizId, err)
 		return ErrReadDbMetricFailure
@@ -411,6 +414,127 @@ func (w *Workflow) CheckBusinessWithBizID(ctx context.Context, bizId int) error 
 
 	logger.Debug("finished scanning the business: %d", bizId)
 	return nil
+}
+
+// metricOffsetGroup is the scan conditions sharing one status look-back window.
+type metricOffsetGroup struct {
+	offset time.Duration
+	conds  []*storage.DbInstance
+}
+
+// groupCondsByMetricOffset splits the scan conditions by the status look-back window of each
+// instance's DB type, so instances sharing a window are read in one query. An instance without
+// metadata uses the common window. Groups run from the widest window to the narrowest.
+func groupCondsByMetricOffset(bizMeta *BusinessMetadata, offsets config.DbMetricOffsets) []metricOffsetGroup {
+	byOffset := make(map[time.Duration][]*storage.DbInstance)
+	for _, cond := range bizMeta.Conds {
+		offset := offsets.Common
+		if meta, ok := bizMeta.MetaInsts[instanceKey(cond.BkCloudID, cond.IP, cond.Port)]; ok && meta != nil {
+			offset = offsets.For(meta.GetDbType())
+		}
+		byOffset[offset] = append(byOffset[offset], cond)
+	}
+
+	groups := make([]metricOffsetGroup, 0, len(byOffset))
+	for offset, conds := range byOffset {
+		groups = append(groups, metricOffsetGroup{offset: offset, conds: conds})
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].offset < groups[j].offset })
+
+	return groups
+}
+
+// dbStatusReadTask is one status query: instances sharing a look-back window, split into a shard.
+type dbStatusReadTask struct {
+	offset time.Duration
+	conds  []*storage.DbInstance
+}
+
+// splitDbStatusReadTasks splits each look-back window group into shards of at most shardSize
+// instances, so one query never exceeds the placeholder limit.
+func splitDbStatusReadTasks(bizMeta *BusinessMetadata,
+	offsets config.DbMetricOffsets, shardSize int) []dbStatusReadTask {
+	groups := groupCondsByMetricOffset(bizMeta, offsets)
+
+	var tasks []dbStatusReadTask
+	for _, g := range groups {
+		for start := 0; start < len(g.conds); start += shardSize {
+			end := start + shardSize
+			if end > len(g.conds) {
+				end = len(g.conds)
+			}
+			tasks = append(tasks, dbStatusReadTask{offset: g.offset, conds: g.conds[start:end]})
+		}
+	}
+
+	return tasks
+}
+
+// dbStatusReadFunc reads the status rows of the given instances with the look-back window.
+type dbStatusReadFunc func(conds []*storage.DbInstance, offset time.Duration) (
+	[]*hamodel.DbhaDataStatus, error)
+
+// runDbStatusReadTasks executes the status queries concurrently up to maxConcurrency and
+// aggregates the rows in task order. The first error is returned and no rows are kept.
+func runDbStatusReadTasks(tasks []dbStatusReadTask, read dbStatusReadFunc,
+	maxConcurrency int) ([]*hamodel.DbhaDataStatus, error) {
+	if len(tasks) == 0 {
+		return nil, nil
+	}
+	if maxConcurrency <= 0 {
+		maxConcurrency = 1
+	}
+
+	results := make([][]*hamodel.DbhaDataStatus, len(tasks))
+	errs := make([]error, len(tasks))
+
+	wg := sync.WaitGroup{}
+	sem := make(chan struct{}, maxConcurrency)
+
+	for i, task := range tasks {
+		sem <- struct{}{}
+		wg.Add(1)
+
+		go func(idx int, t dbStatusReadTask) {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			results[idx], errs[idx] = read(t.conds, t.offset)
+		}(i, task)
+	}
+	wg.Wait()
+
+	var dbStatus []*hamodel.DbhaDataStatus
+	for i := range tasks {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		dbStatus = append(dbStatus, results[i]...)
+	}
+
+	return dbStatus, nil
+}
+
+// readBusinessDbStatus reads the status rows of the business instances with the look-back
+// window of each instance's DB type. A row older than its window is not returned, so the
+// instance counts as unreported once its own DB type's tolerance has passed.
+func (w *Workflow) readBusinessDbStatus(
+	bizMeta *BusinessMetadata, offsets config.DbMetricOffsets,
+) ([]*hamodel.DbhaDataStatus, error) {
+	tasks := splitDbStatusReadTasks(bizMeta, offsets, readDbStatusShardSize)
+	if len(tasks) == 0 {
+		return nil, nil
+	}
+
+	start := time.Now()
+	dbStatus, err := runDbStatusReadTasks(tasks,
+		w.metadataReader.ReadDbStatusWithInstances, readBusinessDbStatusMaxConcurrency)
+	if err != nil {
+		return nil, err
+	}
+	w.metadataReader.reportDbQueryTime(apm.MetricQueryTypeReadDBStatus, start)
+
+	return dbStatus, nil
 }
 
 // ScanBusinesses fetches business IDs, filters by instance sharding,

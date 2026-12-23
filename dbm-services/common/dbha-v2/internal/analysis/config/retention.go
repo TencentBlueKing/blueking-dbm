@@ -110,7 +110,7 @@ func NormalizeRetention(wf WorkflowConfig) RetentionConfig {
 	def := DefaultRetentionConfig()
 
 	metaReadWindow := absDuration(wf.ReadDbMetaOffsetDuration)
-	statusReadWindow := absDuration(wf.ReadDbMetricOffsetDuration)
+	statusReadWindow := absDuration(wf.ReadDbMetricOffsetDuration.Widest())
 
 	cfg.MetadataRetention = retentionAtLeast("metadataRetention", cfg.MetadataRetention,
 		def.MetadataRetention, maxDuration(minRetentionAge, metaReadWindow))

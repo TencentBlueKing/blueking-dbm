@@ -58,8 +58,9 @@ workflow:
 非法值打印告警并回落到安全值，不会阻止 analysis 启动：
 
 - 保留期不得小于 24h，也不得小于对应读窗口（`readDbMetaOffsetDuration`、`readDbMetricOffsetDuration` 的绝对值）。
+  `readDbMetricOffsetDuration` 按 DB 类型配置（`common` / `redis`），这里取其中最长的窗口。
 - `metadataHealthWindow` 不小于 `max(10m, 3 × updateDbmCacheInterval)`；`statusHealthWindow` 不小于
-  `max(5m, 3 × |readDbMetricOffsetDuration|)`。
+  `max(5m, 3 × |readDbMetricOffsetDuration|)`，同样取最长的窗口。
 - `slowDeleteThreshold < deleteTimeout`，`scanTimeout < roundTimeBudget`。
 - `batchSize ≤ maxRowsPerRound ≤ scanWindowRows`，且 `1000 ≤ scanWindowRows ≤ 100000`。
 

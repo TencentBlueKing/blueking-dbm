@@ -64,7 +64,7 @@ var Cfg = Configuration{
 		ScanInterval:               3 * time.Second,
 		UpdateDbmCacheInterval:     10 * time.Second,
 		ReadDbMetaOffsetDuration:   -24 * time.Hour,
-		ReadDbMetricOffsetDuration: -60 * time.Second,
+		ReadDbMetricOffsetDuration: DefaultDbMetricOffsets(),
 		ReadDbEventOffsetDuration:  -10 * time.Minute,
 		PopInterval:                5 * time.Second,
 		PopSwitchSemSize:           10,
@@ -209,7 +209,7 @@ type WorkflowConfig struct {
 	ScanInterval                 time.Duration    `yaml:"scanInterval"                 mapstructure:"scanInterval"`
 	UpdateDbmCacheInterval       time.Duration    `yaml:"updateDbmCacheInterval"       mapstructure:"updateDbmCacheInterval"`
 	ReadDbMetaOffsetDuration     time.Duration    `yaml:"readDbMetaOffsetDuration"     mapstructure:"readDbMetaOffsetDuration"`
-	ReadDbMetricOffsetDuration   time.Duration    `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
+	ReadDbMetricOffsetDuration   DbMetricOffsets  `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
 	ReadDbEventOffsetDuration    time.Duration    `yaml:"readDbEventOffsetDuration"    mapstructure:"readDbEventOffsetDuration"`
 	EnableSwitching              bool             `yaml:"enableSwitching"              mapstructure:"enableSwitching"`
 	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"     mapstructure:"enableWhiteListForSwitch"`
@@ -331,6 +331,7 @@ func Load(configFilePath string) error {
 		return err
 	}
 
+	Cfg.Workflow.ReadDbMetricOffsetDuration = normalizeDbMetricOffsets(Cfg.Workflow.ReadDbMetricOffsetDuration)
 	Cfg.Workflow.DbmApiMetadataHashCnt = clampDbmApiMetadataHashCnt(Cfg.Workflow.DbmApiMetadataHashCnt)
 	Cfg.Workflow.DbmApiMetadataConcurrency = DbmApiMetadataConcurrency()
 	normalizeDbmApiTimeouts()

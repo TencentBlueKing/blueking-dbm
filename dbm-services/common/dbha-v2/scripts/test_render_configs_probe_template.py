@@ -136,8 +136,8 @@ class TestProbeTemplateRender(unittest.TestCase):
         self.assertEqual(proxy_ep["adminPorts"], [])
 
         redis = rendered["harvester"]["redis"]
-        self.assertEqual(redis["interval"], "20s")
-        self.assertEqual(redis["timeout"], "5s")
+        self.assertEqual(redis["interval"], "5s")
+        self.assertEqual(redis["timeout"], "3s")
         self.assertNotIn("password", redis)
         self.assertNotIn("user", redis)
         redis_ep = redis["endpoints"][0]

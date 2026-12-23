@@ -74,7 +74,7 @@ Histogram 在抓取结果里展开为 `_bucket`、`_sum`、`_count`，下表写�
 | 标签 | 取值 |
 | --- | --- |
 | `service_name` | `analysis` |
-| `query_type` | `read_metadata`、`read_skip_instances`、`read_db_status` |
+| `query_type` | `read_metadata`、`read_skip_instances`、`read_db_status`、`read_db_status_per_batch` |
 | `api_name` | `query_metadata`、`sync_metadata` |
 | `db_type`（切换指标） | 已知 DbType（如 `mysql`、`redis`），其余记为 `unknown` |
 | `action_scope` | `cluster`、`host`、`db_instance`，其余记为 `unknown` |

@@ -98,6 +98,13 @@ _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 # Default concurrent DBM metadata sync requests. Matches the analysis config default.
 _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY = "4"
 
+# workflow.readDbMetricOffsetDuration per-DB-type windows. Older rc files lack these keys; fill
+# the defaults so an upgrade renders.
+_READ_DB_METRIC_OFFSET_COMMON_KEY = "ANALYSIS_WORKFLOW_READ_DB_METRIC_OFFSET_DURATION_COMMON"
+_READ_DB_METRIC_OFFSET_REDIS_KEY = "ANALYSIS_WORKFLOW_READ_DB_METRIC_OFFSET_DURATION_REDIS"
+_DEFAULT_READ_DB_METRIC_OFFSET_COMMON = "-30s"
+_DEFAULT_READ_DB_METRIC_OFFSET_REDIS = "-15s"
+
 # Slower switch-related DBM APIs use an individual timeout. Existing rc files predate
 # these keys; fill them so an upgrade renders instead of failing on missing placeholders.
 _DBM_API_TIMEOUT_DEFAULTS = {
@@ -425,6 +432,17 @@ def apply_analysis_metadata_sync_defaults(values: Dict[str, str]) -> None:
         values["ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY"] = (
             _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY
         )
+
+
+def apply_analysis_read_db_metric_offset_defaults(values: Dict[str, str]) -> None:
+    """Fill the per-DB-type status look-back windows when an old rc omits them.
+
+    A missing window gets its default; a key the rc already sets is left unchanged.
+    """
+    if not values.get(_READ_DB_METRIC_OFFSET_COMMON_KEY, "").strip():
+        values[_READ_DB_METRIC_OFFSET_COMMON_KEY] = _DEFAULT_READ_DB_METRIC_OFFSET_COMMON
+    if not values.get(_READ_DB_METRIC_OFFSET_REDIS_KEY, "").strip():
+        values[_READ_DB_METRIC_OFFSET_REDIS_KEY] = _DEFAULT_READ_DB_METRIC_OFFSET_REDIS
 
 
 def apply_dbm_api_timeout_defaults(values: Dict[str, str]) -> None:
@@ -770,6 +788,7 @@ def main() -> None:
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
         apply_analysis_metadata_sync_defaults(values)
+        apply_analysis_read_db_metric_offset_defaults(values)
         apply_dbm_api_timeout_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
