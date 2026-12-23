@@ -55,7 +55,7 @@ def _ignore_table_names(scope: SyncScope) -> list[str]:
     return [name for name in names if name]
 
 
-def _scope_to_checksum_patterns(scope: SyncScope) -> tuple[list[str], list[str], list[str], list[str]]:
+def scope_to_checksum_patterns(scope: SyncScope) -> tuple[list[str], list[str], list[str], list[str]]:
     """将迁移 sync_scope 映射为 checksum db/table patterns。
 
     table_routes 优先取源端。同名四列保留用户写的单据通配；残留 DTS * 转为 checksum 的 %。
@@ -77,6 +77,10 @@ def _scope_to_checksum_patterns(scope: SyncScope) -> tuple[list[str], list[str],
         if isinstance(item, dict):
             table_patterns.append(_to_checksum_glob(item.get("table") or item.get("tablename") or "*"))
     return db_patterns, ignore_dbs, table_patterns, ignore_tables
+
+
+# 兼容既有单测与内部调用方
+_scope_to_checksum_patterns = scope_to_checksum_patterns
 
 
 def _instance_payload(ins: StorageInstance | ProxyInstance, cluster: Cluster, inner_role: str) -> dict[str, Any]:
@@ -119,7 +123,7 @@ def build_dts_checksum_ticket_info(*, task_spec: DtsTaskSpec, bk_biz_id: int) ->
         slave_ins = _resolve_proxy_by_endpoint(dst_cluster, spider_host, spider_port)
     else:
         slave_ins = _resolve_non_cluster_target_write_instance(dst_cluster)
-    db_patterns, ignore_dbs, table_patterns, ignore_tables = _scope_to_checksum_patterns(source_spec.sync_scope)
+    db_patterns, ignore_dbs, table_patterns, ignore_tables = scope_to_checksum_patterns(source_spec.sync_scope)
 
     return {
         "bk_biz_id": bk_biz_id,
