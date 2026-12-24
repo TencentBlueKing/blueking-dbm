@@ -408,14 +408,8 @@ class RedisClusterDataCheckRepairApiView(FlowTestView):
     {
         "bk_biz_id": 3,
         "ticket_type":"REDIS_DATACOPY_CHECK_REPAIR",
-        # execute_mode 执行模式
-        # - auto_execution 自动执行
-        # - scheduled_execution 定时执行
-        "execute_mode":"auto_execution",
-        "specified_execution_time":"2023-06-20 00:00:00", # 定时执行,指定执行时间
         "global_timeout": "never/3h/6h/24h/48h/168h", # 全局超时时间,
         "data_repair_enabled":true/false, # 是否修复数据
-        "repair_mode":"auto_repair/manual_confirm",
         "infos":[
             {
                 "bill_id":11111, #关联的(数据复制)单据ID
