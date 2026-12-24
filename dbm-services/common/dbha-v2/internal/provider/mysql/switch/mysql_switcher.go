@@ -180,9 +180,9 @@ func (m *Mysql) InstanceLevelSwitch(ctx context.Context, switchLoggers []switchl
 
 			swInst.SetSwitchLogger(switchLoggers)
 
-			records := make(map[string]string)
-			switchSuccess, swErr := switchcore.SwitchSingleInstance(ctx, swInst, records)
-			rsp.AddSwitchDetail(records)
+			record := &switchcore.SwitchRecord{}
+			switchSuccess, swErr := switchcore.SwitchSingleInstance(ctx, swInst, record)
+			rsp.AddSwitchDetail(record)
 			if !switchSuccess {
 				swReporter.ReportSwitchLogf(switchlogger.SwitchFail, "failed to switch the single mysql instance, errmsg: %s",
 					swErr.Error())
@@ -354,9 +354,9 @@ func (m *Mysql) HostLevelSwitch(ctx context.Context, switchLoggers []switchlogge
 				swInst.SetSwitchLogger(switchLoggers)
 			}
 
-			records := make(map[string]string)
-			switchSuccess, errMap := switchcore.SwitchSameHostInstances(ctx, swInstMap, records)
-			rsp.AddSwitchDetail(records)
+			record := &switchcore.SwitchRecord{}
+			switchSuccess, errMap := switchcore.SwitchSameHostInstances(ctx, swInstMap, record)
+			rsp.AddSwitchDetail(record)
 			if switchSuccess {
 				for instKey, swInst := range swInstMap {
 					rsp.RecordInstanceNewMaster(instKey, swInst)
@@ -429,9 +429,9 @@ func (m *Mysql) ClusterLevelSwitch(ctx context.Context, switchLoggers []switchlo
 
 			swCluster.SetSwitchLogger(switchLoggers)
 
-			records := make(map[string]string)
-			switchSuccess, switchErr := switchcore.SwitchSameClusterInstances(ctx, swCluster, records)
-			rsp.AddSwitchDetail(records)
+			record := &switchcore.SwitchRecord{}
+			switchSuccess, switchErr := switchcore.SwitchSameClusterInstances(ctx, swCluster, record)
+			rsp.AddSwitchDetail(record)
 			if !switchSuccess {
 				swReporter.ReportSwitchLogf(switchlogger.SwitchFail,
 					"failed to switch current instance in cluster level, errmsg: %s",
