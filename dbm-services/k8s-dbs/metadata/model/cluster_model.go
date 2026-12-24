@@ -54,3 +54,15 @@ type K8sCrdClusterModel struct {
 func (K8sCrdClusterModel) TableName() string {
 	return constant.TbK8sCrdCluster
 }
+
+// VMStorageCluster 批量查询 VM 标准集群的发布规格和实例入口。
+type VMStorageCluster struct {
+	ID             uint64
+	DbmClusterID   uint64
+	BkBizID        uint64
+	ClusterName    string
+	K8sClusterName string
+	Namespace      string
+	ChartValues    string
+	Services       []K8sClusterServiceModel `gorm:"foreignKey:CrdClusterID"`
+}

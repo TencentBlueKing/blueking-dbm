@@ -20,27 +20,53 @@ type batchClusterProviderStub struct {
 	find func([]uint64) ([]*entity.K8sCrdClusterEntity, error)
 }
 
-func (p *batchClusterProviderStub) FindByDbmClusterIDs(ids []uint64) ([]*entity.K8sCrdClusterEntity, error) {
+func (p *batchClusterProviderStub) FindRefsByDbmClusterIDs(ids []uint64) ([]*entity.K8sCrdClusterEntity, error) {
 	return p.find(ids)
 }
 
-func TestBatchGetClusterInfoByClusterIDsNotFound(t *testing.T) {
+func TestBatchGetClusterRefsByClusterIDsResponse(t *testing.T) {
+	stub := &batchClusterProviderStub{find: func(ids []uint64) ([]*entity.K8sCrdClusterEntity, error) {
+		require.Equal(t, []uint64{999, 101, 101}, ids)
+		cluster := &entity.K8sCrdClusterEntity{
+			ID: 1, DbmClusterID: 101, ClusterName: "redis-a", Namespace: "ns-a",
+			K8sClusterConfig: &entity.K8sClusterConfigEntity{ID: 7, ClusterName: "k8s-a"},
+		}
+		return []*entity.K8sCrdClusterEntity{cluster, cluster}, nil
+	}}
+	w := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(w)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/refs/batch",
+		strings.NewReader(`{"clusterIds":[999,101,101]}`))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	NewClusterController(stub).BatchGetClusterRefsByClusterIDs(ctx)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{
+		"result":true,"code":200,"message":"success","error":null,
+		"data":[
+			{"dbmClusterId":101,"clusterName":"redis-a","namespace":"ns-a","k8sClusterName":"k8s-a"},
+			{"dbmClusterId":101,"clusterName":"redis-a","namespace":"ns-a","k8sClusterName":"k8s-a"}
+		]
+	}`, w.Body.String())
+}
+
+func TestBatchGetClusterRefsByClusterIDsNotFound(t *testing.T) {
 	stub := &batchClusterProviderStub{find: func(ids []uint64) ([]*entity.K8sCrdClusterEntity, error) {
 		require.Equal(t, []uint64{999}, ids)
 		return []*entity.K8sCrdClusterEntity{}, nil
 	}}
 	w := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(w)
-	ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/batch",
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/refs/batch",
 		strings.NewReader(`{"clusterIds":[999]}`))
 	ctx.Request.Header.Set("Content-Type", "application/json")
-	NewClusterController(stub).BatchGetClusterInfoByClusterIDs(ctx)
+	NewClusterController(stub).BatchGetClusterRefsByClusterIDs(ctx)
 
 	require.Equal(t, http.StatusOK, w.Code)
 	require.JSONEq(t, `{"result":true,"code":200,"data":[],"message":"success","error":null}`, w.Body.String())
 }
 
-func TestBatchGetClusterInfoByClusterIDs(t *testing.T) {
+func TestBatchGetClusterRefsByClusterIDs(t *testing.T) {
 	tests := []struct {
 		name     string
 		count    int
@@ -55,7 +81,7 @@ func TestBatchGetClusterInfoByClusterIDs(t *testing.T) {
 			for idx := range ids {
 				ids[idx] = uint64(idx + 1)
 			}
-			body, err := json.Marshal(request.BatchGetClusterRequest{ClusterIDs: ids})
+			body, err := json.Marshal(request.BatchGetClusterRefsRequest{ClusterIDs: ids})
 			require.NoError(t, err)
 			called := false
 			stub := &batchClusterProviderStub{find: func(clusterIDs []uint64) ([]*entity.K8sCrdClusterEntity, error) {
@@ -65,9 +91,9 @@ func TestBatchGetClusterInfoByClusterIDs(t *testing.T) {
 			}}
 			w := httptest.NewRecorder()
 			ctx, _ := gin.CreateTestContext(w)
-			ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/batch", strings.NewReader(string(body)))
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/refs/batch", strings.NewReader(string(body)))
 			ctx.Request.Header.Set("Content-Type", "application/json")
-			NewClusterController(stub).BatchGetClusterInfoByClusterIDs(ctx)
+			NewClusterController(stub).BatchGetClusterRefsByClusterIDs(ctx)
 
 			require.Equal(t, http.StatusOK, w.Code)
 			require.Equal(t, tt.wantCode == http.StatusOK, called)

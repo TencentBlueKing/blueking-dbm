@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ClusterRef 批量引用查询接入文档，使用独立 /dbm/refs/batch 路径，保留旧 batch 详情及 VM 存储摘要接口。">
+  <title>批量获取集群引用 ClusterRef · API 接入文档</title>
+  <style>
+    :root { color-scheme: light; --ink: #19304c; --muted: #53677f; --line: #dce4ef; --brand: #2456d6; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: #f4f7fb; color: var(--ink); font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .page { max-width: 1080px; margin: 32px auto; padding: 0 24px; }
+    header { padding: 32px; border-radius: 16px; background: #193353; color: white; }
+    header p { color: #d3dff0; margin-bottom: 0; }
+    .eyebrow { font-size: 12px; letter-spacing: .12em; }
+    h1 { margin: 8px 0 12px; font-size: clamp(25px, 4vw, 34px); line-height: 1.4; }
+    .layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+    nav { align-self: start; position: sticky; top: 24px; }
+    nav a { display: block; padding: 8px 10px; text-decoration: none; border-radius: 6px; }
+    a { color: var(--brand); }
+    a:hover { background: #e9effd; }
+    a:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+    main { min-width: 0; padding: 0 28px 28px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+    section { padding-top: 24px; scroll-margin-top: 24px; }
+    section + section { margin-top: 26px; border-top: 1px solid var(--line); }
+    h2 { margin: 0 0 14px; font-size: 22px; }
+    h3 { margin: 22px 0 10px; font-size: 16px; }
+    p { margin: 10px 0; }
+    ul, ol { padding-left: 22px; }
+    li + li { margin-top: 6px; }
+    code, pre { font: 13px/1.65 "SFMono-Regular", Consolas, monospace; }
+    code { background: #eef3fb; border-radius: 4px; padding: 2px 4px; overflow-wrap: anywhere; }
+    pre { padding: 18px; overflow-x: auto; background: #10243c; color: #e6efff; border-radius: 8px; }
+    pre code { background: none; padding: 0; overflow-wrap: normal; }
+    .endpoint { padding: 14px; border: 1px solid #c7d7f7; border-radius: 8px; background: #eef4ff; }
+    .endpoint strong { display: inline-block; margin-right: 10px; color: white; background: var(--brand); padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .note { padding: 14px 18px; border-left: 4px solid var(--brand); background: #f0f5ff; margin: 16px 0; }
+    .warning { background: #fff7e8; border-color: #a96900; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { background: #f3f6fb; white-space: nowrap; }
+    td code { white-space: nowrap; }
+    .muted, footer { color: var(--muted); font-size: 13px; }
+    footer { padding: 22px 0; text-align: center; }
+    @media (max-width: 760px) {
+      .page { margin: 16px auto; padding: 0 12px; }
+      header { padding: 24px; }
+      .layout { grid-template-columns: 1fr; gap: 12px; }
+      nav { position: static; display: flex; flex-wrap: wrap; }
+      nav a { padding: 6px 10px; font-size: 13px; }
+      main { padding: 0 18px 24px; }
+    }
+    @media print {
+      body { background: white; font-size: 11pt; }
+      .page { margin: 0; padding: 0; max-width: none; }
+      header { background: white; color: black; padding: 0 0 20px; border-radius: 0; border-bottom: 2px solid #333; }
+      header p { color: #333; }
+      nav { display: none; }
+      .layout { display: block; }
+      main { border: 0; padding: 0; }
+      pre { color: black; background: #f4f4f4; white-space: pre-wrap; overflow-wrap: anywhere; }
+      pre, tr, .note { break-inside: avoid; }
+      h2, h3 { break-after: avoid; }
+      .table-wrap { overflow: visible; }
+      td code { white-space: normal; }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="eyebrow">K8S-DBS · 合作方接入文档</div>
+    <h1>批量获取集群引用 ClusterRef</h1>
+    <p>通过 DBM 集群 ID，为列表实体补充集群名称、命名空间及所属 Kubernetes 集群名称。只读查询，每批最多 100 个 ID。</p>
+  </header>
+  <div class="layout">
+    <nav aria-label="文档目录">
+      <a href="#overview">01 · 接口与兼容性</a>
+      <a href="#auth">02 · 地址与鉴权</a>
+      <a href="#request">03 · 请求参数</a>
+      <a href="#response">04 · 响应结构</a>
+      <a href="#rules">05 · 返回规则</a>
+      <a href="#errors">06 · 错误处理</a>
+      <a href="#examples">07 · 接入示例</a>
+    </nav>
+    <main>
+      <section id="overview">
+        <h2>01 · 接口与兼容性</h2>
+        <div class="endpoint"><strong>POST</strong><code>/v4/dbs/metadata/cluster/dbm/refs/batch</code></div>
+        <p>接口名称：<code>BatchGetClusterRefsByClusterIDs</code>。返回资源定位字段，不返回完整详情，也不实时访问 Kubernetes API。</p>
+        <div class="note warning"><strong>请使用新的独立路径。</strong>引用查询不再占用原 <code>/dbm/batch</code>，两条路径的响应契约不同，不能互换。</div>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">后端路径（公共前缀 /v4/dbs/metadata/cluster）</th><th scope="col">用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>/dbm/refs/batch</code></td><td>本文接口：按 <code>clusterIds</code> 查询四字段 ClusterRef。</td></tr>
+            <tr><td><code>/dbm/batch</code></td><td>原接口保留：普通请求返回完整详情；<code>vmStorageOnly=true</code> 返回 VM 存储摘要。摘要支持 <code>clusterIds</code> 或 <code>crdClusterIds</code> 二选一。</td></tr>
+          </tbody>
+        </table></div>
+        <p>已有 VM 存储来源、节点和绑定查询调用方应继续使用原接口，无需迁移到引用接口。不要从四字段引用推断副本数、业务归属、存储入口是否开放或实际资源是否存在。</p>
+      </section>
+
+      <section id="auth">
+        <h2>02 · 地址与鉴权</h2>
+        <p>本文给出的是后端路由。测试/生产域名、网关环境及最终对外 URL 由服务提供方提供；网关可能重写路径。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">请求头</th><th scope="col">说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>Content-Type</code></td><td>请设置为 <code>application/json</code>。</td></tr>
+            <tr><td><code>Accept</code></td><td>可选，建议 <code>application/json</code>。</td></tr>
+            <tr><td><code>X-Bkapi-JWT</code></td><td>后端入口需收到有效的网关身份令牌；缺失或无效时返回 HTTP 401。只允许一个该头值。</td></tr>
+          </tbody>
+        </table></div>
+        <div class="note">合作方访问网关所需的应用凭证和认证头，与后端收到的 JWT 不一定相同。请按服务提供方的网关接入规范认证，由约定链路传递身份，不要自行签发 JWT。接入前确认应用/资源授权、数据访问范围及令牌更新流程。</div>
+      </section>
+
+      <section id="request">
+        <h2>03 · 请求参数</h2>
+        <p>无路径参数、无查询参数。请求体为 JSON 对象，字段名使用 camelCase：</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">字段</th><th scope="col">类型</th><th scope="col">必填</th><th scope="col">约束</th></tr></thead>
+          <tbody><tr><td><code>clusterIds</code></td><td>正整数数组</td><td>是</td><td>DBM 集群 ID，1–100 项；每项大于 0，类型为 uint64。</td></tr></tbody>
+        </table></div>
+        <pre><code data-json-example>{
+  "clusterIds": [101, 102]
+}</code></pre>
+        <ul>
+          <li>必须使用 DBM 集群 ID，不是 DBS 元数据主键、K8s 配置 ID 或资源 UID。</li>
+          <li>不允许缺失、null、空数组；元素不允许为 0、负数、小数、字符串或 null。</li>
+          <li>ID 范围为 <code>1</code> 至 <code>18446744073709551615</code>，以 JSON 整数传递。</li>
+          <li>重复 ID 也占用 100 项额度。超限整批拒绝，不截断；更多 ID 请自行分批。</li>
+          <li>本接口不提供 <code>crdClusterIds</code> 查询或 <code>vmStorageOnly</code> 响应切换；请勿携带旧接口的模式参数。</li>
+        </ul>
+        <p class="muted">JavaScript 原生 Number 无法精确表示超过 9007199254740991 的整数。若实际 ID 超出该范围，应使用无损大整数 JSON 处理方案；直接改传字符串不符合契约。</p>
+      </section>
+
+      <section id="response">
+        <h2>04 · 响应结构</h2>
+        <h3>响应外层</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">字段</th><th scope="col">类型</th><th scope="col">说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>result</code></td><td>boolean</td><td>业务是否成功。</td></tr>
+            <tr><td><code>code</code></td><td>integer</td><td>业务码，成功为 200；不等同于 HTTP 状态码。</td></tr>
+            <tr><td><code>data</code></td><td>ClusterRef[] 或 null</td><td>成功为数组，全部未命中为 []；失败为 null。</td></tr>
+            <tr><td><code>message</code></td><td>string</td><td>成功为 success，失败为错误描述。</td></tr>
+            <tr><td><code>error</code></td><td>string 或 null</td><td>成功为 null，业务失败为错误详情字符串，认证失败为 null。</td></tr>
+          </tbody>
+        </table></div>
+        <h3>ClusterRef 字段</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">字段</th><th scope="col">类型</th><th scope="col">说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>dbmClusterId</code></td><td>integer (uint64)</td><td>请求中的 DBM 集群 ID，用于关联调用方原始实体。</td></tr>
+            <tr><td><code>clusterName</code></td><td>string</td><td>存储集群资源名称，不是展示别名。</td></tr>
+            <tr><td><code>namespace</code></td><td>string</td><td>集群资源所在的 Kubernetes 命名空间。</td></tr>
+            <tr><td><code>k8sClusterName</code></td><td>string</td><td>所属 Kubernetes 集群的配置名称，不是存储集群名或 API Server 地址。</td></tr>
+          </tbody>
+        </table></div>
+        <p>每项只包含以上四个字段。资源位置由 <code>k8sClusterName</code>、<code>namespace</code>、<code>clusterName</code> 共同表达。数据来自元数据记录，不代表实时资源状态。</p>
+        <h3>成功示例 · HTTP 200</h3>
+        <pre><code data-json-example>{
+  "result": true,
+  "code": 200,
+  "data": [
+    {"dbmClusterId": 101, "clusterName": "redis-orders", "namespace": "db-orders", "k8sClusterName": "k8s-prod-a"},
+    {"dbmClusterId": 102, "clusterName": "redis-catalog", "namespace": "db-catalog", "k8sClusterName": "k8s-prod-b"}
+  ],
+  "message": "success",
+  "error": null
+}</code></pre>
+      </section>
+
+      <section id="rules">
+        <h2>05 · 返回规则</h2>
+        <ul>
+          <li><strong>顺序：</strong>按输入 ID 顺序返回命中项。</li>
+          <li><strong>重复：</strong>请求中重复出现的 ID 会重复返回。</li>
+          <li><strong>缺失：</strong>不存在的 DBM ID 被跳过，不占位；全部未命中仍成功返回空数组，不返回 404。</li>
+          <li><strong>异常：</strong>数据库查询失败或命中集群的关联 K8s 配置缺失时整批失败，不返回部分成功结果。</li>
+        </ul>
+        <p>例如输入 <code>[999, 102, 101, 102]</code>，若仅 999 不存在，则结果中的 ID 顺序为 <code>[102, 101, 102]</code>。</p>
+        <div class="note warning"><strong>不要按数组下标合并。</strong>应按 <code>dbmClusterId</code> 建立映射，再补充原列表。未命中只表示没有匹配元数据，不能据此判断实际 K8s 资源已删除。</div>
+        <h3>全部未命中 · HTTP 200</h3>
+        <pre><code data-json-example>{"result": true, "code": 200, "data": [], "message": "success", "error": null}</code></pre>
+      </section>
+
+      <section id="errors">
+        <h2>06 · 错误处理</h2>
+        <p><strong>不能只检查 HTTP 200。</strong>成功应同时满足 HTTP 200、<code>result === true</code> 和 <code>code === 200</code>。错误文案可能变化，请按状态和业务码处理。</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">HTTP</th><th scope="col">业务码</th><th scope="col">含义与处理</th></tr></thead>
+          <tbody>
+            <tr><td>200</td><td><code>200</code></td><td>成功，按 ID 合并 data。</td></tr>
+            <tr><td>200</td><td><code>1532113</code></td><td>参数校验失败，包括非法 JSON、非法 ID 或超过 100 项。修正请求后再调用。</td></tr>
+            <tr><td>200</td><td><code>1532111</code></td><td>元数据查询失败或关联配置缺失。联系服务方排查，配置缺失不应靠反复重试解决。</td></tr>
+            <tr><td>401</td><td><code>401</code></td><td>网关身份缺失或无效。检查认证流程和令牌有效期。</td></tr>
+            <tr><td>500</td><td><code>500</code></td><td>后端未处理异常；响应尚未写出时由异常恢复中间件返回。</td></tr>
+          </tbody>
+        </table></div>
+        <h3>超限示例 · HTTP 200</h3>
+        <pre><code data-json-example>{
+  "result": false,
+  "code": 1532113,
+  "data": null,
+  "message": "参数校验失败。clusterIds must contain at most 100 IDs",
+  "error": "clusterIds must contain at most 100 IDs"
+}</code></pre>
+        <h3>认证失败 · HTTP 401</h3>
+        <pre><code data-json-example>{"result": false, "code": 401, "data": null, "message": "missing or invalid gateway identity", "error": null}</code></pre>
+        <p class="muted">网关自身的限流、授权、超时错误及重试约定以接入规范为准，本文不承诺固定 QPS、超时或 SLA。</p>
+      </section>
+
+      <section id="examples">
+        <h2>07 · 接入示例</h2>
+        <h3>cURL · 后端联调</h3>
+        <p>仅适用于服务方允许后端联调且已取得有效网关令牌的场景。设置 <code>SERVICE_BASE_URL</code> 为后端服务根地址（不含路径），<code>GATEWAY_JWT</code> 为有效令牌；不要将凭证写入代码仓库或日志。</p>
+        <pre><code>curl --request POST "${SERVICE_BASE_URL}/v4/dbs/metadata/cluster/dbm/refs/batch" \
+  --header 'Content-Type: application/json' \
+  --header 'Accept: application/json' \
+  --header "X-Bkapi-JWT: ${GATEWAY_JWT}" \
+  --data '{"clusterIds":[101,102]}'</code></pre>
+        <p>正式网关接入请使用服务提供方发布的新 refs 资源 URL 及客户端认证头，不要直接照搬后端 JWT 传递方式。</p>
+        <h3>列表合并流程</h3>
+        <ol>
+          <li>提取 DBM ID 并去重，每最多 100 项分一批；无 ID 时不发请求。</li>
+          <li>检查 HTTP 状态和业务响应，再以 <code>dbmClusterId</code> 建立映射。</li>
+          <li>遍历原列表补充三个名称/定位字段，保持列表的排序、条数与分页信息。</li>
+          <li>分别处理未命中与请求失败；如允许降级，应明确展示缺失状态，不把失败当作空成功结果。</li>
+        </ol>
+        <h3>上线前确认</h3>
+        <ul>
+          <li>目标环境已部署并在网关发布 <code>/dbm/refs/batch</code> 对应资源；原 VM 调用方仍访问 <code>/dbm/batch</code>。</li>
+          <li>确认实际 URL、应用授权、认证头、令牌更新、限流/超时和支持联系人。</li>
+          <li>自测 100/101 项边界、重复 ID、部分/全部未命中、参数错误、HTTP 200 下的业务失败和认证错误。</li>
+          <li>仅对网络或瞬时故障按约定有限退避重试，避免无限重试或无上限并发。</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+  <footer>ClusterRef API · 文档版本 1.1 · 更新于 2026-12-24 · 支持离线阅读和打印为 PDF</footer>
+</div>
+</body>
+</html>
