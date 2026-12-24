@@ -1068,6 +1068,20 @@ func (t *TmysqlParse) AnalyzeOne(inputfileName, mysqlVersion, dbtype string) (er
 			t.mu.Unlock()
 			continue
 		}
+		// 跨库 / 子查询 / 多表 DML / SELECT 引用系统库拦截
+		if shouldCheckCrossSysDb(res) {
+			if sysDbs := FindSysDbRefs(res, bs); len(sysDbs) > 0 {
+				t.mu.Lock()
+				checkResult.BanWarnings = append(checkResult.BanWarnings, RiskInfo{
+					Line:        res.Line,
+					Sqltext:     truncateSQLText(res.QueryString),
+					CommandType: res.Command,
+					WarnInfo:    prefixDomains(fmt.Sprintf("禁止操作系统库: %s", strings.Join(sysDbs, ",")), t.Clusters),
+				})
+				t.mu.Unlock()
+				continue
+			}
+		}
 		// tmysqlparse检查结果全部正确，开始判断语句是否符合定义的规则（即虽然语法正确，但语句可能是高危语句或禁用的命令）
 		switch dbtype {
 		case app.MySQL:
@@ -1135,15 +1149,38 @@ func (c *CheckInfo) runSpidercheck(ddlTbls map[string][]string, res ParseLineQue
 			return err
 		}
 		sc = o
-	case SQLTypeDelete:
+	case SQLTypeDelete, SQLTypeDeleteMulti:
 		var o DeleteResult
 		if err = json.Unmarshal(bs, &o); err != nil {
 			logger.Error("json unmarshal line failed %s", err.Error())
 			return err
 		}
 		sc = o
-	case SQLTypeUpdate:
+	case SQLTypeUpdate, SQLTypeUpdateMulti:
 		var o UpdateResult
+		if err = json.Unmarshal(bs, &o); err != nil {
+			logger.Error("json unmarshal line failed %s", err.Error())
+			return err
+		}
+		sc = o
+	case SQLTypeInsertSelect, SQLTypeReplaceSelect:
+		var o InsertResult
+		if err = json.Unmarshal(bs, &o); err != nil {
+			logger.Error("json unmarshal line failed %s", err.Error())
+			return err
+		}
+		sc = o
+	case SQLTypeInsert, SQLTypeReplace:
+		if res.HasSubQuery {
+			var o InsertResult
+			if err = json.Unmarshal(bs, &o); err != nil {
+				logger.Error("json unmarshal line failed %s", err.Error())
+				return err
+			}
+			sc = o
+		}
+	case SQLTypeSelect:
+		var o SelectResult
 		if err = json.Unmarshal(bs, &o); err != nil {
 			logger.Error("json unmarshal line failed %s", err.Error())
 			return err
@@ -1226,15 +1263,38 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 		if isTmysql {
 			o.checkTmysqlInstantAddColumn(result, mysqlVersion, res.QueryString)
 		}
-	case SQLTypeDelete:
+	case SQLTypeDelete, SQLTypeDeleteMulti:
 		var o DeleteResult
 		if err = json.Unmarshal(bs, &o); err != nil {
 			logger.Error("json unmarshal line failed %s", err.Error())
 			return err
 		}
 		mc = o
-	case SQLTypeUpdate:
+	case SQLTypeUpdate, SQLTypeUpdateMulti:
 		var o UpdateResult
+		if err = json.Unmarshal(bs, &o); err != nil {
+			logger.Error("json unmarshal line failed %s", err.Error())
+			return err
+		}
+		mc = o
+	case SQLTypeInsertSelect, SQLTypeReplaceSelect:
+		var o InsertResult
+		if err = json.Unmarshal(bs, &o); err != nil {
+			logger.Error("json unmarshal line failed %s", err.Error())
+			return err
+		}
+		mc = o
+	case SQLTypeInsert, SQLTypeReplace:
+		if res.HasSubQuery {
+			var o InsertResult
+			if err = json.Unmarshal(bs, &o); err != nil {
+				logger.Error("json unmarshal line failed %s", err.Error())
+				return err
+			}
+			mc = o
+		}
+	case SQLTypeSelect:
+		var o SelectResult
 		if err = json.Unmarshal(bs, &o); err != nil {
 			logger.Error("json unmarshal line failed %s", err.Error())
 			return err
@@ -1284,6 +1344,14 @@ func (c *CheckInfo) runcheck(res ParseLineQueryBase, bs []byte, mysqlVersion str
 		})
 	}
 	return err
+}
+
+// shouldCheckCrossSysDb 判断语句是否需要进行跨库/多表/子查询系统库引用拦截
+func shouldCheckCrossSysDb(res ParseLineQueryBase) bool {
+	return res.Command == SQLTypeSelect ||
+		res.Command == SQLTypeUpdateMulti ||
+		res.Command == SQLTypeDeleteMulti ||
+		res.HasSubQuery
 }
 
 func prettyErrorsOutput(warnInfos []string) (msg string) {

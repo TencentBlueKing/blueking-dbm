@@ -67,8 +67,12 @@ const (
 	SQLTypeAlterTable = "alter_table"
 	// SQLTypeDelete is delete sql
 	SQLTypeDelete = "delete"
+	// SQLTypeDeleteMulti is multi-table delete sql
+	SQLTypeDeleteMulti = "delete_multi"
 	// SQLTypeUpdate is update sql
 	SQLTypeUpdate = "update"
+	// SQLTypeUpdateMulti is multi-table update sql
+	SQLTypeUpdateMulti = "update_multi"
 	// SQLTypeUseDb is use db sql
 	SQLTypeUseDb = "change_db"
 	// SQLTypeInsertSelect insert select sql
@@ -307,10 +311,17 @@ type ParseLineQueryBase struct {
 	ErrorLine       int64  `json:"error_line"`
 }
 
+// sysDbNames 系统库名列表（统一用于顶层库名与跨库/子查询引用拦截）
+var sysDbNames = []string{"mysql", "db_infobase", "test", "information_schema", "performance_schema", "sys"}
+
+// isSysDbName 判断库名是否为系统库（大小写无关）
+func isSysDbName(db string) bool {
+	return lo.Contains(sysDbNames, strings.ToLower(db))
+}
+
 // IsSysDb sql modify target db is sys db
 func (p ParseLineQueryBase) IsSysDb() bool {
-	return lo.Contains([]string{"mysql", "db_infobase", "test", "information_schema", "performance_schema", "sys"},
-		strings.ToLower(p.DbName))
+	return isSysDbName(p.DbName)
 }
 
 // UserHost user host
@@ -372,39 +383,113 @@ type CreateIndex struct {
 	Lock      string   `json:"lock,omitempty"`
 }
 
+// UnionInfo 描述 SELECT 中的 UNION 结构信息
+type UnionInfo struct {
+	Present  bool `json:"present"`
+	Branches int  `json:"branches"`
+}
+
+// PredicateFeatures 描述 WHERE 谓词的启发式特征
+type PredicateFeatures struct {
+	HasOr        bool `json:"has_or"`
+	HasTautology bool `json:"has_tautology"`
+}
+
+// SubqueryInfo 描述 DML/SELECT 中提取的子查询节点
+type SubqueryInfo struct {
+	Source string        `json:"source,omitempty"`
+	Select *SelectClause `json:"select,omitempty"`
+}
+
+// SelectQueryBlock 描述 UNION 中单个查询块的解析结果
+type SelectQueryBlock struct {
+	TableReferences []TableReference `json:"table_references,omitempty"`
+	HasWhere        bool             `json:"has_where"`
+	HasLimit        bool             `json:"has_limit"`
+	Limit           *int64           `json:"limit,omitempty"`
+	HasSelectStar   bool             `json:"has_select_star"`
+}
+
+// SelectClause 描述 SELECT 语句或其子查询的完整语义字段
+type SelectClause struct {
+	TableReferences    []TableReference   `json:"table_references,omitempty"`
+	AllTableReferences []TableReference   `json:"all_table_references,omitempty"`
+	HasWhere           bool               `json:"has_where"`
+	HasLimit           bool               `json:"has_limit"`
+	Limit              *int64             `json:"limit,omitempty"`
+	HasSelectStar      bool               `json:"has_select_star"`
+	IntoTarget         string             `json:"into_target,omitempty"`
+	DangerousFunctions []string           `json:"dangerous_functions,omitempty"`
+	LockOption         string             `json:"lock_option,omitempty"`
+	Union              *UnionInfo         `json:"union,omitempty"`
+	PredicateFeatures  *PredicateFeatures `json:"predicate_features,omitempty"`
+	QueryBlocks        []SelectQueryBlock `json:"query_blocks,omitempty"`
+	Subqueries         []SubqueryInfo     `json:"subqueries,omitempty"`
+}
+
+// tableRefParseLine 轻量按需反序列化结构，用于提取多表 DML、SELECT 与子查询的基表引用
+type tableRefParseLine struct {
+	Tables             []TableReference `json:"tables,omitempty"`
+	TableReferences    []TableReference `json:"table_references,omitempty"`
+	AllTableReferences []TableReference `json:"all_table_references,omitempty"`
+	Subqueries         []SubqueryInfo   `json:"subqueries,omitempty"`
+}
+
+// SelectResult tmysqlparse select 解析结果
+type SelectResult struct {
+	ParseBase
+	SelectClause
+}
+
+// InsertResult tmysqlparse insert/replace/insert_select/replace_select 解析结果
+type InsertResult struct {
+	ParseBase
+	DbName      string         `json:"db_name,omitempty"`
+	TableName   string         `json:"table_name"`
+	HasSubQuery bool           `json:"has_subquery,omitempty"`
+	Subqueries  []SubqueryInfo `json:"subqueries,omitempty"`
+}
+
 // DeleteResult tmysqlparse delete result
 type DeleteResult struct {
 	ParseBase
-	DbName    string `json:"db_name,omitempty"`
-	TableName string `json:"table_name"`
-	HasWhere  bool   `json:"has_where"`
-	Limit     int    `json:"limit"`
+	DbName      string           `json:"db_name,omitempty"`
+	TableName   string           `json:"table_name"`
+	Tables      []TableReference `json:"tables,omitempty"`
+	HasWhere    bool             `json:"has_where"`
+	Limit       int              `json:"limit"`
+	HasSubQuery bool             `json:"has_subquery,omitempty"`
+	Subqueries  []SubqueryInfo   `json:"subqueries,omitempty"`
 }
 
 // UpdateResult tmysqlparse update result
 type UpdateResult struct {
 	ParseBase
-	DbName           string `json:"db_name,omitempty"`
-	TableName        string `json:"table_name"`
-	UpdateLockOption string `json:"update_lock_option"`
-	HasIgnore        bool   `json:"has_ignore"`
-	HasWhere         bool   `json:"has_where"`
-	Limit            int    `json:"limit"`
+	DbName           string           `json:"db_name,omitempty"`
+	TableName        string           `json:"table_name"`
+	Tables           []TableReference `json:"tables,omitempty"`
+	UpdateLockOption string           `json:"update_lock_option"`
+	HasIgnore        bool             `json:"has_ignore"`
+	HasWhere         bool             `json:"has_where"`
+	Limit            int              `json:"limit"`
+	HasSubQuery      bool             `json:"has_subquery,omitempty"`
+	Subqueries       []SubqueryInfo   `json:"subqueries,omitempty"`
 }
 
 // ParseIncludeTableBase parse include table
 type ParseIncludeTableBase struct {
-	QueryID         int     `json:"query_id"`
-	Command         string  `json:"command"`
-	DbName          string  `json:"db_name"`
-	TableName       string  `json:"table_name"`
-	QueryString     string  `json:"query_string,omitempty"`
-	QueryDigestText string  `json:"query_digest_text,omitempty"`
-	ErrorCode       int     `json:"error_code,omitempty"`
-	ErrorMsg        string  `json:"error_msg,omitempty"`
-	Line            int64   `json:"line,omitempty"`
-	ErrorLine       int64   `json:"error_line"`
-	ShardKey        *string `json:"shard_key,omitempty"`
+	QueryID         int              `json:"query_id"`
+	Command         string           `json:"command"`
+	DbName          string           `json:"db_name"`
+	TableName       string           `json:"table_name"`
+	TableReferences []TableReference `json:"table_references,omitempty"`
+	QueryString     string           `json:"query_string,omitempty"`
+	QueryDigestText string           `json:"query_digest_text,omitempty"`
+	ErrorCode       int              `json:"error_code,omitempty"`
+	ErrorMsg        string           `json:"error_msg,omitempty"`
+	Line            int64            `json:"line,omitempty"`
+	ErrorLine       int64            `json:"error_line"`
+	ShardKey        *string          `json:"shard_key,omitempty"`
 }
 
 type RenameTableResult struct {
@@ -427,23 +512,31 @@ type RenameTablePairs []RenameTablePair
 type TableReference struct {
 	DbName    string `json:"db_name"`
 	TableName string `json:"table_name"`
+	Role      string `json:"role,omitempty"`
 }
 
-// InjectParseLine 注入检测使用的解析行（覆盖 select 的 table_references / has_subquery）
+// InjectParseLine 注入检测使用的解析行（覆盖 select/子查询的语义字段与表引用）
 type InjectParseLine struct {
-	QueryId         int              `json:"query_id"`
-	Command         string           `json:"command"`
-	DbName          string           `json:"db_name,omitempty"`
-	TableName       string           `json:"table_name,omitempty"`
-	QueryString     string           `json:"query_string,omitempty"`
-	QueryDigestText string           `json:"query_digest_text,omitempty"`
-	ErrorCode       int              `json:"error_code,omitempty"`
-	ErrorMsg        string           `json:"error_msg,omitempty"`
-	HasSubQuery     bool             `json:"has_subquery,omitempty"`
-	TableReferences []TableReference `json:"table_references,omitempty"`
-	Tables          []TableReference `json:"tables,omitempty"`
-	MinMySQLVersion int              `json:"min_mysql_version"`
-	MaxMySQLVersion int              `json:"max_my_sql_version"`
+	QueryId            int                `json:"query_id"`
+	Command            string             `json:"command"`
+	DbName             string             `json:"db_name,omitempty"`
+	TableName          string             `json:"table_name,omitempty"`
+	QueryString        string             `json:"query_string,omitempty"`
+	QueryDigestText    string             `json:"query_digest_text,omitempty"`
+	ErrorCode          int                `json:"error_code,omitempty"`
+	ErrorMsg           string             `json:"error_msg,omitempty"`
+	HasSubQuery        bool               `json:"has_subquery,omitempty"`
+	TableReferences    []TableReference   `json:"table_references,omitempty"`
+	AllTableReferences []TableReference   `json:"all_table_references,omitempty"`
+	Tables             []TableReference   `json:"tables,omitempty"`
+	Subqueries         []SubqueryInfo     `json:"subqueries,omitempty"`
+	Union              *UnionInfo         `json:"union,omitempty"`
+	DangerousFunctions []string           `json:"dangerous_functions,omitempty"`
+	IntoTarget         string             `json:"into_target,omitempty"`
+	HasComments        bool               `json:"has_comments,omitempty"`
+	PredicateFeatures  *PredicateFeatures `json:"predicate_features,omitempty"`
+	MinMySQLVersion    int                `json:"min_mysql_version"`
+	MaxMySQLVersion    int                `json:"max_my_sql_version"`
 }
 
 // InjectCheckResult 注入检测结果

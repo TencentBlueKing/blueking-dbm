@@ -356,7 +356,12 @@ type AlterTableRule struct {
 
 // DmlRule dml rules
 type DmlRule struct {
-	DmlNotHasWhere *RuleItem `yaml:"DmlNotHasWhere"`
+	DmlNotHasWhere         *RuleItem `yaml:"DmlNotHasWhere"`
+	DmlSubqueryNotHasWhere *RuleItem `yaml:"DmlSubqueryNotHasWhere"`
+	DmlInsertSelectStar    *RuleItem `yaml:"DmlInsertSelectStar"`
+	SelectIntoOutfile      *RuleItem `yaml:"SelectIntoOutfile"`
+	DmlDangerousFunctions  *RuleItem `yaml:"DmlDangerousFunctions"`
+	DmlSelectLockOption    *RuleItem `yaml:"DmlSelectLockOption"`
 }
 
 func traverseLoadRule(dbType string, rulePointer interface{}) error {
@@ -368,6 +373,11 @@ func traverseLoadRule(dbType string, rulePointer interface{}) error {
 		if v.Field(i).Type().Kind() == reflect.Struct {
 			structField := v.Field(i).Type()
 			for j := 0; j < structField.NumField(); j++ {
+				field := v.Field(i).Field(j)
+				// 跳过非 *RuleItem 指针字段（如值类型 struct、*BoolRuleItem）及空指针字段，防止反射 panic
+				if field.Kind() != reflect.Ptr || field.IsNil() || field.Type() != reflect.TypeOf(&RuleItem{}) {
+					continue
+				}
 				ruleName = structField.Field(j).Name
 				dRule, err := model.GetRuleByName(groupName, dbType, ruleName)
 				if err != nil {
@@ -384,7 +394,7 @@ func traverseLoadRule(dbType string, rulePointer interface{}) error {
 					return err
 				}
 				logger.Info("%v", &rule)
-				v.Field(i).Field(j).Elem().Set(reflect.ValueOf(rule))
+				field.Elem().Set(reflect.ValueOf(rule))
 			}
 		}
 	}
@@ -406,12 +416,12 @@ func parseRule(dRule model.TbSyntaxRule) (rule RuleItem, err error) {
 	return
 }
 
-// traverseRule 遍历规则
+// traverseRule 遍历规则，过滤 nil 指针以兼容未同步新增规则的旧版配置文件
 func traverseRule(v interface{}) (rules []*RuleItem) {
 	value := reflect.ValueOf(v) // coordinate 是一个 Coordinate 实例
 	for num := 0; num < value.NumField(); num++ {
 		rule, ok := value.Field(num).Interface().(*RuleItem)
-		if ok {
+		if ok && rule != nil {
 			rules = append(rules, rule)
 		}
 	}

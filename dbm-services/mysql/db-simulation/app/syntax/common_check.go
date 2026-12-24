@@ -117,10 +117,19 @@ func applyCommonStatement(r *CheckerResult, res ParseLineQueryBase, line []byte)
 	switch res.Command {
 	case SQLTypeAlterTable:
 		return applyCommonAlter(r, line)
-	case SQLTypeUpdate:
+	case SQLTypeUpdate, SQLTypeUpdateMulti:
 		return applyCommonUpdate(r, line)
-	case SQLTypeDelete:
+	case SQLTypeDelete, SQLTypeDeleteMulti:
 		return applyCommonDelete(r, line)
+	case SQLTypeInsertSelect, SQLTypeReplaceSelect:
+		return applyCommonInsert(r, line)
+	case SQLTypeInsert, SQLTypeReplace:
+		if res.HasSubQuery {
+			return applyCommonInsert(r, line)
+		}
+		return nil
+	case SQLTypeSelect:
+		return applyCommonSelect(r, line)
 	case SQLTypeCreateTable:
 		return applyCommonCreateTable(r, line)
 	case SQLTypeCreateDb:
@@ -160,7 +169,11 @@ func applyCommonUpdate(r *CheckerResult, line []byte) error {
 	if err := unmarshalCommonLine(line, &update); err != nil {
 		return err
 	}
-	applyCommonDML(r, update.TableName, update.HasWhere, update.Limit)
+	r.ObjName = dmlOuterObjName(update.TableName, update.Tables)
+	checkDMLOuterWhere(r, R.DmlRule.DmlNotHasWhere, update.HasWhere, update.Limit)
+	checkDMLSubquery(r, R.DmlRule.DmlSubqueryNotHasWhere, update.Subqueries)
+	checkDangerousFunctions(r, R.DmlRule.DmlDangerousFunctions, nil, update.Subqueries)
+	checkSelectLockOption(r, R.DmlRule.DmlSelectLockOption, "", update.Subqueries)
 	return nil
 }
 
@@ -169,13 +182,38 @@ func applyCommonDelete(r *CheckerResult, line []byte) error {
 	if err := unmarshalCommonLine(line, &del); err != nil {
 		return err
 	}
-	applyCommonDML(r, del.TableName, del.HasWhere, del.Limit)
+	r.ObjName = dmlOuterObjName(del.TableName, del.Tables)
+	checkDMLOuterWhere(r, R.DmlRule.DmlNotHasWhere, del.HasWhere, del.Limit)
+	checkDMLSubquery(r, R.DmlRule.DmlSubqueryNotHasWhere, del.Subqueries)
+	checkDangerousFunctions(r, R.DmlRule.DmlDangerousFunctions, nil, del.Subqueries)
+	checkSelectLockOption(r, R.DmlRule.DmlSelectLockOption, "", del.Subqueries)
 	return nil
 }
 
-func applyCommonDML(r *CheckerResult, table string, hasWhere bool, limit int) {
-	r.ObjName = table
-	parseSharedRule(r, R.DmlRule.DmlNotHasWhere, hasWhere || limit > 0, "", "")
+func applyCommonInsert(r *CheckerResult, line []byte) error {
+	var ins InsertResult
+	if err := unmarshalCommonLine(line, &ins); err != nil {
+		return err
+	}
+	r.ObjName = ins.TableName
+	checkDMLSubquery(r, R.DmlRule.DmlSubqueryNotHasWhere, ins.Subqueries)
+	if ins.Command == SQLTypeInsertSelect || ins.Command == SQLTypeReplaceSelect {
+		checkDMLInsertSelectStar(r, R.DmlRule.DmlInsertSelectStar, ins.Subqueries)
+	}
+	checkDangerousFunctions(r, R.DmlRule.DmlDangerousFunctions, nil, ins.Subqueries)
+	checkSelectLockOption(r, R.DmlRule.DmlSelectLockOption, "", ins.Subqueries)
+	return nil
+}
+
+func applyCommonSelect(r *CheckerResult, line []byte) error {
+	var sel SelectResult
+	if err := unmarshalCommonLine(line, &sel); err != nil {
+		return err
+	}
+	checkSelectIntoOutfile(r, R.DmlRule.SelectIntoOutfile, sel.IntoTarget)
+	checkDangerousFunctions(r, R.DmlRule.DmlDangerousFunctions, sel.DangerousFunctions, sel.Subqueries)
+	checkSelectLockOption(r, R.DmlRule.DmlSelectLockOption, sel.LockOption, sel.Subqueries)
+	return nil
 }
 
 func applyCommonCreateTable(r *CheckerResult, line []byte) error {

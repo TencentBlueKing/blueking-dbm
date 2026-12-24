@@ -161,6 +161,7 @@ func ReloadRuleFromDb() (err error) {
 	initCompiles = append(initCompiles, traverseRule(SR.CommandRule)...)
 	initCompiles = append(initCompiles, traverseRule(SR.SpiderCreateTableRule)...)
 	initCompiles = append(initCompiles, traverseRule(SR.RenameTableRule)...)
+	initCompiles = append(initCompiles, traverseRule(SR.DmlRule)...)
 	for _, c := range initCompiles {
 		if err = c.compile(); err != nil {
 			logger.Error("compile rule failed %s", err.Error())
