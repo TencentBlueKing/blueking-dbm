@@ -45,8 +45,27 @@ class HCMResourceReplenishService(BaseService):
         except (Ticket.DoesNotExist, Flow.DoesNotExist):
             raise Exception(_("关联单据/flow不存在，推测此流程已结束/已废弃，建议终止任务"))
 
+    @staticmethod
+    def __candidate_devices(spec, kwargs):
+        specified = kwargs.get("device_classes") or []
+        if specified:
+            return list(specified)
+        return list(spec.device_class or [])
+
+    @staticmethod
+    def __apply_disks(spec, kwargs):
+        capacity_map = {item["mount_point"]: item["capacity"] for item in (kwargs.get("disk_capacities") or [])}
+        disks = []
+        for storage in spec.storage_spec or []:
+            mount_point = storage.get("mount_point")
+            disk_size = capacity_map.get(mount_point, storage.get("min"))
+            if disk_size:
+                disks.append({"disk_type": storage["type"], "disk_size": disk_size})
+        return disks
+
     def __do_create_apply(self, bk_biz_id, ticket, spec, kwargs, apply_count, device_index):
         device_index = self.__find_candidate_device(spec, kwargs, device_index)
+        device_types = self.__candidate_devices(spec, kwargs)
         try:
             apply_id = HCMApi.create_apply(
                 bk_biz_id=bk_biz_id,
@@ -55,8 +74,8 @@ class HCMResourceReplenishService(BaseService):
                 city=kwargs["city"],
                 subzone=kwargs["subzone"],
                 os_name=kwargs["os_name"],
-                device_types=spec.device_class,
-                disk=[{"disk_type": s["type"], "disk_size": s["min"]} for s in spec.storage_spec if s.get("min")],
+                device_types=device_types,
+                disk=self.__apply_disks(spec, kwargs),
                 count=apply_count,
                 device_index=device_index,
             )
@@ -67,6 +86,7 @@ class HCMResourceReplenishService(BaseService):
 
     def __do_modify_apply(self, suborder_id, bk_biz_id, ticket, spec, kwargs, apply_count, device_index):
         device_index = self.__find_candidate_device(spec, kwargs, device_index)
+        device_types = self.__candidate_devices(spec, kwargs)
         try:
             HCMApi.modify_apply(
                 suborder_id=suborder_id,
@@ -76,8 +96,8 @@ class HCMResourceReplenishService(BaseService):
                 subzone=kwargs["subzone"],
                 city=kwargs["city"],
                 os_name=kwargs["os_name"],
-                device_types=spec.device_class,
-                disk=[{"disk_type": s["type"], "disk_size": s["min"]} for s in spec.storage_spec if s.get("min")],
+                device_types=device_types,
+                disk=self.__apply_disks(spec, kwargs),
                 count=apply_count,
                 device_index=device_index,
             )
@@ -89,13 +109,17 @@ class HCMResourceReplenishService(BaseService):
     def __find_candidate_device(self, spec, kwargs, candidate_index):
         # subzone=SUBZONE_ALL（可用区全部+分 Campus（Camplus）生产）：跨园区调度，跳过单园区容量预检，
         # 直接把资源分配交给海磊提单接口，失败时走既有换机型重试流程。
-        # 与普通园区一致，候选机型同样不超过 CANDIDATE_DEVICE_NUM，避免机型偏离过远
+        # 未指定机型时，候选机型不超过 CANDIDATE_DEVICE_NUM，避免机型偏离过远；
+        # 指定机型时按调用方给出的列表全部尝试。
+        specified = kwargs.get("device_classes") or []
+        device_types = list(specified) if specified else list(spec.device_class or [])
+        candidate_limit = len(device_types) if specified else min(len(device_types), self.CANDIDATE_DEVICE_NUM)
         if kwargs["subzone"] == SUBZONE_ALL:
-            if candidate_index >= min(len(spec.device_class), self.CANDIDATE_DEVICE_NUM):
+            if candidate_index >= candidate_limit:
                 raise Exception(_("在所有候选机型中，都没有库存容量，请稍后重试"))
             return candidate_index
-        for index in range(candidate_index, min(len(spec.device_class), self.CANDIDATE_DEVICE_NUM)):
-            capacity = HCMApi.get_cvm_device_capacity(spec.device_class[index], kwargs["subzone"])
+        for index in range(candidate_index, candidate_limit):
+            capacity = HCMApi.get_cvm_device_capacity(device_types[index], kwargs["subzone"])
             if capacity > 0:
                 return index
 
@@ -198,8 +222,9 @@ class HCMResourceReplenishService(BaseService):
 
         # 校验主机是否与申请机型参数一致(暂时仅打印日志提示)，以实际申请的机型为准（重试可能已切换机型）
         current_device_index = device_index or 0
+        candidate_devices = self.__candidate_devices(spec, kwargs)
         expected_device_class = (
-            spec.device_class[current_device_index] if current_device_index < len(spec.device_class) else ""
+            candidate_devices[current_device_index] if current_device_index < len(candidate_devices) else ""
         )
         for host in hosts:
             if host["device_class"] != expected_device_class:

@@ -545,6 +545,8 @@ class ImportResourceInitStepFlow(object):
                     count=self.data["count"],
                     spec_id=self.data["spec_id"],
                     os_name=self.data["os_name"],
+                    device_classes=self.data.get("device_classes") or [],
+                    disk_capacities=self.data.get("disk_capacities") or [],
                 )
             ),
         )
