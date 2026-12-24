@@ -77,7 +77,9 @@ class MongoDBAddMongosResourceParamBuilder(BaseMongoDBOperateResourceParamBuilde
                 info["machine_specs"] = self.format_machine_specs(info["resource_spec"])
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_ADD_MONGOS, is_apply=True, iam=ActionEnum.MONGODB_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.MONGODB_ADD_MONGOS, is_apply=True, iam=ActionEnum.MONGODB_MANAGE, resource_apply_v2=True
+)
 class MongoDBAddMongosApplyFlowBuilder(BaseMongoShardedTicketFlowBuilder):
     serializer = MongoDBAddMongosDetailSerializer
     inner_flow_builder = MongoDBAddMongosFlowParamBuilder

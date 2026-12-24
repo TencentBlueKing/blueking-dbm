@@ -18,6 +18,7 @@ from backend.constants import DEFAULT_BK_CLOUD_ID
 from backend.db_meta import request_validator
 from backend.db_meta.api import machine as machine_api
 from backend.db_meta.api import storage_instance as storage_instance_api
+from backend.db_meta.api.cloud_region import resolve_cluster_location
 from backend.db_meta.api.cluster.nosqlcomm.create_cluster import update_cluster_type
 from backend.db_meta.api.cluster.nosqlcomm.create_instances import create_proxies
 from backend.db_meta.api.cluster.nosqlcomm.mongodb_create_helper import (
@@ -40,6 +41,31 @@ from backend.flow.utils.mongodb.mongodb_module_operate import MongoDBCCTopoOpera
 from backend.flow.utils.mongodb.version_utils import apply_mongodb_metadata_versions_to_cluster
 
 logger = logging.getLogger("flow")
+
+
+def _collect_ips(*groups) -> List[str]:
+    ips = []
+    for group in groups:
+        for item in group or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("ip"):
+                ips.append(item["ip"])
+            for node in item.get("nodes") or []:
+                if isinstance(node, dict) and node.get("ip"):
+                    ips.append(node["ip"])
+    return ips
+
+
+def _deployment_location(bk_cloud_id, ips, bk_cloud_region, cloud_zone_list, region, zone_list) -> dict:
+    machines = Machine.objects.filter(ip__in=ips, bk_cloud_id=bk_cloud_id).select_related("bk_city__logical_city")
+    return resolve_cluster_location(
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
+        machines=machines,
+        region=region,
+        zone_list=zone_list,
+    )
 
 
 def _flatten_nodes(pairs: List[dict]) -> List[dict]:
@@ -167,6 +193,8 @@ def create_mongo_cluster(
     cluster_type=ClusterType.MongoShardedCluster.value,
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     progress_callback: ProgressCallback = None,
 ):
     """
@@ -210,6 +238,14 @@ def create_mongo_cluster(
         if cluster is None:
             # Domain uniqueness for brand-new cluster
             before_create_domain_precheck([immute_domain])
+            location = _deployment_location(
+                bk_cloud_id,
+                _collect_ips(proxies, configs, storages),
+                bk_cloud_region,
+                cloud_zone_list,
+                region,
+                zone_list,
+            )
             cluster = Cluster.objects.create(
                 bk_biz_id=bk_biz_id,
                 name=name,
@@ -223,9 +259,8 @@ def create_mongo_cluster(
                 updater=creator,
                 cluster_type=cluster_type,
                 bk_cloud_id=bk_cloud_id,
-                region=region,
                 disaster_tolerance_level=disaster_tolerance_level,
-                zone_list=zone_list,
+                **location,
             )
             emit_progress(progress_callback, f"created cluster id={cluster.id}, phase=offline")
         else:
@@ -291,6 +326,8 @@ def pkg_create_mongo_cluster(
     cluster_type=ClusterType.MongoShardedCluster.value,
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     progress_callback: ProgressCallback = None,
 ):
     """
@@ -394,5 +431,7 @@ def pkg_create_mongo_cluster(
         cluster_type=cluster_type,
         disaster_tolerance_level=disaster_tolerance_level,
         zone_list=zone_list,
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
         progress_callback=progress_callback,
     )

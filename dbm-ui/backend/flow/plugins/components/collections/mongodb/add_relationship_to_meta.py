@@ -60,6 +60,8 @@ class ExecAddRelationshipOperation(BaseService):
                     spec_config=kwargs["spec_config"],
                     disaster_tolerance_level=kwargs.get("disaster_tolerance_level", "NONE"),
                     zone_list=kwargs["zone_list"],
+                    bk_cloud_region=kwargs.get("bk_cloud_region") or "",
+                    cloud_zone_list=kwargs["cloud_zone_list"] if "cloud_zone_list" in kwargs else None,
                     progress_callback=progress_callback,
                 )
             elif kwargs["cluster_type"] == ClusterType.MongoShardedCluster.value:
@@ -79,6 +81,8 @@ class ExecAddRelationshipOperation(BaseService):
                     machine_specs=kwargs["machine_specs"],
                     disaster_tolerance_level=kwargs.get("disaster_tolerance_level", "NONE"),
                     zone_list=kwargs["zone_list"],
+                    bk_cloud_region=kwargs.get("bk_cloud_region") or "",
+                    cloud_zone_list=kwargs["cloud_zone_list"] if "cloud_zone_list" in kwargs else None,
                     progress_callback=progress_callback,
                 )
             else:

@@ -759,6 +759,10 @@ class ActKwargs:
             "disaster_tolerance_level": self.payload["disaster_tolerance_level"],
             "zone_list": self.payload["zone_list"],
         }
+        if "bk_cloud_region" in self.payload:
+            info["bk_cloud_region"] = self.payload.get("bk_cloud_region") or ""
+        if "bk_cloud_zone_list" in self.payload:
+            info["cloud_zone_list"] = list(self.payload.get("bk_cloud_zone_list") or [])
 
         if self.payload["cluster_type"] == ClusterType.MongoReplicaSet.value:
             info["cluster_type"] = ClusterType.MongoReplicaSet.value

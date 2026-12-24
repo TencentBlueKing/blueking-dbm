@@ -74,7 +74,8 @@ class MongoBillMcpToolsViewSet(McpToolsViewSet):
                 "replica_count/node_count/node_replica_count（node_count 固定为 3；"
                 "replica_count 须能被 node_replica_count 整除）、"
                 "replica_sets（数量=replica_count，含 set_id/domain）。"
-                "city_code 随机用 default。返回 bill_id / bill_url。"
+                "city_code 随机用 default。可选 bk_cloud_region / bk_cloud_zone_list 指定云地域和云可用区。"
+                "返回 bill_id / bill_url。"
             )
         ),
         request_slz=SubmitBillMongoReplicaSetApplyInputSerializer,
@@ -101,6 +102,8 @@ class MongoBillMcpToolsViewSet(McpToolsViewSet):
                 ip_source=p["ip_source"],
                 resource_spec=p.get("resource_spec"),
                 nodes=p.get("nodes"),
+                bk_cloud_region=p.get("bk_cloud_region") or "",
+                bk_cloud_zone_list=p.get("bk_cloud_zone_list") or [],
                 creator=request.user.username,
             )
         )
@@ -113,7 +116,8 @@ class MongoBillMcpToolsViewSet(McpToolsViewSet):
                 "shard_num/shard_machine_group（shard_num 须能被组数整除）、"
                 "resource_spec 含 mongodb/mongo_config/mongos（各含 spec_id 与 count）。"
                 "每个机器组的 mongodb count 固定为 3，mongo_config count 固定为 3，"
-                "mongos count 至少为 2。返回 bill_id / bill_url。"
+                "mongos count 至少为 2。可选 bk_cloud_region / bk_cloud_zone_list 指定云地域和云可用区。"
+                "返回 bill_id / bill_url。"
             )
         ),
         request_slz=SubmitBillMongoShardApplyInputSerializer,
@@ -139,6 +143,8 @@ class MongoBillMcpToolsViewSet(McpToolsViewSet):
                 ip_source=p["ip_source"],
                 resource_spec=p.get("resource_spec"),
                 nodes=p.get("nodes"),
+                bk_cloud_region=p.get("bk_cloud_region") or "",
+                bk_cloud_zone_list=p.get("bk_cloud_zone_list") or [],
                 creator=request.user.username,
             )
         )
