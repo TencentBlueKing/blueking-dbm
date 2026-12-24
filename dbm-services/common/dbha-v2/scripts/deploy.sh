@@ -18,6 +18,8 @@ readonly SERVER_BIN_FILES=(
     dbha-cli
 )
 readonly CLI_LICENSE="dbha-cli.THIRD_PARTY_LICENSES"
+readonly SERVER_LICENSE="dbha-server.THIRD_PARTY_LICENSES"
+readonly PROBE_LICENSE="dbha-probe.THIRD_PARTY_LICENSES"
 
 readonly PROBE_BIN_FILES=(
     dbha-probe
@@ -484,6 +486,13 @@ deploy_binaries() {
     if [ "${module}" = "${MODULE_SERVER}" ]; then
         cp -f "${src}/bin/${CLI_LICENSE}" "${tgt}/bin/${CLI_LICENSE}"
         chmod 0644 "${tgt}/bin/${CLI_LICENSE}"
+        if [ -f "${src}/bin/${SERVER_LICENSE}" ]; then
+            cp -f "${src}/bin/${SERVER_LICENSE}" "${tgt}/bin/${SERVER_LICENSE}"
+            chmod 0644 "${tgt}/bin/${SERVER_LICENSE}"
+        fi
+    elif [ -f "${src}/bin/${PROBE_LICENSE}" ]; then
+        cp -f "${src}/bin/${PROBE_LICENSE}" "${tgt}/bin/${PROBE_LICENSE}"
+        chmod 0644 "${tgt}/bin/${PROBE_LICENSE}"
     fi
     info "binaries deployed to ${tgt}/bin/"
 }

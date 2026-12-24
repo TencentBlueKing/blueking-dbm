@@ -369,14 +369,14 @@ Windows、`TERM=dumb`、窗口过小或终端不支持交互时也使用普通�
 `dbha-cli` 使用 `github.com/spf13/cobra` 解析子命令，通过仓库公共包连接 MySQL 和解析 YAML 配置。
 自动发现使用 `github.com/mattn/go-isatty` 检测终端输入，交互分页使用 `golang.org/x/term` 管理终端。
 
-二进制文件链接的第三方模块及许可证全文见 [cmd/cli/THIRD_PARTY_LICENSES](../../cmd/cli/THIRD_PARTY_LICENSES)。
-服务端包内的对应文件为 `bin/dbha-cli.THIRD_PARTY_LICENSES`。
+二进制文件链接的第三方模块及许可证全文见 [docs/licenses/dbha-cli.THIRD_PARTY_LICENSES](../licenses/dbha-cli.THIRD_PARTY_LICENSES)。
+服务端包内的对应文件为 `bin/dbha-cli.THIRD_PARTY_LICENSES`（完整服务端与 Probe 的第三方许可证见 [docs/licenses/dbha-server.THIRD_PARTY_LICENSES](../licenses/dbha-server.THIRD_PARTY_LICENSES) 和 [docs/licenses/dbha-probe.THIRD_PARTY_LICENSES](../licenses/dbha-probe.THIRD_PARTY_LICENSES)）。
 `go-pubpkg` 引入的 `github.com/juju/ratelimit` 使用 LGPLv3 许可，附静态链接例外。
 
-依赖变更后，在 `dbha-v2` 目录中列出参与构建的非主模块及其版本：
+依赖变更后，在 `dbha-v2` 目录中运行生成脚本，同步更新 `docs/licenses/` 下的全部第三方许可证清单：
 
 ```bash
-go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}' ./cmd/cli | sort -u
+python3 scripts/gen_third_party_licenses.py
 ```
 
-根据输出清单更新 `cmd/cli/THIRD_PARTY_LICENSES` 中的模块名称和版本，并同步对应版本的许可证与 NOTICE 全文。
+如需校验现有许可证文件是否与当前依赖一致，可执行 `python3 scripts/gen_third_party_licenses.py --check`。

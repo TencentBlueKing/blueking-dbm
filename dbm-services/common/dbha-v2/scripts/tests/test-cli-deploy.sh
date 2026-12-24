@@ -23,7 +23,7 @@ if (( $# )); then
     if grep -q '/toolkits/dbha-cli' "$tmp/files"; then
         fail "$LINENO"
     fi
-    tar -xOzf "$1" "dbha-v2-server/bin/$license" | cmp - "$root/cmd/cli/THIRD_PARTY_LICENSES"
+    tar -xOzf "$1" "dbha-v2-server/bin/$license" | cmp - "$root/docs/licenses/dbha-cli.THIRD_PARTY_LICENSES"
     tar -xOzf "$1" dbha-v2-server/etc/cli.yaml | cmp - "$root/etc/cli.yaml"
     echo "CLI server archive: OK"
 fi

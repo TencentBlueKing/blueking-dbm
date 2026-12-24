@@ -272,7 +272,7 @@ python3 scripts/render_configs.py --module server \
   - 目标机已有 `etc/` 时，残留的 receiver 分片文件，或 `dbha-v2.server.rc` 中含非空 `RECEIVER_*_SHARD_FILE` / `*_YAML_FILE`，都会使部署在停服前失败。报错给出完整路径。先删除分片文件或清空这些键，再重新执行
   - 源包不带 `etc/` 时，目标机上仍含 `{{RECEIVER_*_BLOCK}}` 的 `etc/templates/receiver.yaml` 同样失败
   - `install` 和 `update` 都要求源包包含 `bin/dbha-cli` 和 `bin/dbha-cli.THIRD_PARTY_LICENSES`。
-    部署后许可文件权限为 `0644`。
+    源包同时包含 `bin/dbha-server.THIRD_PARTY_LICENSES` 时一并部署，许可文件权限均为 `0644`。
   - `install` 复制源包中已有的 `etc/cluster.yaml`、`etc/bwmgr.yaml` 和 `etc/cli.yaml`。
     缺少 `etc/cli.yaml` 不影响安装。复制后该文件权限为 `0600`。
   - 安装或更新 `toolkits/dbha-cluster` 和 `toolkits/dbha-bwmgr`。
@@ -281,7 +281,7 @@ python3 scripts/render_configs.py --module server \
   - 依赖 `lib/guard-utils.sh`，发布包需包含 `lib/` 目录
   - `update` 不会新增或覆盖 `etc/cluster.yaml`、`etc/bwmgr.yaml` 和 `etc/cli.yaml`。
 - `probe`:
-  - 安装/更新 `dbha-probe`
+  - 安装/更新 `dbha-probe`；源包包含 `bin/dbha-probe.THIRD_PARTY_LICENSES` 时一并部署，权限为 `0644`
   - 安装/更新 `probe.yaml`（仅 `install` 下发；`update` 不覆盖运行态 yaml）
   - 源包带 `etc/` 时，`install` 与 `update` 都会先检查模板和示例 rc，再同步 `etc/templates/probe.yaml` 与 `etc/dbha-v2.probe.rc.example`。无 `etc/` 的最小源包仍然允许
   - 源包检查失败的情况：缺 `probe.yaml` 或示例 rc，`probe.yaml` 仍含 `{{PROBE_*_SHARD_BLOCK}}`，示例 rc 含非空 `PROBE_*_SHARD_FILE` 或非空 `*_YAML_FILE`，或仍带 `probe_*_shard.yaml` 分片

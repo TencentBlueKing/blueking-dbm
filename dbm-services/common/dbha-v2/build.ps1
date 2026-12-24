@@ -446,7 +446,10 @@ function Invoke-TargetPackageServer {
         }
         Copy-Item $src (Join-Path $script:ServerPkgDir "bin") -Force
     }
-    Copy-Item "cmd/cli/THIRD_PARTY_LICENSES" (Join-Path $script:ServerPkgDir "bin/dbha-cli.THIRD_PARTY_LICENSES") -Force
+    Copy-Item "docs/licenses/dbha-cli.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ServerPkgDir "bin/dbha-cli.THIRD_PARTY_LICENSES") -Force
+    Copy-Item "docs/licenses/dbha-server.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ServerPkgDir "bin/dbha-server.THIRD_PARTY_LICENSES") -Force
     Copy-Item (Join-Path "etc" $ServerCliConfig) (Join-Path $script:ServerPkgDir "etc") -Force
     foreach ($bin in $ServerToolkits) {
         $src = Join-Path $BuildDir ($bin + $suffix)
@@ -505,6 +508,8 @@ function Invoke-TargetPackageProbe {
         }
         Copy-Item $src (Join-Path $script:ProbePkgDir "bin") -Force
     }
+    Copy-Item "docs/licenses/dbha-probe.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ProbePkgDir "bin/dbha-probe.THIRD_PARTY_LICENSES") -Force
 
     Copy-ItemsTo -Sources $ProbeScripts -Destination $script:ProbePkgDir
     Copy-Item $GuardUtilsLib (Join-Path $script:ProbePkgDir "lib") -Force
@@ -545,6 +550,8 @@ function Invoke-TargetPackageProbeWindows {
         throw "missing binary: $probeExe"
     }
     Copy-Item $probeExe (Join-Path $script:ProbeWindowsPkgDir "bin") -Force
+    Copy-Item "docs/licenses/dbha-probe.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ProbeWindowsPkgDir "bin/dbha-probe.THIRD_PARTY_LICENSES") -Force
     Copy-ItemsTo -Sources $ProbeWindowsScripts -Destination $script:ProbeWindowsPkgDir
     Copy-ItemsTo -Sources $ProbeWindowsLibs -Destination (Join-Path $script:ProbeWindowsPkgDir "lib")
 

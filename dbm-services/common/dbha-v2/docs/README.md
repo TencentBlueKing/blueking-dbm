@@ -75,6 +75,7 @@ Discovery、APM 指标服务、Storage、gRPC 和 Web 服务。单个资源更�
 | 文档 | 说明 |
 | --- | --- |
 | [dbha-cli 使用说明](cli/usage.md) | 配置巡检命令，查询服务状态、切换记录和探针上报，逐页浏览或批量导出结果 |
+| [第三方许可证清单](licenses/README.md) | 服务端、Probe 与 CLI 的第三方模块许可证全文 |
 
 ## 8. 配图维护
 

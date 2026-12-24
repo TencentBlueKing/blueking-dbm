@@ -217,7 +217,8 @@ package-server: admin analysis receiver cli toolkits
 		$(SERVER_PKG_DIR)/toolkits
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_BINS)) $(SERVER_PKG_DIR)/bin/
 	@cp $(addprefix $(BUILD_DIR)/,$(SERVER_TOOLKITS)) $(SERVER_PKG_DIR)/toolkits/
-	@cp cmd/cli/THIRD_PARTY_LICENSES $(SERVER_PKG_DIR)/bin/dbha-cli.THIRD_PARTY_LICENSES
+	@cp docs/licenses/dbha-cli.THIRD_PARTY_LICENSES $(SERVER_PKG_DIR)/bin/dbha-cli.THIRD_PARTY_LICENSES
+	@cp docs/licenses/dbha-server.THIRD_PARTY_LICENSES $(SERVER_PKG_DIR)/bin/dbha-server.THIRD_PARTY_LICENSES
 	@cp etc/$(SERVER_CLI_CONFIG) $(SERVER_PKG_DIR)/etc/
 	@cp $(SERVER_SCRIPTS) $(SERVER_PKG_DIR)/
 	@chmod +x $(SERVER_PKG_DIR)/render_configs.py
@@ -242,6 +243,7 @@ package-probe: probe
 	@mkdir -p $(PROBE_PKG_DIR)/bin $(PROBE_PKG_DIR)/etc \
 		$(PROBE_PKG_DIR)/logs $(PROBE_PKG_DIR)/pids
 	@cp $(addprefix $(BUILD_DIR)/,$(PROBE_BINS)) $(PROBE_PKG_DIR)/bin/
+	@cp docs/licenses/dbha-probe.THIRD_PARTY_LICENSES $(PROBE_PKG_DIR)/bin/dbha-probe.THIRD_PARTY_LICENSES
 	@cp $(PROBE_SCRIPTS) $(PROBE_PKG_DIR)/
 	@chmod +x $(PROBE_PKG_DIR)/render_configs.py \
 		$(PROBE_PKG_DIR)/compare_probe_config.py
@@ -267,6 +269,7 @@ package-probe-windows: probe-windows
 	@mkdir -p $(PROBE_WINDOWS_PKG_DIR)/bin $(PROBE_WINDOWS_PKG_DIR)/etc \
 		$(PROBE_WINDOWS_PKG_DIR)/logs $(PROBE_WINDOWS_PKG_DIR)/pids
 	@cp $(BUILD_DIR)/$(PROBE_WINDOWS_BIN) $(PROBE_WINDOWS_PKG_DIR)/bin/
+	@cp docs/licenses/dbha-probe.THIRD_PARTY_LICENSES $(PROBE_WINDOWS_PKG_DIR)/bin/dbha-probe.THIRD_PARTY_LICENSES
 	@cp $(PROBE_WINDOWS_SCRIPTS) $(PROBE_WINDOWS_PKG_DIR)/
 	@mkdir -p $(PROBE_WINDOWS_PKG_DIR)/lib
 	@cp $(PROBE_WINDOWS_LIBS) $(PROBE_WINDOWS_PKG_DIR)/lib/
