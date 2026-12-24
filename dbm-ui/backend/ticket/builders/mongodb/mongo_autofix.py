@@ -97,7 +97,10 @@ class MongoDBAutofixResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder)
 
     def patch_replace_affinity(self):
         """补充 affinity / tolerance / current_hosts。不再把新机器钉死在故障机原园区。"""
-        from backend.db_services.mongodb.autofix.mongodb_autofix_ticket import survivor_current_hosts
+        from backend.db_services.mongodb.autofix.mongodb_autofix_ticket import (
+            grouped_replace_location_spec,
+            survivor_current_hosts,
+        )
         from backend.ticket.builders.common.base import fetch_cluster_ids
 
         infos = self.ticket_data.get("infos") or []
@@ -112,6 +115,7 @@ class MongoDBAutofixResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder)
             hosts = list(info.get("mongos_list") or []) + list(info.get("mongod_list") or [])
             fault_host_ids = {host.get("bk_host_id") for host in hosts if host.get("bk_host_id")}
             prior = list(info.get("prior_current_hosts") or [])
+            original_spec = info.get("resource_spec") or {}
             resource_spec = {}
             for key, members in iter_replace_groups(hosts):
                 group = members[0].get("affinity_group") or ""
@@ -119,23 +123,33 @@ class MongoDBAutofixResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder)
                 seen = {item.get("bk_host_id") for item in current}
                 for item in prior:
                     host_id = item.get("bk_host_id")
+                    # V2 current_hosts 必须带非空云可用区，缺的条目不参与亲和
+                    if self.apply_v2 and not str(item.get("bk_cloud_zone") or "").strip():
+                        continue
                     if host_id and host_id not in seen and host_id not in fault_host_ids:
                         current.append(item)
                         seen.add(host_id)
                 sample = members[0]
-                resource_spec[key] = {
+                tolerance = get_mongodb_cluster_tolerance(cluster.disaster_tolerance_level, _tolerance_role(group))
+                role_spec = {
                     "spec_id": int(sample["spec_id"]),
                     "count": len(members),
                     "spec_config": sample.get("spec_config"),
                     "labels": sample.get("labels") or [],
                     "label_names": sample.get("label_names") or [],
                     "affinity": cluster.disaster_tolerance_level,
-                    "tolerance": get_mongodb_cluster_tolerance(
-                        cluster.disaster_tolerance_level, _tolerance_role(group)
-                    ),
-                    "location_spec": {"city": cluster.region, "sub_zone_ids": list(cluster.zone_list or [])},
+                    "tolerance": tolerance,
                     "current_hosts": current,
                 }
+                if self.apply_v2:
+                    location_spec = grouped_replace_location_spec(
+                        cluster, members, original_spec, current_hosts=current, tolerance=tolerance
+                    )
+                else:
+                    location_spec = builders.build_location_spec(cluster, apply_v2=False)
+                if location_spec:
+                    role_spec["location_spec"] = location_spec
+                resource_spec[key] = role_spec
             info["resource_spec"] = resource_spec
 
     def post_callback(self):
@@ -147,7 +161,9 @@ class MongoDBAutofixResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder)
                 assign_applied_hosts(info)
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_AUTOFIX, is_apply=True, iam=ActionEnum.MONGODB_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.MONGODB_AUTOFIX, is_apply=True, iam=ActionEnum.MONGODB_MANAGE, resource_apply_v2=True
+)
 class MongoDBAutofixFlowBuilder(BaseMongoShardedTicketFlowBuilder):
     serializer = MongoDBAutofixDetailSerializer
     inner_flow_builder = MongoDBAutofixFlowParamBuilder

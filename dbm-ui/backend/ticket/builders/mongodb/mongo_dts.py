@@ -203,8 +203,12 @@ class MongoDBDtsResourceParamBuilder(builders.ResourceApplyParamBuilder):
                 continue
             spec["count"] = 1
             spec.setdefault("affinity", AffinityEnum.NONE.value)
-            if cluster.region and cluster.region != "default":
-                spec.setdefault("location_spec", {"city": cluster.region, "sub_zone_ids": []})
+            # 执行机默认跟源集群同一云地域，不限定可用区
+            location_spec = builders.build_location_spec(cluster, apply_v2=self.apply_v2, with_zone_list=False)
+            if location_spec:
+                spec["location_spec"] = location_spec
+            elif self.apply_v2:
+                spec.pop("location_spec", None)
 
     @staticmethod
     def _applied_host(nodes) -> dict:
@@ -231,7 +235,7 @@ class MongoDBDtsResourceParamBuilder(builders.ResourceApplyParamBuilder):
         self.ticket.save(update_fields=["details", "update_at"])
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_DTS, is_recycle=True)
+@builders.BuilderFactory.register(TicketType.MONGODB_DTS, is_recycle=True, resource_apply_v2=True)
 class MongoDBDtsFlowBuilder(BaseMongoDBTicketFlowBuilder):
     """回收类单据：流程下架执行机时写入 recycle_hosts，单据成功后发起主机回收单。"""
 

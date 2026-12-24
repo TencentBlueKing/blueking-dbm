@@ -111,6 +111,10 @@ class ClusterTopoOutputSerializer(serializers.Serializer):
     cluster_type = serializers.CharField(help_text=_("集群类型"))
     major_version = serializers.CharField(help_text=_("主版本号"))
     region = serializers.CharField(help_text=_("地域"))
+    bk_cloud_region = serializers.CharField(help_text=_("云地域"), required=False, allow_blank=True, default="")
+    cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(), help_text=_("云可用区"), required=False, default=list
+    )
     disaster_tolerance_level = serializers.CharField(help_text=_("容灾要求"))
     tags = serializers.ListField(child=serializers.CharField(), help_text=_("标签列表"))
     cluster_entries = serializers.ListField(child=ClusterEntrySerializer(), help_text=_("集群访问入口列表"))
@@ -135,6 +139,10 @@ class MongoClustersOutputSerializer(serializers.Serializer):
     alias = serializers.CharField(help_text=_("集群别名"))
     mongodb_version = serializers.CharField(help_text=_("MongoDB版本"))
     region = serializers.CharField(help_text=_("地域"))
+    bk_cloud_region = serializers.CharField(help_text=_("云地域"), required=False, allow_blank=True, default="")
+    cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(), help_text=_("云可用区"), required=False, default=list
+    )
     mongos_count = serializers.IntegerField(help_text=_("Mongos节点数"), required=False)
     shard_count = serializers.IntegerField(help_text=_("分片数"), required=False)
     storage_count = serializers.IntegerField(help_text=_("存储节点数"), required=False)

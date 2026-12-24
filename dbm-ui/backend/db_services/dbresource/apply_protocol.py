@@ -29,15 +29,98 @@ logger = logging.getLogger("root")
 # 「地域随机」的哨兵值，不是真实地域，用到云地域的场景必须先过滤
 RANDOM_REGION = "default"
 
+
+def usable_region(*candidates) -> str:
+    """按顺序取第一个真实地域。空串和 `default` 都视为没指定。"""
+    for value in candidates:
+        region = str(value or "").strip()
+        if region and region != RANDOM_REGION:
+            return region
+    return ""
+
+
 # 位置主维：云可用区，v2 显式传，避免服务端按园区口径兜底
 CLOUD_ZONE_DIMENSION = "bk_cloud_zone"
 
-# 各亲和性要求的最少可用区数，count>1 时校验指定的可用区列表
+# 各亲和性要求的最少可用区数。服务端按 totalHosts = count + len(current_hosts) 判断，
+# totalHosts > 1 且指定了可用区时，列表长度不能低于这里的下限。
 MIN_ZONE_COUNT_BY_AFFINITY = {
     AffinityEnum.CROS_SUBZONE: 2,
     AffinityEnum.CROSS_SUBZONE_WEAK: 2,
     AffinityEnum.CROSS_SUBZONE_STRONG: 3,
 }
+
+
+def _affinity_value(affinity) -> str:
+    return str(getattr(affinity, "value", affinity) or "")
+
+
+def _tolerance_is_zero(tolerance) -> bool:
+    try:
+        return tolerance is not None and float(tolerance) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def min_cloud_zone_count(affinity, total_hosts, tolerance=None) -> int:
+    """服务端对非空 bk_cloud_zone_list 的最少条数。totalHosts <= 1 时不限制。"""
+    try:
+        total_hosts = int(total_hosts or 0)
+    except (TypeError, ValueError):
+        return 0
+    if total_hosts <= 1:
+        return 0
+    affinity_value = _affinity_value(affinity)
+    required = 0
+    for key, count in MIN_ZONE_COUNT_BY_AFFINITY.items():
+        if _affinity_value(key) == affinity_value:
+            required = count
+            break
+    # CROS_SUBZONE 且 tolerance == 0 时，可用区数还不能少于总机器数
+    if affinity_value == _affinity_value(AffinityEnum.CROS_SUBZONE) and _tolerance_is_zero(tolerance):
+        required = max(required, total_hosts)
+    return required
+
+
+def cluster_region_parts(cluster) -> tuple:
+    """集群可比对的云地域和逻辑城市。default 和空串都视为未指定。"""
+    cloud = usable_region(getattr(cluster, "bk_cloud_region", ""))
+    city = str(getattr(cluster, "region", "") or "").strip()
+    if not city or city == RANDOM_REGION:
+        city = ""
+    return cloud, city
+
+
+def cluster_region_label(cluster) -> str:
+    """报错文案用的地域名。两边都空时写成「未指定」，避免拼出「地域为的集群」。"""
+    cloud, city = cluster_region_parts(cluster)
+    return cloud or city or str(_("未指定"))
+
+
+def clusters_share_region(clusters) -> bool:
+    """批量操作的地域是否一致。
+
+    只有 1 个集群时直接通过，单集群没有跨集群地域不一致的问题。
+    全部有云地域时比云地域；全部只有逻辑城市时比城市。
+    过渡期一边是云地域、一边只有中文城市时，双方都有逻辑城市且城市相同才算一致。
+    多个集群里任一侧既没有云地域也没有逻辑城市，不能当成同地域放行。
+    """
+    clusters = list(clusters or [])
+    # 单集群不存在跨集群地域不一致，无地域也不能按批量规则拒单
+    if len(clusters) <= 1:
+        return True
+    parts = [cluster_region_parts(cluster) for cluster in clusters]
+    if any(not cloud and not city for cloud, city in parts):
+        return False
+    clouds = [cloud for cloud, _city in parts]
+    cities = [city for _cloud, city in parts]
+    if all(clouds):
+        return len(set(clouds)) == 1
+    if not any(clouds):
+        return len(set(cities)) == 1
+    if any(not city for city in cities):
+        return False
+    return len(set(cities)) == 1
 
 
 def _normalize_location_spec(location_spec: Dict[str, Any]) -> Dict[str, Any]:
@@ -102,18 +185,27 @@ def validate_v2_apply_params(params: Dict[str, Any]) -> None:
         if region == RANDOM_REGION:
             region = ""
         zones = location_spec.get("bk_cloud_zone_list") or []
+        exclude_zones = location_spec.get("exclude_bk_cloud_zone_list") or []
+        include_set = {str(zone).strip() for zone in zones if str(zone).strip()}
+        exclude_set = {str(zone).strip() for zone in exclude_zones if str(zone).strip()}
+        overlap = sorted(include_set & exclude_set)
+        if overlap:
+            logger.error("resource apply: %s zones appear in both include and exclude lists: %s", group_mark, overlap)
+            raise ResourceApplyException(_("可用区 {} 同时出现在包含列表和排除列表中").format(overlap))
         if zones and not region:
             logger.error("resource apply: %s cloud zones %s have no cloud region", group_mark, zones)
             raise ResourceApplyException(_("资源申请位置解析失败：指定了可用区但没有云地域"))
         if affinity in [AffinityEnum.SAME_SUBZONE, AffinityEnum.SAME_SUBZONE_CROSS_SWTICH] and not region:
             raise ResourceApplyException(_("亲和性 {} 要求指定地域，但申请参数里没有可用的云地域").format(affinity))
 
-        min_zone_count = MIN_ZONE_COUNT_BY_AFFINITY.get(affinity)
         try:
             count = int(detail.get("count") or 0)
         except (TypeError, ValueError):
             continue
-        if min_zone_count and count > 1 and zones and len(zones) < min_zone_count:
+        current_hosts = detail.get("current_hosts") or []
+        total_hosts = count + len(current_hosts)
+        min_zone_count = min_cloud_zone_count(affinity, total_hosts, detail.get("tolerance"))
+        if min_zone_count and zones and len(zones) < min_zone_count:
             raise ResourceApplyException(
                 _("亲和性 {} 要求至少指定 {} 个可用区，当前只有 {}").format(affinity, min_zone_count, len(zones))
             )

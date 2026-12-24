@@ -18,6 +18,7 @@ from backend.constants import DEFAULT_BK_CLOUD_ID
 from backend.db_meta import request_validator
 from backend.db_meta.api import machine as machine_api
 from backend.db_meta.api import storage_instance as storage_instance_api
+from backend.db_meta.api.cloud_region import resolve_cluster_location
 from backend.db_meta.api.cluster.nosqlcomm.create_cluster import update_cluster_type
 from backend.db_meta.api.cluster.nosqlcomm.mongodb_create_helper import (
     ProgressCallback,
@@ -35,6 +36,18 @@ from backend.flow.utils.mongodb.mongodb_module_operate import MongoDBCCTopoOpera
 from backend.flow.utils.mongodb.version_utils import apply_mongodb_metadata_versions_to_cluster
 
 logger = logging.getLogger("flow")
+
+
+def _deployment_location(bk_cloud_id, storages, bk_cloud_region, cloud_zone_list, region, zone_list) -> dict:
+    ips = [storage["ip"] for storage in storages or [] if storage.get("ip")]
+    machines = Machine.objects.filter(ip__in=ips, bk_cloud_id=bk_cloud_id).select_related("bk_city__logical_city")
+    return resolve_cluster_location(
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
+        machines=machines,
+        region=region,
+        zone_list=zone_list,
+    )
 
 
 def _ensure_replicaset_dns_entries(cluster: Cluster, storages: List[dict], bk_cloud_id: int, creator: str):
@@ -75,6 +88,8 @@ def create_mongoset(
     cluster_type=ClusterType.MongoReplicaSet.value,
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     progress_callback: ProgressCallback = None,
 ):
     """
@@ -111,6 +126,7 @@ def create_mongoset(
                     cluster_entry_type=ClusterEntryType.DNS, entry=storage["domain"]
                 ).exists():
                     raise Exception("dns entry already exists {}".format(storage["domain"]))
+            location = _deployment_location(bk_cloud_id, storages, bk_cloud_region, cloud_zone_list, region, zone_list)
             cluster = Cluster.objects.create(
                 bk_biz_id=bk_biz_id,
                 name=name,
@@ -124,9 +140,8 @@ def create_mongoset(
                 updater=creator,
                 cluster_type=cluster_type,
                 bk_cloud_id=bk_cloud_id,
-                region=region,
                 disaster_tolerance_level=disaster_tolerance_level,
-                zone_list=zone_list,
+                **location,
             )
             emit_progress(progress_callback, f"created cluster id={cluster.id}, phase=offline")
         else:
@@ -181,6 +196,8 @@ def pkg_create_mongoset(
     skip_machine: bool = False,
     disaster_tolerance_level: str = "",
     zone_list: list = None,
+    bk_cloud_region: str = "",
+    cloud_zone_list: list = None,
     progress_callback: ProgressCallback = None,
 ):
     """
@@ -262,5 +279,7 @@ def pkg_create_mongoset(
         cluster_type=cluster_type,
         disaster_tolerance_level=disaster_tolerance_level,
         zone_list=zone_list,
+        bk_cloud_region=bk_cloud_region,
+        cloud_zone_list=cloud_zone_list,
         progress_callback=progress_callback,
     )

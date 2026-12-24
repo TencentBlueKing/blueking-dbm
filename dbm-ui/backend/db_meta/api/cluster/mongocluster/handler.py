@@ -47,6 +47,8 @@ class MongoClusterHandler(ClusterHandler):
         bk_cloud_id: int = DEFAULT_BK_CLOUD_ID,
         region: str = "",
         disaster_tolerance_level: str = "",
+        bk_cloud_region: str = "",
+        cloud_zone_list: list = None,
     ):
         """「必须」创建集群"""
         pkg_create_mongo_cluster(
@@ -63,6 +65,8 @@ class MongoClusterHandler(ClusterHandler):
             region=region,
             cluster_type=ClusterType.MongoShardedCluster.value,
             disaster_tolerance_level=disaster_tolerance_level,
+            bk_cloud_region=bk_cloud_region,
+            cloud_zone_list=cloud_zone_list,
         )
 
     @transaction.atomic

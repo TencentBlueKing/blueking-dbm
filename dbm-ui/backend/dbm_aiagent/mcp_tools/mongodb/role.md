@@ -164,13 +164,13 @@ list 返回 `{"total":N,"items":[...]}`；按表查明细传 `mode=list` + `ns`�
 
 部署副本集（`MONGODB_REPLICASET_APPLY`）。
 
-必填要点：`bk_biz_id`、`db_app_abbr`、`db_version`、`spec_id`（来自 list）、`replica_count` / `node_count` / `node_replica_count`。MCP 仅允许标准 3 节点副本集，`node_count` 必须为 3；`replica_count` 须能被 `node_replica_count` 整除。`replica_sets` 数量=`replica_count`，含 `set_id` / `domain`。`city_code` 随机用 `default`。`start_port` 默认 27001。
+必填要点：`bk_biz_id`、`db_app_abbr`、`db_version`、`spec_id`（来自 list）、`replica_count` / `node_count` / `node_replica_count`。MCP 仅允许标准 3 节点副本集，`node_count` 必须为 3；`replica_count` 须能被 `node_replica_count` 整除。`replica_sets` 数量=`replica_count`，含 `set_id` / `domain`。`city_code` 仍可省略（默认 `default`，只兼容旧城市字段）。指定部署位置用可选的 `bk_cloud_region`（如 `ap-guangzhou`）和 `bk_cloud_zone_list`（空列表表示不限可用区）。`start_port` 默认 27001。
 
 #### 3. mongodb_bill_submit_bill_shard_apply
 
 部署分片集群（`MONGODB_SHARD_APPLY`）。
 
-必填要点：`bk_biz_id`、`db_app_abbr`、`cluster_name`、`db_version`、`shard_num` / `shard_machine_group`（须整除）、`resource_spec` 含 `mongodb` / `mongo_config` / `mongos`（各含 `spec_id` 与 `count`，spec_id 来自 list）。MCP 仅允许标准拓扑：每个机器组的 `mongodb count` 为 3、`mongo_config count` 为 3、`mongos count` 至少为 2。`start_port` 默认 27021。
+必填要点：`bk_biz_id`、`db_app_abbr`、`cluster_name`、`db_version`、`shard_num` / `shard_machine_group`（须整除）、`resource_spec` 含 `mongodb` / `mongo_config` / `mongos`（各含 `spec_id` 与 `count`，spec_id 来自 list）。MCP 仅允许标准拓扑：每个机器组的 `mongodb count` 为 3、`mongo_config count` 为 3、`mongos count` 至少为 2。可选 `bk_cloud_region` / `bk_cloud_zone_list` 指定云地域和云可用区。`start_port` 默认 27021。
 
 ## 持续学习
 

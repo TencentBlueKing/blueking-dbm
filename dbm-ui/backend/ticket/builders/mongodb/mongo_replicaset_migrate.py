@@ -66,7 +66,10 @@ class MongoDBReplicasetMigrateResourceParamBuilder(BaseMongoDBOperateResourcePar
 
 
 @builders.BuilderFactory.register(
-    TicketType.MONGODB_REPLICASET_MIGRATE, is_recycle=True, iam=ActionEnum.MONGODB_MANAGE
+    TicketType.MONGODB_REPLICASET_MIGRATE,
+    is_recycle=True,
+    iam=ActionEnum.MONGODB_MANAGE,
+    resource_apply_v2=True,
 )
 class MongoDBReplicasetMigrateFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBReplicasetMigrateDetailSerializer

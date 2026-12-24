@@ -79,6 +79,40 @@ def list_mongodb_specs(machine_type: str = "") -> Dict:
     return {"results": results, "count": len(results)}
 
 
+def _fill_cloud_location(details: Dict[str, Any], bk_cloud_region: str, bk_cloud_zone_list, roles: List[str]) -> None:
+    """把云地域/云可用区写进单据，并清掉资源角色上残留的园区字段。"""
+    from backend.db_services.dbresource.apply_protocol import usable_region
+
+    region = usable_region(bk_cloud_region)
+    zones = []
+    for zone in bk_cloud_zone_list or []:
+        zone = str(zone or "").strip()
+        if zone and zone not in zones:
+            zones.append(zone)
+    if region:
+        details["bk_cloud_region"] = region
+    if zones:
+        details["bk_cloud_zone_list"] = zones
+    resource_spec = details.get("resource_spec") or {}
+    for role in roles:
+        spec = resource_spec.get(role)
+        if not isinstance(spec, dict):
+            continue
+        location = dict(spec["location_spec"]) if isinstance(spec.get("location_spec"), dict) else {}
+        for legacy in ("city", "sub_zone_ids", "include_or_exclue"):
+            location.pop(legacy, None)
+        if region:
+            location["bk_cloud_region"] = region
+        elif str(location.get("bk_cloud_region") or "").strip() in ("", "default"):
+            location.pop("bk_cloud_region", None)
+        if zones:
+            location["bk_cloud_zone_list"] = zones
+        if location:
+            spec["location_spec"] = location
+        else:
+            spec.pop("location_spec", None)
+
+
 def submit_mongodb_replicaset_apply_bill(
     bk_biz_id: int,
     bk_cloud_id: int,
@@ -96,6 +130,8 @@ def submit_mongodb_replicaset_apply_bill(
     disaster_tolerance_level: str = "NONE",
     resource_spec: Optional[Dict] = None,
     nodes: Optional[Dict] = None,
+    bk_cloud_region: str = "",
+    bk_cloud_zone_list: Optional[List[str]] = None,
     creator: str = "mcp_user",
 ) -> Dict:
     """提交 MongoDB 副本集集群部署单据。"""
@@ -119,6 +155,7 @@ def submit_mongodb_replicaset_apply_bill(
         details["resource_spec"] = resource_spec or {"mongo_machine_set": {"spec_id": spec_id, "count": node_count}}
     if nodes is not None:
         details["nodes"] = nodes
+    _fill_cloud_location(details, bk_cloud_region, bk_cloud_zone_list, ["mongo_machine_set"])
 
     tk = Ticket.create_ticket(
         bk_biz_id=bk_biz_id,
@@ -147,6 +184,8 @@ def submit_mongodb_shard_apply_bill(
     city_code: str = "default",
     disaster_tolerance_level: str = "NONE",
     nodes: Optional[Dict] = None,
+    bk_cloud_region: str = "",
+    bk_cloud_zone_list: Optional[List[str]] = None,
     creator: str = "mcp_user",
 ) -> Dict:
     """提交 MongoDB 分片集群部署单据。"""
@@ -169,6 +208,7 @@ def submit_mongodb_shard_apply_bill(
         details["resource_spec"] = resource_spec or {}
     if nodes is not None:
         details["nodes"] = nodes
+    _fill_cloud_location(details, bk_cloud_region, bk_cloud_zone_list, ["mongodb", "mongo_config", "mongos"])
 
     tk = Ticket.create_ticket(
         bk_biz_id=bk_biz_id,

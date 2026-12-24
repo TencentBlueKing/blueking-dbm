@@ -27,6 +27,7 @@ from backend.ticket.builders.common.base import (
 from backend.ticket.builders.mongodb.base import (
     BaseMongoDBOperateResourceParamBuilder,
     BaseMongoShardedTicketFlowBuilder,
+    normalize_mongo_resource_location_v2,
 )
 from backend.ticket.constants import TicketType
 
@@ -77,7 +78,7 @@ class MongoShardedClusterApplyDetailSerializer(TicketBaseValidateSerializerMixin
         return clouds[str(obj["bk_cloud_id"])]["bk_cloud_name"]
 
     def get_city_name(self, obj):
-        city_code = obj["city_code"]
+        city_code = obj.get("city_code") or ""
         return self.context["ticket_ctx"].city_map.get(city_code, city_code)
 
     def validate(self, attrs):
@@ -137,6 +138,10 @@ class MongoShardedClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
 class MongoShardedClusterResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder):
     def format(self):
         """格式化mongodb申请的组数"""
+        if self.apply_v2:
+            normalize_mongo_resource_location_v2(
+                self.ticket_data.get("resource_spec") or {}, self.ticket_data.get("bk_cloud_region") or ""
+            )
         self.ticket_data["resource_spec"]["mongodb"]["tolerance"] = get_mongodb_cluster_tolerance(
             self.ticket_data["disaster_tolerance_level"], "mongodb"
         )
@@ -171,6 +176,7 @@ class MongoShardedClusterResourceParamBuilder(BaseMongoDBOperateResourceParamBui
     is_apply=True,
     cluster_type=ClusterType.MongoShardedCluster,
     iam=ActionEnum.MONGODB_APPLY,
+    resource_apply_v2=True,
 )
 class MongoShardedClusterApplyFlowBuilder(BaseMongoShardedTicketFlowBuilder):
     serializer = MongoShardedClusterApplyDetailSerializer

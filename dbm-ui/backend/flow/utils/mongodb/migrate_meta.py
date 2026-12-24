@@ -179,6 +179,8 @@ class MongoDBMigrateMeta(object):
                     spec_id=self.info["spec_id"],
                     spec_config=self.info["spec_config"],
                     disaster_tolerance_level=self.info.get("disaster_tolerance_level", "NONE"),
+                    bk_cloud_region=self.info.get("bk_cloud_region") or "",
+                    cloud_zone_list=self.info["cloud_zone_list"] if "cloud_zone_list" in self.info else None,
                 )
             elif self.info["cluster_type"] == ClusterType.MongoShardedCluster.value:
                 pkg_create_mongo_cluster(
@@ -196,6 +198,8 @@ class MongoDBMigrateMeta(object):
                     region=self.info["region"],
                     machine_specs=self.info["machine_specs"],
                     disaster_tolerance_level=self.info.get("disaster_tolerance_level", "NONE"),
+                    bk_cloud_region=self.info.get("bk_cloud_region") or "",
+                    cloud_zone_list=self.info["cloud_zone_list"] if "cloud_zone_list" in self.info else None,
                 )
         except Exception as e:
             logger.error("add relationship to meta fail, error:{}".format(str(e)))

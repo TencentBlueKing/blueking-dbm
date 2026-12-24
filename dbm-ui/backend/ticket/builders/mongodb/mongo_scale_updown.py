@@ -101,7 +101,11 @@ class MongoDBScaleUpDownResourceParamBuilder(BaseMongoDBOperateResourceParamBuil
 
 
 @builders.BuilderFactory.register(
-    TicketType.MONGODB_SCALE_UPDOWN, is_apply=True, is_recycle=True, iam=ActionEnum.MONGODB_MANAGE
+    TicketType.MONGODB_SCALE_UPDOWN,
+    is_apply=True,
+    is_recycle=True,
+    iam=ActionEnum.MONGODB_MANAGE,
+    resource_apply_v2=True,
 )
 class MongoDBScaleUpDownFlowBuilder(BaseMongoShardedTicketFlowBuilder):
     serializer = MongoDBScaleUpDownDetailSerializer

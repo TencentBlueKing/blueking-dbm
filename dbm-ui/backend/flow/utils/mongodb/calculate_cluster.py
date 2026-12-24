@@ -358,10 +358,14 @@ def calculate_cluster(payload: dict) -> dict:
     payload_clusters["bk_biz_id"] = payload["bk_biz_id"]
     payload_clusters["ticket_type"] = payload["ticket_type"]
     payload_clusters["cluster_type"] = payload["cluster_type"]
-    payload_clusters["city"] = payload["city_code"]
+    payload_clusters["city"] = payload.get("city_code") or ""
     payload_clusters["bk_app_abbr"] = payload["bk_app_abbr"]
     payload_clusters["disaster_tolerance_level"] = payload["disaster_tolerance_level"]
     payload_clusters["zone_list"] = payload.get("zone_list", [])
+    if "bk_cloud_region" in payload:
+        payload_clusters["bk_cloud_region"] = payload.get("bk_cloud_region") or ""
+    if "bk_cloud_zone_list" in payload:
+        payload_clusters["bk_cloud_zone_list"] = list(payload.get("bk_cloud_zone_list") or [])
     app = payload["bk_app_abbr"]
     payload_clusters["db_version"] = payload["db_version"]
     # 分片集群标签在单据顶层；副本集标签在 replica_sets 子项，这里保留单据级回退

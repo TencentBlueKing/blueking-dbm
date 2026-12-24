@@ -193,19 +193,20 @@ class MongodbInstanceMigrateValidator(MongoDBBaseValidator):
         检查副本集的地域是否一致
         """
 
-        region_set = set()
+        from backend.db_services.dbresource.apply_protocol import cluster_region_label, clusters_share_region
+
         region_info, msg = {}, ""
         for cluster in self.row_replica_set_clusster_info:
-            region = cluster.region
+            # 空地域写成「未指定」，避免拼出「地域为的集群」
+            region = cluster_region_label(cluster)
             if region not in region_info:
                 region_info[region] = []
             region_info[region].append(cluster.name)
-            if region not in region_set:
-                region_set.add(region)
 
         for region, cluster_names in region_info.items():
             msg += _("地域为{}的集群有{}个，分别为{}\n").format(region, len(cluster_names), cluster_names)
-        if len(region_set) > 1:
+        # 多个无有效地域的集群不能因为标签相同就放行；云地域和中文城市按 clusters_share_region 归一
+        if not clusters_share_region(self.row_replica_set_clusster_info):
             error_msg = _("副本集的地域不一致，地域信息为{}").format(msg)
             return [{"field": "cluster_ids", "index": index, "row_key": info.get("row_key", ""), "errors": error_msg}]
         return []

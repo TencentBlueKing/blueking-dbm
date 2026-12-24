@@ -36,7 +36,9 @@ class MongoDBAddShardDetailSerializer(BaseMongoDBOperateDetailSerializer):
         disaster_tolerance_level = serializers.ChoiceField(
             help_text=_("容灾级别"), choices=AffinityEnum.get_choices(), required=False, default=AffinityEnum.NONE.value
         )
-        city_code = serializers.CharField(help_text=_("DB版本"), required=False, default=None)
+        city_code = serializers.CharField(
+            help_text=_("城市"), required=False, allow_blank=True, allow_null=True, default=""
+        )
         resource_spec = serializers.JSONField(help_text=_("资源规格"))
         current_shards_num = serializers.IntegerField(help_text=_("当前的分片数"), required=False)
         single_host_shard_num = serializers.IntegerField(help_text=_("单节点主机分片数"), required=False)
@@ -77,7 +79,9 @@ class MongoDBAddShardResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder
                     info["mongo_add_shards"].append(info.pop(f"mongodb_{i}"))
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_ADD_SHARD, is_apply=True, iam=ActionEnum.MONGODB_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.MONGODB_ADD_SHARD, is_apply=True, iam=ActionEnum.MONGODB_MANAGE, resource_apply_v2=True
+)
 class MongoDBAddShardFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBAddShardDetailSerializer
     inner_flow_builder = MongoDBAddShardFlowParamBuilder

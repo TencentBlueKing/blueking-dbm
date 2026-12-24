@@ -43,6 +43,25 @@ from backend.ticket.constants import TicketType
 #     (submit_bill_replicaset_apply)
 
 
+def replicaset_v2_location_spec(ticket_data, machine_set_location, keep_zones) -> dict:
+    """副本集选机位置：真实云地域，以及资源池模式下调用方给出的云可用区。
+
+    和分片部署一样，`disaster_tolerance_level=NONE` 时也不丢弃已传入的可用区。
+    可用区条数不够亲和性要求时，由 V2 申请校验显式拒绝。
+    """
+    from backend.db_services.dbresource.apply_protocol import usable_region
+
+    location = {}
+    region = usable_region(ticket_data.get("bk_cloud_region"))
+    if region:
+        location["bk_cloud_region"] = region
+    if keep_zones:
+        zones = get_location_zones(machine_set_location)
+        if zones:
+            location["bk_cloud_zone_list"] = zones
+    return location
+
+
 class MongoReplicaSetApplyDetailSerializer(TicketBaseValidateSerializerMixin, serializers.Serializer):
     """副本集部署单据 details。改动时须同步 mongodb-bill MCP（见文件头 NOTE）。"""
 
@@ -84,7 +103,7 @@ class MongoReplicaSetApplyDetailSerializer(TicketBaseValidateSerializerMixin, se
         return clouds[str(obj["bk_cloud_id"])]["bk_cloud_name"]
 
     def get_city_name(self, obj):
-        city_code = obj["city_code"]
+        city_code = obj.get("city_code") or ""
         return self.context["ticket_ctx"].city_map.get(city_code, city_code)
 
     def get_resource_spec(self, obj):
@@ -120,8 +139,17 @@ class MongoReplicaSetApplyFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_ticket_data(self):
         self.ticket_data["bk_app_abbr"] = self.ticket_data["db_app_abbr"]
-        # 补充云可用区数据
+        # 补充云可用区数据。资源池模式下 location_spec 给了可用区就保留，和分片部署一致；
+        # 手动录入由 set_cloud_zone_list 清空，这里不再用残留的 location_spec 覆盖回去。
         set_cloud_zone_list(self.ticket_data, "mongo_machine_set", self.ticket.ticket_type)
+        if (
+            builders.BuilderFactory.need_resource_apply_v2(self.ticket.ticket_type)
+            and self.ticket_data.get("ip_source") == IpSource.RESOURCE_POOL
+        ):
+            location = ((self.ticket_data.get("resource_spec") or {}).get("mongo_machine_set") or {}).get(
+                "location_spec"
+            ) or {}
+            self.ticket_data["bk_cloud_zone_list"] = get_location_zones(location)
 
 
 class MongoReplicaSetResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder):
@@ -143,6 +171,7 @@ class MongoReplicaSetResourceParamBuilder(BaseMongoDBOperateResourceParamBuilder
     is_apply=True,
     cluster_type=ClusterType.MongoReplicaSet,
     iam=ActionEnum.MONGODB_APPLY,
+    resource_apply_v2=True,
 )
 class MongoReplicaSetApplyFlowBuilder(BaseMongoReplicaSetTicketFlowBuilder):
     serializer = MongoReplicaSetApplyDetailSerializer
@@ -166,25 +195,24 @@ class MongoReplicaSetApplyFlowBuilder(BaseMongoReplicaSetTicketFlowBuilder):
                 ).format(replica_count, node_replica_count)
             )
         groups = int(replica_count / node_replica_count)
-        # 只有「指定可用区」才限定位置；跨可用区/跨机架/无 交给资源池自己打散
+        # V1 仍只有「指定可用区」才带园区。V2 资源池模式保留调用方给出的云可用区，NONE 也不丢弃。
+        resource_pool = ticket_data["ip_source"] == IpSource.RESOURCE_POOL
         same_zone_only = (
             cls.ticket_type == TicketType.MONGODB_REPLICASET_APPLY
-            and ticket_data["ip_source"] == IpSource.RESOURCE_POOL
+            and resource_pool
             and ticket_data["disaster_tolerance_level"]
             in [
                 AffinityEnum.SAME_SUBZONE,
                 AffinityEnum.SAME_SUBZONE_CROSS_SWTICH,
             ]
         )
+        keep_cloud_zones = cls.ticket_type == TicketType.MONGODB_REPLICASET_APPLY and resource_pool
         machine_set_location = (ticket_data.get("resource_spec") or {}).get("mongo_machine_set", {}).get(
             "location_spec"
         ) or {}
         if builders.BuilderFactory.need_resource_apply_v2(cls.ticket_type):
-            location_spec = {
-                # 地域取 details 顶层（随机为 default），可用区可能为空
-                "bk_cloud_region": ticket_data.get("bk_cloud_region") or "",
-                "bk_cloud_zone_list": get_location_zones(machine_set_location) if same_zone_only else [],
-            }
+            # 和 format_ticket_data 落库的 bk_cloud_zone_list 用同一份可用区；default 不下发
+            location_spec = replicaset_v2_location_spec(ticket_data, machine_set_location, keep_cloud_zones)
         else:
             # 未切 V2 的单据沿用前端的园区口径
             location_spec = {
