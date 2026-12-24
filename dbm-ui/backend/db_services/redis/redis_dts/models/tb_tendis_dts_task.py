@@ -8,7 +8,12 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+from datetime import datetime
+from datetime import timezone as dt_timezone
+from typing import Optional
+
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_services.redis.redis_dts.enums import DtsWriteMode
@@ -102,7 +107,21 @@ def dts_task_clean_pwd_and_fmt_time(json_data: dict, row: TbTendisDtsTask):
     dts_task_format_time(json_data, row)
 
 
+def db_wallclock_as_local(value: Optional[datetime]) -> Optional[datetime]:
+    """将库里存的北京时间墙钟值还原成东八区时间
+
+    tb_tendis_dts_task.update_time 由库的 ON UPDATE CURRENT_TIMESTAMP 维护，存的是北京时间墙钟。
+    default 库没有设置会话时区，USE_TZ=True 时 Django 会把它当成 UTC 读出，导致展示多出 8 小时。
+    这里先去掉 Django 附加的 UTC 时区，再按当前时区（东八区）重新解释。
+    """
+    if not value:
+        return value
+    if timezone.is_aware(value):
+        value = timezone.make_naive(value, dt_timezone.utc)
+    return timezone.make_aware(value, timezone.get_current_timezone())
+
+
 def dts_task_format_time(json_data: dict, row: TbTendisDtsTask):
     json_data["resync_from_time"] = datetime2str(row.resync_from_time) if row.resync_from_time else ""
     json_data["create_time"] = datetime2str(row.create_time)
-    json_data["update_time"] = datetime2str(row.update_time)
+    json_data["update_time"] = datetime2str(db_wallclock_as_local(row.update_time))
