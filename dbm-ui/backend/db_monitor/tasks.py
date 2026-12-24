@@ -33,6 +33,8 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_monitor.constants import (
     CLUSTER_LOAD_QUERY_RANGE_HOURS,
+    CLUSTER_LOAD_RULE_DEFAULT_TAG_VALUE,
+    CLUSTER_LOAD_RULE_TAG_KEY,
     CLUSTER_MACHINE_LOAD_QUERY_TEMPLATE,
     CLUSTER_TYPE_LOAD_RULES,
     DEFAULT_ALERT_NOTICE,
@@ -284,6 +286,108 @@ def query_capacity_for_clusters(bk_biz_id, cluster_type, immute_domains) -> (dic
     return cluster_cap_bytes, no_stats
 
 
+def _load_cluster_tags(clusters):
+    """批量加载集群标签与所属业务，返回 {cluster_domain: {tag_key: set(tag_value)}}"""
+    cluster_tags = {}
+    cluster_biz_ids = {}
+    if not clusters:
+        return cluster_tags, cluster_biz_ids
+
+    cluster_qs = Cluster.objects.filter(immute_domain__in=clusters).prefetch_related("tags")
+    for cluster in cluster_qs:
+        tags = defaultdict(set)
+        for tag in cluster.tags.all():
+            tags[tag.key].add(tag.value)
+        cluster_tags[cluster.immute_domain] = tags
+        cluster_biz_ids[cluster.immute_domain] = cluster.bk_biz_id
+    return cluster_tags, cluster_biz_ids
+
+
+def _load_cluster_load_rule_map(cluster_type, biz_ids):
+    """批量加载当前集群类型可用的负载规则，返回 {(machine_type, metric): [ClusterLoadRule]}"""
+    from backend.db_monitor.models import ClusterLoadRule
+
+    cluster_type_value = getattr(cluster_type, "value", cluster_type)
+    try:
+        db_type = ClusterType.cluster_type_to_db_type(cluster_type_value)
+    except ValueError:
+        logger.warning("cluster_type %s has no db_type, skip ClusterLoadRule", cluster_type_value)
+        return {}
+
+    biz_id_set = {0, *[int(biz_id) for biz_id in biz_ids if biz_id is not None]}
+    rules = ClusterLoadRule.objects.filter(
+        is_enabled=True,
+        db_type=db_type,
+        cluster_type__in=["", cluster_type_value],
+        bk_biz_id__in=sorted(biz_id_set),
+    ).order_by("-priority", "id")
+    rule_map = defaultdict(list)
+    for rule in rules:
+        rule_map[(rule.machine_type, rule.metric)].append(rule)
+    return rule_map
+
+
+def _resolve_cluster_load_threshold(
+    rule_map, cluster_tags, cluster_biz_id, cluster_type, machine, target, check, default_rule
+):
+    """按 业务/集群类型/标签/优先级 解析阈值，未命中规则时回退默认配置和代码默认值
+
+    集群未打优先级标签时按 P2 处理；已打标签但未配置对应规则时也回退 P2 规则。
+    """
+    machine_type = getattr(machine, "value", machine)
+    cluster_type_value = getattr(cluster_type, "value", cluster_type)
+
+    priority_values = cluster_tags.get(CLUSTER_LOAD_RULE_TAG_KEY, ())
+    if not priority_values:
+        priority_values = (CLUSTER_LOAD_RULE_DEFAULT_TAG_VALUE,)
+
+    best_rule = None
+    best_key = None
+    for rule in rule_map.get((machine_type, target), []):
+        if rule.cluster_type and rule.cluster_type != cluster_type_value:
+            continue
+        if rule.bk_biz_id and rule.bk_biz_id != cluster_biz_id:
+            continue
+
+        if not rule.tag_value:
+            tag_match_level = 0
+        elif rule.tag_key == CLUSTER_LOAD_RULE_TAG_KEY:
+            if rule.tag_value in priority_values:
+                tag_match_level = 2
+            elif rule.tag_value == CLUSTER_LOAD_RULE_DEFAULT_TAG_VALUE:
+                tag_match_level = 1
+            else:
+                continue
+        elif rule.tag_value in cluster_tags.get(rule.tag_key, ()):
+            tag_match_level = 2
+        else:
+            continue
+
+        match_key = (
+            1 if rule.bk_biz_id else 0,
+            1 if rule.cluster_type else 0,
+            tag_match_level,
+            rule.priority,
+            -getattr(rule, "id", 0),
+        )
+        if best_key is None or match_key > best_key:
+            best_key = match_key
+            best_rule = rule
+
+    fallback_rule = default_rule.get(machine, {}) if isinstance(default_rule, dict) else {}
+    if not fallback_rule and isinstance(default_rule, dict):
+        fallback_rule = default_rule.get(machine_type, {})
+    fallback_threshold = fallback_rule.get(target, {}) if isinstance(fallback_rule, dict) else {}
+    max_value = fallback_threshold.get("max", check["max"])
+    min_value = fallback_threshold.get("min", check["min"])
+
+    if best_rule is not None:
+        max_value = best_rule.max_value
+        if best_rule.min_value is not None:
+            min_value = best_rule.min_value
+    return max_value, min_value
+
+
 def query_cluster_load(cluster_type, clusters, time_range=60) -> (dict, dict):
     """查询集群负载"""
 
@@ -307,11 +411,16 @@ def query_cluster_load(cluster_type, clusters, time_range=60) -> (dict, dict):
     cluster_load_map = defaultdict(lambda: copy.deepcopy(load_tpl_map))
 
     cluster_load_rule = SystemSettings.get_setting_value(SystemSettingsEnum.CLUSTER_LOAD_RULE, default={})
+    if not isinstance(cluster_load_rule, dict):
+        cluster_load_rule = {}
+
+    # 批量查询集群标签和当前可用的负载判定规则
+    cluster_tags, cluster_biz_ids = _load_cluster_tags(clusters)
+    load_rule_map = _load_cluster_load_rule_map(cluster_type, set(cluster_biz_ids.values()))
+
     # 批量查询集群负载指标
     for machine in CLUSTER_TYPE_LOAD_RULES[cluster_type]:
-        machine_threshold = cluster_load_rule.get(machine, {})
         for target, check in CLUSTER_MACHINE_LOAD_QUERY_TEMPLATE[machine].items():
-            target_threshold = machine_threshold.get(target, {})
 
             params = copy.deepcopy(common_params)
             params["query_configs"][0]["promql"] = check["promql"].replace("{cluster_domains}", "|".join(clusters))
@@ -325,12 +434,22 @@ def query_cluster_load(cluster_type, clusters, time_range=60) -> (dict, dict):
                 if not data_point:
                     continue
 
+                max_value, min_value = _resolve_cluster_load_threshold(
+                    load_rule_map,
+                    cluster_tags.get(cluster_domain, {}),
+                    cluster_biz_ids.get(cluster_domain, 0),
+                    cluster_type,
+                    machine,
+                    target,
+                    check,
+                    cluster_load_rule,
+                )
                 # 更新负载数据
                 cluster_load_map[cluster_domain][machine][target].update({target_value: data_point})
                 # 更新负载状态
-                if data_point > target_threshold.get("max", check["max"]):
+                if data_point > max_value:
                     cluster_load_map[cluster_domain][machine][target].update(status=RedisLoadStatus.HIGH.value)
-                elif data_point < target_threshold.get("min", check["min"]):
+                elif data_point < min_value:
                     cluster_load_map[cluster_domain][machine][target].update(status=RedisLoadStatus.LOW.value)
                 else:
                     cluster_load_map[cluster_domain][machine][target].update(status="")
@@ -355,18 +474,72 @@ def query_cluster_load(cluster_type, clusters, time_range=60) -> (dict, dict):
     return load_status_map, cluster_load_map
 
 
-def sync_cluster_load_by_cluster_type(bk_biz_id, cluster_type, time_range_hours=CLUSTER_LOAD_QUERY_RANGE_HOURS):
+def sync_cluster_load_state(bk_biz_id, cluster_type, load_status_map):
     """
-    按集群类型同步各集群负载状态
+    将集群负载判定结果写入集群状态的 ClusterLoadField（未声明该字段的集群类型跳过）。
+    每次同步覆盖同业务同类型的全部集群：高/低负载写入，其余状态清除，避免展示过期的负载状态。
+    load_status_map 为空通常意味着监控查询无数据（抖动/延迟），此时保留已有状态避免误清。
+    """
+    # db_meta.api 会间接 import db_monitor.models，模块级 import 会循环引用
+    from backend.db_meta.api.cluster_state import ClusterStateService
+    from backend.db_meta.api.cluster_state.fields import ClusterLoadField
+
+    if not load_status_map:
+        logger.warning("skip sync_cluster_load_state because load_status_map is empty: %s_%s", bk_biz_id, cluster_type)
+        return
+    if ClusterLoadField.key not in ClusterStateService.get_fields(cluster_type):
+        return
+
+    domain_ids = dict(
+        Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=cluster_type).values_list("immute_domain", "id")
+    )
+    values = {}
+    for domain, cluster_id in domain_ids.items():
+        status = (load_status_map.get(domain) or {}).get("status")
+        if status in (RedisLoadStatus.HIGH.value, RedisLoadStatus.LOW.value):
+            values[cluster_id] = (status, None)
+
+    ClusterStateService.bulk_mark(ClusterLoadField.key, values)
+    ClusterStateService.bulk_unmark(ClusterLoadField.key, set(domain_ids.values()) - set(values))
+
+
+def sync_cluster_load_by_cluster_type(
+    bk_biz_id, cluster_type, time_range_hours=CLUSTER_LOAD_QUERY_RANGE_HOURS, update_state=False
+):
+    """
+    按集群类型查询各集群负载状态
     :param time_range_hours: 负载查询时间窗口(单位: 小时)，默认 24h
+    :param update_state: 是否同步写入 ClusterState，仅在固定标准时间窗口下生效；
+        查询接口不应更新全局状态，由后台周期任务传 True 刷新
     """
     cluster_domains = list(
         Cluster.objects.filter(bk_biz_id=bk_biz_id, cluster_type=cluster_type)
         .values_list("immute_domain", flat=True)
         .distinct()
     )
-    # 时间窗口由接口参数决定(小时)，转换为分钟供底层查询使用
-    return query_cluster_load(cluster_type, cluster_domains, time_range=time_range_hours * 60)
+    if not cluster_domains:
+        return {}, {}
+    # 时间窗口(小时)，转换为分钟供底层查询使用
+    load_status_map, cluster_load_map = query_cluster_load(
+        cluster_type, cluster_domains, time_range=time_range_hours * 60
+    )
+    if update_state and time_range_hours == CLUSTER_LOAD_QUERY_RANGE_HOURS:
+        try:
+            sync_cluster_load_state(bk_biz_id, cluster_type, load_status_map)
+        except Exception as e:  # pylint: disable=broad-except
+            logger.exception("sync_cluster_load_state error: %s_%s -> %s", bk_biz_id, cluster_type, e)
+    return load_status_map, cluster_load_map
+
+
+@shared_task
+def sync_cluster_load_state_by_cluster_type(bk_biz_id, cluster_type):
+    """后台周期任务：按固定标准时间窗口查询并刷新集群负载状态"""
+    return sync_cluster_load_by_cluster_type(
+        bk_biz_id,
+        cluster_type,
+        time_range_hours=CLUSTER_LOAD_QUERY_RANGE_HOURS,
+        update_state=True,
+    )
 
 
 @current_app.task

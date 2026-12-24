@@ -380,6 +380,24 @@ DEFAULT_CLUSTER_STATE_DISPLAY_FIELDS = {
     "tendbsingle": ["status", "phase"],
     "tendbha": ["status", "phase", "dbha"],
     "tendbcluster": ["status", "phase", "dbha"],
+    # Redis 系列集群默认展示负载情况
+    **{
+        cluster_type: ["status", "phase", "load_status"]
+        for cluster_type in (
+            "redis",
+            "RedisCluster",
+            "RedisInstance",
+            "PredixyRedisCluster",
+            "PredixyTendisplusCluster",
+            "PredixyTendisplusInstance",
+            "TwemproxyRedisInstance",
+            "TwemproxyTendisSSDInstance",
+            "TwemproxyTendisplusInstance",
+            "TendisplusInstance",
+            "TendisSSDInstance",
+            "TendisplusCluster",
+        )
+    },
 }
 
 # DEFAULT_REVERSE_REPORT_EVENT_TYPES = ["mysql_dbbackup_result", "mysql_dbbackup_progress", "mysql_binlog_result"]

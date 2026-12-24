@@ -40,7 +40,7 @@ def bk_biz_id():
     return random.randint(300000, 400000)
 
 
-UNREGISTERED_CLUSTER_TYPE = ClusterType.TendisPredixyRedisCluster.value
+UNREGISTERED_CLUSTER_TYPE = ClusterType.Es.value
 
 
 @pytest.fixture
