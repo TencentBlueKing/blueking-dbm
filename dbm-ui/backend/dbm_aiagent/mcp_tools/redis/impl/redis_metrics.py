@@ -14,10 +14,10 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from backend.db_meta.enums import InstanceRole
 from backend.db_meta.models import Cluster, ProxyInstance, StorageInstance
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsGroupBy, MetricsInstanceRole, MetricType
-from backend.dbm_aiagent.mcp_tools.redis.models import InstanceFilter, MetricsQueryBatch
-from backend.dbm_aiagent.mcp_tools.redis.tools.redis_metrics_svc import RedisMetricsQueryService
-from backend.dbm_aiagent.mcp_tools.redis.utils import calculate_time_range_window
+from backend.db_services.redis.metrics.enums import MetricsGroupBy, MetricsInstanceRole, MetricType
+from backend.db_services.redis.metrics.models import InstanceFilter, MetricsQueryBatch
+from backend.db_services.redis.metrics.query_service import RedisMetricsQueryService
+from backend.db_services.redis.metrics.utils import calculate_time_range_window
 
 _PROXY_ONLY_METRICS = {MetricType.LATENCY_DISTRIBUTION}
 # CAPACITY is backend-only. instance_cpu_usage works for Redis backend and Twemproxy proxy;

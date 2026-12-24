@@ -829,7 +829,12 @@ class TestAlarmShieldAndAutofixPolling:
         with patch.object(utils_mod.BKMonitorV3Api, "add_shield", return_value={"id": 99}) as add_s:
             assert utils_mod.create_drill_alarm_shield(BIZ_ID, V2_DOMAIN, ["2.2.2.2", "1.1.1.1"]) == 99
         conds = {c["key"]: c["value"] for c in add_s.call_args.args[0]["dimension_config"]["dimension_conditions"]}
-        assert conds == {"appid": [str(BIZ_ID)], "cluster_domain": [V2_DOMAIN], "bk_target_ip": ["1.1.1.1", "2.2.2.2"]}
+        assert conds == {"appid": [str(BIZ_ID)], "cluster_domain": [V2_DOMAIN]}
+
+        with patch.object(utils_mod.BKMonitorV3Api, "add_shield", return_value={"id": 100}) as add_s:
+            assert utils_mod.create_drill_alarm_shield(BIZ_ID, "", ["2.2.2.2", "1.1.1.1"]) == 100
+        conds = {c["key"]: c["value"] for c in add_s.call_args.args[0]["dimension_config"]["dimension_conditions"]}
+        assert conds == {"appid": [str(BIZ_ID)], "bk_target_ip": ["1.1.1.1", "2.2.2.2"]}
 
         detail = {
             "description": "d",

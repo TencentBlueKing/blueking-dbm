@@ -14,6 +14,8 @@ from typing import List
 from django.utils.translation import gettext_lazy as _
 from rest_framework.response import Response
 
+from backend.db_services.redis.metrics.enums import MetricsGroupBy, MetricsInstanceRole, MetricType
+from backend.db_services.redis.metrics.models import MetricsQueryBatch
 from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import (
     auth_parse_clusters,
     auth_parse_hosts,
@@ -21,7 +23,6 @@ from backend.dbm_aiagent.mcp_tools.common.auth_parser.base import (
 )
 from backend.dbm_aiagent.mcp_tools.constants import DBMMCPTags, DBMMcpTools
 from backend.dbm_aiagent.mcp_tools.decorators import mcp_tools_api_decorator
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsGroupBy, MetricsInstanceRole, MetricType
 from backend.dbm_aiagent.mcp_tools.redis.impl.redis_metrics import (
     query_redis_metrics_series,
     query_redis_metrics_stats,
@@ -29,7 +30,6 @@ from backend.dbm_aiagent.mcp_tools.redis.impl.redis_metrics import (
     resolve_cluster_from_instances,
     resolve_cluster_from_ip,
 )
-from backend.dbm_aiagent.mcp_tools.redis.models import MetricsQueryBatch
 from backend.dbm_aiagent.mcp_tools.redis.serializers.redis_metrics import (
     RedisClusterBackendSeriesInputSerializer,
     RedisClusterBackendStatsInputSerializer,

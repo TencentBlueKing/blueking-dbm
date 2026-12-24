@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsGroupBy, MetricType
+from backend.db_services.redis.metrics.enums import MetricsGroupBy, MetricType
 
 # Shown on metric_type where capacity is allowed, and on capacity-related response fields.
 _CAPACITY_METRIC_USER_GUIDANCE = _(

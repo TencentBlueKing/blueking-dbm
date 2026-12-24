@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from backend.db_meta.models import Cluster
-from backend.dbm_aiagent.mcp_tools.redis.enums import (
+from backend.db_services.redis.metrics.enums import (
     MetricsAggregationLevel,
     MetricsGroupBy,
     MetricsInstanceRole,

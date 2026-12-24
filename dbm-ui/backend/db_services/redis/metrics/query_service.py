@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple, Union
 from backend import env
 from backend.components import BKMonitorV3Api
 from backend.db_meta.models import Cluster
-from backend.dbm_aiagent.mcp_tools.redis.constants import (
+from backend.db_services.redis.metrics.constants import (
     METRIC_REGISTRY,
     METRICS_END_TIME_MAX_FUTURE_SKEW_SECONDS,
     METRICS_MAX_QUERY_RANGE_SECONDS,
@@ -29,14 +29,14 @@ from backend.dbm_aiagent.mcp_tools.redis.constants import (
     TREND_UNIT_BY_METRIC_KEY,
     UNIFY_QUERY_PARAMS,
 )
-from backend.dbm_aiagent.mcp_tools.redis.enums import IntrinsicDimensionKind
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsAggFunction as AggFunction
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsAggregationLevel as AggregationLevel
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsGroupBy
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsInstanceRole as InstanceRole
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricType
-from backend.dbm_aiagent.mcp_tools.redis.models import InstanceFilter, MetricSeries, MetricsQueryParams
-from backend.dbm_aiagent.mcp_tools.redis.utils import explain_missing_metric_key, resolve_metric_key
+from backend.db_services.redis.metrics.enums import IntrinsicDimensionKind
+from backend.db_services.redis.metrics.enums import MetricsAggFunction as AggFunction
+from backend.db_services.redis.metrics.enums import MetricsAggregationLevel as AggregationLevel
+from backend.db_services.redis.metrics.enums import MetricsGroupBy
+from backend.db_services.redis.metrics.enums import MetricsInstanceRole as InstanceRole
+from backend.db_services.redis.metrics.enums import MetricType
+from backend.db_services.redis.metrics.models import InstanceFilter, MetricSeries, MetricsQueryParams
+from backend.db_services.redis.metrics.utils import explain_missing_metric_key, resolve_metric_key
 
 logger = logging.getLogger("root")
 

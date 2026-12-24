@@ -6,10 +6,10 @@ import re
 
 import pytest
 
-from backend.dbm_aiagent.mcp_tools.redis.constants import METRIC_REGISTRY
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsAggregationLevel, MetricsGroupBy, MetricType
-from backend.dbm_aiagent.mcp_tools.redis.models import MetricsQueryParams
-from backend.dbm_aiagent.mcp_tools.redis.tools.redis_metrics_svc import RedisMetricsQueryService
+from backend.db_services.redis.metrics.constants import METRIC_REGISTRY
+from backend.db_services.redis.metrics.enums import MetricsAggregationLevel, MetricsGroupBy, MetricType
+from backend.db_services.redis.metrics.models import MetricsQueryParams
+from backend.db_services.redis.metrics.query_service import RedisMetricsQueryService
 
 
 def _capacity_disk_params(group_by=None):

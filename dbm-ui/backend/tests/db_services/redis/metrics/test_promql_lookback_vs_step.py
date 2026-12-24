@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from backend.dbm_aiagent.mcp_tools.redis.constants import METRIC_REGISTRY, METRICS_PROMQL_LOOKBACK_SECONDS
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsAggregationLevel, MetricType
-from backend.dbm_aiagent.mcp_tools.redis.models import MetricsQueryParams
-from backend.dbm_aiagent.mcp_tools.redis.tools.redis_metrics_svc import RedisMetricsQueryService
-from backend.dbm_aiagent.mcp_tools.redis.utils import calculate_time_range_window
+from backend.db_services.redis.metrics.constants import METRIC_REGISTRY, METRICS_PROMQL_LOOKBACK_SECONDS
+from backend.db_services.redis.metrics.enums import MetricsAggregationLevel, MetricType
+from backend.db_services.redis.metrics.models import MetricsQueryParams
+from backend.db_services.redis.metrics.query_service import RedisMetricsQueryService
+from backend.db_services.redis.metrics.utils import calculate_time_range_window
 
 
 class TestCalculateTimeRangeWindowStep:
