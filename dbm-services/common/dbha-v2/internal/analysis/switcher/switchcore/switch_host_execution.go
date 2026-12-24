@@ -434,11 +434,11 @@ func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance) (proce
 // SwitchSameHostInstances switches instances on the same host.
 // It returns true if all instances are switched successfully, otherwise returns false.
 // The errMap is a map of instance key to error, only contains the errors of instances that failed to switch.
-// When records is non-nil, it is cleared and filled with the switch start/finish time,
-// each step's start/finish time and the terminate step.
+// When record is non-nil, it is reset and filled with the host identity, the switch
+// start/finish time, each step's start/finish time in order and the terminate step.
 func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance,
-	records map[string]string) (switchSuccess bool, errMap map[MetadataKey]error) {
-	rec := beginSwitchRecord(records)
+	record *SwitchRecord) (switchSuccess bool, errMap map[MetadataKey]error) {
+	rec := beginHostSwitchRecord(record, swInstMap)
 	defer rec.finish()
 	errMap = make(map[MetadataKey]error)
 

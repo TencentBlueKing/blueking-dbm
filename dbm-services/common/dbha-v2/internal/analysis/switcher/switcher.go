@@ -69,9 +69,10 @@ func (req *Request) GetDbInstMetadata() []*dbm.DbInstMetadata {
 }
 
 // SwitchDetail records the details of each switch call of one switch request.
+// Each data entry is one switched instance, host or cluster.
 type SwitchDetail struct {
-	Count int                 `json:"count,omitempty"`
-	Data  []map[string]string `json:"data,omitempty"`
+	Count int                       `json:"count,omitempty"`
+	Data  []switchcore.SwitchRecord `json:"data,omitempty"`
 }
 
 // Response contains the result of switching operation
@@ -83,17 +84,14 @@ type Response struct {
 	mu            sync.Mutex
 }
 
-// AddSwitchDetail appends a snapshot of records as one switch detail entry in a concurrency-safe way.
-// A nil records means the switch call does not record a detail and is skipped.
-func (rsp *Response) AddSwitchDetail(records map[string]string) {
-	if rsp == nil || records == nil {
+// AddSwitchDetail appends a copy of record as one switch detail entry in a concurrency-safe way.
+// A nil record means the switch call does not record a detail and is skipped.
+func (rsp *Response) AddSwitchDetail(record *switchcore.SwitchRecord) {
+	if rsp == nil || record == nil {
 		return
 	}
 
-	detail := make(map[string]string, len(records))
-	for k, v := range records {
-		detail[k] = v
-	}
+	detail := record.Clone()
 
 	rsp.mu.Lock()
 	defer rsp.mu.Unlock()
@@ -116,16 +114,9 @@ func (rsp *Response) GetSwitchDetail() SwitchDetail {
 		return detail
 	}
 
-	detail.Data = make([]map[string]string, len(rsp.SwitchDetail.Data))
-	for i, record := range rsp.SwitchDetail.Data {
-		if record == nil {
-			continue
-		}
-		copied := make(map[string]string, len(record))
-		for k, v := range record {
-			copied[k] = v
-		}
-		detail.Data[i] = copied
+	detail.Data = make([]switchcore.SwitchRecord, len(rsp.SwitchDetail.Data))
+	for i := range rsp.SwitchDetail.Data {
+		detail.Data[i] = rsp.SwitchDetail.Data[i].Clone()
 	}
 	return detail
 }
