@@ -283,11 +283,31 @@ func publishedTable(spec tableSpec, columns map[string]bool) tableSpec {
 	return filtered
 }
 
-// publishedColumns indexes the columns each published column step created.
+// publishedColumns indexes, per table, the columns its published CREATE TABLE step carries.
+//
+// A release emits a table's create and column steps before any of its converge steps, so
+// a column step after the table's first converge step was appended by a later release.
+// Such a column is added by its own step on both old and new databases and never joins
+// the frozen CREATE TABLE, which keeps published create steps append-only.
 func publishedColumns() map[string]map[string]bool {
+	steps := publishedSchemaSteps()
+
+	firstConverge := map[string]int64{}
+	for _, step := range steps {
+		if !convergeKind(step.Kind) {
+			continue
+		}
+		if version, ok := firstConverge[step.Table]; !ok || step.Version < version {
+			firstConverge[step.Table] = step.Version
+		}
+	}
+
 	columns := map[string]map[string]bool{}
-	for _, step := range publishedSchemaSteps() {
+	for _, step := range steps {
 		if step.Kind != objectColumn {
+			continue
+		}
+		if version, ok := firstConverge[step.Table]; ok && step.Version > version {
 			continue
 		}
 		if columns[step.Table] == nil {

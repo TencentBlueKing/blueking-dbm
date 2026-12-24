@@ -530,6 +530,7 @@ func (w *Workflow) readBusinessDbStatus(
 	dbStatus, err := runDbStatusReadTasks(tasks,
 		w.metadataReader.ReadDbStatusWithInstances, readBusinessDbStatusMaxConcurrency)
 	if err != nil {
+		w.metadataReader.reportDbQueryError(apm.MetricQueryTypeReadDBStatus)
 		return nil, err
 	}
 	w.metadataReader.reportDbQueryTime(apm.MetricQueryTypeReadDBStatus, start)

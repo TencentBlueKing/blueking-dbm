@@ -796,8 +796,8 @@ func publishedSchemaStepsPart10() []schemaStep {
 				"es` json NULL,`bk_biz_id` bigint NULL,`bk_cloud_id` bigint NULL,`instanc" +
 				"es` json NULL,`origin_instances` json NULL,`reason` varchar(128) NULL,`r" +
 				"esult` mediumtext NULL,`status` varchar(128) NULL,`start_time` datetime " +
-				"NULL,`finished_time` datetime NULL,`switch_detail` json NULL,PRIMARY KEY " +
-				"(`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+				"NULL,`finished_time` datetime NULL,PRIMARY KEY (`id`)) ENGINE=InnoDB DEF" +
+				"AULT CHARSET=utf8mb4",
 		},
 		{
 			Version: 82,
