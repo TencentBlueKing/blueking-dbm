@@ -211,9 +211,11 @@ class PulsarBillMcpToolsViewSet(McpToolsViewSet):
             _(
                 "Pulsar集群部署单据。"
                 "约束："
-                "1. zookeeper 必须恰好3台，bookkeeper 至少2台，broker 至少1台"
-                "2. replication_num 取值范围 2 到 bookkeeper 台数"
-                "3. ack_quorum 必须小于等于 replication_num"
+                "1. zookeeper 必须恰好3台，bookkeeper 至少2台，broker 至少1台；"
+                "2. replication_num 取值范围 2 到 bookkeeper 台数；"
+                "3. ack_quorum 必须小于等于 replication_num；"
+                "4. bk_cloud_region：用户说'随机'或不指定时用'default'，否则用实际云地域（如 ap-guangzhou）；"
+                "bk_cloud_zone_list 为云可用区列表，不指定时为空列表"
             )
         ),
         request_slz=SubmitBillPulsarApplyInputSerializer,
@@ -229,7 +231,9 @@ class PulsarBillMcpToolsViewSet(McpToolsViewSet):
             cluster_name=validated_params["cluster_name"],
             cluster_alias=validated_params.get("cluster_alias", ""),
             db_app_abbr=validated_params["db_app_abbr"],
-            city_code=validated_params["city_code"],
+            bk_cloud_region=validated_params.get("bk_cloud_region", "default"),
+            bk_cloud_zone_list=validated_params.get("bk_cloud_zone_list") or [],
+            city_code=validated_params.get("city_code", ""),
             db_version=validated_params["db_version"],
             bk_cloud_id=validated_params.get("bk_cloud_id", 0),
             port=validated_params["port"],

@@ -238,7 +238,7 @@ class PulsarApplyFlow(PulsarBaseFlow):
             pulsar_pipeline=pulsar_pipeline,
             bk_biz_id=self.bk_biz_id,
             domain_name=self.domain,
-            region=self.city_code,
+            region=self.bk_cloud_region or self.city_code,
             version=self.db_version,
             port=self.port,
         )
