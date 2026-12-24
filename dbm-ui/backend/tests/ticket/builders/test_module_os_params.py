@@ -218,7 +218,7 @@ class TestStorageResourceOsParams:
             "resource_spec": {role: {"spec_id": 1, "count": 1}},
         }
         resource_builder_cls = BuilderFactory.registry[ticket_type].resource_batch_apply_builder
-        builder = resource_builder_cls(SimpleNamespace(details={"infos": [info]}))
+        builder = resource_builder_cls(SimpleNamespace(ticket_type=ticket_type, details={"infos": [info]}))
         builder.format()
         return builder.ticket_data["infos"][0]["resource_spec"][role]
 
@@ -285,7 +285,7 @@ class TestMysqlProxyResourceOsParams:
         }
 
         resource_builder_cls = BuilderFactory.registry[ticket_type].resource_batch_apply_builder
-        builder = resource_builder_cls(SimpleNamespace(details={"infos": [info]}))
+        builder = resource_builder_cls(SimpleNamespace(ticket_type=ticket_type, details={"infos": [info]}))
         builder.format()
 
         resource_spec = builder.ticket_data["infos"][0]["resource_spec"][role]
@@ -304,7 +304,9 @@ class TestMysqlProxyResourceOsParams:
         info = {"cluster_ids": [cluster.id], "resource_spec": {"new_proxies": {"spec_id": 1, "count": 2}}}
 
         resource_builder_cls = BuilderFactory.registry[TicketType.MYSQL_PROXY_ADD].resource_batch_apply_builder
-        builder = resource_builder_cls(SimpleNamespace(details={"infos": [info]}))
+        builder = resource_builder_cls(
+            SimpleNamespace(ticket_type=TicketType.MYSQL_PROXY_ADD, details={"infos": [info]})
+        )
         builder.format()
 
         resource_spec = builder.ticket_data["infos"][0]["resource_spec"]["new_proxies"]
@@ -334,7 +336,7 @@ class TestTendbSpiderResourceOsParams:
             "resource_spec": {role: {"spec_id": 1, "count": 2}},
         }
         resource_builder_cls = BuilderFactory.registry[ticket_type].resource_batch_apply_builder
-        builder = resource_builder_cls(SimpleNamespace(details={"infos": [info]}))
+        builder = resource_builder_cls(SimpleNamespace(ticket_type=ticket_type, details={"infos": [info]}))
         builder.format()
         return builder.ticket_data["infos"][0]["resource_spec"][role]
 
@@ -414,7 +416,7 @@ class TestMigrateUpgradeResourceOsParams:
             "resource_spec": {role: {"spec_id": 1, "count": 1}},
         }
         resource_builder_cls = BuilderFactory.registry[ticket_type].resource_batch_apply_builder
-        builder = resource_builder_cls(SimpleNamespace(details={"infos": [info]}))
+        builder = resource_builder_cls(SimpleNamespace(ticket_type=ticket_type, details={"infos": [info]}))
         builder.format()
         return builder.ticket_data["infos"][0]["resource_spec"][role]
 
