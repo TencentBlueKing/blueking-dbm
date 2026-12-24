@@ -38,6 +38,7 @@ if env.RUN_VER == "open":
     from blueapps.patch.settings_open_saas import *  # pylint: disable=wildcard-import
 
     # 社区版额外加上bkoauth的配置
+    BKAUTH_BACKEND_TYPE = "bk_token"
     OAUTH_COOKIES_PARAMS = {"bk_token": "bk_token"}
     INSTALLED_APPS += ("bkoauth",)
 else:
