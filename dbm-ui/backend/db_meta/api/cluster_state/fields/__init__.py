@@ -13,6 +13,7 @@ from .base import NativeStateField, StateField, StoredStateField
 from .common import (
     CapacityExtra,
     CapacityField,
+    ClusterLoadField,
     DBHAField,
     PhaseField,
     PortraitReportField,

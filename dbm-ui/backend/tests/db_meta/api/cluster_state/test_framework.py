@@ -253,8 +253,8 @@ class TestStoredField(StateFieldTestCase):
         assert ClusterState.objects.filter(cluster_id=clusters[0].id).exists()
 
     def test_batch_get_skips_unregistered_cluster_type(self, clusters, bk_biz_id):
-        redis_cluster = create_cluster(ClusterType.TendisPredixyTendisplusCluster.value, bk_biz_id)
-        cluster_infos = [self.cluster_info(clusters[0]), self.cluster_info(redis_cluster)]
+        unregistered_cluster = create_cluster(ClusterType.Es.value, bk_biz_id)
+        cluster_infos = [self.cluster_info(clusters[0]), self.cluster_info(unregistered_cluster)]
         ClusterStateService.fill_states(cluster_infos)
         assert set(cluster_infos[0]["states"]) == {"phase", "status", "switch", "level", "usage", "note"}
         assert "states" not in cluster_infos[1]
@@ -291,8 +291,8 @@ class TestServiceRead:
         states = ClusterStateService.get_states(cluster.id, keys=["switch", "not_declared"])
         assert set(states) == {"switch"}
 
-        redis_cluster = create_cluster(ClusterType.TendisPredixyTendisplusCluster.value, bk_biz_id)
-        assert ClusterStateService.get_states(redis_cluster.id) == {}
+        unregistered_cluster = create_cluster(ClusterType.Es.value, bk_biz_id)
+        assert ClusterStateService.get_states(unregistered_cluster.id) == {}
         with pytest.raises(ClusterStateException):
             ClusterStateService.get_states(-1)
 

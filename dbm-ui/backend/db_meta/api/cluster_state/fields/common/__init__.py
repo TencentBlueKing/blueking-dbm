@@ -18,6 +18,7 @@ specific language governing permissions and limitations under the License.
 """
 from .capacity import CapacityExtra, CapacityField
 from .cluster import PhaseField, StatusField
+from .cluster_load import ClusterLoadField
 from .dbha import DBHA_DISABLED_FOREVER, DBHADisabledDetail, DBHAField
 from .independently_hosted import IndependentlyHostedField
 from .portrait import PortraitReportDetail, PortraitReportField
@@ -27,6 +28,7 @@ __all__ = [
     "DBHA_DISABLED_FOREVER",
     "CapacityExtra",
     "CapacityField",
+    "ClusterLoadField",
     "DBHADisabledDetail",
     "DBHAField",
     "PhaseField",
