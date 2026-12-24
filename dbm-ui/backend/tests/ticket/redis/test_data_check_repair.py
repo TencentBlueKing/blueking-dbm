@@ -42,8 +42,8 @@ def test_flow_params(records, scheduled):
         assert details["execute_mode"] == "auto_execution"
     builder = check.RedisDataCheckRepairParamBuilder(ticket)
     builder.format_ticket_data()
-    assert builder.ticket_data["execute_mode"] == "auto_execution"
-    assert builder.ticket_data["data_repair_enabled"] is False
+    assert "repair_mode" not in builder.ticket_data
+    assert builder.ticket_data["data_repair_enabled"] is True
     info = builder.ticket_data["infos"][0]
     assert info["src_instances"] == ["all"]
     assert info["dts_copy_type"] == "one_app_diff_cluster"

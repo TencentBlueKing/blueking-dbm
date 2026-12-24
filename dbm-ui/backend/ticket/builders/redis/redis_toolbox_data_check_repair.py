@@ -72,12 +72,10 @@ class RedisDataCheckRepairParamBuilder(builders.FlowParamBuilder):
     controller = RedisController.redis_cluster_data_check_repair
 
     def format_ticket_data(self):
-        # 旧单保留原有定时、实例选择和修复策略。复制自动发起时直接调用 Flow。
+        # 旧单保留原有实例选择和修复策略。复制自动发起时直接调用 Flow。
         if "data_repair_enabled" in self.ticket_data:
             return
-        # 平台已处理定时，子流程无需再等待原定时间。
-        self.ticket_data["execute_mode"] = ExecuteMode.AUTO_EXECUTION.value
-        self.ticket_data["data_repair_enabled"] = False
+        self.ticket_data["data_repair_enabled"] = True
         for info in self.ticket_data["infos"]:
             info["src_instances"] = ["all"]
             if info["key_black_regex"]:
