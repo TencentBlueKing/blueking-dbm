@@ -85,6 +85,7 @@
   import { getResourceHostOwnerData } from './resourceHostOwner';
 
   interface Props {
+    resourceSpec?: Record<string, unknown>;
     ticketDetail: TicketModel<{
       nodes: Record<string, IResouce[] | Record<string, IResouce>[]>;
     }>;
@@ -105,14 +106,19 @@
     }[]
   >([]);
 
-  const isShow = computed(() => Object.keys(props.ticketDetail.details.nodes || {}).length > 0);
+  const resourceNodes = computed(() => {
+    const nodes = props.ticketDetail.details.nodes || {};
+    // 只展示当前流程申请的分组；未提供规格的历史单据、批量申请保留原展示
+    return props.resourceSpec ? _.pick(nodes, Object.keys(props.resourceSpec)) : nodes;
+  });
+
+  const isShow = computed(() => Object.keys(resourceNodes.value).length > 0);
 
   // 至少有一台主机才展示导出按钮
   const hasHost = computed(() => renderGroupData.value.some((item) => item.count > 0));
 
   watchEffect(() => {
-    // 历史单据/流程被终止时 details 可能没有 nodes，判空后再遍历，避免 effect 抛错
-    const nodes = props.ticketDetail.details.nodes || {};
+    const nodes = resourceNodes.value;
     renderGroupData.value = Object.keys(nodes).map((nodeName) => {
       const nodeDataList = nodes[nodeName]!;
       // 批量申请（ResourceBatchApplyFlow）的节点键是 {index}_{group}，序号要保留，
