@@ -96,7 +96,10 @@ def create_drill_alarm_shield(
     duration_seconds: int = 7200,
 ) -> Optional[int]:
     """
-    为容灾演练目标主机创建监控告警屏蔽（fail-open，失败不阻断演练）。
+    为容灾演练目标集群创建监控告警屏蔽（fail-open，失败不阻断演练）。
+
+    有集群域名时按 appid + cluster_domain 屏蔽，覆盖只有 server_ip 的 DBHA 切换事件。
+    域名为空时回退到 bk_target_ip。
     """
     ip_list = sorted({ip for ip in (ips or []) if ip})
     if not ip_list:
@@ -119,9 +122,10 @@ def create_drill_alarm_shield(
                 "name": "cluster_domain",
             }
         )
-    dimension_conditions.append(
-        {"condition": "and", "key": "bk_target_ip", "method": "eq", "value": ip_list, "name": "bk_target_ip"}
-    )
+    else:
+        dimension_conditions.append(
+            {"condition": "and", "key": "bk_target_ip", "method": "eq", "value": ip_list, "name": "bk_target_ip"}
+        )
 
     shield_param = {
         "category": "dimension",

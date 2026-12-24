@@ -13,6 +13,15 @@ import math
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
+from backend.db_services.redis.metrics.constants import (
+    METRIC_REGISTRY,
+    METRICS_END_TIME_MAX_FUTURE_SKEW_SECONDS,
+    METRICS_MAX_DATAPOINTS_LIMIT,
+    METRICS_MAX_QUERY_RANGE_SECONDS,
+    METRICS_PROMQL_LOOKBACK_SECONDS,
+)
+from backend.db_services.redis.metrics.enums import MetricsInstanceRole as InstanceRole
+from backend.db_services.redis.metrics.enums import MetricType
 from backend.db_services.redis.util import (
     is_predixy_proxy_type,
     is_redis_instance_type,
@@ -20,15 +29,6 @@ from backend.db_services.redis.util import (
     is_tendisssd_instance_type,
     is_twemproxy_proxy_type,
 )
-from backend.dbm_aiagent.mcp_tools.redis.constants import (
-    METRIC_REGISTRY,
-    METRICS_END_TIME_MAX_FUTURE_SKEW_SECONDS,
-    METRICS_MAX_DATAPOINTS_LIMIT,
-    METRICS_MAX_QUERY_RANGE_SECONDS,
-    METRICS_PROMQL_LOOKBACK_SECONDS,
-)
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricsInstanceRole as InstanceRole
-from backend.dbm_aiagent.mcp_tools.redis.enums import MetricType
 
 logger = logging.getLogger("root")
 

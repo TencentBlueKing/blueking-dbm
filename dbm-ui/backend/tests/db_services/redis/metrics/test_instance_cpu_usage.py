@@ -3,16 +3,16 @@
 import pytest
 
 from backend.db_meta.enums import ClusterType
-from backend.dbm_aiagent.mcp_tools.redis.constants import METRIC_REGISTRY, TREND_UNIT_BY_METRIC_KEY
-from backend.dbm_aiagent.mcp_tools.redis.enums import (
+from backend.db_services.redis.metrics.constants import METRIC_REGISTRY, TREND_UNIT_BY_METRIC_KEY
+from backend.db_services.redis.metrics.enums import (
     MetricsAggregationLevel,
     MetricsGroupBy,
     MetricsInstanceRole,
     MetricType,
 )
-from backend.dbm_aiagent.mcp_tools.redis.models import MetricsQueryParams
-from backend.dbm_aiagent.mcp_tools.redis.tools.redis_metrics_svc import RedisMetricsQueryService
-from backend.dbm_aiagent.mcp_tools.redis.utils import explain_missing_metric_key, resolve_metric_key
+from backend.db_services.redis.metrics.models import MetricsQueryParams
+from backend.db_services.redis.metrics.query_service import RedisMetricsQueryService
+from backend.db_services.redis.metrics.utils import explain_missing_metric_key, resolve_metric_key
 
 
 def _params(
