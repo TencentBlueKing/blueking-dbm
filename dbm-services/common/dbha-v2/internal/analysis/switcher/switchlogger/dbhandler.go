@@ -60,7 +60,9 @@ const (
 	switchLogDefaultQueueSize = 64000
 	// switchLogDefaultCloseTimeout caps how long Close waits for the flusher to drain.
 	// Per-batch write timeouts can add up to minutes with a full buffer, so a global bound
-	// keeps switch completion and shutdown from hanging on a slow database.
+	// keeps switch completion and shutdown from hanging on a slow database. Close may take
+	// one more writeTimeout on top of this bound to let the in-flight SQL return, since every
+	// batch write is bounded by writeTimeout through context cancellation.
 	switchLogDefaultCloseTimeout = 60 * time.Second
 )
 
@@ -107,7 +109,8 @@ type LogToDbHandler struct {
 	connectTimeout time.Duration
 	// the timeout for checking if the switch log table exists
 	openCheckTimeout time.Duration
-	// closeTimeout bounds how long Close waits for buffered records to be drained
+	// closeTimeout bounds how long Close waits for buffered records to be drained;
+	// the in-flight write can add up to one more writeTimeout before Close returns
 	closeTimeout time.Duration
 
 	// batchSize triggers a flush as soon as the buffer reaches it
@@ -295,7 +298,10 @@ func (hdl *LogToDbHandler) startFlusher() {
 	go hdl.flushLoop(flushInterval)
 }
 
-// Close drains the buffered records and closes the connection to database
+// Close drains the buffered records and closes the connection to database.
+// Its upper bound is closeTimeout plus one writeTimeout (for the in-flight batch write that
+// holds writeMu): the in-flight write is bounded by writeTimeout via context cancellation,
+// while remaining batches do not add up because Close queues on writeMu ahead of them.
 func (hdl *LogToDbHandler) Close() {
 	hdl.mu.Lock()
 	if hdl.closed {
@@ -308,7 +314,8 @@ func (hdl *LogToDbHandler) Close() {
 	hdl.mu.Unlock()
 
 	// stop the flusher only after it has written the remaining records, but bound the
-	// total wait so a hung database cannot block switch completion or shutdown forever
+	// drain wait so a hung database cannot block switch completion or shutdown forever.
+	// The writeMu wait below can add one more writeTimeout for the in-flight batch write.
 	if closeC != nil {
 		close(closeC)
 		if closeTimeout <= 0 {
