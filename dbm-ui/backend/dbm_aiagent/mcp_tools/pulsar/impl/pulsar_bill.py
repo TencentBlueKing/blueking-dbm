@@ -9,13 +9,15 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import copy
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterPhase, ClusterType, InstanceRole
 from backend.db_meta.models import Cluster, Machine, Spec
+from backend.dbm_aiagent.mcp_tools.pulsar.serializers.pulsar_bill import validate_apply_role_location_specs
 from backend.ticket.builders.common.base import IpSource
 from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket
@@ -24,6 +26,12 @@ from backend.ticket.models import Ticket
 SCALABLE_ROLES = {
     "broker": InstanceRole.PULSAR_BROKER.value,
     "bookkeeper": InstanceRole.PULSAR_BOOKKEEPER.value,
+}
+# Pulsar 部署涉及的全部角色
+APPLY_ROLES = {
+    "zookeeper": InstanceRole.PULSAR_ZOOKEEPER.value,
+    "bookkeeper": InstanceRole.PULSAR_BOOKKEEPER.value,
+    "broker": InstanceRole.PULSAR_BROKER.value,
 }
 
 
@@ -369,13 +377,15 @@ def submit_pulsar_apply_bill(
     bk_biz_id: int,
     cluster_name: str,
     db_app_abbr: str,
-    city_code: str,
     db_version: str,
     port: int,
     partition_num: int,
     retention_hours: int,
     replication_num: int,
     ack_quorum: int,
+    bk_cloud_region: str = "default",
+    bk_cloud_zone_list: Optional[List[str]] = None,
+    city_code: str = "",
     ip_source: str = IpSource.RESOURCE_POOL.value,
     nodes: Dict = None,
     resource_spec: Dict = None,
@@ -395,13 +405,15 @@ def submit_pulsar_apply_bill(
         bk_biz_id: 业务ID
         cluster_name: 集群名（英文）
         db_app_abbr: 业务英文缩写
-        city_code: 城市代码
         db_version: Pulsar版本
         port: broker服务端口
         partition_num: 分区数
         retention_hours: 消息保留时间(小时)
         replication_num: 副本数
         ack_quorum: 最少成功写入副本数
+        bk_cloud_region: 云地域，如 ap-guangzhou；随机传 default
+        bk_cloud_zone_list: 云可用区列表，如 ["ap-guangzhou-3"]；空列表表示随机
+        city_code: 城市代码（已废弃，兼容保留）
         ip_source: 主机来源，默认 resource_pool
         nodes: 节点列表，当 ip_source 为 manual_input 时使用
         resource_spec: 资源池规格，含 zookeeper/bookkeeper/broker
@@ -412,11 +424,34 @@ def submit_pulsar_apply_bill(
     Returns:
         包含单据ID和单据URL的字典
     """
+    normalized_city_code = (city_code or "").strip()
+    if normalized_city_code and normalized_city_code != "default":
+        raise serializers.ValidationError(_("city_code参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+    normalized_cloud_region = (bk_cloud_region or "default").strip() or "default"
+    cloud_zone_list = [zone.strip() for zone in (bk_cloud_zone_list or []) if zone and zone.strip()]
+    if cloud_zone_list and normalized_cloud_region == "default":
+        raise serializers.ValidationError(_("指定bk_cloud_zone_list时必须同时指定非default的bk_cloud_region"))
+
+    if resource_spec is not None and not isinstance(resource_spec, dict):
+        raise serializers.ValidationError(_("resource_spec必须是一个字典"))
+    has_manual_hosts = ip_source == IpSource.MANUAL_INPUT.value or (
+        isinstance(resource_spec, dict)
+        and any(isinstance(role_spec, dict) and role_spec.get("hosts") for role_spec in resource_spec.values())
+    )
+    if has_manual_hosts and (normalized_cloud_region != "default" or cloud_zone_list):
+        raise serializers.ValidationError(_("手工指定主机时不支持指定bk_cloud_region或bk_cloud_zone_list，请留空或设为default"))
+
+    validate_apply_role_location_specs(resource_spec, normalized_cloud_region, cloud_zone_list)
+
     details = {
         "cluster_name": cluster_name,
         "cluster_alias": cluster_alias,
         "db_app_abbr": db_app_abbr,
-        "city_code": city_code,
+        "city_code": "",
+        "bk_cloud_region": normalized_cloud_region,
+        "bk_cloud_zone_list": cloud_zone_list,
+        "disaster_tolerance_level": AffinityEnum.MAX_EACH_ZONE_EQUAL.value,
         "db_version": db_version,
         "ip_source": ip_source,
         "bk_cloud_id": bk_cloud_id,
@@ -428,6 +463,26 @@ def submit_pulsar_apply_bill(
     }
 
     if ip_source == IpSource.RESOURCE_POOL.value:
+        # 深拷贝，避免下面修改到调用方传入的原始字典
+        resource_spec = copy.deepcopy(resource_spec) if resource_spec else {}
+        _validate_resource_spec_roles(resource_spec, APPLY_ROLES)
+
+        for role in APPLY_ROLES:
+            if role not in resource_spec:
+                continue
+            if not isinstance(resource_spec[role], dict):
+                raise serializers.ValidationError(_("resource_spec[{}]必须是一个字典").format(role))
+            # 手工指定 hosts 的角色跳过资源池选机位置与亲和性填充，仅补齐默认标签
+            if not resource_spec[role].get("hosts"):
+                # 补充亲和性和位置规格（V2 云地域 + 云可用区口径，以顶层参数为唯一来源）
+                resource_spec[role].setdefault("affinity", AffinityEnum.MAX_EACH_ZONE_EQUAL.value)
+                location_spec = {"bk_cloud_region": normalized_cloud_region}
+                if cloud_zone_list:
+                    location_spec["bk_cloud_zone_list"] = list(cloud_zone_list)
+                resource_spec[role]["location_spec"] = location_spec
+            resource_spec[role].setdefault("labels", [])
+            resource_spec[role].setdefault("label_names", [])
+
         details["resource_spec"] = resource_spec
     elif ip_source == IpSource.MANUAL_INPUT.value:
         details["nodes"] = nodes
