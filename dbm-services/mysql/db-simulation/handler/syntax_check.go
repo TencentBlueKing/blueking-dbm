@@ -488,6 +488,8 @@ func isAllOperateTable(allCommands []string) bool {
 		syntax.SQLTypeAlterTable, syntax.SQLTypeUseDb,
 		syntax.SQLTypeCreateIndex, syntax.SQLTypeDropTable,
 		syntax.SQLTypeInsert, syntax.SQLTypeDelete, syntax.SQLTypeUpdate,
+		syntax.SQLTypeInsertSelect, syntax.SQLTypeReplaceSelect,
+		syntax.SQLTypeUpdateMulti, syntax.SQLTypeDeleteMulti,
 		syntax.SQLTypeCreateTable, syntax.SQLTypeReplace,
 	}, allCommands)
 }

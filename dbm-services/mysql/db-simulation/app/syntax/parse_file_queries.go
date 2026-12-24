@@ -81,8 +81,10 @@ func (tf *TmysqlParseFile) DoParseFileQueries(version string) ([]ParseFileQuery,
 	return out, nil
 }
 
+// buildFileQuery 将单条解析行转换为对外输出的 ParseFileQuery，并执行单条 SQL 注入判定。
+// TableReferences 通过 collectAllBaseTableRefs 提取基表（不回填 currentDb、不泄漏 role 字段），为空时返回空切片。
 func buildFileQuery(line InjectParseLine) ParseFileQuery {
-	refs := line.TableReferences
+	refs := collectAllBaseTableRefs(line.AllTableReferences, line.TableReferences, line.Tables, line.Subqueries, "")
 	if refs == nil {
 		refs = []TableReference{}
 	}
@@ -137,20 +139,10 @@ func (tf *TmysqlParseFile) sqlFilePath(fileName string) string {
 	return path.Join(base, fileName)
 }
 
+// exportInject 复用共享 toInjectRuleLine 对导出场景的单条 SQL 做注入判定。
+// 忽略导出文件中常见的 UNION、恒真条件、多语句及注释提示（避免 -- 备注或 /*+ hint */ 被误拦）。
 func exportInject(line InjectParseLine) (bool, string) {
-	refs := make([]injectrule.TableReference, 0, len(line.TableReferences))
-	for _, ref := range line.TableReferences {
-		refs = append(refs, injectrule.TableReference{
-			DbName:    ref.DbName,
-			TableName: ref.TableName,
-		})
-	}
-	got := injectrule.Evaluate([]injectrule.ParseLine{{
-		Command:         line.Command,
-		QueryString:     line.QueryString,
-		HasSubQuery:     line.HasSubQuery,
-		TableReferences: refs,
-	}}, false)
+	got := injectrule.Evaluate([]injectrule.ParseLine{toInjectRuleLine(line)}, false)
 	if !got.IsInject {
 		return false, ""
 	}
@@ -161,7 +153,8 @@ func exportInject(line InjectParseLine) (bool, string) {
 		}
 		if strings.Contains(part, "UNION 查询拼接") ||
 			strings.Contains(part, "恒真条件") ||
-			strings.Contains(part, "多语句执行") {
+			strings.Contains(part, "多语句执行") ||
+			strings.Contains(part, "行内注释逃逸") {
 			continue
 		}
 		keep = append(keep, part)

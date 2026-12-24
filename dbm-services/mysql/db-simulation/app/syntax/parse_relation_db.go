@@ -166,6 +166,7 @@ func (t *TmysqlParse) analyzeRelationDbs(inputfileName, mysqlVersion string) (
 	}
 	defer f.Close()
 	reader := bufio.NewReader(f)
+	currentDb := ""
 	for {
 		line, errx := reader.ReadBytes(byte('\n'))
 		if errx != nil {
@@ -190,6 +191,9 @@ func (t *TmysqlParse) analyzeRelationDbs(inputfileName, mysqlVersion string) (
 		if lo.IsEmpty(res.Command) {
 			continue
 		}
+		if res.Command == SQLTypeUseDb {
+			currentDb = res.DbName
+		}
 		if lo.IsNotEmpty(res.DbName) {
 			relationDbs = append(relationDbs, res.DbName)
 		}
@@ -198,12 +202,16 @@ func (t *TmysqlParse) analyzeRelationDbs(inputfileName, mysqlVersion string) (
 			createDbs = append(createDbs, res.DbName)
 			continue
 		}
-		if res.HasSubQuery {
+		if slices.Contains([]string{SQLTypeCreateProcedure, SQLTypeCreateFunction, SQLTypeCreateView, SQLTypeCreateTrigger},
+			res.Command) {
 			return nil, relationDbs, allCommandType, true, nil
 		}
-		if slices.Contains([]string{SQLTypeCreateProcedure, SQLTypeCreateFunction, SQLTypeCreateView, SQLTypeCreateTrigger,
-			SQLTypeInsertSelect, SQLTypeReplaceSelect},
-			res.Command) {
+		extraDbs, needDumpAll, extraErr := collectRelationDbsFromLine(res, line, currentDb)
+		if extraErr != nil {
+			return nil, nil, nil, false, extraErr
+		}
+		relationDbs = append(relationDbs, extraDbs...)
+		if needDumpAll {
 			return nil, relationDbs, allCommandType, true, nil
 		}
 		if res.Command == SQLTypeCreateTable {
@@ -220,6 +228,55 @@ func (t *TmysqlParse) analyzeRelationDbs(inputfileName, mysqlVersion string) (
 		allCommandType = append(allCommandType, res.Command)
 	}
 	return createDbs, relationDbs, allCommandType, false, nil
+}
+
+// collectRelationDbsFromLine 按需解析多表 DML、insert/replace select 及子查询语句的关联库。
+// 若存在无法确定归属库的有效基表（无库名前缀且无 USE 上下文），或旧版 parser 未输出 subqueries，
+// 则安全回退 dumpAll=true，宁可多 dump 绝不漏表。
+func collectRelationDbsFromLine(res ParseLineQueryBase, line []byte, currentDb string) (dbs []string, dumpAll bool, err error) {
+	isMulti := res.Command == SQLTypeUpdateMulti || res.Command == SQLTypeDeleteMulti
+	hasSubqueryOrInsertSelect := res.HasSubQuery ||
+		res.Command == SQLTypeInsertSelect ||
+		res.Command == SQLTypeReplaceSelect
+	if !isMulti && !hasSubqueryOrInsertSelect {
+		return nil, false, nil
+	}
+
+	var refLine tableRefParseLine
+	if err = json.Unmarshal(line, &refLine); err != nil {
+		logger.Error("json unmarshal tableRefParseLine:%s failed %s", string(line), err.Error())
+		return nil, false, err
+	}
+
+	if hasSubqueryOrInsertSelect {
+		if len(refLine.Subqueries) == 0 {
+			return nil, true, nil
+		}
+		refs := collectAllBaseTableRefs(refLine.AllTableReferences, refLine.TableReferences, refLine.Tables, refLine.Subqueries, "")
+		for _, ref := range refs {
+			if ref.DbName != "" {
+				dbs = append(dbs, ref.DbName)
+				continue
+			}
+			if currentDb == "" {
+				return dbs, true, nil
+			}
+			dbs = append(dbs, currentDb)
+		}
+		return dbs, false, nil
+	}
+
+	for _, ref := range collectAllBaseTableRefs(nil, nil, refLine.Tables, nil, "") {
+		if ref.DbName != "" {
+			dbs = append(dbs, ref.DbName)
+			continue
+		}
+		if currentDb == "" {
+			return dbs, true, nil
+		}
+		dbs = append(dbs, currentDb)
+	}
+	return dbs, false, nil
 }
 
 // ParseSpecialTbls parse special tables
@@ -248,6 +305,14 @@ func (tf *TmysqlParseFile) ParseSpecialTbls(mysqlVersion string) (relationTbls [
 type RelationTbl struct {
 	DbName string   `json:"db_name"`
 	Tbls   []string `json:"tbls"`
+}
+
+// specialSQLParseLine 用于 parseSpecialSQLFile 解析顶层表、多表 DML 与子查询基表引用
+type specialSQLParseLine struct {
+	ParseIncludeTableBase
+	Tables             []TableReference `json:"tables,omitempty"`
+	AllTableReferences []TableReference `json:"all_table_references,omitempty"`
+	Subqueries         []SubqueryInfo   `json:"subqueries,omitempty"`
 }
 
 // parseSpecialSQLFile 解析指定库表
@@ -283,6 +348,7 @@ func (t *TmysqlParse) parseSpecialSQLFile(inputFileName, mysqlVersion string) (m
 	m = make(map[string][]string)
 	defer f.Close()
 	reader := bufio.NewReader(f)
+	currentDb := ""
 	for {
 		line, errx := reader.ReadBytes(byte('\n'))
 		if errx != nil {
@@ -295,24 +361,27 @@ func (t *TmysqlParse) parseSpecialSQLFile(inputFileName, mysqlVersion string) (m
 		if len(line) == 1 && line[0] == byte('\n') {
 			continue
 		}
-		var baseRes ParseIncludeTableBase
+		var baseRes specialSQLParseLine
 		if err = json.Unmarshal(line, &baseRes); err != nil {
 			logger.Error("json unmarshal line:%s failed %s", string(line), err.Error())
 			return nil, err
 		}
-		dbName := ""
+		// 严格限定仅 change_db 更新 currentDb，禁止被单条语句自带的 db_name 污染后续语句
 		if baseRes.Command == SQLTypeUseDb {
-			dbName = baseRes.DbName
+			currentDb = baseRes.DbName
 		}
-		if lo.IsNotEmpty(baseRes.DbName) {
-			dbName = baseRes.DbName
-		}
+		stmtDb := resolveDbName(baseRes.DbName, currentDb)
 		if lo.IsNotEmpty(baseRes.TableName) {
-			m[dbName] = append(m[dbName], baseRes.TableName)
+			m[stmtDb] = append(m[stmtDb], baseRes.TableName)
+		}
+		// 合并多表 DML、SELECT 与子查询中的全部有效基表引用
+		for _, ref := range collectAllBaseTableRefs(baseRes.AllTableReferences, baseRes.TableReferences, baseRes.Tables, baseRes.Subqueries, "") {
+			targetDb := resolveDbName(ref.DbName, currentDb)
+			m[targetDb] = append(m[targetDb], ref.TableName)
 		}
 		// 额外解析 create_table / alter_table 中的外键引用 (reference_definition.ref_table)，
 		// 把被引用的目标表也纳入相关表集合，避免 dump 时漏掉外键依赖
-		if err = collectRefTables(line, dbName, baseRes.Command, m); err != nil {
+		if err = collectRefTables(line, stmtDb, baseRes.Command, m); err != nil {
 			return nil, err
 		}
 	}
