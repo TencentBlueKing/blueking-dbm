@@ -62,6 +62,30 @@ func TestAlterRuleItemsMatchBetweenMySQLAndSpider(t *testing.T) {
 	}
 }
 
+func TestDmlRuleItemsMatchBetweenMySQLAndSpider(t *testing.T) {
+	pairs := []struct {
+		name   string
+		mysql  *syntax.RuleItem
+		spider *syntax.RuleItem
+	}{
+		{"DmlNotHasWhere", syntax.R.DmlRule.DmlNotHasWhere, syntax.SR.DmlRule.DmlNotHasWhere},
+		{"DmlSubqueryNotHasWhere", syntax.R.DmlRule.DmlSubqueryNotHasWhere, syntax.SR.DmlRule.DmlSubqueryNotHasWhere},
+		{"DmlInsertSelectStar", syntax.R.DmlRule.DmlInsertSelectStar, syntax.SR.DmlRule.DmlInsertSelectStar},
+		{"SelectIntoOutfile", syntax.R.DmlRule.SelectIntoOutfile, syntax.SR.DmlRule.SelectIntoOutfile},
+		{"DmlDangerousFunctions", syntax.R.DmlRule.DmlDangerousFunctions, syntax.SR.DmlRule.DmlDangerousFunctions},
+		{"DmlSelectLockOption", syntax.R.DmlRule.DmlSelectLockOption, syntax.SR.DmlRule.DmlSelectLockOption},
+	}
+	for _, pair := range pairs {
+		require.NotNil(t, pair.mysql, pair.name)
+		require.NotNil(t, pair.spider, pair.name)
+		assert.Equal(t, pair.mysql.Expr, pair.spider.Expr, pair.name)
+		assert.Equal(t, pair.mysql.Item, pair.spider.Item, pair.name)
+		assert.Equal(t, pair.mysql.Ban, pair.spider.Ban, pair.name)
+		assert.Equal(t, pair.mysql.Category, pair.spider.Category, pair.name)
+		assert.Equal(t, pair.mysql.Desc, pair.spider.Desc, pair.name)
+	}
+}
+
 func TestApplyCommonGrantUpdateAndSelect(t *testing.T) {
 	grant := &syntax.CheckInfo{}
 	err := grant.ApplyCommon(syntax.ParseLineQueryBase{

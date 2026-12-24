@@ -13,6 +13,7 @@ package syntax
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,8 +124,17 @@ func TestParseFileQueriesDerivedAndMissingUse(t *testing.T) {
 	if len(derived) != 1 {
 		t.Fatalf("derived lines=%d", len(derived))
 	}
-	if len(derived[0].TableReferences) != 0 {
+	if len(derived[0].TableReferences) != 1 ||
+		derived[0].TableReferences[0].DbName != "mysql" ||
+		derived[0].TableReferences[0].TableName != "user" {
 		t.Fatalf("derived refs: %+v", derived[0].TableReferences)
+	}
+	raw, err := json.Marshal(derived[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"role"`) {
+		t.Fatalf("derived JSON must not leak role: %s", string(raw))
 	}
 	digest := derived[0].QueryDigestText
 	if !strings.Contains(digest, "mysql") || !strings.Contains(digest, "user") {
@@ -137,6 +147,45 @@ func TestParseFileQueriesDerivedAndMissingUse(t *testing.T) {
 	}
 	if missing[0].TableReferences[0].DbName != "" || missing[0].DbName != "" {
 		t.Fatalf("db should be empty: %+v", missing[0])
+	}
+}
+
+func TestBuildFileQueryDerivedStripsRoleAndExportInjectIgnoresComments(t *testing.T) {
+	q := buildFileQuery(InjectParseLine{
+		QueryId:     1,
+		Command:     SQLTypeSelect,
+		QueryString: "-- 备注\nSELECT /*+ MAX_EXECUTION_TIME(1000) */ id FROM (SELECT id FROM mysql.user) dt",
+		HasComments: true,
+		TableReferences: []TableReference{
+			{DbName: "", TableName: "", Role: "derived"},
+		},
+		AllTableReferences: []TableReference{
+			{DbName: "mysql", TableName: "user", Role: "base"},
+		},
+	})
+	if len(q.TableReferences) != 1 || q.TableReferences[0].DbName != "mysql" || q.TableReferences[0].TableName != "user" {
+		t.Fatalf("unexpected refs: %+v", q.TableReferences)
+	}
+	raw, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"role"`) {
+		t.Fatalf("buildFileQuery JSON must not leak role: %s", string(raw))
+	}
+	if q.IsInject {
+		t.Fatalf("exportInject should ignore comment-only hints, got IsInject=true reason=%q", q.Reason)
+	}
+
+	// 仍需保留危险函数等真实注入风险拦截
+	isInj, reason := exportInject(InjectParseLine{
+		Command:            SQLTypeSelect,
+		QueryString:        "/*+ hint */ SELECT SLEEP(1)",
+		HasComments:        true,
+		DangerousFunctions: []string{"sleep"},
+	})
+	if !isInj || !strings.Contains(reason, "SLEEP") {
+		t.Fatalf("expected SLEEP inject warning, got isInj=%v reason=%q", isInj, reason)
 	}
 }
 
