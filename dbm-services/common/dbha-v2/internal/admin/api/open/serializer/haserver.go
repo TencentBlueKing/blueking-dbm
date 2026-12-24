@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"dbm-services/common/dbha-v2/pkg/discovery"
+	"dbm-services/common/dbha-v2/pkg/haapi"
 	"dbm-services/common/dbha-v2/pkg/logger"
 )
 
@@ -44,21 +45,11 @@ const (
 )
 
 // HaServerOutputInfo is one HA server instance in the V1 JSON response.
-type HaServerOutputInfo struct {
-	Role      string   `json:"role"`
-	ID        string   `json:"id"`
-	IPs       []string `json:"ips"`
-	StartTime string   `json:"start_time"`
-	UpdatedAt string   `json:"updated_at"`
-	Uptime    string   `json:"uptime"`
-}
+type HaServerOutputInfo = haapi.HaServer
 
 // HaServerListData is the data field of the HA server list V1 response.
 // Servers and IPs are always encoded as arrays, never null.
-type HaServerListData struct {
-	Servers []HaServerOutputInfo `json:"servers"`
-	IPs     []string             `json:"ips"`
-}
+type HaServerListData = haapi.HaServerList
 
 // HaServerListResponse documents the successful V1 envelope of GET /api/admin/meta/ha-servers.
 type HaServerListResponse struct {

@@ -18,7 +18,7 @@
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
 
@@ -778,6 +778,11 @@ func (hdl *TenDBClusterHandler) resetSingleTenDBCluster(cluster *config.TenDBClu
 	}
 	logResetStepAuto(0, "successfully reset mysql.servers table for tdbctl master, domain: %s", cluster.Domain)
 
+	return hdl.restoreClusterService(cluster, instanceListForDbm)
+}
+
+func (hdl *TenDBClusterHandler) restoreClusterService(cluster *config.TenDBCluster,
+	instanceListForDbm []config.InstanceAddress) error {
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceListForDbm, dbm.StatusRunning); err != nil {
 		logResetStepAuto(0, "failed to update all instances status to running, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())

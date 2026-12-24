@@ -36,10 +36,8 @@ import (
 	"dbm-services/common/dbha-v2/internal/cli/adminclient"
 	"dbm-services/common/dbha-v2/internal/cli/session"
 	"dbm-services/common/dbha-v2/internal/cli/storage"
+	"dbm-services/common/dbha-v2/pkg/haapi"
 )
-
-// haServerRoles mirrors discovery.HaServerRoles without linking the etcd client into the CLI.
-var haServerRoles = []string{"admin", "analysis", "receiver"}
 
 // RoleStat counts the live servers of one HA role.
 type RoleStat struct {
@@ -181,7 +179,7 @@ func Summary(ctx context.Context, sess *session.Session, out io.Writer, opts Sum
 // RoleStats groups servers by role in admin, analysis, receiver order; roles with no
 // live server are kept with a zero count.
 func RoleStats(list *adminclient.HaServerList) []RoleStat {
-	roles := haServerRoles
+	roles := haapi.HaServerRoles()
 	stats := make([]RoleStat, 0, len(roles))
 	index := make(map[string]int, len(roles))
 

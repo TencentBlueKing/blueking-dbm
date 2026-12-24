@@ -35,12 +35,11 @@ import (
 	"dbm-services/common/dbha-v2/internal/cli/adminclient"
 	"dbm-services/common/dbha-v2/internal/cli/page"
 	"dbm-services/common/dbha-v2/internal/cli/storage"
-	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
+	"dbm-services/common/dbha-v2/pkg/haapi/snapshot"
 )
 
 const (
-	switchSuccessResult = "switching completed successfully"
-	switchVersionV2     = "v2"
+	switchSuccessResult = snapshot.SuccessResult
 
 	// FilterTimeExamples lists one value from each accepted RFC3339 shape.
 	FilterTimeExamples = "2026-01-02T15:04:05+08:00, 2026-01-02T15:04:05-07:00, 2026-01-02T15:04:05Z, " +
@@ -165,13 +164,13 @@ func invalidFilterTime(v string) error {
 func expandSnapshots(rows []storage.SnapshotRow, ip string, port int, like string) []adminclient.SwitchQueueItem {
 	needle := strings.ToLower(like)
 	var items []adminclient.SwitchQueueItem
-	checkTimes := map[string]string{}
+	checkTimes := make(snapshot.CheckTimes)
 
 	for i := range rows {
 		items = append(items, expandSnapshot(&rows[i], ip, port, checkTimes)...)
 	}
 
-	backfillQueueCheckTime(items, checkTimes)
+	checkTimes.Backfill(items)
 
 	return filterQueueLike(items, needle)
 }
@@ -191,67 +190,45 @@ func filterQueueLike(items []adminclient.SwitchQueueItem, needleLower string) []
 	return matched
 }
 
-func expandSnapshot(row *storage.SnapshotRow, ip string, port int,
-	checkTimes map[string]string) []adminclient.SwitchQueueItem {
+func expandSnapshot(row *storage.SnapshotRow, ip string, port int, checkTimes snapshot.CheckTimes,
+) []adminclient.SwitchQueueItem {
 	if !row.Instances.Valid {
 		return nil
 	}
 
-	start := formatSnapshotTime(row.StartTime)
-	finish := formatSnapshotTime(row.FinishedTime)
+	fields := snapshot.Fields{
+		ID: row.ID, BkBizID: row.BkBizID, BkCloudID: row.BkCloudID,
+		Status: row.Status, Reason: row.Reason, Result: row.Result,
+		StartTime: formatSnapshotTime(row.StartTime), FinishedTime: formatSnapshotTime(row.FinishedTime),
+	}
+	// Even an excluded port may supply a missing host check time.
 	recordSnapshotCheckTimes(row, checkTimes)
 	var out []adminclient.SwitchQueueItem
 
 	for _, inst := range row.Instances.Data {
-		item, ok := queueItem(row, inst, ip, port, start, finish)
-		if !ok {
+		if inst == nil || (ip != "" && inst.IP != ip) || (port > 0 && inst.Port != port) {
 			continue
 		}
 
+		var checkTime string
 		if inst.CheckStartTime != nil {
-			item.ConfirmCheckTime = FormatTime(*inst.CheckStartTime)
-			checkTimes[fmt.Sprintf("%d:%s", row.ID, inst.IP)] = item.ConfirmCheckTime
+			checkTime = FormatTime(*inst.CheckStartTime)
+			checkTimes.Record(row.ID, inst.IP, checkTime)
 		}
 
-		out = append(out, item)
+		out = append(out, fields.Item(inst, checkTime))
 	}
 
 	return out
 }
 
-func queueItem(row *storage.SnapshotRow, inst *hamodel.SwitchingSnapshotInstance, ip string, port int,
-	start, finish string) (adminclient.SwitchQueueItem, bool) {
-	if inst == nil || (ip != "" && inst.IP != ip) || (port > 0 && inst.Port != port) {
-		return adminclient.SwitchQueueItem{}, false
-	}
-
-	status := row.Status.String()
-	if inst.Status != "" {
-		status = inst.Status.String()
-	}
-
-	result := row.Result
-	if status == hamodel.DbSwitchingSnapshotLogStatusSuccess.String() {
-		result = switchSuccessResult
-	}
-
-	item := adminclient.SwitchQueueItem{
-		UID: row.ID, IP: inst.IP, Port: inst.Port, DbRole: inst.InstanceRole, Status: status,
-		SlaveIP: inst.NewMasterIP, SlavePort: inst.NewMasterPort, ConfirmResult: row.Reason, SwitchResult: result,
-		App: strconv.Itoa(row.BkBizID), DbType: inst.MachineType, IdcID: inst.BkIdcID, CloudID: row.BkCloudID,
-		Cluster: inst.ClusterName, SwitchStartTime: start, SwitchFinishedTime: finish, SwitchVersion: switchVersionV2,
-	}
-
-	return item, true
-}
-
-func recordSnapshotCheckTimes(row *storage.SnapshotRow, checkTimes map[string]string) {
+func recordSnapshotCheckTimes(row *storage.SnapshotRow, checkTimes snapshot.CheckTimes) {
 	for _, inst := range row.Instances.Data {
 		if inst == nil || inst.CheckStartTime == nil {
 			continue
 		}
 
-		checkTimes[fmt.Sprintf("%d:%s", row.ID, inst.IP)] = FormatTime(*inst.CheckStartTime)
+		checkTimes.Record(row.ID, inst.IP, FormatTime(*inst.CheckStartTime))
 	}
 }
 
@@ -281,20 +258,4 @@ func formatSnapshotTime(t *time.Time) string {
 	}
 
 	return FormatTime(*t)
-}
-
-func backfillQueueCheckTime(items []adminclient.SwitchQueueItem, checkTimes map[string]string) {
-	for i := range items {
-		if items[i].ConfirmCheckTime != "" {
-			continue
-		}
-
-		k := fmt.Sprintf("%d:%s", items[i].UID, items[i].IP)
-		if checkTime, ok := checkTimes[k]; ok {
-			items[i].ConfirmCheckTime = checkTime
-			continue
-		}
-
-		items[i].ConfirmCheckTime = items[i].SwitchStartTime
-	}
 }

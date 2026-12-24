@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"dbm-services/common/dbha-v2/pkg/haapi"
 	"dbm-services/common/dbha-v2/pkg/hanet"
 )
 
@@ -47,78 +48,16 @@ const (
 	maxErrorBodyBytes = 1024
 )
 
-// HaServer is one live HA server instance.
-type HaServer struct {
-	Role      string   `json:"role"`
-	ID        string   `json:"id"`
-	IPs       []string `json:"ips"`
-	StartTime string   `json:"start_time"`
-	UpdatedAt string   `json:"updated_at"`
-	Uptime    string   `json:"uptime"`
-}
-
-// HaServerList is the data of the ha-servers API.
-type HaServerList struct {
-	Servers []HaServer `json:"servers"`
-	IPs     []string   `json:"ips"`
-}
-
-// QueryArgs is the query_args of the switch queue and switch logs APIs.
-type QueryArgs struct {
-	App                string `json:"app"`
-	SwID               int    `json:"sw_id"`
-	IP                 string `json:"ip"`
-	Port               int    `json:"port"`
-	SwitchStartTime    string `json:"switch_start_time"`
-	SwitchFinishedTime string `json:"switch_finished_time"`
-}
-
-// PageArgs is the page_args of the switch queue API.
-type PageArgs struct {
-	Limit  int `json:"limit"`
-	Offset int `json:"offset"`
-}
-
-// SwitchLogRequest is the request body of the switch queue and switch logs APIs.
-type SwitchLogRequest struct {
-	QueryArgs QueryArgs `json:"query_args"`
-	PageArgs  PageArgs  `json:"page_args"`
-}
-
-// SwitchQueueItem is one instance row of the switch queue API. UID is the snapshot id (sw_id).
-type SwitchQueueItem struct {
-	UID                uint   `json:"uid"`
-	IP                 string `json:"ip"`
-	Port               int    `json:"port"`
-	ConfirmCheckTime   string `json:"confirm_check_time"`
-	DbRole             string `json:"db_role"`
-	Status             string `json:"status"`
-	SlaveIP            string `json:"slave_ip"`
-	SlavePort          int    `json:"slave_port"`
-	ConfirmResult      string `json:"confirm_result"`
-	SwitchResult       string `json:"switch_result"`
-	Remark             string `json:"remark"`
-	App                string `json:"app"`
-	DbType             string `json:"db_type"`
-	IdcID              int    `json:"idc_id"`
-	CloudID            int    `json:"cloud_id"`
-	Cluster            string `json:"cluster"`
-	SwitchStartTime    string `json:"switch_start_time"`
-	SwitchFinishedTime string `json:"switch_finished_time"`
-	SwitchVersion      string `json:"switch_version"`
-}
-
-// SwitchLogItem is one log line of the switch logs API.
-type SwitchLogItem struct {
-	UID      uint   `json:"uid"`
-	SwID     int    `json:"sw_id"`
-	App      string `json:"app"`
-	IP       string `json:"ip"`
-	Port     int    `json:"port"`
-	Result   string `json:"result"`
-	Datetime string `json:"datetime"`
-	Comment  string `json:"comment"`
-}
+// Keep the names used by CLI handlers and their test doubles.
+type (
+	HaServer         = haapi.HaServer
+	HaServerList     = haapi.HaServerList
+	QueryArgs        = haapi.QueryArgs
+	PageArgs         = haapi.QueryPage
+	SwitchLogRequest = haapi.SwitchLogRequest
+	SwitchQueueItem  = haapi.SwitchQueueItem
+	SwitchLogItem    = haapi.SwitchLogItem
+)
 
 type v1Response struct {
 	Data    json.RawMessage `json:"data"`

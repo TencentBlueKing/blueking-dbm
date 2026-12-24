@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"dbm-services/common/dbha-v2/pkg/constant"
+	"dbm-services/common/dbha-v2/pkg/haapi"
 	"dbm-services/common/dbha-v2/pkg/logger"
 )
 
@@ -43,9 +44,9 @@ type PrefixReader interface {
 
 // HA server roles that register themselves under the self segment.
 const (
-	HaServerRoleAdmin    = "admin"
-	HaServerRoleAnalysis = "analysis"
-	HaServerRoleReceiver = "receiver"
+	HaServerRoleAdmin    = haapi.HaServerRoleAdmin
+	HaServerRoleAnalysis = haapi.HaServerRoleAnalysis
+	HaServerRoleReceiver = haapi.HaServerRoleReceiver
 )
 
 const etcdKeySeparator = "/"
@@ -69,7 +70,7 @@ type HaServerList struct {
 
 // HaServerRoles returns the HA server roles in output order: admin, analysis, receiver.
 func HaServerRoles() []string {
-	return []string{HaServerRoleAdmin, HaServerRoleAnalysis, HaServerRoleReceiver}
+	return haapi.HaServerRoles()
 }
 
 // HaServerSelfPrefix returns the self registration prefix of role under the default

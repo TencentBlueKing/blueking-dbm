@@ -37,6 +37,7 @@ import (
 	"unicode/utf8"
 
 	"dbm-services/common/dbha-v2/internal/cli/page"
+	"dbm-services/common/dbha-v2/pkg/haapi"
 )
 
 const (
@@ -46,7 +47,7 @@ const (
 	OutputJSON = "json"
 
 	// TimeFormat matches the time format used by the Admin V1 APIs.
-	TimeFormat = "2006-01-02T15:04:05-07:00"
+	TimeFormat = haapi.TimeFormat
 
 	tableCellMaxRunes = 80
 	maxLikeRunes      = 256
