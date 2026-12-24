@@ -18,7 +18,7 @@
     <DbTimeLine>
       <template
         v-for="item in flowList"
-        :key="`${item.flow_type}#${item.status}`">
+        :key="`${item.id}#${item.status}`">
         <template v-if="flowTypeModule[item.flow_type]">
           <Component
             :is="flowTypeModule[item.flow_type]"
