@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """DTS Job shell：deploy_path / 节点名须 quote，且路径限制在 /data/dts 下。"""
+import os
 import shlex
 import subprocess
+import tempfile
 
 from django.test import SimpleTestCase
 
@@ -11,9 +13,13 @@ from backend.flow.utils.mysql.dts.constants import (
     validate_dts_deploy_path,
 )
 from backend.flow.utils.mysql.dts.script_template import (
+    _LINK_DMCTL_GLOBAL,
     _START_DAEMON_HELPER,
     render_clean_data_dir_script,
+    render_reinstall_master_script,
+    render_reinstall_worker_script,
     render_start_master_script,
+    render_start_worker_script,
     render_stop_process_script,
 )
 from backend.ticket.builders.mysql.dts.mysql_dts_tickets import DtsDeploySerializer
@@ -56,6 +62,63 @@ class DtsJobShellQuoteTest(SimpleTestCase):
         self.assertIn("DEPLOY_PATH=" + shlex.quote("/data/dts/safe"), script)
         self.assertIn('rm -rf -- "${DEPLOY_PATH}"', script)
         self.assertNotIn('rm -rf "/data/dts/safe"', script)
+        self.assertIn(
+            'if [[ -L /usr/local/bin/dmctl ]] && [[ "$(readlink /usr/local/bin/dmctl)" == "${DEPLOY_PATH%/}/bin/dmctl" ]]; then',
+            script,
+        )
+
+    def test_all_role_scripts_link_dmctl_globally(self):
+        """所有部署与重装脚本均在进程就绪检查之后软链全局 dmctl。"""
+        renderers = (
+            (render_start_master_script, "started dm-master"),
+            (render_start_worker_script, "started dm-worker"),
+            (render_reinstall_master_script, "reinstalled dm-master"),
+            (render_reinstall_worker_script, "reinstalled dm-worker"),
+        )
+        for renderer, ready_marker in renderers:
+            script = renderer(
+                deploy_path="/data/dts/demo",
+                pkg_name="mysql-dts-v0.0.1.tar.gz",
+                config_file="dm-node-1.toml",
+                dts_node_name="dm-node-1",
+            )
+            link_stmt = 'ln -sfn "${BIN_DIR}/dmctl" /usr/local/bin/dmctl'
+            self.assertIn(link_stmt, script)
+            self.assertGreater(script.index(link_stmt), script.index(ready_marker))
+
+    def test_dmctl_symlink_create_and_safe_cleanup(self):
+        """校验 dmctl 软链创建，以及清理（含尾斜杠路径）时仅移除指向当前 deploy_path 的软链。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            deploy_a = os.path.join(tmp, "dts-a")
+            deploy_b = os.path.join(tmp, "dts-b")
+            link_dir = os.path.join(tmp, "usr-local-bin")
+            link_path = os.path.join(link_dir, "dmctl")
+            os.makedirs(os.path.join(deploy_a, "bin"))
+            os.makedirs(os.path.join(deploy_b, "bin"))
+            dmctl_a = os.path.join(deploy_a, "bin", "dmctl")
+            dmctl_b = os.path.join(deploy_b, "bin", "dmctl")
+            for p in (dmctl_a, dmctl_b):
+                with open(p, "w", encoding="utf-8") as fp:
+                    fp.write("#!/bin/sh\necho ok\n")
+
+            link_script = _LINK_DMCTL_GLOBAL.replace("/usr/local/bin", link_dir)
+            subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", f'BIN_DIR={shlex.quote(deploy_a + "/bin")}\n{link_script}'],
+                check=True,
+            )
+            self.assertTrue(os.path.islink(link_path))
+            self.assertEqual(os.readlink(link_path), dmctl_a)
+
+            # 清理其他集群不应误删指向 dts-a 的软链
+            clean_b = render_clean_data_dir_script(deploy_b).replace("/usr/local/bin/dmctl", link_path)
+            subprocess.run(["bash", "-c", clean_b], check=True)
+            self.assertTrue(os.path.islink(link_path))
+            self.assertEqual(os.readlink(link_path), dmctl_a)
+
+            # 清理 dts-a（即便带尾斜杠）时应移除软链
+            clean_a = render_clean_data_dir_script(deploy_a + "/").replace("/usr/local/bin/dmctl", link_path)
+            subprocess.run(["bash", "-c", clean_a], check=True)
+            self.assertFalse(os.path.lexists(link_path))
 
     def test_start_script_quotes_node_name_and_path(self):
         script = render_start_master_script(
