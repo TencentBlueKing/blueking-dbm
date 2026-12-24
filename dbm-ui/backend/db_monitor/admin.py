@@ -62,3 +62,23 @@ class NoticeGroupAdmin(admin.ModelAdmin):
     )
     list_filter = ("db_type", "is_built_in", "dba_sync")
     search_fields = ("name",)
+
+
+@admin.register(models.ClusterLoadRule)
+class ClusterLoadRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "bk_biz_id",
+        "db_type",
+        "cluster_type",
+        "tag_key",
+        "tag_value",
+        "machine_type",
+        "metric",
+        "max_value",
+        "min_value",
+        "priority",
+        "is_enabled",
+    )
+    list_filter = ("bk_biz_id", "db_type", "cluster_type", "machine_type", "is_enabled")
+    search_fields = ("tag_key", "tag_value", "machine_type", "metric")

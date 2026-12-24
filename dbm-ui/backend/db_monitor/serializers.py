@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import math
 import urllib.parse
 from collections import defaultdict
 
@@ -22,6 +23,7 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache
 from backend.db_monitor import mock_data
 from backend.db_monitor.constants import (
+    CLUSTER_MACHINE_LOAD_QUERY_TEMPLATE,
     AlertLevelEnum,
     AlertRecoveryStatusEnum,
     AlertStageEnum,
@@ -33,7 +35,7 @@ from backend.db_monitor.constants import (
 )
 from backend.db_monitor.exceptions import AutofixException
 from backend.db_monitor.mock_data import CALLBACK_REQUEST
-from backend.db_monitor.models import CollectTemplate, MonitorPolicy, NoticeGroup, RuleTemplate
+from backend.db_monitor.models import ClusterLoadRule, CollectTemplate, MonitorPolicy, NoticeGroup, RuleTemplate
 from backend.db_monitor.models.alarm import DutyRule
 from backend.db_monitor.utils import extract_shield_infos
 from backend.db_periodic_task.constants import NoticeSignalEnum
@@ -125,6 +127,62 @@ class RuleTemplateSerializer(AuditedSerializer, serializers.ModelSerializer):
     class Meta:
         model = RuleTemplate
         fields = "__all__"
+
+
+class ClusterLoadRuleSerializer(AuditedSerializer, serializers.ModelSerializer):
+    class Meta:
+        model = ClusterLoadRule
+        fields = "__all__"
+
+    def validate(self, attrs):
+        instance = self.instance
+        tag_key = attrs.get("tag_key", getattr(instance, "tag_key", ""))
+        tag_value = attrs.get("tag_value", getattr(instance, "tag_value", ""))
+        if tag_value and not tag_key:
+            raise serializers.ValidationError(_("配置了标签值时，标签键不能为空"))
+
+        bk_biz_id = attrs.get("bk_biz_id", getattr(instance, "bk_biz_id", 0))
+        if bk_biz_id is not None and bk_biz_id < 0:
+            raise serializers.ValidationError(_("业务ID bk_biz_id 不能小于 0"))
+
+        db_type = attrs.get("db_type", getattr(instance, "db_type", DBType.Redis.value))
+        db_type_value = getattr(db_type, "value", db_type)
+        cluster_type = attrs.get("cluster_type", getattr(instance, "cluster_type", ""))
+        if cluster_type:
+            if cluster_type not in ClusterType.get_values():
+                raise serializers.ValidationError(_("不支持的集群类型 {}").format(cluster_type))
+            try:
+                actual_db_type = ClusterType.cluster_type_to_db_type(cluster_type)
+            except ValueError:
+                actual_db_type = None
+            if getattr(actual_db_type, "value", actual_db_type) != db_type_value:
+                raise serializers.ValidationError(_("集群类型 {} 不属于数据库类型 {}").format(cluster_type, db_type_value))
+
+        machine_type = attrs.get("machine_type", getattr(instance, "machine_type", ""))
+        machine_type_value = getattr(machine_type, "value", machine_type)
+        metric = attrs.get("metric", getattr(instance, "metric", ""))
+        supported_metrics = set()
+        for machine, metrics in CLUSTER_MACHINE_LOAD_QUERY_TEMPLATE.items():
+            if getattr(machine, "value", machine) == machine_type_value:
+                supported_metrics = set(metrics)
+                break
+        if metric not in supported_metrics:
+            raise serializers.ValidationError(
+                _("机器类型 {} 不支持的指标 {}，可选: {}").format(machine_type_value, metric, ",".join(sorted(supported_metrics)))
+            )
+
+        max_value = attrs.get("max_value", getattr(instance, "max_value", None))
+        min_value = attrs.get("min_value", getattr(instance, "min_value", None))
+        for field_name, value in (("max_value", max_value), ("min_value", min_value)):
+            if value is None:
+                continue
+            if not math.isfinite(value):
+                raise serializers.ValidationError(_("阈值 {} 必须是有效数字").format(field_name))
+            if value < 0:
+                raise serializers.ValidationError(_("阈值 {} 不能小于 0").format(field_name))
+        if min_value is not None and max_value is not None and min_value > max_value:
+            raise serializers.ValidationError(_("低负载阈值 min_value 不能大于高负载阈值 max_value"))
+        return attrs
 
 
 class MonitorPolicySerializer(AuditedSerializer, serializers.ModelSerializer):
