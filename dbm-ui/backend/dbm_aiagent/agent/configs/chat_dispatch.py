@@ -100,9 +100,7 @@ def build_chat_resource_manager(username: str = "", model: str = "", tenant_id: 
     """
     spec = _current_chat_task_spec()
     agent_code = spec.get("agent_code") or _dispatching_agent_code.get()
-    manager = build_resource_manager(agent_code, username or "", model or "")
-    if tenant_id:
-        manager.tenant_id = tenant_id
+    manager = build_resource_manager(agent_code, username or "", model or "", tenant_id=tenant_id)
     session_code = spec.get("session_code")
     if session_code:
         origin = cache.get(CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code=session_code))

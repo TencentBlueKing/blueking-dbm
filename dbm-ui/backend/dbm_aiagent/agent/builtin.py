@@ -14,6 +14,7 @@ from aidev_agent.config import settings as agent_settings
 from aidev_agent.packages.resource_manager import ResourceManagerProtocol
 from aidev_bkplugin.services.agent_session import SessionManager
 from aidev_bkplugin.views.agent import AgentInfoViewSet
+from aidev_bkplugin.views.base import resolve_tenant_id
 from aidev_bkplugin.views.chat import ChatCompletionViewSet
 from aidev_bkplugin.views.chat_group import ChatGroupViewSet
 from aidev_bkplugin.views.llm import LLMViewSet
@@ -47,7 +48,11 @@ class AgentCodeResourceManagerMixin:
         agent_code = params.get("agent_code", env.BK_AIDEV_AGENT_APP_CODE)
         if not agent_code:
             return super().get_resource_manager()
-        return build_resource_manager(agent_code, username=self.get_username())
+        return build_resource_manager(
+            agent_code,
+            username=self.get_username(),
+            tenant_id=resolve_tenant_id(self.request),
+        )
 
 
 class AIChatSessionViewSet(AgentCodeResourceManagerMixin, ChatSessionViewSet):

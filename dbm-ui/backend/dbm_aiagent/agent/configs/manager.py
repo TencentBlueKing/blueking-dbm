@@ -60,15 +60,29 @@ AGENT_CONFIG_TEMPLATE = {
 class DBMAgentResourceManager(LLMOverrideResourceManager):
     """DBM Agent配置管理器"""
 
-    def __init__(self, username="", agent_code: str = None, agent_secret: str = None, model: str = ""):
+    def __init__(
+        self,
+        username="",
+        agent_code: str = None,
+        agent_secret: str = None,
+        model: str = "",
+        tenant_id: str = "",
+    ):
         """
         :param model: 覆盖智能体发布时配置的 chat_model，为空时沿用平台配置
+        :param tenant_id: 租户 ID；未显式传入时回退部署环境变量 BK_TENANT_ID
         """
         agent_code = agent_code or settings.AGENT_APP_CODE
         agent_secret = agent_secret or settings.AGENT_APP_SECRET
         # TODO：这里不能传递真实的username，暂时为空
         username = "" if username == DEFAULT_USERNAME else username
-        super().__init__(app_code=agent_code, app_secret=agent_secret, username=username, model=model)
+        super().__init__(
+            app_code=agent_code,
+            app_secret=agent_secret,
+            username=username,
+            model=model,
+            tenant_id=tenant_id or BK_TENANT_ID,
+        )
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
         self.use_user_identity = False
 
@@ -267,27 +281,28 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         return self._configure_app_scoped_paas_sbx_client(client)
 
 
-def build_resource_manager(agent_code, username, model: str = "") -> DBMAgentResourceManager:
+def build_resource_manager(agent_code, username, model: str = "", tenant_id: str = "") -> DBMAgentResourceManager:
     """
     构建子智能体 resource-manager
     如果没配置，则默认走主智能体调用（快捷指令路由）
     :param agent_code: 子智能体 code，未配置 token 时回退到主智能体
     :param username: 用户名，用于用户态 access_token 注入（view 层透传）
     :param model: 覆盖智能体发布时配置的 chat_model，为空时沿用平台配置
+    :param tenant_id: 租户 ID，未传时由 DBMAgentResourceManager 回退到 BK_TENANT_ID
     """
     agent_token_config = SystemSettings.get_setting_value(key=SystemSettingsEnum.AGENT_TOKEN_CONFIG, default={})
     agent_token = agent_token_config.get(agent_code, "")
     if not agent_token:
-        return DBMAgentResourceManager(username, model=model)
-    return DBMAgentResourceManager(username, agent_code, agent_token, model=model)
+        return DBMAgentResourceManager(username, model=model, tenant_id=tenant_id)
+    return DBMAgentResourceManager(username, agent_code, agent_token, model=model, tenant_id=tenant_id)
 
 
-def build_session_manager(agent_code, username) -> SessionManager:
+def build_session_manager(agent_code, username, tenant_id: str = "") -> SessionManager:
     """
     构建子智能体 session-manager
     如果没配置，则默认走主智能体调用（快捷指令路由）
     """
-    resource_manager = build_resource_manager(agent_code, username)
+    resource_manager = build_resource_manager(agent_code, username, tenant_id=tenant_id)
     return SessionManager(
         username=username, agent_code=resource_manager.get_agent_code(), resource_manager=resource_manager
     )

@@ -190,8 +190,7 @@ class TestChatResourceManagerFactory:
             module, "_current_chat_task_spec", return_value={"agent_code": "ai-tendis-agent", "session_code": "s-1"}
         ), patch.object(module, "build_resource_manager", return_value=manager) as build:
             result = module.build_chat_resource_manager(username="tester", model="m", tenant_id="t")
-        build.assert_called_once_with("ai-tendis-agent", "tester", "m")
-        assert result.tenant_id == "t"
+        build.assert_called_once_with("ai-tendis-agent", "tester", "m", tenant_id="t")
         assert result.use_user_identity is True
 
     @pytest.mark.parametrize("origin", [None, "someone-else"])
@@ -212,7 +211,7 @@ class TestChatResourceManagerFactory:
         ) as build:
             with module.chat_dispatch_context("ai-tendis-agent", "s-1"):
                 module.build_chat_resource_manager(username="tester")
-        build.assert_called_once_with("ai-tendis-agent", "tester", "")
+        build.assert_called_once_with("ai-tendis-agent", "tester", "", tenant_id="")
 
 
 class TestPrepareChatDispatch:
@@ -895,6 +894,85 @@ class TestDBMResourceManagerAppMode:
         assert client.delete_sandbox.path == "agent_sandbox/sandboxes/{sandbox_id}/"
         assert client.session.auth.auth["access_token"] == "legacy-virtual-token"
         assert client.session.auth.auth["bk_username"] == "dbm_virtual"
+
+
+class TestDBMResourceManagerTenantId:
+    """测试多租户下 DBMAgentResourceManager 与视图层 tenant_id 透传及兜底"""
+
+    @pytest.fixture
+    def manager_module(self, agent_handler):
+        return importlib.import_module("backend.dbm_aiagent.agent.configs.manager")
+
+    def test_resource_manager_falls_back_to_bk_tenant_id(self, manager_module, settings, monkeypatch):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        monkeypatch.setenv("BKPAAS_APP_TENANT_ID", "")
+
+        with patch.object(manager_module, "BK_TENANT_ID", "system"):
+            rm = manager_module.DBMAgentResourceManager(username="tester")
+        assert rm.tenant_id == "system"
+
+    def test_resource_manager_explicit_tenant_id_takes_precedence(self, manager_module, settings, monkeypatch):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        monkeypatch.setenv("BKPAAS_APP_TENANT_ID", "")
+
+        with patch.object(manager_module, "BK_TENANT_ID", "system"):
+            rm = manager_module.DBMAgentResourceManager(username="tester", tenant_id="tenant-a")
+        assert rm.tenant_id == "tenant-a"
+
+    def test_resource_manager_single_tenant_uses_sdk_default(self, manager_module, settings, monkeypatch):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        monkeypatch.delenv("BKPAAS_APP_TENANT_ID", raising=False)
+
+        with patch.object(manager_module, "BK_TENANT_ID", ""):
+            rm = manager_module.DBMAgentResourceManager(username="tester")
+        assert rm.tenant_id == "default"
+
+    def test_get_client_injects_tenant_header(self, manager_module, settings, monkeypatch):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        monkeypatch.setenv("BKPAAS_APP_TENANT_ID", "")
+
+        with patch.object(manager_module, "BK_TENANT_ID", "system"):
+            rm = manager_module.DBMAgentResourceManager(username="tester")
+            with patch.object(rm, "resolve_access_token", return_value=""):
+                client = rm.get_client()
+        assert client.session.headers["X-Bk-Tenant-Id"] == "system"
+
+    def test_build_resource_manager_forwards_tenant_id(self, manager_module, settings):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+
+        with patch.object(
+            manager_module.SystemSettings, "get_setting_value", return_value={"ai-sub": "sub-secret"}
+        ), patch.object(manager_module, "BK_TENANT_ID", ""):
+            main_rm = manager_module.build_resource_manager("ai-dbm", "tester", tenant_id="system")
+            sub_rm = manager_module.build_resource_manager("ai-sub", "tester", tenant_id="system")
+        assert main_rm.tenant_id == "system"
+        assert sub_rm.app_code == "ai-sub"
+        assert sub_rm.tenant_id == "system"
+
+    def test_mixin_get_resource_manager_forwards_request_tenant_id(self):
+        from backend.dbm_aiagent.agent.builtin import AgentCodeResourceManagerMixin
+
+        class DummyView(AgentCodeResourceManagerMixin):
+            def __init__(self, request):
+                self.request = request
+
+            def get_username(self):
+                return "tester"
+
+        request = MagicMock()
+        request.query_params = {"agent_code": "ai-dbm"}
+        request.data = {}
+        request.user = MagicMock(tenant_id="system")
+
+        with patch("backend.dbm_aiagent.agent.builtin.build_resource_manager") as mock_build:
+            DummyView(request).get_resource_manager()
+
+        mock_build.assert_called_once_with("ai-dbm", username="tester", tenant_id="system")
 
 
 if __name__ == "__main__":
