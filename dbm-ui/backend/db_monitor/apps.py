@@ -11,10 +11,28 @@ specific language governing permissions and limitations under the License.
 import logging
 
 from django.apps import AppConfig
+from django.db.models.signals import post_migrate
 
 logger = logging.getLogger("root")
+
+
+def init_cluster_load_default_rules(sender, **kwargs):
+    """迁移后确保默认集群负载判定规则存在（仅在 default 数据库执行）"""
+    if kwargs.get("using") != "default":
+        return
+    from backend.db_monitor.models import ClusterLoadRule
+
+    try:
+        created_count = ClusterLoadRule.init_default_rules()
+        if created_count:
+            logger.info("init_cluster_load_default_rules created %s rules", created_count)
+    except Exception as err:  # pylint: disable=broad-except
+        logger.warning(f"init_cluster_load_default_rules occur error, {err}")
 
 
 class DBMonitor(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "backend.db_monitor"
+
+    def ready(self):
+        post_migrate.connect(init_cluster_load_default_rules, sender=self)

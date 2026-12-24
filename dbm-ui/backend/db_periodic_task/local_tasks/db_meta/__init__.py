@@ -15,5 +15,6 @@ from .db_meta_check import (
     tendbcluster_topo_daily_check,
     tendbha_topo_daily_check,
 )
+from .sync_cluster_load import sync_cluster_load_from_monitor
 from .sync_cluster_stat import sync_cluster_stat_from_monitor
 from .update_app_cache import update_app_cache

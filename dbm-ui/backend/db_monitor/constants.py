@@ -20,6 +20,9 @@ from backend.db_meta.enums import ClusterType, MachineType
 
 # 集群负载查询默认时间窗口(单位: 小时)，接口未显式传入 time_range 时使用
 CLUSTER_LOAD_QUERY_RANGE_HOURS = 24
+# 集群负载判定默认优先级标签
+CLUSTER_LOAD_RULE_TAG_KEY = "优先级"
+CLUSTER_LOAD_RULE_DEFAULT_TAG_VALUE = "P2"
 
 DB_MONITOR_TPLS_DIR = os.path.join(settings.BASE_DIR, "backend/db_monitor/tpls")
 TPLS_COLLECT_DIR = os.path.join(DB_MONITOR_TPLS_DIR, "collect")
@@ -669,6 +672,50 @@ CLUSTER_TYPE_LOAD_RULES = {
     ClusterType.TendisPredixyTendisplusInstance: [MachineType.TENDISPLUS, MachineType.PREDIXY],
     ClusterType.TwemproxyTendisSSDInstance: [MachineType.TENDISSSD, MachineType.TWEMPROXY],
 }
+
+# 初始化写入的默认集群负载判定规则：当前代码默认阈值配置为 P2 优先级
+DEFAULT_CLUSTER_LOAD_RULES = [
+    {
+        "db_type": DBType.Redis.value,
+        "machine_type": machine.value,
+        "metric": metric,
+        "max_value": check["max"],
+        "min_value": check["min"],
+        "tag_key": CLUSTER_LOAD_RULE_TAG_KEY,
+        "tag_value": CLUSTER_LOAD_RULE_DEFAULT_TAG_VALUE,
+        "priority": 0,
+    }
+    for machine, check_map in CLUSTER_MACHINE_LOAD_QUERY_TEMPLATE.items()
+    for metric, check in check_map.items()
+]
+
+
+def _is_valid_threshold_value(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def build_default_cluster_load_rule_defaults(rule, legacy_cluster_load_rule=None):
+    """构建默认 P2 规则的落库字段；若存量 SystemSettings(CLUSTER_LOAD_RULE) 配置了对应阈值则继承其值"""
+    max_value = rule["max_value"]
+    min_value = rule["min_value"]
+    if isinstance(legacy_cluster_load_rule, dict):
+        machine_threshold = legacy_cluster_load_rule.get(rule["machine_type"], {})
+        if isinstance(machine_threshold, dict):
+            target_threshold = machine_threshold.get(rule["metric"], {})
+            if isinstance(target_threshold, dict):
+                if _is_valid_threshold_value(target_threshold.get("max")):
+                    max_value = target_threshold["max"]
+                if _is_valid_threshold_value(target_threshold.get("min")):
+                    min_value = target_threshold["min"]
+    return {
+        "max_value": max_value,
+        "min_value": min_value,
+        "priority": rule.get("priority", 0),
+        "is_enabled": True,
+        "creator": "system",
+        "updater": "system",
+    }
+
 
 # ES巡检相关表达式
 ES_DAILY_CHECK_TEMPLATE = {
