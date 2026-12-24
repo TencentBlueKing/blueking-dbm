@@ -68,6 +68,9 @@ var rootCmd = &cobra.Command{
 			collectorsMap, err = consumer.ListBkDataId(config.MainConfig.BkmApiInfo)
 			if err != nil {
 				slog.Warn("list bk_data_id from collectors failed", slog.Any("err", err))
+				// ListBkDataId 当做启动的关键路径
+				// 虽然如果直接配置了 topic，可以不用依赖 ListBkDataId 来获取 kafka信息，但现在实际使用都会配 collect_name/data_id
+				return err
 			}
 		}
 

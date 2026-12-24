@@ -56,8 +56,8 @@ global:
 
 # bk public
 bk:
-  # 蓝鲸环境admin用户
-  bkAdminUser: "admin"
+  # 蓝鲸环境admin用户（无租户环境下等同于 bk_username；多租户环境下为管理员 login_name，需经用户管理换取 user_id）
+  bkAdminUsername: "admin"
   # 蓝鲸PaaS平台
   bkPaasUrl: "https://example.com"
   bkComponentApiUrl: "https://bkapi.example.com"
@@ -94,6 +94,7 @@ bk:
   bkIamResourceApiHost: "https://bkdbm.example.com"
   # 蓝鲸用户管理
   bkUserManageUrl: "https://bkuser.example.com"
+  bkUserManageApiUrl: ""
   # 蓝鲸监控平台
   grafanaUrl: "http://bk-dbm-grafana:3000"
   bkMonitorUrl: "https://bk_monitor.example.com"
@@ -110,6 +111,8 @@ bk:
   bkApigwGrantApps: []
   bkApigwResourceDocsArchiveFile: ""
   bkApigatewayDomain: ""
+  # 蓝鲸网关 URL 模板（可选）；留空时由 bkApigatewayDomain/bkComponentApiUrl 推导为 {domain}/api/{api_name}/
+  bkApiUrlTmpl: ""
 
 # bk-dbm values
 dbm:
@@ -134,9 +137,14 @@ dbm:
   # 蓝鲸 AIDEV（Agent Package 同步）
   bkai:
     enabled: false
-    # 目标空间 ID（必填，非空间名称）；租户默认 system
-    tenantId: system
-    space: system-bkaidev
+    # 应用实际归属租户（多租户必填；留空回退 global.tenantId，均为空则多租户下报错；单租户忽略）
+    tenantId: ""
+    # 目标空间完整 ID（不会自动拼租户前缀）；留空时多租户默认 system-bkaidev，单租户默认 default-bkaidev
+    space: ""
+    # Skill 基础镜像仓库前缀（不带末尾 /）；留空时由 global.imageRegistry / skillsEnvImage 推导
+    agentImageRepo: ""
+    # 可选，跳过平台手工维护的资源（kind/code，如 agent/ai-dbm）
+    excludeResources: []
     # sync 时是否发布智能体；publishConfigOnly=1 只发配置
     publish: true
     publishConfigOnly: true

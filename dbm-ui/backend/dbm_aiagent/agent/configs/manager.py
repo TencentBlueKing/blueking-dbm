@@ -25,9 +25,10 @@ from django.core.cache import cache
 
 from backend.components import bk
 from backend.components.base import DataAPI
+from backend.components.utils.handlers import get_admin_user, is_admin_user
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import SystemSettings
-from backend.env import BK_TENANT_ID, DEFAULT_USERNAME
+from backend.env import BK_TENANT_ID
 from backend.utils.local import local
 
 logger = logging.getLogger("root")
@@ -67,7 +68,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         agent_code = agent_code or settings.AGENT_APP_CODE
         agent_secret = agent_secret or settings.AGENT_APP_SECRET
         # TODO：这里不能传递真实的username，暂时为空
-        username = "" if username == DEFAULT_USERNAME else username
+        username = "" if is_admin_user(username) else username
         super().__init__(app_code=agent_code, app_secret=agent_secret, username=username, model=model)
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
         self.use_user_identity = False
@@ -96,12 +97,13 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
                 else:
                     if config.get("url"):
                         config["url"] = cls._to_application_mcp_url(config["url"])
+                    admin_user = get_admin_user()
                     auth = {
                         "bk_app_code": settings.APP_CODE,
                         "bk_app_secret": settings.SECRET_KEY,
-                        "bk_username": DEFAULT_USERNAME,
+                        "bk_username": admin_user,
                     }
-                    headers["X-Bk-Username"] = DEFAULT_USERNAME
+                    headers["X-Bk-Username"] = admin_user
                     allowed_headers.append("X-Bk-Username")
 
                 headers["X-Bkapi-Authorization"] = json.dumps(auth)
@@ -168,7 +170,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """
         _username = username or self.username
         # 后台/虚拟用户直接使用 DBM 平台虚拟账户 access_token
-        if _username in ("admin", settings.DBM_APP_USER, DEFAULT_USERNAME):
+        if is_admin_user(_username) or _username == settings.DBM_APP_USER:
             return settings.DBM_APP_ACCESS_TOKEN
         # 显式传入 access_token 优先
         if self.access_token:
@@ -224,8 +226,8 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
                     env_vars["BK_APP_CODE"] = settings.APP_CODE
                 if not env_vars.get("BK_APP_SECRET"):
                     env_vars["BK_APP_SECRET"] = settings.SECRET_KEY
-                if not env_vars.get("BKAI_USERNAME") or env_vars["BKAI_USERNAME"] == "admin":
-                    env_vars["BKAI_USERNAME"] = DEFAULT_USERNAME
+                if not env_vars.get("BKAI_USERNAME") or is_admin_user(env_vars["BKAI_USERNAME"]):
+                    env_vars["BKAI_USERNAME"] = get_admin_user()
                 if BK_TENANT_ID and not env_vars.get("TENANT_ID"):
                     env_vars["TENANT_ID"] = BK_TENANT_ID
                 payload["env_vars"] = env_vars
@@ -255,7 +257,8 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # 全局租户模式的应用调用网关时必须携带租户 ID
         if BK_TENANT_ID:
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
-        if executor_info.get("executor", "") not in ["", "admin", DEFAULT_USERNAME]:
+        executor = executor_info.get("executor", "")
+        if executor and not is_admin_user(executor):
             return client
         if settings.DBM_APP_ACCESS_TOKEN:
             # 固化 URL 里的 app_code 为项目主 app_code，保持与 DBM_APP_ACCESS_TOKEN 所属应用一致

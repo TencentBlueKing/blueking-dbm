@@ -6,5 +6,5 @@ metadata:
   name: Redis热点Key排查
 
 spec:
-  generate_type: space
-  is_public: false
+  generate_type: global
+  is_public: true

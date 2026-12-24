@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from backend import env
 from backend.components import BKLogApi
+from backend.components.utils.handlers import get_admin_user
 from backend.db_report.models import MysqlProxyConnlog, MysqlSlowlogDetail
 from backend.dbm_aiagent.mcp_tools.exceptions import DBMMcpBaseException
 from backend.utils.time import timezone2timestamp
@@ -126,7 +127,7 @@ def query_slow_logs(
             "bk_biz_id": env.DBA_APP_BK_BIZ_ID,
             "bk_app_code": env.APP_CODE,
             "bk_app_secret": env.SECRET_KEY,
-            "bk_username": env.DEFAULT_USERNAME,
+            "bk_username": get_admin_user(),
         }
         resp = BKLogApi.query_ts_reference(
             query_params,
