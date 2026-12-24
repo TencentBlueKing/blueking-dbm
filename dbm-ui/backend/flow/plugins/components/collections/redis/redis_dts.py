@@ -31,11 +31,9 @@ from backend.db_services.redis.redis_dts.enums import (
     DtsCopyType,
     DtsDataCheckFreq,
     DtsDataCheckType,
-    DtsDataRepairMode,
     DtsSyncDisconnReminderFreq,
     DtsSyncDisconnType,
     DtsWriteMode,
-    ExecuteMode,
     TimeoutVars,
 )
 from backend.db_services.redis.redis_dts.models import TbTendisDTSJob, TbTendisDtsTask
@@ -874,11 +872,8 @@ class RedisDtsExecuteService(BaseService):
             "bk_biz_id": global_data["bk_biz_id"],
             "created_by": global_data["created_by"],
             "ticket_type": TicketType.REDIS_DATACOPY_CHECK_REPAIR.value,
-            "execute_mode": ExecuteMode.AUTO_EXECUTION.value,
-            "specified_execution_time": "",
             "global_timeout": TimeoutVars.NEVER.value,
             "data_repair_enabled": repair_enabled,
-            "repair_mode": DtsDataRepairMode.AUTO_REPAIR.value,
             "infos": [
                 {
                     "bill_id": dts_job.bill_id,
