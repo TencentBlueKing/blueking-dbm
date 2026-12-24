@@ -26,7 +26,7 @@
               use-block-theme>
               <template
                 v-for="(groupItem, index) in renderGroupData"
-                :key="groupItem.groupName">
+                :key="`${index}_${groupItem.groupName}`">
                 <BkCollapsePanel :name="index">
                   <template #header>
                     <div class="resource-header">
@@ -85,6 +85,7 @@
   import { getResourceHostOwnerData } from './resourceHostOwner';
 
   interface Props {
+    resourceSpec?: Record<string, unknown>;
     ticketDetail: TicketModel<{
       nodes: Record<string, IResouce[] | Record<string, IResouce>[]>;
     }>;
@@ -105,21 +106,33 @@
     }[]
   >([]);
 
-  const isShow = computed(() => Object.keys(props.ticketDetail.details.nodes || {}).length > 0);
+  const resourceNodes = computed(() => {
+    const nodes = props.ticketDetail.details.nodes || {};
+    // 只展示当前流程申请的分组；未提供规格的历史单据、批量申请保留原展示
+    return props.resourceSpec ? _.pick(nodes, Object.keys(props.resourceSpec)) : nodes;
+  });
+
+  const isShow = computed(() => Object.keys(resourceNodes.value).length > 0);
 
   // 至少有一台主机才展示导出按钮
   const hasHost = computed(() => renderGroupData.value.some((item) => item.count > 0));
 
   watchEffect(() => {
-    const nodes = props.ticketDetail.details.nodes;
+    const nodes = resourceNodes.value;
     renderGroupData.value = Object.keys(nodes).map((nodeName) => {
       const nodeDataList = nodes[nodeName]!;
-      const groupName = _.trim(nodeName.replace(/\d/g, '').split(/_+/).join('_'), '_');
+      // 批量申请（ResourceBatchApplyFlow）的节点键是 {index}_{group}，序号要保留，
+      // 否则多个 index 下的同名角色分组会显示成同一个名字，无法区分是第几组资源
+      const indexMatch = nodeName.match(/^(\d+)_+(.+)$/);
+      const baseName = indexMatch ? indexMatch[2] : nodeName;
+      const groupName = _.trim(baseName.replace(/\d/g, '').split(/_+/).join('_'), '_');
+      // 序号从 1 开始展示，与提单页的分组顺序一致
+      const displayName = indexMatch ? `${t('第 n 组', { n: Number(indexMatch[1]) + 1 })} · ${groupName}` : groupName;
       if (nodeDataList[0]!.ip) {
         return {
           count: nodes[nodeName]!.length,
           data: nodes[nodeName] as IResouce[],
-          groupName,
+          groupName: displayName,
           list: [],
         };
       }
@@ -132,7 +145,7 @@
       return {
         count: _.flatten(multDataList).length,
         data: [],
-        groupName,
+        groupName: displayName,
         list: multDataList,
       };
     });
