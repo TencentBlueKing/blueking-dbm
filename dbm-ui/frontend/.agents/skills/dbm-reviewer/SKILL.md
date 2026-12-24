@@ -113,7 +113,7 @@ npx eslint <改动的 .ts/.tsx/.vue 文件>
 | 有没有逻辑 bug                   | [references/logic.md](references/logic.md)                 | 每次 |
 | 功能是否完整                     | [references/completeness.md](references/completeness.md)   | 每次 |
 | 会不会带来隐藏的连带 bug         | [references/impact.md](references/impact.md)               | 每次 |
-| 安全                             | [references/security.md](references/security.md)           | 渲染 HTML、跳转、本地存储、上传下载、权限、新增依赖 |
+| 安全                             | [references/security.md](references/security.md)           | 渲染 HTML、跳转、本地存储、上传下载、权限、新增依赖、新增或修改域名 / IP |
 | 性能                             | [references/performance.md](references/performance.md)     | 列表 / 表格渲染、监听器、大数据量、路由或重型组件引入 |
 | 交互是否一致                     | [references/interaction.md](references/interaction.md)     | 模板、样式、弹层、提示、表单 |
 
