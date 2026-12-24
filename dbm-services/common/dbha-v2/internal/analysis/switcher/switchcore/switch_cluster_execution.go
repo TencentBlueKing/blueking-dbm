@@ -167,12 +167,11 @@ func doFinalInClusterSwitch(ctx context.Context, swCluster SwitchableCluster) er
 
 // SwitchSameClusterInstances switches instances in the same cluster.
 // It returns true if all instances are switched successfully, otherwise returns false.
-// When record is non-nil, it is reset and filled with the cluster identity, the switch
-// start/finish time, each step's start/finish time in order and the terminate step.
+// When record is non-nil, it is reset and filled with the details of this cluster switch.
 func SwitchSameClusterInstances(ctx context.Context, swCluster SwitchableCluster,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginClusterSwitchRecord(record, swCluster)
-	defer rec.finish()
+	defer rec.finish(&switchSuccess)
 
 	// rollback when error occurs
 	defer func() {

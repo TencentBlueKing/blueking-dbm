@@ -107,6 +107,7 @@ type SwitchRecord struct {
 	ClusterName  string   `json:"cluster_name,omitempty"`
 	ClusterInsts []string `json:"cluster_insts,omitempty"`
 
+	Success       bool               `json:"success"`
 	StartTime     string             `json:"start_time"`
 	FinishedTime  string             `json:"finished_time"`
 	TerminateStep string             `json:"terminate_step,omitempty"`
@@ -204,8 +205,8 @@ func beginClusterSwitchRecord(record *SwitchRecord, swCluster SwitchableCluster)
 
 // startSwitchRecord records the switch start time and returns a step recorder.
 // The recorder's finish method records the last step finish time, the terminate step,
-// and the switch finish time; it must be deferred right after the record begins so that
-// early returns are recorded too.
+// the switch result and the switch finish time; it must be deferred right after the record
+// begins so that early returns are recorded too.
 func startSwitchRecord(record *SwitchRecord) *switchRecordRecorder {
 	record.StartTime = switchRecordNow()
 	return &switchRecordRecorder{record: record}
@@ -233,8 +234,10 @@ func (r *switchRecordRecorder) enter(step switchStepName) {
 	}
 }
 
-// finish finishes the current step and records the terminate step and the switch finish time.
-func (r *switchRecordRecorder) finish() {
+// finish finishes the current step and records the terminate step, the switch result and
+// the switch finish time. success points to the named switch result so that a deferred call
+// reads its final value; a nil success records a failure.
+func (r *switchRecordRecorder) finish(success *bool) {
 	if r == nil || r.record == nil {
 		return
 	}
@@ -244,5 +247,6 @@ func (r *switchRecordRecorder) finish() {
 	if r.lastMainStep != switchStepNone {
 		r.record.TerminateStep = string(r.lastMainStep)
 	}
+	r.record.Success = (success != nil && *success)
 	r.record.FinishedTime = now
 }
