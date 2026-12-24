@@ -772,22 +772,22 @@ class TicketHandler:
             (tag["tag_key"], tag["tag_value"])
             for cfg in ticket_flow_configs
             for tag in cfg.cluster_tags
-            if isinstance(tag, dict)
-            and tag.get("tag_key")
-            and tag.get("tag_value")
-            and tag.get("tag_value") != CLUSTER_TAG_WILDCARD_VALUE
+            if isinstance(tag, dict) and tag.get("tag_key") and tag.get("tag_value")
         }
         if tag_pairs:
             tag_keys = {tag_key for tag_key, __ in tag_pairs}
-            tag_values = {tag_value for __, tag_value in tag_pairs}
+            wildcard_keys = {key for key, value in tag_pairs if value == CLUSTER_TAG_WILDCARD_VALUE}
+            tag_values = {value for _, value in tag_pairs if value != CLUSTER_TAG_WILDCARD_VALUE}
             valid_tag_pairs = set(
                 Tag.objects.filter(
+                    Q(key__in=wildcard_keys) | Q(value__in=tag_values),
                     bk_biz_id__in=[bk_biz_id, PLAT_BIZ_ID],
                     key__in=tag_keys,
-                    value__in=tag_values,
                     type=TagType.CLUSTER,
                 ).values_list("key", "value")
             )
+            # 任意值只要求标签键存在，具体值仍须匹配完整键值对。
+            valid_tag_pairs.update({(key, CLUSTER_TAG_WILDCARD_VALUE) for key, _ in valid_tag_pairs})
         else:
             valid_tag_pairs = set()
 
@@ -814,11 +814,7 @@ class TicketHandler:
 
                 tag_key = tag.get("tag_key")
                 tag_value = tag.get("tag_value")
-                is_invalid = (
-                    not tag_key
-                    or not tag_value
-                    or (tag_value != CLUSTER_TAG_WILDCARD_VALUE and (tag_key, tag_value) not in valid_tag_pairs)
-                )
+                is_invalid = not tag_key or not tag_value or (tag_key, tag_value) not in valid_tag_pairs
                 return {**tag, "is_invalid": is_invalid}
 
             flow_config_info["cluster_tags"] = [
