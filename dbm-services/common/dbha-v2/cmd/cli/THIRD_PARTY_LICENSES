@@ -3,7 +3,7 @@ dbha-cli third-party licenses
 dbha-cli is distributed under the MIT License of the blueking-dbm project.
 It links the third-party Go modules listed below. Each module's license and
 NOTICE texts are reproduced in full as required by their licenses.
-Regenerate after dependency changes: see cmd/cli/README.md.
+Regenerate after dependency changes: see docs/cli/usage.md.
 
 ================================================================================
 Module: github.com/cespare/xxhash/v2 v2.3.0

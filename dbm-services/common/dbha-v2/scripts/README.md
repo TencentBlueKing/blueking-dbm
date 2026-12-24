@@ -241,7 +241,7 @@ python3 scripts/render_configs.py --module server \
 
 发布包：
 - server 包（`$(VERSION)-server.tar.gz`）携带 `render_configs.py`、`etc/templates/`、`etc/dbha-v2.server.rc.example`。
-  [巡检命令](../cmd/cli/README.md) 位于 `bin/dbha-cli`，不参与服务启停。
+  [巡检命令](../docs/cli/usage.md) 位于 `bin/dbha-cli`，不参与服务启停。
   工具目录包含 `toolkits/dbha-cluster` 和 `toolkits/dbha-bwmgr`。
   配置模板为 `etc/cluster.yaml`、`etc/bwmgr.yaml`、`etc/cli.yaml`。
 - probe 包（`$(VERSION)-probe.tar.gz`）携带 `render_configs.py`、`compare_probe_config.py`、`etc/templates/`、`etc/dbha-v2.probe.rc.example`

@@ -21,7 +21,7 @@ DBHA v2（Database High Availability v2）是蓝鲸 DBM 的数据库高可用监
 | --- | --- |
 | [文档索引](docs/README.md) | docs/ 总入口：架构、工作流程、探测设计 |
 | [部署与脚本](scripts/README.md) | 配置渲染、启停、安装 |
-| [dbha-cli 使用说明](cmd/cli/README.md) | 随服务端发布的只读巡检命令，按需查询服务状态、切换记录和探针上报 |
+| [dbha-cli 使用说明](docs/cli/usage.md) | 随服务端发布的只读巡检命令，按需查询服务状态、切换记录和探针上报 |
 | [开发指引](CODEBUDDY.md) | 目录结构、构建/测试约定、开发脚本 |
 | [变更记录](CHANGELOG.md) | 版本与变更说明 |
 

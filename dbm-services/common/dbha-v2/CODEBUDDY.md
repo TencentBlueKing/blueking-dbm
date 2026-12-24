@@ -165,7 +165,7 @@ Each service uses Cobra for CLI commands. The pattern in `cmd/*/main.go`:
 - Use `scripts/render_configs.py` to generate configs from rc files
 - RC examples: `etc/dbha-v2.server.rc.example`, `etc/dbha-v2.probe.rc.example`
 - Runtime configs: `etc/admin.yaml`, `etc/analysis.yaml`, `etc/receiver.yaml`, `etc/probe.yaml`
-- [dbha-cli](cmd/cli/README.md): `bin/dbha-cli` runs on demand with `etc/cli.yaml` (mode `0600`).
+- [dbha-cli](docs/cli/usage.md): `bin/dbha-cli` runs on demand with `etc/cli.yaml` (mode `0600`).
 - Toolkit configs: `etc/cluster.yaml`, `etc/bwmgr.yaml` (installed under server deployment root)
 
 ### Panic Safety
