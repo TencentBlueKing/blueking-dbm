@@ -19,16 +19,13 @@ from django.utils.translation import gettext as _
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import InstanceStatus
 from backend.db_meta.models import Cluster
-from backend.db_services.redis.redis_dts.enums import DtsCopyType, DtsDataRepairMode, ExecuteMode
+from backend.db_services.redis.redis_dts.enums import DtsCopyType
 from backend.db_services.redis.redis_dts.models import TbTendisDTSJob, TbTendisDtsTask
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
 from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
-from backend.flow.plugins.components.collections.common.pause import PauseComponent
-from backend.flow.plugins.components.collections.common.sleep_time_service import SleepTimerComponent
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
 from backend.flow.plugins.components.collections.redis.get_redis_payload import GetRedisActPayloadComponent
 from backend.flow.plugins.components.collections.redis.trans_flies import TransFileComponent
-from backend.flow.utils.mysql.mysql_act_dataclass import IfTimingAfterNowKwargs
 from backend.flow.utils.redis.redis_act_playload import RedisActPayload, ensure_redis_tools_pkg_snapshot
 from backend.flow.utils.redis.redis_context_dataclass import ActKwargs, CommonContext
 
@@ -48,18 +45,9 @@ class RedisClusterDataCheckRepairFlow(object):
     def redis_cluster_data_check_repair_flow(self):
         redis_pipeline = Builder(root_id=self.root_id, data=self.data)
         trans_files = GetFileList(db_type=DBType.Redis)
-        execution_time: dict = self.__get_exection_time()
         sub_pipelines = []
         for info in self.data["infos"]:
-            sub_pipeline = SubBuilder(root_id=self.root_id, data={**self.data, **execution_time})
-
-            if self.data["execute_mode"] == ExecuteMode.SCHEDULED_EXECUTION:
-                # 定时执行
-                sub_pipeline.add_act(
-                    act_name=_("定时"),
-                    act_component_code=SleepTimerComponent.code,
-                    kwargs=asdict(IfTimingAfterNowKwargs(True)),
-                )
+            sub_pipeline = SubBuilder(root_id=self.root_id, data=self.data)
 
             act_kwargs = ActKwargs()
             act_kwargs.set_trans_data_dataclass = CommonContext.__name__
@@ -103,10 +91,6 @@ class RedisClusterDataCheckRepairFlow(object):
             sub_pipeline.add_parallel_acts(acts_list)
 
             if self.data["data_repair_enabled"]:
-                if self.data["repair_mode"] == DtsDataRepairMode.MANUAL_CONFIRM:
-                    # 人工确认
-                    sub_pipeline.add_act(act_name=_("数据修复人工确认"), act_component_code=PauseComponent.code, kwargs={})
-
                 acts_list = []
                 for ip in act_kwargs.cluster["src_ips"]:
                     act_kwargs.cluster["current_src_ip"] = ip
@@ -128,12 +112,6 @@ class RedisClusterDataCheckRepairFlow(object):
             )
         redis_pipeline.add_parallel_sub_pipeline(sub_pipelines)
         return redis_pipeline.run_pipeline()
-
-    def __get_exection_time(self) -> dict:
-        if self.data["execute_mode"] == ExecuteMode.AUTO_EXECUTION:
-            return {}
-        elif self.data["execute_mode"] == ExecuteMode.SCHEDULED_EXECUTION:
-            return {"timing": self.data["specified_execution_time"]}
 
     def __get_dst_proxy_ip(self, info: dict) -> list:
         where = Q(bill_id=info["bill_id"]) & Q(src_cluster=info["src_cluster"]) & Q(dst_cluster=info["dst_cluster"])
@@ -186,6 +164,7 @@ class RedisClusterDataCheckRepairFlow(object):
                         {"port": row.src_port, "segment_start": row.src_seg_start, "segment_end": row.src_seg_end}
                     )
                 src_ip_port_set.add(ip_port)
+        #  按照实例进行数据校验，20261224数据校验修复单优化后，默认校验所有实例。 所以此路径实际上不会执行到
         else:
             for src_inst in info["src_instances"]:
                 src_ip, src_port = src_inst.split(":")
