@@ -74,8 +74,11 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """
         agent_code = agent_code or settings.AGENT_APP_CODE
         agent_secret = agent_secret or settings.AGENT_APP_SECRET
-        # TODO：这里不能传递真实的username，暂时为空
-        username = "" if username == DEFAULT_USERNAME else username
+        # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
+        self.use_user_identity = False
+        # 后台任务的管理员调用不传递真实 username（#19139）；前端登录的管理员保留真实身份用于用户态换票
+        if self._is_admin_user(username) and not self._is_user_origin(username):
+            username = ""
         super().__init__(
             app_code=agent_code,
             app_secret=agent_secret,
@@ -83,8 +86,20 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             model=model,
             tenant_id=tenant_id or BK_TENANT_ID,
         )
-        # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
-        self.use_user_identity = False
+
+    @staticmethod
+    def _is_admin_user(username: str) -> bool:
+        """判断用户名是否为平台默认管理员"""
+        return bool(username) and username in ("admin", DEFAULT_USERNAME)
+
+    def _is_user_origin(self, username: str) -> bool:
+        """判断当前调用是否来源于前端用户请求（包含前端管理员登录及由 Web 投递到 Celery 的会话）"""
+        if not username:
+            return False
+        if getattr(self, "use_user_identity", False):
+            return True
+        request = local.request
+        return bool(request and getattr(getattr(request, "user", None), "username", "") == username)
 
     @staticmethod
     def _to_application_mcp_url(url: str) -> str:
@@ -176,17 +191,24 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
     def resolve_access_token(self, username: str = None) -> str:
         """解析 access_token：
 
-        - 后台/虚拟用户(admin / DBM_APP_USER)：使用 DBM 平台虚拟账户 token（由 DBM app_code 派发，用于后台任务）；
         - 显式传入 access_token：直接使用；
-        - 其余真实用户：以 Agent app_code 为主体，携带用户身份向 PaaS 平台换取 Agent 级别 token（带缓存）。
+        - 虚拟用户(DBM_APP_USER)：使用 DBM 平台虚拟账户 token（由 DBM app_code 派发，用于后台任务）；
+        - 前端真实请求（含前端登录的管理员）：必须以 Agent app_code 为主体，携带用户身份向鉴权网关换取 token（带缓存）；
+        - 后台任务管理员 / 空用户：使用 DBM 平台虚拟账户 token（未配置时为空，走纯应用态兜底）。
         """
-        _username = username or self.username
-        # 后台/虚拟用户直接使用 DBM 平台虚拟账户 access_token
-        if _username in ("admin", settings.DBM_APP_USER, DEFAULT_USERNAME):
-            return settings.DBM_APP_ACCESS_TOKEN
-        # 显式传入 access_token 优先
         if self.access_token:
             return self.access_token
+
+        _username = username or self.username
+        if settings.DBM_APP_USER and _username == settings.DBM_APP_USER:
+            return settings.DBM_APP_ACCESS_TOKEN
+
+        if self._is_user_origin(_username):
+            return self._resolve_user_access_token(_username)
+
+        if not _username or self._is_admin_user(_username):
+            return settings.DBM_APP_ACCESS_TOKEN
+
         return self._resolve_user_access_token(_username)
 
     @staticmethod
@@ -269,7 +291,9 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         # 全局租户模式的应用调用网关时必须携带租户 ID
         if BK_TENANT_ID:
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
-        if executor_info.get("executor", "") not in ["", "admin", DEFAULT_USERNAME]:
+        # 前端用户请求（含前端登录的管理员）或非管理员真实用户，直接沿用用户态路由与凭证
+        executor = executor_info.get("executor", "")
+        if self._is_user_origin(executor) or (executor and not self._is_admin_user(executor)):
             return client
         if settings.DBM_APP_ACCESS_TOKEN:
             # 固化 URL 里的 app_code 为项目主 app_code，保持与 DBM_APP_ACCESS_TOKEN 所属应用一致

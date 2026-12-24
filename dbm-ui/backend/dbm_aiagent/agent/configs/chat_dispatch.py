@@ -105,6 +105,9 @@ def build_chat_resource_manager(username: str = "", model: str = "", tenant_id: 
     if session_code:
         origin = cache.get(CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code=session_code))
         manager.use_user_identity = origin is not None and origin == (username or "")
+        # 前端登录的管理员投递到 Celery worker 时，还原真实用户名以便复用预热的 user access_token
+        if manager.use_user_identity and username and not manager.username:
+            manager.username = username
     return manager
 
 
