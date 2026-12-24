@@ -511,6 +511,11 @@ class MigrateActKwargs:
             bk_cloud_id=DEFAULT_INSTANCE["bk_cloud_id"],
             username=user,
         )["password"]
+        db_version = ""
+        if self.payload:
+            db_version = self.payload.get("db_version") or ""
+        if not db_version and self.source_cluster_info:
+            db_version = self.source_cluster_info.get("major_version") or ""
         return {
             "init_flag": True,
             "set_trans_data_dataclass": CommonContext.__name__,
@@ -528,6 +533,7 @@ class MigrateActKwargs:
                 "payload": {
                     "user": user,
                     "password": password,
+                    "dbVersion": db_version,
                 },
             },
         }

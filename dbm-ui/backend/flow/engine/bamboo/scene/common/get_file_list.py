@@ -698,19 +698,24 @@ class GetFileList(object):
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{self.actuator_pkg.path}",
         ]
 
-    def mongodb_pkg(self, db_version: str) -> list:
+    def mongodb_pkg(self, db_version: str, include_dbtools: bool = False) -> list:
         """
         部署mongodb,需要的pkg包
+        include_dbtools: 仅在安装 mongod 介质下发时附带 dbtools (mongotools.tar.gz)
         """
-        from backend.flow.utils.mongodb.version_utils import lookup_mongodb_package
+        from backend.flow.utils.mongodb.version_utils import get_mongodb_package_v2_release, lookup_mongodb_package
 
         mongodb_pkg = lookup_mongodb_package(db_version)
         if mongodb_pkg is None:
             raise PackageNotExistException(version=db_version, pkg_type=MediumEnum.MongoDB, db_type=DBType.MongoDB)
-        return [
+        file_list = [
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{self.actuator_pkg.path}",
             f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{mongodb_pkg.path}",
         ]
+        if include_dbtools:
+            dbtools_pkg = get_mongodb_package_v2_release(MediumEnum.DBTools.value)
+            file_list.append(f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}/{dbtools_pkg.path}")
+        return file_list
 
     def mongodb_actuator_pkg(self) -> list:
         """

@@ -19,8 +19,9 @@ import (
 
 // OsMongoInitConfParams 系统初始化参数
 type OsMongoInitConfParams struct {
-	User     string `json:"user" validate:"required"`
-	Password string `json:"password" validate:"required"`
+	User      string `json:"user" validate:"required"`
+	Password  string `json:"password" validate:"required"`
+	DbVersion string `json:"dbVersion"`
 }
 
 // OsMongoInit 系统初始化原子任务
@@ -130,6 +131,11 @@ func (o *OsMongoInit) Run() error {
 		return fmt.Errorf("execute init script fail, error:%s", err)
 	}
 	o.runtime.Logger.Info("execute init script successfully")
+	// MongoDB 8.0 在机器初始化阶段设置 THP / overcommit，并注册开机启动
+	if err := common.EnsureMongo80THP(o.runtime, o.ConfParams.DbVersion); err != nil {
+		o.runtime.Logger.Error("ensure mongo 8.0 THP settings fail, error:%s", err)
+		return fmt.Errorf("ensure mongo 8.0 THP settings fail, error:%s", err)
+	}
 	// 设置用户名密码
 	o.runtime.Logger.Info("start to set user:%s password", o.OsUser)
 	err := util.SetOSUserPassword(o.ConfParams.User, o.ConfParams.Password)
