@@ -36,8 +36,9 @@ class RevokeTransData:
     职责：
       - 顶层 revoke_flow 通过 ``run_pipeline(init_trans_data_class=RevokeTransData())``
         为 pipeline 注入 trans_data 初值
-      - 每个组的独立 SubProcess 会持有本容器的独立副本，组内 4 段 Service 通过下列
-        静态字段串联
+      - 每个组的独立 SubProcess 会持有本容器的独立副本，组内各段 Service 通过下列
+        静态字段串联（元数据清理、机器脚本清理两段位于组子流程内的嵌套清洗子流程，
+        通过子流程 params 拼接外层 trans_data，可读到下面这些字段）
 
     段间传递契约（同一 SubProcess 内按顺序读写）：
       - :attr:`host_process_check`     段 1 → 段 2 · 进程扫描结果 ``{ip: <ctx_dict>}``
