@@ -26,3 +26,9 @@ class BaseVictoriaMetricsResourceViewSet(KubernetesResourceViewSet):
         ActionEnum.K8S_VICTORIAMETRICS_MANAGE,
     ]
     list_instance_perm_actions = [ActionEnum.K8S_VICTORIAMETRICS_VIEW]
+
+    def list(self, request, bk_biz_id: int):
+        # 详情也复用 list_clusters，仅在列表接口补充概要，避免详情重复请求 DBS。
+        response = super().list(request, bk_biz_id)
+        self.query_class.fill_cluster_refs(response.data["results"])
+        return response
