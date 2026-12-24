@@ -974,6 +974,164 @@ class TestDBMResourceManagerTenantId:
 
         mock_build.assert_called_once_with("ai-dbm", username="tester", tenant_id="system")
 
+    def test_mixin_get_resource_manager_always_uses_dbm_manager_when_agent_code_empty(self):
+        from backend.dbm_aiagent.agent.builtin import AgentCodeResourceManagerMixin
+
+        class DummyView(AgentCodeResourceManagerMixin):
+            def __init__(self, request):
+                self.request = request
+
+            def get_username(self):
+                return "admin"
+
+        request = MagicMock()
+        request.query_params = {}
+        request.data = {}
+        request.user = MagicMock(tenant_id="system")
+
+        with patch("backend.dbm_aiagent.agent.builtin.env.BK_AIDEV_AGENT_APP_CODE", ""), patch(
+            "backend.dbm_aiagent.agent.builtin.build_resource_manager"
+        ) as mock_build:
+            DummyView(request).get_resource_manager()
+
+        mock_build.assert_called_once_with("", username="admin", tenant_id="system")
+
+
+class TestAdminWebAccessToken:
+    """前端管理员换票、后台兜底及 Sandbox 凭证放行测试"""
+
+    @pytest.fixture
+    def manager_module(self, agent_handler):
+        return importlib.import_module("backend.dbm_aiagent.agent.configs.manager")
+
+    def test_web_admin_resolves_user_access_token_instead_of_empty_app_token(self, manager_module, settings):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = ""
+        settings.DBM_APP_ACCESS_TOKEN = ""
+
+        fake_request = MagicMock(user=MagicMock(username="admin"))
+        fake_cache = _DictCache()
+        with patch.object(manager_module, "local", MagicMock(request=fake_request)), patch.object(
+            manager_module, "cache", fake_cache
+        ), patch.object(
+            manager_module.bk, "resolve_user_access_token", return_value="admin-ssm-token"
+        ) as mock_resolve:
+            rm = manager_module.DBMAgentResourceManager(username="admin")
+            assert rm.username == "admin"
+            assert rm.resolve_access_token("admin") == "admin-ssm-token"
+            # 第二次命中缓存不再重复换票
+            assert rm.resolve_access_token() == "admin-ssm-token"
+
+        mock_resolve.assert_called_once_with(fake_request, "ai-dbm", "ai-dbm-secret")
+
+    def test_web_user_does_not_fall_back_to_app_token_when_exchange_fails(self, manager_module, settings):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = "bk_dbm_paas"
+        settings.DBM_APP_ACCESS_TOKEN = "virtual-fallback-token"
+
+        admin_req = MagicMock(user=MagicMock(username="admin"))
+        user_req = MagicMock(user=MagicMock(username="alice"))
+        fake_cache = _DictCache()
+
+        with patch.object(manager_module, "cache", fake_cache), patch.object(
+            manager_module.bk, "resolve_user_access_token", return_value=""
+        ):
+            with patch.object(manager_module, "local", MagicMock(request=admin_req)):
+                admin_rm = manager_module.DBMAgentResourceManager(username="admin")
+                assert admin_rm.resolve_access_token("admin") == ""
+
+            with patch.object(manager_module, "local", MagicMock(request=user_req)):
+                user_rm = manager_module.DBMAgentResourceManager(username="alice")
+                assert user_rm.resolve_access_token("alice") == ""
+
+    def test_backend_admin_and_virtual_user_use_app_token_without_exchange(self, manager_module, settings):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = "bk_dbm_paas"
+        settings.DBM_APP_ACCESS_TOKEN = "virtual-token"
+
+        with patch.object(manager_module, "local", MagicMock(request=None)), patch.object(
+            manager_module.bk, "resolve_user_access_token"
+        ) as mock_resolve:
+            rm = manager_module.DBMAgentResourceManager(username="admin")
+            assert rm.username == ""
+            assert rm.resolve_access_token("admin") == "virtual-token"
+            assert rm.resolve_access_token("bk_dbm_paas") == "virtual-token"
+            assert rm.resolve_access_token("") == "virtual-token"
+
+        mock_resolve.assert_not_called()
+
+    def test_worker_restores_web_admin_username_and_reads_prewarmed_token(
+        self, chat_dispatch, manager_module, settings
+    ):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = ""
+        settings.DBM_APP_ACCESS_TOKEN = ""
+
+        dispatch_mod, dispatch_cache = chat_dispatch
+        dispatch_cache.set(dispatch_mod.CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code="s-admin"), "admin")
+        token_cache = _DictCache()
+        token_cache.set(
+            manager_module.AGENT_ACCESS_TOKEN_CACHE_KEY_TPL.format(agent_code="ai-dbm", username="admin"),
+            "prewarmed-admin-token",
+        )
+
+        with patch.object(
+            dispatch_mod, "_current_chat_task_spec", return_value={"agent_code": "ai-dbm", "session_code": "s-admin"}
+        ), patch.object(manager_module.SystemSettings, "get_setting_value", return_value={}), patch.object(
+            manager_module, "local", MagicMock(request=None)
+        ), patch.object(
+            manager_module, "cache", token_cache
+        ):
+            rm = dispatch_mod.build_chat_resource_manager(username="admin")
+            assert rm.use_user_identity is True
+            assert rm.username == "admin"
+            assert rm.resolve_access_token("admin") == "prewarmed-admin-token"
+
+    @pytest.mark.parametrize("via_worker", [False, True])
+    def test_get_paas_sbx_client_keeps_user_mode_for_web_admin(self, manager_module, settings, via_worker):
+        from aidev_agent.api.paas_client import Client as PaasSandboxClient
+
+        settings.DBM_APP_ACCESS_TOKEN = ""
+        settings.APP_CODE = "bk-dbm"
+        settings.SECRET_KEY = "test-app-secret"
+
+        rm = object.__new__(manager_module.DBMAgentResourceManager)
+        rm.use_user_identity = via_worker
+        fake_req = None if via_worker else MagicMock(user=MagicMock(username="admin"))
+        base_client = PaasSandboxClient(endpoint="https://bkapi.example.com/api/bkpaas3/prod")
+
+        with patch.object(manager_module, "local", MagicMock(request=fake_req)), patch.object(
+            manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client
+        ):
+            client = rm.get_paas_sbx_client({"executor": "admin"})
+
+        assert client.create_sandbox.path == "agent_sandbox/applications/{app_code}/sandboxes/"
+        assert client.delete_sandbox.path == "agent_sandbox/sandboxes/{sandbox_id}/"
+
+    def test_get_paas_sbx_client_backend_admin_with_virtual_token_still_rewrites_path(self, manager_module, settings):
+        from aidev_agent.api.paas_client import Client as PaasSandboxClient
+
+        settings.DBM_APP_USER = "bk_dbm_paas"
+        settings.DBM_APP_ACCESS_TOKEN = "virtual-token"
+        settings.APP_CODE = "bk-dbm"
+
+        rm = object.__new__(manager_module.DBMAgentResourceManager)
+        rm.use_user_identity = False
+        base_client = PaasSandboxClient(endpoint="https://bkapi.example.com/api/bkpaas3/prod")
+
+        with patch.object(manager_module, "local", MagicMock(request=None)), patch.object(
+            manager_module.LLMOverrideResourceManager, "get_paas_sbx_client", return_value=base_client
+        ):
+            client = rm.get_paas_sbx_client({"executor": "admin", "access_token": "virtual-token"})
+
+        assert client.create_sandbox.path == "agent_sandbox/applications/bk-dbm/sandboxes/"
+        assert client.session.auth.auth["bk_username"] == "bk_dbm_paas"
+        assert client.session.auth.auth["access_token"] == "virtual-token"
+
 
 if __name__ == "__main__":
     pytest.main([__file__])

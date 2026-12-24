@@ -62,6 +62,9 @@ data:
   BK_COMPONENT_API_URL: "{{ .Values.bk.bkComponentApiUrl }}"
   BKPAAS_LOGIN_URL: "{{ .Values.bk.bkLoginUrl }}"
   LOGIN_URL: "{{ .Values.bk.bkLoginUrl }}"
+  {{- with .Values.bk.bkSsmApiUrl }}
+  OAUTH_API_URL: {{ . | quote }}
+  {{- end }}
   # 蓝鲸配置平台
   BK_CMDB_URL: "{{ .Values.bk.bkCmdbUrl }}"
   CC_APIGW_DOMAIN: "{{ .Values.bk.bkCmdbApiUrl }}"

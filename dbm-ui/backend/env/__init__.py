@@ -157,8 +157,12 @@ DBM_APP_ACCESS_TOKEN = get_type_env(key="DBM_APP_ACCESS_TOKEN", _type=str, defau
 # 监控数据源 token
 BKM_DBM_TOKEN = get_type_env(key="BKM_DBM_TOKEN", _type=str, default="")
 
-# bkoauth 相关配置
-OAUTH_API_URL = get_type_env(key="OAUTH_API_URL", _type=str, default="")
+# bkoauth 相关配置（兼容 PaaS 注入的 BKPAAS_SSM_API_URL 及 aidev 约定的 BKAPP_OAUTH_API_URL）
+OAUTH_API_URL = (
+    get_type_env(key="OAUTH_API_URL", _type=str, default="")
+    or get_type_env(key="BKAPP_OAUTH_API_URL", _type=str, default="")
+    or get_type_env(key="BKPAAS_SSM_API_URL", _type=str, default="")
+)
 
 # AIDEV 相关配置
 BK_AIDEV_APIGW_ENDPOINT = get_type_env(key="BK_AIDEV_APIGW_ENDPOINT", _type=str, default="https://aidev.example.com")
