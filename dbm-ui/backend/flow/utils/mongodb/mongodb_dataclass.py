@@ -97,6 +97,7 @@ class ActKwargs:
         self.os_conf: dict = None
         # 安装包以及文件
         self.pkg: Package = None
+        self.dbtools_pkg: Package = None
         # db实例
         self.db_instance: dict = None
         # 管理员用户
@@ -433,6 +434,11 @@ class ActKwargs:
                 version=self.db_release_version, pkg_type=MediumEnum.MongoDB, db_type=DBType.MongoDB
             )
 
+    def get_dbtools_pkg(self):
+        from backend.flow.utils.mongodb.version_utils import get_mongodb_package_v2_release
+
+        self.dbtools_pkg = get_mongodb_package_v2_release(MediumEnum.DBTools.value)
+
     @staticmethod
     def get_password(ip: str, port: int, bk_cloud_id: int, username: str) -> str:
         """获取密码"""
@@ -492,7 +498,11 @@ class ActKwargs:
         if media_type == "actuator":
             file_list = GetFileList(db_type=DBType.MongoDB).mongodb_actuator_pkg()
         elif media_type == "all":
-            file_list = GetFileList(db_type=DBType.MongoDB).mongodb_pkg(db_version=self.db_release_version)
+            # all 模式会同步附带 dbtools (mongotools.tar.gz)；仅装 mongos 的主机收到该包无副作用
+            file_list = GetFileList(db_type=DBType.MongoDB).mongodb_pkg(
+                db_version=self.db_release_version,
+                include_dbtools=True,
+            )
         ip_list = self.payload["hosts"]
         exec_ips = [host["ip"] for host in ip_list]
         return {
@@ -547,6 +557,8 @@ class ActKwargs:
             bk_cloud_id=DEFAULT_INSTANCE["bk_cloud_id"],
             username=user,
         )
+        self.ensure_flow_version_context()
+        db_version = self.db_release_version or (self.payload or {}).get("db_version") or ""
 
         return {
             "init_flag": True,
@@ -565,6 +577,7 @@ class ActKwargs:
                 "payload": {
                     "user": user,
                     "password": password,
+                    "dbVersion": db_version,
                 },
             },
         }
@@ -590,6 +603,8 @@ class ActKwargs:
 
         # 获取安装包名以及MD5值
         self.get_pkg()
+        if self.dbtools_pkg is None:
+            self.get_dbtools_pkg()
         # 获取配置
         self.get_mongodb_conf()
         self.db_conf["cacheSizeGB"] = self.replicaset_info["cacheSizeGB"]
@@ -610,6 +625,10 @@ class ActKwargs:
                     "mediapkg": {
                         "pkg": os.path.basename(self.pkg.path),
                         "pkg_md5": self.pkg.md5,
+                    },
+                    "dbtools_pkg": {
+                        "pkg": os.path.basename(self.dbtools_pkg.path),
+                        "pkg_md5": self.dbtools_pkg.md5,
                     },
                     "ip": node["ip"],
                     "port": self.replicaset_info["port"],
