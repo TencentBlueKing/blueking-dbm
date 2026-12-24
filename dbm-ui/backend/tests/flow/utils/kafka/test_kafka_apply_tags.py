@@ -77,13 +77,22 @@ def test_kafka_apply_without_tags_forwards_empty_list(patched_flow):
 @pytest.fixture
 def patched_create():
     cluster_obj = mock.MagicMock(id=1001)
-    names = ("request_validator", "common", "Cluster", "ClusterEntry", "StorageInstance", "add_cluster_tag_keys")
+    names = (
+        "request_validator",
+        "common",
+        "Machine",
+        "Cluster",
+        "ClusterEntry",
+        "StorageInstance",
+        "add_cluster_tag_keys",
+    )
     with ExitStack() as stack:
         patched = {name: stack.enter_context(mock.patch(f"{_API_MODULE}.{name}")) for name in names}
         validator = patched["request_validator"]
         validator.validated_integer.side_effect = lambda value: value
         validator.validated_domain.side_effect = lambda value: value
         validator.validated_storage_list.side_effect = lambda value, **kwargs: value
+        patched["Machine"].objects.filter.return_value.select_related.return_value = []
         patched["Cluster"].objects.create.return_value = cluster_obj
         yield patched["add_cluster_tag_keys"], patched["Cluster"]
 
@@ -97,6 +106,7 @@ def _call_create(tags=_UNSET, **overrides):
         "immute_domain": "kafka.kafka01.demo.db",
         "db_module_id": 123,
         "db_version": "3.6.0",
+        "storages": [{"ip": "127.0.0.1", "bk_cloud_id": 0}],
     }
     kwargs.update(overrides)
     if tags is not _UNSET:
