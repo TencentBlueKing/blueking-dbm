@@ -11,7 +11,8 @@ specific language governing permissions and limitations under the License.
 import logging
 import os
 import posixpath
-from typing import Dict, Tuple
+from collections import defaultdict
+from typing import Dict, List, Tuple
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.db.transaction import atomic
@@ -109,6 +110,62 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
         )
         return storage_handler.move_staging_file_to_formal(path, formal_path)
 
+    @staticmethod
+    def _referenced_package_ids(package_ids: List[int]) -> set:
+        storage_ids = set(
+            StorageInstance.objects.filter(db_package_id__in=package_ids).values_list("db_package_id", flat=True)
+        )
+        proxy_ids = set(
+            ProxyInstance.objects.filter(db_package_id__in=package_ids).values_list("db_package_id", flat=True)
+        )
+        return storage_ids | proxy_ids
+
+    @staticmethod
+    def _reconcile_replaced_packages(created_packages: List[Package]) -> List[str]:
+        """同版本内替换介质包后，把旧包上关联的实例迁移到新包，并删除旧包，返回待清理的文件路径"""
+        db_version_ids = {pkg.db_version_id for pkg in created_packages if pkg.db_version_id}
+        if not db_version_ids:
+            return []
+
+        submitted_names = defaultdict(set)
+        for pkg in created_packages:
+            if pkg.db_version_id:
+                submitted_names[pkg.db_version_id].add(pkg.name)
+
+        old_packages = Package.objects.filter(db_version_id__in=db_version_ids).exclude(
+            id__in=[pkg.id for pkg in created_packages]
+        )
+        paths_to_clean = []
+        for old_pkg in old_packages:
+            # 只按版本和文件名判断是否为被替换掉的旧包，不校验是否有关联实例
+            if old_pkg.name in submitted_names[old_pkg.db_version_id]:
+                continue
+            candidates = [
+                pkg
+                for pkg in created_packages
+                if pkg.db_version_id == old_pkg.db_version_id
+                and pkg.db_type == old_pkg.db_type
+                and pkg.pkg_type == old_pkg.pkg_type
+            ]
+            target = next(
+                (
+                    pkg
+                    for pkg in candidates
+                    if pkg.permit_os_type == old_pkg.permit_os_type and pkg.permit_os == old_pkg.permit_os
+                ),
+                None,
+            )
+            if target is None and len(candidates) == 1:
+                target = candidates[0]
+            if target is None:
+                continue
+
+            StorageInstance.objects.filter(db_package=old_pkg).update(db_package=target)
+            ProxyInstance.objects.filter(db_package=old_pkg).update(db_package=target)
+            paths_to_clean.append(old_pkg.path)
+            old_pkg.delete()
+        return paths_to_clean
+
     @common_swagger_auto_schema(
         operation_summary=_("新建版本文件"),
         tags=[DB_PACKAGE_TAG],
@@ -160,6 +217,9 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
                 )
                 created_packages.append(package)
 
+            paths_to_clean = self._reconcile_replaced_packages(created_packages)
+        # 记录删除后再清理制品库文件，路径仍被其他介质包引用时会自动跳过
+        Package.clean_unreferenced_files(paths_to_clean)
         return Response(PackageSerializer(created_packages, many=True).data)
 
     @common_swagger_auto_schema(
@@ -333,12 +393,9 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     @action(methods=["DELETE"], detail=False, serializer_class=BulkDeletePackageSerializer)
     def bulk_destroy(self, request, *args, **kwargs):
         package_ids = self.validated_data["package_ids"]
-        # 检查是否有关联实例
-        if StorageInstance.objects.filter(db_package__in=package_ids).exists():
-            raise DBPackageBaseException(_("请保证该版本文件没有关联实例"))
-        if ProxyInstance.objects.filter(db_package__in=package_ids).exists():
-            raise DBPackageBaseException(_("请保证该版本文件没有关联实例"))
-        packages = Package.objects.filter(id__in=package_ids)
+        # 被实例引用的介质包保留给后续批量创建时做同版本替换，不直接删除
+        referenced_ids = self._referenced_package_ids(package_ids)
+        packages = Package.objects.filter(id__in=set(package_ids) - referenced_ids)
         paths = list(packages.values_list("path", flat=True))
         # 删除本地记录
         packages.delete()
