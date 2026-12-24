@@ -25,6 +25,7 @@
       </span>
       <ResourceDetail
         class="mt-16"
+        :resource-spec="resourceSpec"
         :ticket-detail="ticketDetail" />
     </template>
   </StatusSucceeded>
@@ -46,21 +47,32 @@
   import TodoList from '../todo-list/Index.vue';
 
   import ResourceDetail from './components/ResourceDetail.vue';
+  import type { IResouce } from './components/ResourceDetailHostTable.vue';
 
   interface Props {
     data: FlowMode;
     modifyRecords: TicketModifyRecordModel[];
-    ticketDetail: TicketModel<any>;
+    ticketDetail: TicketModel<{
+      nodes: Record<string, IResouce[] | Record<string, IResouce>[]>;
+    }>;
   }
 
   defineOptions({
     name: FlowMode.STATUS_SUCCEEDED,
   });
 
-  defineProps<Props>();
+  const props = defineProps<Props>();
 
   const { t } = useI18n();
   const eventBus = useEventBus();
+
+  const resourceSpec = computed(() => {
+    // 批量申请复用本组件，保留其带序号的资源分组展示
+    if (props.data.flow_type !== FlowMode.TYPE_RESOURCE_APPLY) {
+      return undefined;
+    }
+    return (props.data.details as { resource_spec?: Record<string, unknown> })?.resource_spec;
+  });
 
   eventBus.emit('refreshTicketData');
 </script>
