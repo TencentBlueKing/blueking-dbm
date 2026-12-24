@@ -138,3 +138,31 @@ func TestHistoricalTargetKeepsFrozenApply(t *testing.T) {
 		}
 	}
 }
+
+// TestAppendedColumnKeepsPublishedCreate checks that a column appended by a later release is
+// added by its own step only, the published CREATE TABLE of its table stays untouched.
+func TestAppendedColumnKeepsPublishedCreate(t *testing.T) {
+	const table, column = "t_db_switching_snapshot_log", "switch_detail"
+
+	create, ok := frozenCreate(table)
+	if !ok {
+		t.Fatal("snapshot table create is not published")
+	}
+	if strings.Contains(create, "`"+column+"`") {
+		t.Fatalf("published create must not carry appended column %s", column)
+	}
+	if publishedColumns()[table][column] {
+		t.Fatalf("appended column %s must not join the published create", column)
+	}
+
+	steps := publishedSchemaSteps()
+	var adds []schemaStep
+	for _, step := range steps {
+		if step.Table == table && step.Kind == objectColumn && step.Column == column {
+			adds = append(adds, step)
+		}
+	}
+	if len(adds) != 1 || adds[0].Version != 226 {
+		t.Fatalf("appended column must be added by step 226 only, steps: %+v", adds)
+	}
+}
