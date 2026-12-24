@@ -88,7 +88,8 @@ class PulsarBaseFlow(object):
         self.port = data.get("port")
         self.username = data.get("username")
         self.password = data.get("password")
-        self.city_code = data.get("city_code")
+        self.city_code = data.get("city_code") or ""
+        self.bk_cloud_region = data.get("bk_cloud_region") or ""
         self.disaster_tolerance_level = data.get("disaster_tolerance_level")
         base_flow_data = copy.deepcopy(data)
         base_flow_data["cluster_type"] = ClusterType.Pulsar.value

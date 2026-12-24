@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend.db_services.dbbase.constants import IpSource
+from backend.ticket.builders.pulsar.pulsar_apply import normalize_apply_role_location_spec, normalize_cloud_region
 
 
 class LenientJSONField(serializers.JSONField):
@@ -188,12 +189,50 @@ class SubmitBillPulsarTakeDownInputSerializer(SubmitBillPulsarBaseInputSerialize
     """启用/禁用/删除类单据，只需集群信息"""
 
 
+def validate_apply_role_location_specs(resource_spec, bk_cloud_region: str, bk_cloud_zone_list):
+    """校验 MCP 部署单据中角色内的 location_spec，复用单据 builder 的公共单角色校验口径"""
+    if not isinstance(resource_spec, dict):
+        return
+
+    norm_top_region = normalize_cloud_region(bk_cloud_region)
+    norm_top_zones = sorted(set(bk_cloud_zone_list))
+
+    for role, role_spec in resource_spec.items():
+        if isinstance(role_spec, dict) and role_spec.get("location_spec") is None:
+            continue
+        _location_spec, raw_role_region, role_zones = normalize_apply_role_location_spec(role, role_spec)
+
+        if raw_role_region and normalize_cloud_region(raw_role_region) != norm_top_region:
+            raise serializers.ValidationError(
+                _("resource_spec[{}].location_spec中的bk_cloud_region与顶层bk_cloud_region不一致，请统一使用顶层参数指定").format(role)
+            )
+
+        if role_zones and sorted(role_zones) != norm_top_zones:
+            raise serializers.ValidationError(
+                _("resource_spec[{}].location_spec中的bk_cloud_zone_list与顶层bk_cloud_zone_list不一致，请统一使用顶层参数指定").format(
+                    role
+                )
+            )
+
+
 class SubmitBillPulsarApplyInputSerializer(serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 id, bk_biz_id"))
     cluster_name = serializers.CharField(help_text=_("集群名称（英文数字及下划线）"))
     cluster_alias = serializers.CharField(help_text=_("集群别名（一般为中文别名）"), required=False, allow_blank=True, default="")
     db_app_abbr = serializers.CharField(help_text=_("业务英文缩写"))
-    city_code = serializers.CharField(help_text=_("城市代码，如 深圳 对应 shenzhen"))
+    bk_cloud_region = serializers.CharField(
+        help_text=_("云地域，如 ap-guangzhou；用户说随机或不指定时用 default"),
+        required=False,
+        allow_blank=True,
+        default="default",
+    )
+    bk_cloud_zone_list = serializers.ListField(
+        child=serializers.CharField(),
+        help_text=_("云可用区列表，如 ['ap-guangzhou-3']；空列表表示随机"),
+        required=False,
+        default=list,
+    )
+    city_code = serializers.CharField(help_text=_("城市代码（已废弃，兼容保留）"), required=False, allow_blank=True, default="")
     db_version = serializers.CharField(help_text=_("Pulsar版本，如 2.10.1"))
     bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID，默认0(直连区域)"), required=False, default=0)
     port = serializers.IntegerField(help_text=_("broker服务端口，如 6650"))
@@ -224,14 +263,40 @@ class SubmitBillPulsarApplyInputSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
+        city_code = (attrs.get("city_code") or "").strip()
+        if city_code and city_code != "default":
+            raise serializers.ValidationError(_("city_code参数已废弃，请改用bk_cloud_region和bk_cloud_zone_list指定云地域与云可用区"))
+
+        bk_cloud_region = (attrs.get("bk_cloud_region") or "default").strip() or "default"
+        bk_cloud_zone_list = [
+            zone.strip() for zone in (attrs.get("bk_cloud_zone_list") or []) if zone and zone.strip()
+        ]
+        if bk_cloud_zone_list and bk_cloud_region == "default":
+            raise serializers.ValidationError(_("指定bk_cloud_zone_list时必须同时指定非default的bk_cloud_region"))
+        attrs["bk_cloud_region"] = bk_cloud_region
+        attrs["bk_cloud_zone_list"] = bk_cloud_zone_list
+
         if attrs["ack_quorum"] > attrs["replication_num"]:
             raise serializers.ValidationError(
                 _("ack_quorum({})不能大于replication_num({})").format(attrs["ack_quorum"], attrs["replication_num"])
             )
 
         ip_source = attrs.get("ip_source", IpSource.RESOURCE_POOL.value)
+        spec = attrs.get("resource_spec")
+        if spec is not None and not isinstance(spec, dict):
+            raise serializers.ValidationError(_("resource_spec必须是一个字典"))
+
+        has_manual_hosts = ip_source == IpSource.MANUAL_INPUT.value or (
+            isinstance(spec, dict)
+            and any(isinstance(role_spec, dict) and role_spec.get("hosts") for role_spec in spec.values())
+        )
+        if has_manual_hosts and (bk_cloud_region != "default" or bk_cloud_zone_list):
+            raise serializers.ValidationError(_("手工指定主机时不支持指定bk_cloud_region或bk_cloud_zone_list，请留空或设为default"))
+
+        validate_apply_role_location_specs(spec, bk_cloud_region, bk_cloud_zone_list)
+
         if ip_source == IpSource.RESOURCE_POOL.value:
-            if not attrs.get("resource_spec"):
+            if not spec:
                 raise serializers.ValidationError(_("当主机来源为资源池时，resource_spec字段必填"))
         elif ip_source == IpSource.MANUAL_INPUT.value:
             if not attrs.get("nodes"):
