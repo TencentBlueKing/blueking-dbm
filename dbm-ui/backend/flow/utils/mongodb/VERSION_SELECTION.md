@@ -60,5 +60,5 @@ V2 取包还会过滤：
 
 - `mongodb_install_dbmon.get_pkg_info`：actuator / dbmon / dbtools / mongo-toolkit
 - MongoDB DTS：`get_mongodb_package_v2_release(mongo-dts)`，下发 `mongo-dts.tar.gz` 到已注册的 MongoDts 机器后解包。Linux 启动文件是包内的 `collector.linux`
-- `GetFileList`（`db_type=MongoDB`）：actuator；`mongodb_pkg` → `lookup_mongodb_package`
+- `GetFileList`（`db_type=MongoDB`）：actuator；`mongodb_pkg` → `lookup_mongodb_package`（仅安装场景传 `include_dbtools=True` 时附带 `get_mongodb_package_v2_release(dbtools)`）
 - `ActKwargs.get_pkg` / 升级流程：`lookup_mongodb_package`

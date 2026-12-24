@@ -11,6 +11,7 @@
 ```json
 {
 "user":"xxx",
-"password":"xxxxxxx"
+"password":"xxxxxxx",
+"dbVersion":"8.0"
 }
 ```
