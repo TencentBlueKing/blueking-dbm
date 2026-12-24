@@ -25,76 +25,19 @@
 package switchcore
 
 import (
+	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
-
-// switchRecordKey is the key type of a switch record entry.
-type switchRecordKey string
 
 // switchStepName is the name type of a switch step.
 type switchStepName string
 
 const (
-	// switchRecordKeyEmpty is the empty switch record key.
-	switchRecordKeyEmpty switchRecordKey = ""
 	// switchStepNone is the empty switch step name.
 	switchStepNone switchStepName = ""
-	// switchRecordKeySeparator joins the parts of a switch record key.
-	switchRecordKeySeparator switchRecordKey = "_"
-	// switchStepSeparator joins the parts of a switch step name.
-	switchStepSeparator switchStepName = "_"
-)
-
-// joinSwitchRecordKey joins the non-empty parts into a switch record key.
-func joinSwitchRecordKey(parts ...switchRecordKey) switchRecordKey {
-	nonEmpty := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part == switchRecordKeyEmpty {
-			continue
-		}
-		nonEmpty = append(nonEmpty, string(part))
-	}
-	return switchRecordKey(strings.Join(nonEmpty, string(switchRecordKeySeparator)))
-}
-
-// joinSwitchStepName joins the non-empty parts into a switch step name.
-func joinSwitchStepName(parts ...switchStepName) switchStepName {
-	nonEmpty := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part == switchStepNone {
-			continue
-		}
-		nonEmpty = append(nonEmpty, string(part))
-	}
-	return switchStepName(strings.Join(nonEmpty, string(switchStepSeparator)))
-}
-
-// newStepRecordKey builds the record key of a step field, such as inst_check_status_start_time.
-func newStepRecordKey(step switchStepName, field switchRecordKey) switchRecordKey {
-	if step == switchStepNone || field == switchRecordKeyEmpty {
-		return switchRecordKeyEmpty
-	}
-	return joinSwitchRecordKey(switchRecordKey(step), field)
-}
-
-// isRollbackStep reports whether the step is a rollback step.
-func isRollbackStep(step switchStepName) bool {
-	return strings.HasSuffix(string(step), string(switchRecordRollbackStepSuffix))
-}
-
-const (
-	// SwitchRecordKeyStartTime is the record key of the switch start time.
-	SwitchRecordKeyStartTime switchRecordKey = "start_time"
-	// SwitchRecordKeyFinishedTime is the record key of the switch finish time.
-	SwitchRecordKeyFinishedTime switchRecordKey = "finished_time"
-	// SwitchRecordKeyTerminateStep is the record key of the switch terminate step.
-	SwitchRecordKeyTerminateStep switchRecordKey = "terminate_step"
-
-	// SwitchRecordStepStartTimeField is the record field of a step start time.
-	SwitchRecordStepStartTimeField switchRecordKey = "start_time"
-	// SwitchRecordStepFinishedTimeField is the record field of a step finish time.
-	SwitchRecordStepFinishedTimeField switchRecordKey = "finished_time"
 	// switchRecordRollbackStepSuffix identifies rollback steps that must not become the terminate step.
 	switchRecordRollbackStepSuffix switchStepName = "_rollback"
 
@@ -142,68 +85,164 @@ const (
 	StepClusterRollback switchStepName = "cluster_rollback"
 )
 
-// switchRecordRecorder records the start and finish time of each switch step.
+// SwitchStepRecord records the start and finish time of one switch step.
+type SwitchStepRecord struct {
+	Name         string `json:"name"`
+	StartTime    string `json:"start_time"`
+	FinishedTime string `json:"finished_time,omitempty"`
+}
+
+// SwitchRecord records one switch call: a single instance, the instances on one host,
+// or the instances of one cluster. Only the identity fields of that switch level are set,
+// and Steps are kept in execution order.
+type SwitchRecord struct {
+	BkCloudID int `json:"bk_cloud_id"`
+
+	InstIP   string `json:"inst_ip,omitempty"`
+	InstPort int    `json:"inst_port,omitempty"`
+
+	HostIP    string `json:"host_ip,omitempty"`
+	HostPorts []int  `json:"host_ports,omitempty"`
+
+	ClusterName  string   `json:"cluster_name,omitempty"`
+	ClusterInsts []string `json:"cluster_insts,omitempty"`
+
+	StartTime     string             `json:"start_time"`
+	FinishedTime  string             `json:"finished_time"`
+	TerminateStep string             `json:"terminate_step,omitempty"`
+	Steps         []SwitchStepRecord `json:"steps,omitempty"`
+}
+
+// Clone returns a copy of the record that shares no slice with it.
+func (r *SwitchRecord) Clone() SwitchRecord {
+	if r == nil {
+		return SwitchRecord{}
+	}
+
+	cloned := *r
+	cloned.HostPorts = slices.Clone(r.HostPorts)
+	cloned.ClusterInsts = slices.Clone(r.ClusterInsts)
+	cloned.Steps = slices.Clone(r.Steps)
+	return cloned
+}
+
+// formatSwitchInstAddr formats an instance address as ip:port.
+func formatSwitchInstAddr(ip string, port int) string {
+	return net.JoinHostPort(ip, strconv.Itoa(port))
+}
+
+// switchRecordNow returns the current time in the switch record time format.
+func switchRecordNow() string {
+	return time.Now().Format(time.RFC3339Nano)
+}
+
+// isRollbackStep reports whether the step is a rollback step.
+func isRollbackStep(step switchStepName) bool {
+	return strings.HasSuffix(string(step), string(switchRecordRollbackStepSuffix))
+}
+
+// switchRecordRecorder records the start and finish time of each switch step in order.
+// All its methods are no-ops when record is nil.
 type switchRecordRecorder struct {
-	records      map[string]string
-	current      switchStepName
+	record       *SwitchRecord
 	lastMainStep switchStepName
 }
 
-// setRecord writes a record entry; it is a no-op for an empty key or nil records.
-func (r *switchRecordRecorder) setRecord(key switchRecordKey, value string) {
-	if r == nil || r.records == nil || key == switchRecordKeyEmpty {
-		return
+// beginInstanceSwitchRecord resets record with the instance identity and starts recording.
+func beginInstanceSwitchRecord(record *SwitchRecord, ins SwitchableInstance) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
 	}
-	r.records[string(key)] = value
+
+	*record = SwitchRecord{
+		BkCloudID: ins.GetBkCloudID(),
+		InstIP:    ins.GetIP(),
+		InstPort:  ins.GetPort(),
+	}
+	return startSwitchRecord(record)
 }
 
-// beginSwitchRecord clears records, records the switch start time, and returns a step recorder.
-// The returned recorder's finish method records the last step finish time, the terminate step,
-// and the switch finish time; it must be deferred right after the start time is written so that
-// early returns are recorded too. All methods are no-ops when records is nil.
-func beginSwitchRecord(records map[string]string) *switchRecordRecorder {
-	rec := &switchRecordRecorder{records: records}
-	if records == nil {
-		return rec
+// beginHostSwitchRecord resets record with the host identity and starts recording.
+// Host ports are sorted ascending.
+func beginHostSwitchRecord(record *SwitchRecord, swInstMap map[MetadataKey]SwitchableInstance) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
 	}
 
-	for key := range records {
-		delete(records, key)
+	*record = SwitchRecord{HostPorts: make([]int, 0, len(swInstMap))}
+	for _, ins := range swInstMap {
+		record.BkCloudID = ins.GetBkCloudID()
+		record.HostIP = ins.GetIP()
+		record.HostPorts = append(record.HostPorts, ins.GetPort())
 	}
-	records[string(SwitchRecordKeyStartTime)] = time.Now().Format(time.RFC3339Nano)
-	return rec
+	slices.Sort(record.HostPorts)
+	return startSwitchRecord(record)
+}
+
+// beginClusterSwitchRecord resets record with the cluster identity and starts recording.
+// Cluster instances are the instances to switch, formatted as ip:port and sorted ascending.
+func beginClusterSwitchRecord(record *SwitchRecord, swCluster SwitchableCluster) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
+	}
+
+	switchInsts := swCluster.GetSwitchInstances()
+	*record = SwitchRecord{
+		BkCloudID:    swCluster.GetBkCloudID(),
+		ClusterName:  swCluster.GetCluster(),
+		ClusterInsts: make([]string, 0, len(switchInsts)),
+	}
+	for _, inst := range switchInsts {
+		if inst == nil {
+			continue
+		}
+		record.ClusterInsts = append(record.ClusterInsts, formatSwitchInstAddr(inst.IP, inst.Port))
+	}
+	slices.Sort(record.ClusterInsts)
+	return startSwitchRecord(record)
+}
+
+// startSwitchRecord records the switch start time and returns a step recorder.
+// The recorder's finish method records the last step finish time, the terminate step,
+// and the switch finish time; it must be deferred right after the record begins so that
+// early returns are recorded too.
+func startSwitchRecord(record *SwitchRecord) *switchRecordRecorder {
+	record.StartTime = switchRecordNow()
+	return &switchRecordRecorder{record: record}
+}
+
+// finishCurrentStep sets the finish time of the running step, if any.
+func (r *switchRecordRecorder) finishCurrentStep(now string) {
+	if len(r.record.Steps) == 0 {
+		return
+	}
+	r.record.Steps[len(r.record.Steps)-1].FinishedTime = now
 }
 
 // enter finishes the current step and starts the given step.
 func (r *switchRecordRecorder) enter(step switchStepName) {
-	if r == nil || r.records == nil {
+	if r == nil || r.record == nil {
 		return
 	}
 
-	now := time.Now().Format(time.RFC3339Nano)
-	if r.current != switchStepNone {
-		r.setRecord(newStepRecordKey(r.current, SwitchRecordStepFinishedTimeField), now)
-	}
-
-	r.current = step
+	now := switchRecordNow()
+	r.finishCurrentStep(now)
+	r.record.Steps = append(r.record.Steps, SwitchStepRecord{Name: string(step), StartTime: now})
 	if !isRollbackStep(step) {
 		r.lastMainStep = step
 	}
-	r.setRecord(newStepRecordKey(step, SwitchRecordStepStartTimeField), now)
 }
 
 // finish finishes the current step and records the terminate step and the switch finish time.
 func (r *switchRecordRecorder) finish() {
-	if r == nil || r.records == nil {
+	if r == nil || r.record == nil {
 		return
 	}
 
-	now := time.Now().Format(time.RFC3339Nano)
-	if r.current != switchStepNone {
-		r.setRecord(newStepRecordKey(r.current, SwitchRecordStepFinishedTimeField), now)
-	}
+	now := switchRecordNow()
+	r.finishCurrentStep(now)
 	if r.lastMainStep != switchStepNone {
-		r.setRecord(SwitchRecordKeyTerminateStep, string(r.lastMainStep))
+		r.record.TerminateStep = string(r.lastMainStep)
 	}
-	r.setRecord(SwitchRecordKeyFinishedTime, now)
+	r.record.FinishedTime = now
 }
