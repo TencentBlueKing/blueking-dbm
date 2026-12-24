@@ -75,12 +75,16 @@ if (num == 0) {
         roles:['userAdminAnyDatabase','dbAdminAnyDatabase','readWriteAnyDatabase','clusterAdmin']});
     }
 }
+var monitor_roles = [{role:'backup',db:'admin'},{role:'clusterMonitor',db:'admin'},
+{role:'readAnyDatabase',db:'admin'},{role:'hostManager',db:'admin'}];
+if (float_main >= 8.0) {
+    monitor_roles.push({role:'directShardOperations',db:'admin'});
+}
 var num =  db.system.users.count({'_id' : 'admin.monitor'});
 if (num == 0) {
     if (float_main >= 2.6) {
         db.createUser({user:'monitor',pwd:'{{monitor_pwd}}',
-        roles:[{role:'backup',db:'admin'},{role:'clusterMonitor',db:'admin'},
-        {role:'readAnyDatabase',db:'admin'},{role:'hostManager',db:'admin'}]});
+        roles:monitor_roles.slice()});
     } else {
         db.addUser({user:'monitor',pwd:'{{monitor_pwd}}',
         roles:['clusterAdmin','readAnyDatabase','dbAdminAnyDatabase','userAdminAnyDatabase']});
@@ -90,8 +94,7 @@ var num =  db.system.users.count({'_id' : 'admin.appmonitor'});
 if (num == 0) {
     if (float_main >= 2.6) {
         db.createUser({user:'appmonitor',pwd:'{{appmonitor_pwd}}',
-        roles:[{role:'backup',db:'admin'},{role:'clusterMonitor',db:'admin'},
-        {role:'readAnyDatabase',db:'admin'},{role:'hostManager',db:'admin'}]});
+        roles:monitor_roles.slice()});
     } else {
         db.addUser({user:'appmonitor',pwd:'{{appmonitor_pwd}}',
         roles:['clusterAdmin', 'readAnyDatabase', 'dbAdminAnyDatabase', 'userAdminAnyDatabase']});

@@ -1697,6 +1697,7 @@ class MongoDBUserPrivileges(StrStructuredEnum):
     ClusterManagerRole = EnumField("clusterManager", _("clusterManager"))
     ReadAnyDatabaseRole = EnumField("readAnyDatabase", _("readAnyDatabase"))
     HostManagerRole = EnumField("hostManager", _("hostManager"))
+    DirectShardOperationsRole = EnumField("directShardOperations", _("directShardOperations"))
     ReadWriteRole = EnumField("readWrite", _("readWrite"))
     UserAdminAnyDatabaseRole = EnumField("userAdminAnyDatabase", _("userAdminAnyDatabase"))
     DbAdminAnyDatabaseRole = EnumField("dbAdminAnyDatabase", _("dbAdminAnyDatabase"))
