@@ -324,10 +324,7 @@ export default function getRoutes(funControllerData: FunctionControllModel) {
       }
     });
 
-    if (checkCommunityController(TicketTypes.REDIS_DATACOPY_CHECK_REPAIR)) {
-      toolboxChildren.push(redisDataCopyCheckRepairRoute);
-    }
-
+    toolboxChildren.push(redisDataCopyCheckRepairRoute);
     routes[0].children?.push({
       ...redisToolboxRouter,
       redirect: {
