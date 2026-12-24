@@ -30,16 +30,20 @@ import (
 // BuildClusterMetaRouter clusterMeta 管理路由构建
 func BuildClusterMetaRouter(db *gorm.DB, baseRouter *gin.RouterGroup) {
 	metaRouter := baseRouter.Group(BasePath)
-	clusterMetaController := buildClusterController(db)
-	clusterMetaGroup := metaRouter.Group("/cluster")
-	{
-		clusterMetaGroup.GET("/:id", clusterMetaController.GetClusterInfo)
-		clusterMetaGroup.GET("/dbm/:cluster_id", clusterMetaController.GetClusterInfoByClusterID)
-		clusterMetaGroup.POST("/dbm/batch", clusterMetaController.BatchGetClusterInfoByClusterIDs)
-		clusterMetaGroup.GET("/topology/:id", clusterMetaController.GetClusterTopology)
-		clusterMetaGroup.GET("/search", clusterMetaController.ListCluster)
-		clusterMetaGroup.PATCH("", clusterMetaController.UpdateCluster)
-	}
+	registerClusterMetaRoutes(metaRouter.Group("/cluster"), buildClusterController(db))
+}
+
+func registerClusterMetaRoutes(
+	clusterMetaGroup *gin.RouterGroup,
+	clusterMetaController *metacontroller.ClusterController,
+) {
+	clusterMetaGroup.GET("/:id", clusterMetaController.GetClusterInfo)
+	clusterMetaGroup.GET("/dbm/:cluster_id", clusterMetaController.GetClusterInfoByClusterID)
+	clusterMetaGroup.POST("/dbm/batch", clusterMetaController.BatchGetClusterInfoByClusterIDs)
+	clusterMetaGroup.POST("/dbm/refs/batch", clusterMetaController.BatchGetClusterRefsByClusterIDs)
+	clusterMetaGroup.GET("/topology/:id", clusterMetaController.GetClusterTopology)
+	clusterMetaGroup.GET("/search", clusterMetaController.ListCluster)
+	clusterMetaGroup.PATCH("", clusterMetaController.UpdateCluster)
 }
 
 // buildClusterController 构建 Cluster Controller

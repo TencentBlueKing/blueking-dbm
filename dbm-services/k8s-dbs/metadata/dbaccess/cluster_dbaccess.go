@@ -21,11 +21,14 @@ package dbaccess
 
 import (
 	"k8s-dbs/common/entity"
+	coreconst "k8s-dbs/core/constant"
+	"k8s-dbs/metadata/constant"
 	metaentity "k8s-dbs/metadata/entity"
 	models "k8s-dbs/metadata/model"
 	"sync"
 
 	"github.com/pkg/errors"
+	corev1 "k8s.io/api/core/v1"
 
 	"gorm.io/gorm"
 )
@@ -36,6 +39,9 @@ type K8sCrdClusterDbAccess interface {
 	DeleteByID(id uint64) (uint64, error)
 	FindByID(id uint64) (*models.K8sCrdClusterModel, error)
 	FindByDbmClusterIDs(clusterIDs []uint64) ([]*models.K8sCrdClusterModel, error)
+	FindVMStorageClusters(clusterIDs, crdClusterIDs []uint64) ([]models.VMStorageCluster, error)
+	// FindRefsByDbmClusterIDs 仅查询 ID、DbmClusterID、ClusterName、Namespace 和 K8sClusterConfigID。
+	FindRefsByDbmClusterIDs(clusterIDs []uint64) ([]*models.K8sCrdClusterModel, error)
 	FindByParams(params *metaentity.ClusterQueryParams) (*models.K8sCrdClusterModel, error)
 	Update(model *models.K8sCrdClusterModel) (uint64, error)
 	ListByPage(params *metaentity.ClusterQueryParams, pagination *entity.Pagination) (
@@ -98,7 +104,7 @@ func (k *K8sCrdClusterDbAccessImpl) FindByID(id uint64) (*models.K8sCrdClusterMo
 	return &cluster, nil
 }
 
-// FindByDbmClusterIDs 根据 DBM cluster ID 批量查找集群元数据
+// FindByDbmClusterIDs 根据 DBM cluster ID 批量读取完整集群元数据。
 func (k *K8sCrdClusterDbAccessImpl) FindByDbmClusterIDs(clusterIDs []uint64) (
 	[]*models.K8sCrdClusterModel, error,
 ) {
@@ -110,6 +116,46 @@ func (k *K8sCrdClusterDbAccessImpl) FindByDbmClusterIDs(clusterIDs []uint64) (
 		return nil, errors.Wrapf(err, "failed to find clusters with dbm cluster IDs %v", clusterIDs)
 	}
 	return clusters, nil
+}
+
+// FindRefsByDbmClusterIDs 根据 DBM cluster ID 批量查找集群标识及展示字段，按内部 ID 升序返回。
+func (k *K8sCrdClusterDbAccessImpl) FindRefsByDbmClusterIDs(clusterIDs []uint64) (
+	[]*models.K8sCrdClusterModel, error,
+) {
+	clusters := make([]*models.K8sCrdClusterModel, 0)
+	if len(clusterIDs) == 0 {
+		return clusters, nil
+	}
+	if err := k.db.Select("id, dbm_cluster_id, cluster_name, namespace, k8s_cluster_config_id").
+		Where("dbm_cluster_id IN (?)", clusterIDs).Order("id").Find(&clusters).Error; err != nil {
+		return nil, errors.Wrapf(err, "failed to find clusters with dbm cluster IDs %v", clusterIDs)
+	}
+	return clusters, nil
+}
+
+// FindVMStorageClusters 按发布的完整身份关联规格，再按 CRD 集群 ID 一次加载所有 CLB Service。
+func (k *K8sCrdClusterDbAccessImpl) FindVMStorageClusters(
+	clusterIDs, crdClusterIDs []uint64,
+) ([]models.VMStorageCluster, error) {
+	var clusters []models.VMStorageCluster
+	query := k.db.Table(constant.TbK8sCrdCluster+" AS c").
+		Select("c.id, c.dbm_cluster_id, c.bk_biz_id, c.cluster_name, c.namespace, "+
+			"cfg.cluster_name AS k8s_cluster_name, r.chart_values").
+		Joins("JOIN "+constant.TbK8sCrdStorageAddon+" AS a ON a.id = c.addon_id").
+		Joins("JOIN "+constant.TbK8sClusterConfig+" AS cfg ON cfg.id = c.k8s_cluster_config_id").
+		Joins("LEFT JOIN "+constant.TbAddonClusterRelease+" AS r ON r.k8s_cluster_config_id = c.k8s_cluster_config_id "+
+			"AND r.namespace = c.namespace AND r.release_name = c.cluster_name").
+		Where("a.addon_type = ? AND c.topo_name = ?", coreconst.Victoriametrics, coreconst.VMClusterTopo)
+	if len(crdClusterIDs) > 0 {
+		query = query.Where("c.id IN ?", crdClusterIDs)
+	} else {
+		query = query.Where("c.dbm_cluster_id IN ?", clusterIDs)
+	}
+	err := query.Preload("Services", func(db *gorm.DB) *gorm.DB {
+		return db.Select("crd_cluster_id, service_name, external_addrs, annotations").
+			Where("service_type = ?", corev1.ServiceTypeLoadBalancer)
+	}).Find(&clusters).Error
+	return clusters, errors.Wrap(err, "failed to batch find VM storage clusters")
 }
 
 // FindByParams 根据参数查找 cluster 元数据接口实现

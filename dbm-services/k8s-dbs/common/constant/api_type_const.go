@@ -170,11 +170,12 @@ const (
 
 // APIMetaClusterDetail 集群元数据接口标识
 const (
-	APIMetaClusterDetail            = "v4_dbs_meta_cluster_detail"
-	APIMetaClusterDetailByClusterID = "v4_dbs_meta_cluster_detail_by_cluster_id"
-	APIMetaClusterBatchByClusterIDs = "v4_dbs_meta_cluster_batch_by_cluster_ids"
-	APIMetaClusterList              = "v4_dbs_meta_cluster_list"
-	APIMetaClusterTopologyDetail    = "v4_dbs_meta_cluster_topology_detail"
+	APIMetaClusterDetail                = "v4_dbs_meta_cluster_detail"
+	APIMetaClusterDetailByClusterID     = "v4_dbs_meta_cluster_detail_by_cluster_id"
+	APIMetaClusterBatchByClusterIDs     = "v4_dbs_meta_cluster_batch_by_cluster_ids"
+	APIMetaClusterRefsBatchByClusterIDs = "v4_dbs_meta_cluster_refs_batch_by_cluster_ids"
+	APIMetaClusterList                  = "v4_dbs_meta_cluster_list"
+	APIMetaClusterTopologyDetail        = "v4_dbs_meta_cluster_topology_detail"
 )
 
 // APIMetaComponentDetail 组件元数据接口标识
@@ -430,6 +431,7 @@ func initClusterMetaGroups(groups map[string]string) {
 		APIMetaClusterDetail,
 		APIMetaClusterDetailByClusterID,
 		APIMetaClusterBatchByClusterIDs,
+		APIMetaClusterRefsBatchByClusterIDs,
 		APIMetaClusterList,
 		APIMetaClusterTopologyDetail,
 	)

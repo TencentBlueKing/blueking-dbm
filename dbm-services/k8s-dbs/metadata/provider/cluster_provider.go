@@ -46,6 +46,9 @@ type K8sCrdClusterProvider interface {
 	DeleteClusterByID(id uint64) (uint64, error)
 	FindClusterByID(id uint64) (*metaentity.K8sCrdClusterEntity, error)
 	FindByDbmClusterIDs(clusterIDs []uint64) ([]*metaentity.K8sCrdClusterEntity, error)
+	FindVMStorageSummaries(clusterIDs, crdClusterIDs []uint64) ([]metaentity.VMStorageSummary, error)
+	// FindRefsByDbmClusterIDs 仅填充集群标识、名称、命名空间及 K8s 配置 ID/名称，不返回完整详情。
+	FindRefsByDbmClusterIDs(clusterIDs []uint64) ([]*metaentity.K8sCrdClusterEntity, error)
 	FindByParams(params *metaentity.ClusterQueryParams) (*metaentity.K8sCrdClusterEntity, error)
 	UpdateCluster(entity *metaentity.K8sCrdClusterEntity) (uint64, error)
 	ListClusters(params *metaentity.ClusterQueryParams,
@@ -379,7 +382,7 @@ func (k *K8sCrdClusterProviderImpl) buildClusterDetail(
 	return clusterEntity, nil
 }
 
-// FindByDbmClusterIDs 按请求顺序返回完整集群详情，跳过不存在的 ID
+// FindByDbmClusterIDs 按请求顺序返回完整集群详情，跳过不存在的 ID。
 func (k *K8sCrdClusterProviderImpl) FindByDbmClusterIDs(clusterIDs []uint64) (
 	[]*metaentity.K8sCrdClusterEntity, error,
 ) {
@@ -408,6 +411,71 @@ func (k *K8sCrdClusterProviderImpl) FindByDbmClusterIDs(clusterIDs []uint64) (
 			}
 			detailByID[clusterID] = cluster
 		}
+		clusters = append(clusters, cluster)
+	}
+	return clusters, nil
+}
+
+// FindRefsByDbmClusterIDs 按请求顺序返回集群标识、名称、命名空间及 K8s 配置名称，跳过不存在的 ID。
+func (k *K8sCrdClusterProviderImpl) FindRefsByDbmClusterIDs(clusterIDs []uint64) (
+	[]*metaentity.K8sCrdClusterEntity, error,
+) {
+	clusters := make([]*metaentity.K8sCrdClusterEntity, 0, len(clusterIDs))
+	if len(clusterIDs) == 0 {
+		return clusters, nil
+	}
+	uniqueIDs := make([]uint64, 0, len(clusterIDs))
+	seenIDs := make(map[uint64]struct{}, len(clusterIDs))
+	for _, id := range clusterIDs {
+		if _, exists := seenIDs[id]; !exists {
+			seenIDs[id] = struct{}{}
+			uniqueIDs = append(uniqueIDs, id)
+		}
+	}
+	clusterModels, err := k.clusterDbAccess.FindRefsByDbmClusterIDs(uniqueIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to batch find clusters")
+	}
+	if len(clusterModels) == 0 {
+		return clusters, nil
+	}
+	clusterByID := make(map[uint64]*metaentity.K8sCrdClusterEntity, len(clusterModels))
+	configIDs := make([]uint64, 0, len(clusterModels))
+	seenConfigIDs := make(map[uint64]struct{}, len(clusterModels))
+	for _, model := range clusterModels {
+		if _, exists := clusterByID[model.DbmClusterID]; exists {
+			continue
+		}
+		clusterByID[model.DbmClusterID] = &metaentity.K8sCrdClusterEntity{
+			ID:                 model.ID,
+			DbmClusterID:       model.DbmClusterID,
+			ClusterName:        model.ClusterName,
+			Namespace:          model.Namespace,
+			K8sClusterConfigID: model.K8sClusterConfigID,
+		}
+		if _, exists := seenConfigIDs[model.K8sClusterConfigID]; !exists {
+			seenConfigIDs[model.K8sClusterConfigID] = struct{}{}
+			configIDs = append(configIDs, model.K8sClusterConfigID)
+		}
+	}
+	configs, err := k.k8sClusterConfigDbAccess.FindNamesByIDs(configIDs)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to batch find k8s cluster config names")
+	}
+	configByID := make(map[uint64]*metaentity.K8sClusterConfigEntity, len(configs))
+	for _, config := range configs {
+		configByID[config.ID] = &metaentity.K8sClusterConfigEntity{ID: config.ID, ClusterName: config.ClusterName}
+	}
+	for _, id := range clusterIDs {
+		cluster, exists := clusterByID[id]
+		if !exists {
+			continue
+		}
+		config, exists := configByID[cluster.K8sClusterConfigID]
+		if !exists {
+			return nil, errors.Errorf("k8s cluster config %d not found for cluster_id %d", cluster.K8sClusterConfigID, id)
+		}
+		cluster.K8sClusterConfig = config
 		clusters = append(clusters, cluster)
 	}
 	return clusters, nil
