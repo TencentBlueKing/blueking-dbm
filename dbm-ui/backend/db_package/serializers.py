@@ -90,6 +90,28 @@ class ListPackageVersionSerializer(serializers.Serializer):
     query_key = serializers.CharField(help_text=_("查询关键字"))
 
 
+class ReplacePackageSerializer(serializers.ModelSerializer):
+    """替换介质包文件：保留原 package id，仅更新包信息"""
+
+    class Meta:
+        model = Package
+        fields = (
+            "name",
+            "path",
+            "size",
+            "md5",
+            "version",
+            "db_version",
+            "allow_biz_ids",
+            "mode",
+            "priority",
+            "enable",
+            "permit_os",
+            "permit_os_type",
+        )
+        extra_kwargs = {"version": {"required": False}}
+
+
 class BulkCreatePackageSerializer(serializers.Serializer):
     packages = serializers.ListSerializer(help_text=_("介质包列表"), child=PackageSerializer(), min_length=1)
 

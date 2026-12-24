@@ -39,6 +39,7 @@ from backend.db_package.serializers import (
     BulkDeletePackageSerializer,
     ListPackageVersionSerializer,
     PackageSerializer,
+    ReplacePackageSerializer,
     SyncMediumSerializer,
     UploadPackageSerializer,
 )
@@ -83,7 +84,7 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     def instance_getter(request, view):
         if view.action == "list":
             return [request.query_params.get("db_type", "").strip()]
-        if view.action == "destroy":
+        if view.action in ("destroy", "replace"):
             return [Package.objects.get(id=view.kwargs["pk"]).db_type]
         elif view.action == "bulk_create":
             return list(set([data["db_type"] for data in request.data["packages"]]))
@@ -310,6 +311,37 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
 
         super().partial_update(request, *args, **kwargs)
         return Response()
+
+    @common_swagger_auto_schema(
+        operation_summary=_("替换版本文件"),
+        tags=[DB_PACKAGE_TAG],
+        request_body=ReplacePackageSerializer(),
+    )
+    @action(methods=["POST"], detail=True, serializer_class=ReplacePackageSerializer)
+    def replace(self, request, *args, **kwargs):
+        """替换介质包文件：保留原 package id 及其关联实例，仅更新包信息"""
+        package = self.get_object()
+        data = self.params_validate(self.get_serializer_class())
+        # 补全原包信息，保证暂存区文件转存正式目录所需的版本/类型字段完整
+        pkg_data = {
+            "name": package.name,
+            "version": package.version,
+            "db_version": package.db_version,
+            "pkg_type": package.pkg_type,
+            "db_type": package.db_type,
+            **data,
+        }
+        old_path = package.path
+        pkg_data["path"] = self.move_package_to_formal(StorageHandler(), pkg_data)
+        for key, value in pkg_data.items():
+            setattr(package, key, value)
+        package.updater = request.user.username
+        package.update_at = timezone.now()
+        package.save()
+        # 记录更新后再清理旧文件，路径仍被其他介质包引用时会自动跳过
+        if old_path != package.path:
+            Package.clean_unreferenced_files([old_path])
+        return Response(PackageSerializer(package).data)
 
     @common_swagger_auto_schema(
         operation_summary=_("删除版本文件"),
