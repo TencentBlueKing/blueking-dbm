@@ -71,7 +71,13 @@ class MongoDBAddShardNodesResourceParamBuilder(BaseMongoDBOperateResourceParamBu
         id__cluster = {cluster.id: cluster for cluster in Cluster.objects.filter(id__in=cluster_ids)}
         for info in self.ticket_data["infos"]:
             cluster = id__cluster[info["cluster_ids"][0]]
-            info["resource_spec"]["shard_nodes"].update(location_spec={"city": cluster.region, "sub_zone_ids": []})
+            # 不要求亲和性，只把新机器放在集群同一云地域
+            location_spec = builders.build_location_spec(cluster, apply_v2=self.apply_v2, with_zone_list=False)
+            role_spec = info["resource_spec"]["shard_nodes"]
+            if location_spec:
+                role_spec["location_spec"] = location_spec
+            elif self.apply_v2:
+                role_spec.pop("location_spec", None)
 
     def post_callback(self):
         with self.next_flow_manager() as next_flow:
@@ -92,7 +98,9 @@ class MongoDBAddShardNodesResourceParamBuilder(BaseMongoDBOperateResourceParamBu
             next_flow.details["ticket_data"]["infos"] = mongo_type__apply_infos
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_ADD_SHARD_NODES, is_apply=True, iam=ActionEnum.MONGODB_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.MONGODB_ADD_SHARD_NODES, is_apply=True, iam=ActionEnum.MONGODB_MANAGE, resource_apply_v2=True
+)
 class MongoDBAddMongosApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBAddShardNodesDetailSerializer
     inner_flow_builder = MongoDBAddShardNodesFlowParamBuilder

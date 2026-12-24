@@ -77,6 +77,10 @@ class BaseMongoShardedTicketFlowBuilder(MongoDBTicketFlowBuilderPatchMixin, Tick
 class BaseMongoDBOperateDetailSerializer(
     TicketBaseValidateSerializerMixin, ParamValidateSerializerMixin, SkipToRepresentationMixin, serializers.Serializer
 ):
+    @staticmethod
+    def _cloud_zone(machine: Machine) -> str:
+        return str(getattr(machine, "bk_cloud_zone", None) or "").strip()
+
     @classmethod
     def validate_shrink_spec_machine_affinity(
         cls, cluster: Cluster, machines: List[Machine], spec_id: int, count: int
@@ -85,15 +89,17 @@ class BaseMongoDBOperateDetailSerializer(
         if cluster.disaster_tolerance_level != AffinityEnum.CROS_SUBZONE:
             return
 
-        # 如果其他规格的满足容灾亲和性，则合法
-        other_machine_subzone_ids = {machine.bk_sub_zone_id for machine in machines if machine.spec_id != spec_id}
-        if len(other_machine_subzone_ids) > 1:
+        # 空可用区不参与判定。其他规格已经跨了多个可用区，则合法
+        other_machine_zones = {
+            cls._cloud_zone(machine) for machine in machines if machine.spec_id != spec_id and cls._cloud_zone(machine)
+        }
+        if len(other_machine_zones) > 1:
             return
 
-        # 如果缩容指定规格的机器不是全部裁掉，并且与其他机器规格有差集，则合法
-        shrink_machine_subzone_ids = [machine.bk_sub_zone_id for machine in machines if machine.spec_id == spec_id]
-        machine_count, shrink_machine_subzone_ids = len(shrink_machine_subzone_ids), set(shrink_machine_subzone_ids)
-        if machine_count != count and (shrink_machine_subzone_ids - other_machine_subzone_ids):
+        # 如果缩容指定规格的机器不是全部裁掉，并且与其他机器的可用区有差集，则合法
+        shrink_machines = [machine for machine in machines if machine.spec_id == spec_id]
+        shrink_machine_zones = {cls._cloud_zone(machine) for machine in shrink_machines if cls._cloud_zone(machine)}
+        if len(shrink_machines) != count and (shrink_machine_zones - other_machine_zones):
             return
 
         raise serializers.ValidationError(_("缩容规格: {} 的台数: {} 后不满足容灾要求!").format(spec_id, count))
@@ -104,8 +110,10 @@ class BaseMongoDBOperateDetailSerializer(
         if cluster.disaster_tolerance_level != AffinityEnum.CROS_SUBZONE:
             return
 
-        remain_machine_subzone_ids = [machine.bk_sub_zone_id for machine in machines if machine.ip not in ips]
-        if len(set(remain_machine_subzone_ids)) < 2:
+        remain_machine_zones = [
+            cls._cloud_zone(machine) for machine in machines if machine.ip not in ips and cls._cloud_zone(machine)
+        ]
+        if len(set(remain_machine_zones)) < 2:
             raise serializers.ValidationError(_("缩容机器: {} 后不满足容灾要求!").format(ips))
 
     def validate_machine_in_different_shard(cls, machines: List[Machine]):
@@ -231,3 +239,29 @@ class BaseMongoDBOperateResourceParamBuilder(BaseOperateResourceParamBuilder):
 
     def post_callback(self):
         pass
+
+
+def normalize_mongo_resource_location_v2(resource_spec: dict, bk_cloud_region: str) -> None:
+    """部署单的 location_spec 只保留云地域和云可用区，丢掉园区口径字段
+
+    可用区沿用前端按容灾级别放进 location_spec 的值；地域优先用角色上的，否则用单据顶层。
+    """
+    from backend.db_services.dbresource.apply_protocol import usable_region
+    from backend.ticket.builders.common.base import get_location_zones
+
+    region = str(bk_cloud_region or "").strip()
+    for spec in (resource_spec or {}).values():
+        if not isinstance(spec, dict) or spec.get("hosts"):
+            continue
+        location = spec.get("location_spec") or {}
+        zones = get_location_zones(location)
+        role_region = usable_region(location.get("bk_cloud_region"), region)
+        new_location = {}
+        if role_region:
+            new_location["bk_cloud_region"] = role_region
+        if zones:
+            new_location["bk_cloud_zone_list"] = zones
+        if new_location:
+            spec["location_spec"] = new_location
+        else:
+            spec.pop("location_spec", None)

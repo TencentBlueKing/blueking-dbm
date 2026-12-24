@@ -20,14 +20,17 @@ from backend.db_meta.enums import ClusterType, MachineType
 from backend.db_meta.enums.comm import SystemTagEnum, TagType
 from backend.db_meta.models import AppCache, Cluster, Tag
 from backend.db_services.dbbase.constants import IpSource
+from backend.db_services.dbresource.apply_protocol import cluster_region_label, clusters_share_region, usable_region
 from backend.flow.consts import MongoDBClusterDefaultPort
 from backend.flow.engine.bamboo.scene.mongodb.sub_task.fetch_backup_record_subtask import FetchBackupRecordSubTask
 from backend.flow.engine.controller.mongodb import MongoDBController
 from backend.ticket import builders
+from backend.ticket.builders.common.base import get_location_zones
 from backend.ticket.builders.mongodb.base import (
     BaseMongoDBOperateDetailSerializer,
     BaseMongoDBTicketFlowBuilder,
     DBTableSerializer,
+    normalize_mongo_resource_location_v2,
 )
 from backend.ticket.builders.mongodb.mongo_replicaset_apply import (
     MongoReplicaSetApplyFlowBuilder,
@@ -46,7 +49,9 @@ class MongoDBRestoreDetailSerializer(BaseMongoDBOperateDetailSerializer):
     ns_filter = DBTableSerializer(help_text=_("库表选择器"), required=False)
     rollback_time = serializers.JSONField(help_text=_("回档时间"))
     backupinfo = serializers.JSONField(help_text=_("指定备份记录[集群ID: 记录]"), required=False)
-    city_code = serializers.CharField(help_text=_("部署城市"), required=False, default="default")
+    city_code = serializers.CharField(
+        help_text=_("部署城市"), required=False, allow_blank=True, allow_null=True, default="default"
+    )
     instance_per_host = serializers.IntegerField(help_text=_("每台主机部署的节点数"))
     resource_spec = serializers.JSONField(help_text=_("资源池规格"))
 
@@ -60,9 +65,17 @@ class MongoDBRestoreDetailSerializer(BaseMongoDBOperateDetailSerializer):
         if cluster_type == ClusterType.MongoShardedCluster and clusters.count() > 1:
             raise serializers.ValidationError(_("分片集群暂时不支持批量回档"))
 
-        # 副本集集群回档的版本和城市需要一致
+        # 副本集批量回档：版本一致。无有效地域的集群不能因为都落到空串就被当成同地域
         if cluster_type == ClusterType.MongoReplicaSet:
-            self.validate_cluster_same_attr(clusters, attrs=["region", "major_version"])
+            self.validate_cluster_same_attr(clusters, attrs=["major_version"])
+            cluster_list = list(clusters)
+            if not clusters_share_region(cluster_list):
+                labels = sorted({cluster_region_label(cluster) for cluster in cluster_list})
+                raise serializers.ValidationError(_("请保证这一批集群的云地域一致，当前地域为{}").format("、".join(labels)))
+
+        # 分片回档：location_spec 带了可用区时，源集群或单据必须有真实云地域
+        if cluster_type == ClusterType.MongoShardedCluster:
+            self._validate_shard_restore_zones(attrs, clusters.first())
 
         # 如果是指定回档时间，检查是否有备份记录
         rollback_time = attrs.get("rollback_time")
@@ -77,10 +90,29 @@ class MongoDBRestoreDetailSerializer(BaseMongoDBOperateDetailSerializer):
 
         return attrs
 
+    def _validate_shard_restore_zones(self, attrs, cluster):
+        zones = []
+        region_candidates = [attrs.get("bk_cloud_region"), getattr(cluster, "bk_cloud_region", "")]
+        resource_spec = attrs.get("resource_spec") or {}
+        if isinstance(resource_spec, dict):
+            for role in resource_spec.values():
+                if not isinstance(role, dict):
+                    continue
+                location = role.get("location_spec") or {}
+                zones.extend(get_location_zones(location))
+                # 角色自己带了真实云地域时，顶层没填也不算「有可用区无云地域」
+                region_candidates.append(location.get("bk_cloud_region"))
+        if zones and not usable_region(*region_candidates):
+            raise serializers.ValidationError(_("指定了可用区但没有云地域"))
+
 
 class MongoDBRestoreResourceParamBuilder(MongoReplicaSetResourceParamBuilder, MongoShardedClusterResourceParamBuilder):
     def format(self):
         self.ticket_data = self.ticket_data["apply_details"]
+        if self.apply_v2 and self.ticket_data["cluster_type"] == ClusterType.MongoShardedCluster:
+            normalize_mongo_resource_location_v2(
+                self.ticket_data.get("resource_spec") or {}, self.ticket_data.get("bk_cloud_region") or ""
+            )
         if self.ticket_data["cluster_type"] == ClusterType.MongoShardedCluster:
             resource_spec = self.ticket_data["resource_spec"]
             self.format_mongo_resource_spec(resource_spec, self.ticket_data["shard_machine_group"], shard_count=1)
@@ -164,7 +196,7 @@ class MongoDBRestoreFlowParamBuilder(builders.FlowParamBuilder):
         rollback_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_PITR_RESTORE, is_apply=True)
+@builders.BuilderFactory.register(TicketType.MONGODB_PITR_RESTORE, is_apply=True, resource_apply_v2=True)
 class MongoDBRestoreApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBRestoreDetailSerializer
 
@@ -177,7 +209,9 @@ class MongoDBRestoreApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
             bk_cloud_id=cluster.bk_cloud_id,
             cluster_type=cluster.cluster_type,
             db_app_abbr=db_app_abbr,
-            city_code=ticket_data["city_code"],
+            city_code=ticket_data.get("city_code") or "",
+            # 临时集群跟源集群同一云地域。可用区由各集群类型的选机参数决定，不在这里继承源集群
+            bk_cloud_region=usable_region(ticket_data.get("bk_cloud_region"), cluster.bk_cloud_region),
             disaster_tolerance_level=AffinityEnum.NONE.value,
             db_version=cluster.major_version,
             # start_port默认为27001, oplog_percent=5
@@ -213,6 +247,8 @@ class MongoDBRestoreApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
             node_count=1,
             spec_id=ticket_data["resource_spec"]["mongodb"]["spec_id"],
         )
+        # 回档容灾级别固定 NONE，选机不限定可用区，落库同样留空
+        apply_details["bk_cloud_zone_list"] = []
         return apply_details
 
     @classmethod
@@ -234,6 +270,11 @@ class MongoDBRestoreApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
             resource_spec=ticket_data["resource_spec"],
             proxy_port=cluster.access_port,
         )
+        # 和分片部署单一样，落库可用区取 mongo_config 上实际会下发的云可用区
+        config_location = ((ticket_data.get("resource_spec") or {}).get("mongo_config") or {}).get(
+            "location_spec"
+        ) or {}
+        apply_details["bk_cloud_zone_list"] = get_location_zones(config_location)
         return apply_details
 
     def patch_ticket_detail(self):

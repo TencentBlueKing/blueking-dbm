@@ -36,7 +36,9 @@ class MongoDBShardMigrateDetailSerializer(BaseMongoDBOperateDetailSerializer):
         disaster_tolerance_level = serializers.ChoiceField(
             help_text=_("容灾级别"), choices=AffinityEnum.get_choices(), required=False, default=AffinityEnum.NONE.value
         )
-        city_code = serializers.CharField(help_text=_("城市"))
+        city_code = serializers.CharField(
+            help_text=_("城市"), required=False, allow_blank=True, allow_null=True, default=""
+        )
         resource_spec = serializers.JSONField(help_text=_("资源规格"))
         related_instances = serializers.ListSerializer(
             help_text=_("实例信息查询"), child=serializers.JSONField(), required=False
@@ -67,7 +69,9 @@ class MongoDBShardMigrateResourceParamBuilder(BaseMongoDBOperateResourceParamBui
         )
 
 
-@builders.BuilderFactory.register(TicketType.MONGODB_SHARD_MIGRATE, is_recycle=True, iam=ActionEnum.MONGODB_MANAGE)
+@builders.BuilderFactory.register(
+    TicketType.MONGODB_SHARD_MIGRATE, is_recycle=True, iam=ActionEnum.MONGODB_MANAGE, resource_apply_v2=True
+)
 class MongoDBShardMigrateFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBShardMigrateDetailSerializer
     validator = MongoDBController.instance_migrate.validator

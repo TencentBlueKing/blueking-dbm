@@ -156,7 +156,11 @@ class MongoDBShardCutoffResourceParamBuilder(BaseMongoDBOperateResourceParamBuil
 
 
 @builders.BuilderFactory.register(
-    TicketType.MONGODB_SHARD_CUTOFF, is_apply=True, is_recycle=True, iam=ActionEnum.MONGODB_MANAGE
+    TicketType.MONGODB_SHARD_CUTOFF,
+    is_apply=True,
+    is_recycle=True,
+    iam=ActionEnum.MONGODB_MANAGE,
+    resource_apply_v2=True,
 )
 class MongoDBShardCutoffApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBShardCutoffDetailSerializer

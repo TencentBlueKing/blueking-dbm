@@ -129,7 +129,10 @@ class MongoDBShardAddShardNodesResourceParamBuilder(BaseMongoDBOperateResourcePa
 
 
 @builders.BuilderFactory.register(
-    TicketType.MONGODB_SHARD_ADD_SHARD_NODES, is_apply=True, iam=ActionEnum.MONGODB_MANAGE
+    TicketType.MONGODB_SHARD_ADD_SHARD_NODES,
+    is_apply=True,
+    iam=ActionEnum.MONGODB_MANAGE,
+    resource_apply_v2=True,
 )
 class MongoDBShardAddMongosApplyFlowBuilder(BaseMongoDBTicketFlowBuilder):
     serializer = MongoDBShardAddShardNodesDetailSerializer

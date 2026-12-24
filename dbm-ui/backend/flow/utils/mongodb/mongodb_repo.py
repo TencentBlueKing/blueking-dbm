@@ -207,6 +207,8 @@ class MongoDBCluster:
         self.bk_cloud_id = bk_cloud_id
         self.app = app
         self.region = region
+        self.bk_cloud_region = ""
+        self.cloud_zone_list = []
         self.tags = tags
         self.affinity = affinity
 
@@ -322,6 +324,8 @@ class ReplicaSetCluster(MongoDBCluster):
             "immute_domain": self.immute_domain,
             "app": self.app,
             "region": self.region,
+            "bk_cloud_region": self.bk_cloud_region or "",
+            "cloud_zone_list": list(self.cloud_zone_list or []),
             "shard": self.shard.__json__(),
         }
 
@@ -412,6 +416,8 @@ class ShardedCluster(MongoDBCluster):
             "immute_domain": self.immute_domain,
             "app": self.app,
             "region": self.region,
+            "bk_cloud_region": self.bk_cloud_region or "",
+            "cloud_zone_list": list(self.cloud_zone_list or []),
             "mongos": [m.__json__() for m in self.mongos],
             # 与 get_shards(sort_by_set_name=True) / PITR 回档配对一致，避免 CMDB 主键序 zip 错位
             "shards": [s.__json__() for s in self.get_shards(sort_by_set_name=True)],
@@ -432,7 +438,7 @@ class MongoRepository:
         此处不会检测各个数据的合法性，请在调用前检查
         """
         if conf["cluster_type"] == ClusterType.MongoReplicaSet.value:
-            return ReplicaSetCluster(
+            cluster = ReplicaSetCluster(
                 bk_cloud_id=conf["bk_cloud_id"],
                 cluster_id=conf["cluster_id"],
                 name=conf["name"],
@@ -444,7 +450,7 @@ class MongoRepository:
                 shard=ReplicaSet.from_conf(conf["shard"], set_type=MongoDBClusterRole.Replicaset.value),
             )
         elif conf["cluster_type"] == ClusterType.MongoShardedCluster.value:
-            return ShardedCluster(
+            cluster = ShardedCluster(
                 bk_cloud_id=conf["bk_cloud_id"],
                 cluster_id=conf["cluster_id"],
                 name=conf["name"],
@@ -459,6 +465,9 @@ class MongoRepository:
             )
         else:
             raise Exception("bad cluster_type {}".format(conf["cluster_type"]))
+        cluster.bk_cloud_region = conf.get("bk_cloud_region") or ""
+        cluster.cloud_zone_list = list(conf.get("cloud_zone_list") or [])
+        return cluster
 
     @classmethod
     def fetch_many_cluster(cls, with_domain: bool = False, with_tags: bool = False, **kwargs):
@@ -490,6 +499,8 @@ class MongoRepository:
                     tags=i.tags.all() if with_tags else None,
                     affinity=i.disaster_tolerance_level,
                 )
+                row.bk_cloud_region = i.bk_cloud_region or ""
+                row.cloud_zone_list = list(i.cloud_zone_list or [])
 
                 rows.append(row)
             elif i.cluster_type == ClusterType.MongoShardedCluster.value:
@@ -528,6 +539,8 @@ class MongoRepository:
                     tags=i.tags.all() if with_tags else None,
                     affinity=i.disaster_tolerance_level,
                 )
+                row.bk_cloud_region = i.bk_cloud_region or ""
+                row.cloud_zone_list = list(i.cloud_zone_list or [])
                 rows.append(row)
 
         return rows

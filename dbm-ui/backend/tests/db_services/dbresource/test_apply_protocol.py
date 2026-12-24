@@ -107,8 +107,8 @@ def test_v2_passes_zone_through_without_registry_check():
 def test_v2_keeps_current_hosts_as_is():
     """current_hosts 原样透传：剔除无可用区的主机在单据侧（build_common_affinity）完成"""
     hosts = [
-        {"ip": "1.1.1.1", "bk_host_id": 1, "sub_zone_id": "1109", "rack_id": "rack-a"},
-        {"ip": "1.1.1.2", "bk_host_id": 2, "bk_cloud_zone": "ap-nanjing-1", "rack_id": "rack-a"},
+        {"ip": "127.0.0.1", "bk_host_id": 1, "sub_zone_id": "1109", "rack_id": "rack-a"},
+        {"ip": "127.0.0.2", "bk_host_id": 2, "bk_cloud_zone": "ap-nanjing-1", "rack_id": "rack-a"},
     ]
     params = apply_params(
         {"bk_cloud_region": "ap-nanjing"}, affinity=AffinityEnum.SAME_SUBZONE.value, current_hosts=hosts
@@ -119,7 +119,7 @@ def test_v2_keeps_current_hosts_as_is():
 
 
 def test_v2_single_host_passes_affinity_through():
-    """count=1 不做额外补偿：亲和性、容忍度、位置条件原样下发，由资源池按 affinity 选机"""
+    """count=1 且没有存活机器时，短可用区列表可以下发；亲和性和容忍度原样透传"""
     params = {
         "resource_type": "MySQL",
         "for_biz_id": 1,
@@ -130,9 +130,7 @@ def test_v2_single_host_passes_affinity_through():
                 "affinity": AffinityEnum.CROS_SUBZONE.value,
                 "tolerance": 0.5,
                 "location_spec": {"bk_cloud_region": "ap-nanjing", "bk_cloud_zone_list": ["ap-nanjing-1"]},
-                "current_hosts": [
-                    {"ip": "1.1.1.1", "bk_host_id": 1, "bk_cloud_zone": "ap-nanjing-1", "rack_id": "rack-a"}
-                ],
+                "current_hosts": [],
             }
         ],
     }
@@ -143,6 +141,55 @@ def test_v2_single_host_passes_affinity_through():
     assert detail["tolerance"] == 0.5
     assert detail["location_spec"] == {"bk_cloud_region": "ap-nanjing", "bk_cloud_zone_list": ["ap-nanjing-1"]}
     assert "exclude_bk_cloud_zone_list" not in detail["location_spec"]
+
+
+def test_v2_zone_count_uses_count_plus_current_hosts():
+    """3 节点跨可用区坏 1 台：count=1 且 current_hosts=2，只给 1 个可用区会被拒"""
+    params = apply_params(
+        {"bk_cloud_region": "ap-nanjing", "bk_cloud_zone_list": ["ap-nanjing-1"]},
+        affinity=AffinityEnum.CROSS_SUBZONE_STRONG.value,
+        count=1,
+        current_hosts=[
+            {"ip": "127.0.0.8", "bk_host_id": 8, "bk_cloud_zone": "ap-nanjing-2"},
+            {"ip": "127.0.0.9", "bk_host_id": 9, "bk_cloud_zone": "ap-nanjing-3"},
+        ],
+    )
+
+    with pytest.raises(apply_protocol.ResourceApplyException):
+        apply_protocol.validate_v2_apply_params(params)
+
+
+def test_v2_cros_subzone_zero_tolerance_requires_zone_per_host():
+    """CROS_SUBZONE 且 tolerance=0 时，可用区数不能少于 count + current_hosts"""
+    params = apply_params(
+        {"bk_cloud_region": "ap-nanjing", "bk_cloud_zone_list": ["ap-nanjing-1", "ap-nanjing-2"]},
+        affinity=AffinityEnum.CROS_SUBZONE.value,
+        count=1,
+        current_hosts=[
+            {"ip": "127.0.0.8", "bk_host_id": 8, "bk_cloud_zone": "ap-nanjing-1"},
+            {"ip": "127.0.0.9", "bk_host_id": 9, "bk_cloud_zone": "ap-nanjing-2"},
+        ],
+    )
+    params["details"][0]["tolerance"] = 0
+
+    with pytest.raises(apply_protocol.ResourceApplyException):
+        apply_protocol.validate_v2_apply_params(params)
+
+
+def test_v2_rejects_zone_in_both_include_and_exclude_lists():
+    """包含列表和排除列表相交时，本地先按服务端互斥规则拒单"""
+    params = apply_params(
+        {
+            "bk_cloud_region": "ap-nanjing",
+            "bk_cloud_zone_list": ["ap-nanjing-1", "ap-nanjing-2"],
+            "exclude_bk_cloud_zone_list": ["ap-nanjing-1"],
+        },
+        affinity=AffinityEnum.NONE.value,
+    )
+
+    with pytest.raises(apply_protocol.ResourceApplyException) as error:
+        apply_protocol.validate_v2_apply_params(params)
+    assert "ap-nanjing-1" in str(error.value)
 
 
 def test_v2_requires_region_when_zones_given():
