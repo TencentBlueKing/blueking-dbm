@@ -24,6 +24,14 @@ import (
 	commtypes "k8s-dbs/common/types"
 )
 
+// K8sCrdClusterRefResponse 集群引用，包含 DBM 集群 ID 及 K8s 资源定位字段。
+type K8sCrdClusterRefResponse struct {
+	DbmClusterID   uint64 `json:"dbmClusterId"`
+	ClusterName    string `json:"clusterName"`
+	Namespace      string `json:"namespace"`
+	K8sClusterName string `json:"k8sClusterName"`
+}
+
 // K8sCrdClusterResponse response vo 定义
 type K8sCrdClusterResponse struct {
 	ID                  uint64                      `json:"id"`

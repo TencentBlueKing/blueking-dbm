@@ -225,7 +225,7 @@ func (suite *ClusterProviderTestSuite) TestFindClusterByID() {
 	assert.Equal(t, addedEntity.Description, foundEntity.Description)
 }
 
-func (suite *ClusterProviderTestSuite) TestFindByDbmClusterIDs() {
+func (suite *ClusterProviderTestSuite) TestFindRefsByDbmClusterIDs() {
 	addon, err := suite.addonStorageProvider.CreateStorageAddon(addonDbsContext, k8sCrdStorageAddonEntity)
 	suite.Require().NoError(err)
 	config, err := suite.clusterConfigProvider.CreateConfig(k8sClusterConfigEntity)
@@ -242,20 +242,25 @@ func (suite *ClusterProviderTestSuite) TestFindByDbmClusterIDs() {
 		suite.Require().NoError(err)
 	}
 
-	clusters, err := suite.clusterProvider.FindByDbmClusterIDs([]uint64{999, 102, 101, 102})
+	clusters, err := suite.clusterProvider.FindRefsByDbmClusterIDs([]uint64{999, 102, 101, 102})
 	suite.Require().NoError(err)
 	wantIDs := []uint64{102, 101, 102}
 	suite.Require().Len(clusters, len(wantIDs))
 	for idx, cluster := range clusters {
 		suite.Equal(wantIDs[idx], cluster.DbmClusterID)
-		single, err := suite.clusterProvider.FindClusterByID(cluster.ID)
-		suite.Require().NoError(err)
-		suite.Equal(single, cluster)
-		suite.Require().Len(cluster.Tags, 1)
-		suite.Equal("batch", cluster.Tags[0].ClusterTag)
+		sample := K8sCrdClusterEntityList[int(wantIDs[idx]-101)]
+		suite.Equal(sample.ClusterName, cluster.ClusterName)
+		suite.Equal(sample.Namespace, cluster.Namespace)
+		suite.Equal(config.ID, cluster.K8sClusterConfigID)
+		suite.Require().NotNil(cluster.K8sClusterConfig)
+		suite.Equal(config.ClusterName, cluster.K8sClusterConfig.ClusterName)
+		suite.Empty(cluster.K8sClusterConfig.Token)
+		suite.Nil(cluster.AddonInfo)
+		suite.Nil(cluster.Tags)
+		suite.Empty(cluster.Status)
 	}
 
-	clusters, err = suite.clusterProvider.FindByDbmClusterIDs([]uint64{999})
+	clusters, err = suite.clusterProvider.FindRefsByDbmClusterIDs([]uint64{999})
 	suite.Require().NoError(err)
 	suite.Empty(clusters)
 }

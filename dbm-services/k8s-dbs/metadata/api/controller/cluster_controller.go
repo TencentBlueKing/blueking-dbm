@@ -119,7 +119,7 @@ func (c *ClusterController) GetClusterInfoByClusterID(ctx *gin.Context) {
 	c.respondCluster(ctx, clusterInfo.ID)
 }
 
-// BatchGetClusterInfoByClusterIDs 按请求顺序返回匹配的集群详情，跳过不存在的 DBM cluster ID
+// BatchGetClusterInfoByClusterIDs 返回完整集群详情，或按 vmStorageOnly 返回 VM 存储摘要。
 func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 	ctx.Set(commconst.APIName, commconst.APIMetaClusterBatchByClusterIDs)
 	var req request.BatchGetClusterRequest
@@ -127,9 +127,23 @@ func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 		api.HandleValidationError(ctx, err, &req)
 		return
 	}
-	if len(req.ClusterIDs) > request.MaxBatchClusterIDs {
+	if len(req.CrdClusterIDs) > 0 && !req.VMStorageOnly {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
+			fmt.Errorf("crdClusterIds requires vmStorageOnly")))
+		return
+	}
+	if len(req.ClusterIDs)+len(req.CrdClusterIDs) > request.MaxBatchClusterIDs {
 		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
 			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
+		return
+	}
+	if req.VMStorageOnly {
+		summaries, err := c.clusterProvider.FindVMStorageSummaries(req.ClusterIDs, req.CrdClusterIDs)
+		if err != nil {
+			api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
+			return
+		}
+		api.SuccessResponse(ctx, summaries, commconst.Success)
 		return
 	}
 	clusters, err := c.clusterProvider.FindByDbmClusterIDs(req.ClusterIDs)
@@ -145,6 +159,36 @@ func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 	for idx := range data {
 		data[idx].BkBizTitle = fmt.Sprintf("[%d]%s", data[idx].BkBizID, data[idx].BkBizName)
 		data[idx].TopoNameAlias = getTopoNameAlias(data[idx].AddonInfo.AddonType, data[idx].TopoName)
+	}
+	api.SuccessResponse(ctx, data, commconst.Success)
+}
+
+// BatchGetClusterRefsByClusterIDs 按请求顺序返回集群引用，跳过不存在的 DBM cluster ID。
+func (c *ClusterController) BatchGetClusterRefsByClusterIDs(ctx *gin.Context) {
+	ctx.Set(commconst.APIName, commconst.APIMetaClusterRefsBatchByClusterIDs)
+	var req request.BatchGetClusterRefsRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		api.HandleValidationError(ctx, err, &req)
+		return
+	}
+	if len(req.ClusterIDs) > request.MaxBatchClusterIDs {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
+			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
+		return
+	}
+	clusters, err := c.clusterProvider.FindRefsByDbmClusterIDs(req.ClusterIDs)
+	if err != nil {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
+		return
+	}
+	data := make([]response.K8sCrdClusterRefResponse, 0, len(clusters))
+	for _, cluster := range clusters {
+		data = append(data, response.K8sCrdClusterRefResponse{
+			DbmClusterID:   cluster.DbmClusterID,
+			ClusterName:    cluster.ClusterName,
+			Namespace:      cluster.Namespace,
+			K8sClusterName: cluster.K8sClusterConfig.ClusterName,
+		})
 	}
 	api.SuccessResponse(ctx, data, commconst.Success)
 }
