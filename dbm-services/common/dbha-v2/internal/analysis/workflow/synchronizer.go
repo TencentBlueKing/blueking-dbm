@@ -152,11 +152,16 @@ func (s *Synchronizer) SyncStaleInstances(
 ) error {
 	txCtx, cancel := context.WithTimeout(ctx, config.Cfg.Storage.Timeout)
 	defer cancel()
+	cond := fmt.Sprintf("%s = ? AND %s = ? AND %s = ? AND (%s IS NULL OR %s < ?)",
+		hamodel.DbmMetadataFieldBkCloudID,
+		hamodel.DbmMetadataFieldListenIP,
+		hamodel.DbmMetadataFieldListenPort,
+		hamodel.DbmMetadataFieldUpdatedAt,
+		hamodel.DbmMetadataFieldUpdatedAt)
 	return s.db.DB().WithContext(txCtx).Transaction(func(tx *gorm.DB) error {
 		for _, inst := range stale {
 			key := instanceKey(inst.BkCloudID, inst.IP, inst.Port)
-			res := tx.Where("bk_cloud_id = ? AND ip = ? AND port = ? AND (updated_at IS NULL OR updated_at < ?)",
-				inst.BkCloudID, inst.IP, inst.Port, queriedAt).
+			res := tx.Where(cond, inst.BkCloudID, inst.IP, inst.Port, queriedAt).
 				Delete(&hamodel.DbmMetadata{})
 			if res.Error != nil {
 				return fmt.Errorf("failed to delete stale metadata, inst: %s, errmsg: %w", key, res.Error)

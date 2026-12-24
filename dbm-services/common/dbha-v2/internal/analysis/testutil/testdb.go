@@ -26,6 +26,7 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -112,17 +113,18 @@ func InsertBlackWhiteList(t *testing.T, hadata *storage.DbhaData, records ...*ha
 	}
 }
 
-// CreateFailInsertTrigger installs a trigger that aborts inserts into t_dbm_metadata
+// CreateFailInsertTrigger installs a trigger that aborts inserts into the metadata cache table
 // and drops it when the test ends, so write-failure rollback can be exercised.
 func CreateFailInsertTrigger(t *testing.T, gdb *gorm.DB) {
 	t.Helper()
-	const stmt = "CREATE TRIGGER fail_insert BEFORE INSERT ON t_dbm_metadata " +
-		"BEGIN SELECT RAISE(ABORT, 'forced'); END;"
+	name := fmt.Sprintf("fail_insert_%s", hamodel.DbmMetadataTableName)
+	stmt := fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS %s BEFORE INSERT ON %s "+
+		"BEGIN SELECT RAISE(ABORT, 'forced'); END;", name, hamodel.DbmMetadataTableName)
 	if err := gdb.Exec(stmt).Error; err != nil {
 		t.Fatalf("failed to create trigger: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := gdb.Exec("DROP TRIGGER fail_insert").Error; err != nil {
+		if err := gdb.Exec(fmt.Sprintf("DROP TRIGGER IF EXISTS %s", name)).Error; err != nil {
 			t.Errorf("failed to drop trigger: %v", err)
 		}
 	})
