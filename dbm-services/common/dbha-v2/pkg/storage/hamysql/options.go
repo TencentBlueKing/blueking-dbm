@@ -165,7 +165,7 @@ func (o options) BuildDSNString(coverPassword bool) string {
 	}
 
 	if o.loc != "" {
-		appendOpt("loc=" + o.loc)
+		appendOpt("loc=" + url.QueryEscape(o.loc))
 	}
 
 	// OptionAutoMaxAllowedPacket takes precedence over OptionMaxAllowedPacket.

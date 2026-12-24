@@ -47,6 +47,7 @@ const (
 	eofHeader      = 0xfe
 	errHeader      = 0xff
 	typeVarStr     = 0xfd
+	typeLongLong   = 0x08
 
 	clientLongPassword     uint32 = 1 << 0
 	clientFoundRows        uint32 = 1 << 1
@@ -88,55 +89,143 @@ func acceptMySQL(ln net.Listener) {
 	}
 }
 
+type mysqlStmt struct {
+	selectLike bool
+	count      bool
+}
+
+type mysqlSession struct {
+	conn  net.Conn
+	stmts map[uint32]mysqlStmt
+	next  uint32
+}
+
 func handleMySQLConn(conn net.Conn) {
 	defer conn.Close()
-	seq := byte(0)
-	if err := writeMySQLPacket(conn, seq, mysqlHandshake(mysqlConnID.Add(1))); err != nil {
+	if err := writeMySQLPacket(conn, 0, mysqlHandshake(mysqlConnID.Add(1))); err != nil {
 		return
 	}
-	seq++
 	if _, _, err := readMySQLPacket(conn); err != nil {
 		return
 	}
-	seq++
-	if err := writeMySQLPacket(conn, seq, mysqlOK()); err != nil {
+	if err := writeMySQLPacket(conn, 2, mysqlOK()); err != nil {
 		return
 	}
+
+	session := &mysqlSession{conn: conn, stmts: map[uint32]mysqlStmt{}}
 	for {
 		_, payload, err := readMySQLPacket(conn)
-		if err != nil {
+		if err != nil || len(payload) == 0 {
 			return
 		}
-		if len(payload) == 0 {
-			return
-		}
-		if !serveMySQLCommand(conn, payload) {
+		if !session.serve(payload) {
 			return
 		}
 	}
 }
 
-func serveMySQLCommand(conn net.Conn, payload []byte) bool {
+func (s *mysqlSession) serve(payload []byte) bool {
 	switch payload[0] {
 	case comQuit:
 		return false
 	case comPing, comInitDB, comReset, comStmtReset:
-		return writeMySQLPacket(conn, 1, mysqlOK()) == nil
+		return writeMySQLPacket(s.conn, 1, mysqlOK()) == nil
 	case comStmtClose:
+		s.closeStmt(payload)
 		return true
-	case comStmtPrepare, comStmtExecute:
-		return writeMySQLPacket(conn, 1, mysqlErr("prepared statements unsupported")) == nil
+	case comStmtPrepare:
+		return s.prepare(string(payload[1:])) == nil
+	case comStmtExecute:
+		return s.execute(payload) == nil
 	case comQuery:
-		return replyMySQLQuery(conn, string(payload[1:])) == nil
+		return replyMySQLQuery(s.conn, string(payload[1:])) == nil
 	default:
-		return writeMySQLPacket(conn, 1, mysqlErr("unsupported command")) == nil
+		return writeMySQLPacket(s.conn, 1, mysqlErr("unsupported command")) == nil
 	}
+}
+
+func (s *mysqlSession) closeStmt(payload []byte) {
+	if len(payload) < 5 {
+		return
+	}
+	delete(s.stmts, binary.LittleEndian.Uint32(payload[1:5]))
+}
+
+func (s *mysqlSession) prepare(query string) error {
+	s.next++
+	upper := strings.ToUpper(strings.TrimSpace(query))
+	stmt := mysqlStmt{
+		selectLike: strings.HasPrefix(upper, "SELECT") || strings.HasPrefix(upper, "SHOW"),
+		count:      strings.HasPrefix(upper, "SELECT COUNT("),
+	}
+	s.stmts[s.next] = stmt
+
+	cols := 0
+	if stmt.selectLike {
+		cols = 1
+	}
+	params := strings.Count(query, "?")
+	buf := []byte{okHeader}
+	buf = binary.LittleEndian.AppendUint32(buf, s.next)
+	buf = binary.LittleEndian.AppendUint16(buf, uint16(cols))
+	buf = binary.LittleEndian.AppendUint16(buf, uint16(params))
+	buf = append(buf, 0)
+	buf = binary.LittleEndian.AppendUint16(buf, 0)
+	seq := byte(1)
+	if err := writeMySQLPacket(s.conn, seq, buf); err != nil {
+		return err
+	}
+	seq++
+	for i := 0; i < params; i++ {
+		if err := writeMySQLPacket(s.conn, seq, mysqlColumnDef("p")); err != nil {
+			return err
+		}
+		seq++
+	}
+	if params > 0 {
+		if err := writeMySQLPacket(s.conn, seq, mysqlEOF()); err != nil {
+			return err
+		}
+		seq++
+	}
+	if cols == 0 {
+		return nil
+	}
+
+	colType := byte(typeVarStr)
+	colName := "value"
+	if stmt.count {
+		colType = typeLongLong
+		colName = "count"
+	}
+	if err := writeMySQLPacket(s.conn, seq, mysqlColumnDefTyped(colName, colType)); err != nil {
+		return err
+	}
+	seq++
+	return writeMySQLPacket(s.conn, seq, mysqlEOF())
+}
+
+func (s *mysqlSession) execute(payload []byte) error {
+	if len(payload) < 5 {
+		return writeMySQLPacket(s.conn, 1, mysqlErr("short execute packet"))
+	}
+	stmt, ok := s.stmts[binary.LittleEndian.Uint32(payload[1:5])]
+	if !ok {
+		return writeMySQLPacket(s.conn, 1, mysqlErr("unknown statement"))
+	}
+	if !stmt.selectLike {
+		return writeMySQLPacket(s.conn, 1, mysqlOK())
+	}
+	if stmt.count {
+		return writeMySQLCountZero(s.conn)
+	}
+	return writeMySQLEmptyResultset(s.conn, "value")
 }
 
 func replyMySQLQuery(conn net.Conn, query string) error {
 	upper := strings.ToUpper(strings.TrimSpace(query))
 	if strings.HasPrefix(upper, "SELECT") || strings.HasPrefix(upper, "SHOW") {
-		if strings.Contains(upper, "VERSION") {
+		if strings.Contains(upper, "VERSION()") {
 			return writeMySQLResultset(conn, "value", "8.0.36")
 		}
 		return writeMySQLEmptyResultset(conn, "value")
@@ -198,7 +287,37 @@ func writeMySQLEmptyResultset(conn net.Conn, col string) error {
 	return writeMySQLPacket(conn, seq, mysqlEOF())
 }
 
+func writeMySQLCountZero(conn net.Conn) error {
+	seq := byte(1)
+	if err := writeMySQLPacket(conn, seq, lenEncInt(1)); err != nil {
+		return err
+	}
+	seq++
+	if err := writeMySQLPacket(conn, seq, mysqlColumnDefTyped("count", typeLongLong)); err != nil {
+		return err
+	}
+	seq++
+	if err := writeMySQLPacket(conn, seq, mysqlEOF()); err != nil {
+		return err
+	}
+	seq++
+	if err := writeMySQLPacket(conn, seq, mysqlBinaryLong(0)); err != nil {
+		return err
+	}
+	seq++
+	return writeMySQLPacket(conn, seq, mysqlEOF())
+}
+
+func mysqlBinaryLong(v int64) []byte {
+	buf := []byte{0x00, 0x00}
+	return binary.LittleEndian.AppendUint64(buf, uint64(v))
+}
+
 func mysqlColumnDef(name string) []byte {
+	return mysqlColumnDefTyped(name, typeVarStr)
+}
+
+func mysqlColumnDefTyped(name string, colType byte) []byte {
 	buf := lenEncStr("def")
 	buf = append(buf, lenEncStr("")...)
 	buf = append(buf, lenEncStr("")...)
@@ -208,7 +327,7 @@ func mysqlColumnDef(name string) []byte {
 	buf = append(buf, 0x0c)
 	buf = binary.LittleEndian.AppendUint16(buf, 45)
 	buf = binary.LittleEndian.AppendUint32(buf, 64)
-	buf = append(buf, typeVarStr)
+	buf = append(buf, colType)
 	buf = binary.LittleEndian.AppendUint16(buf, 0)
 	buf = append(buf, 0x00, 0x00, 0x00)
 	return buf

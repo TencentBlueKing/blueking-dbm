@@ -13,7 +13,7 @@ DBHA v2 (Database High Availability v2) is a Go service for database high availa
 ## Build Commands
 
 ```bash
-# Build all services and toolkits
+# Build all services, the CLI and toolkits
 make all
 
 # Build individual services
@@ -26,6 +26,7 @@ make probe      # Build dbha-probe
 make proto
 
 # Build toolkit binaries
+make cli        # Build the read-only inspection command (build/dbha-cli)
 make toolkits   # Builds dbha-cluster and dbha-bwmgr
 
 # Format code and tidy modules
@@ -36,7 +37,7 @@ make clean
 
 # Create release packages
 make package              # Build server, probe and probe-windows packages
-make package-server       # Create server package (services + toolkits + etc templates)
+make package-server       # Create server package (services + CLI + toolkits + etc templates)
 make package-probe        # Create probe package
 ```
 
@@ -73,12 +74,14 @@ go test -v ./...
 ### Directory Structure
 
 ```
-├── cmd/                    # Service entry points (main.go)
+├── cmd/                    # Service and command entry points
+│   ├── cli/                # Build the whole package, not just main.go
 │   ├── admin/
 │   ├── analysis/
 │   ├── receiver/
 │   └── probe/
-├── internal/               # Service-specific internal code
+├── internal/               # Service and command implementations
+│   ├── cli/                # Configuration discovery, query handlers and clients
 │   ├── admin/              # Admin service implementation
 │   │   ├── apm/           # APM endpoints and metrics
 │   │   ├── cmds/          # CLI commands (start, stop, restart, reload, health); migrate lives in command.go
@@ -162,6 +165,7 @@ Each service uses Cobra for CLI commands. The pattern in `cmd/*/main.go`:
 - Use `scripts/render_configs.py` to generate configs from rc files
 - RC examples: `etc/dbha-v2.server.rc.example`, `etc/dbha-v2.probe.rc.example`
 - Runtime configs: `etc/admin.yaml`, `etc/analysis.yaml`, `etc/receiver.yaml`, `etc/probe.yaml`
+- [dbha-cli](docs/cli/usage.md): `bin/dbha-cli` runs on demand with `etc/cli.yaml` (mode `0600`).
 - Toolkit configs: `etc/cluster.yaml`, `etc/bwmgr.yaml` (installed under server deployment root)
 
 ### Panic Safety
