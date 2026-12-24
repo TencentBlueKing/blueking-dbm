@@ -70,6 +70,6 @@ dependencies:
   version: 0.1.1
 - name: k8s-dbs
   repository: file://charts/k8s-dbs
-  version: 3.0.12
-digest: sha256:e2109678167b3ec8f5c0a444c0cbf0f49e705ef59fe7439e8a090c84ddb3e26e
-generated: "2026-12-23T15:12:45.163291+08:00"
+  version: 3.0.13
+digest: sha256:0fab9e0be82882c1796afe311b7397c00953430ce540d5989e74c4935a72ca36
+generated: "2026-12-24T11:00:41.991134+08:00"

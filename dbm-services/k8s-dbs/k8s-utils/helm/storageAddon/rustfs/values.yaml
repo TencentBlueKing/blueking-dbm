@@ -48,8 +48,8 @@ runtimeClassName: ""
 
 ## Set default rootUser, rootPassword
 ## rootUser and rootPassword is generated when not set
-rootUser: "rustfsadmin"
-rootPassword: "rustfsadmin"
+rootUser: ""
+rootPassword: ""
 
 existingSecret: ""
 
