@@ -175,12 +175,11 @@ func doFinalInInstanceSwitch(ctx context.Context, ins SwitchableInstance) error 
 }
 
 // SwitchSingleInstance executes the standardized switching procedure for a single database instance.
-// When record is non-nil, it is reset and filled with the instance identity, the switch
-// start/finish time, each step's start/finish time in order and the terminate step.
+// When record is non-nil, it is reset and filled with the details of this instance switch.
 func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginInstanceSwitchRecord(record, ins)
-	defer rec.finish()
+	defer rec.finish(&switchSuccess)
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "start to switch single instance: %s", ins.GetInstanceInfo())
 
