@@ -1,3 +1,4 @@
+use crate::cancel::cancel_token;
 use crate::config;
 use crate::db::version::{Dialect, Product};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
@@ -6,6 +7,13 @@ use sqlx::{AssertSqlSafe, ConnectOptions, MySql, Pool};
 use std::fmt::Formatter;
 use std::time::Duration;
 use tracing::{debug, error, info, instrument};
+
+/// 建库/建表 DDL 的超时时间。
+///
+/// 外部持有 `FLUSH TABLES WITH READ LOCK` 或长事务占着元数据锁时，DDL 会一直等下去
+/// （MySQL `lock_wait_timeout` 默认 1 年），程序卡死在启动阶段又看不到原因；
+/// 超时后直接失败并说明可能被谁阻塞。
+const DDL_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct DtsTaskMeta {
@@ -149,9 +157,31 @@ impl WrapPool {
         sqlx::query("SET SESSION sql_log_bin = 1")
             .execute(&mut *conn)
             .await?;
-        let res = sqlx::query(AssertSqlSafe(sql.to_string()))
-            .execute(&mut *conn)
-            .await;
+        let res = tokio::select! {
+            res = tokio::time::timeout(
+                DDL_TIMEOUT,
+                sqlx::query(AssertSqlSafe(sql.to_string())).execute(&mut *conn),
+            ) => res,
+            _ = cancel_token().cancelled() => {
+                // 取消后连接上还有未读完的 DDL 结果，且 sql_log_bin=1，不能还回池里
+                conn.close_on_drop();
+                anyhow::bail!("DDL cancelled on {}:{}: {sql}", self.host, self.port);
+            }
+        };
+        let res = match res {
+            Ok(res) => res,
+            Err(_) => {
+                // 超时的连接还卡在 DDL 上（结果未读且 sql_log_bin=1），不能还回池里
+                conn.close_on_drop();
+                anyhow::bail!(
+                    "DDL timeout after {DDL_TIMEOUT:?} on {}:{}: {sql}\n  \
+                     DDL may be blocked by FLUSH TABLES WITH READ LOCK or a metadata lock \
+                     held by an uncommitted transaction; check processlist",
+                    self.host,
+                    self.port
+                );
+            }
+        };
         // 恢复失败就把连接丢掉，防止 sql_log_bin=1 的连接回到池里
         if sqlx::query("SET SESSION sql_log_bin = 0")
             .execute(&mut *conn)
