@@ -75,7 +75,7 @@ def dbs():
     }
     with patch.object(KubernetesApi, "cluster_detail", return_value=detail) as get_detail, patch.object(
         KubernetesApi, "list_vm_cluster_bindings", return_value={"count": 0, "result": []}
-    ) as get_bindings, patch.object(KubernetesApi, "batch_cluster_detail", return_value=[]) as batch:
+    ) as get_bindings, patch.object(KubernetesApi, "batch_vm_storage_summaries", return_value=[]) as batch:
         yield get_detail, get_bindings, batch
 
 
@@ -98,7 +98,7 @@ def test_endpoint_resolves_by_ids_in_binding_order(bk_admin, dbs):
     response = get_response(bk_admin, 1)
     assert response.status_code == 200
     detail.assert_called_once_with({"cluster_id": 1}, use_admin=True)
-    batch.assert_called_once_with({"crdClusterIds": [2, 3], "vmStorageOnly": True}, use_admin=True)
+    batch.assert_called_once_with({"crdClusterIds": [2, 3]}, use_admin=True)
     assert response.data["count"] == 2
     local, remote = response.data["results"]
     assert local == {
@@ -141,8 +141,7 @@ def test_all_pages_without_per_cluster_requests(dbs, django_assert_num_queries):
         call({"selectClusterId": SELECT_CRD_ID, "page": page, "limit": 100}, use_admin=True) for page in (1, 2)
     ]
     assert batch.call_args_list == [
-        call({"crdClusterIds": [i + 1000 for i in chunk], "vmStorageOnly": True}, use_admin=True)
-        for chunk in (ids[:100], ids[100:])
+        call({"crdClusterIds": [i + 1000 for i in chunk]}, use_admin=True) for chunk in (ids[:100], ids[100:])
     ]
 
 
