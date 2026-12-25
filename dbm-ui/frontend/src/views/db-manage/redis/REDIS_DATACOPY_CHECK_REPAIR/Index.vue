@@ -84,10 +84,12 @@
         v-if="formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION"
         :label="t('指定执行时间')"
         property="specified_execution_time"
-        required>
+        required
+        :rules="specifiedExecutionTimeRules">
         <BkDatePicker
           v-model="formData.specified_execution_time"
           class="date-picker"
+          :disabled-date="disabledExecutionDate"
           type="datetime" />
       </DbFormItem>
       <TicketPayload v-model="formData.payload" />
@@ -150,13 +152,31 @@
   const createDefaultFormData = () => ({
     execute_mode: ExecuteModes.AUTO_EXECUTION,
     payload: createTicketPayload(),
-    specified_execution_time: new Date(),
+    specified_execution_time: undefined as Date | undefined,
     tableData: [] as IDataRow[],
   });
+
+  // 日期面板按当天 00:00 传入，保留今天可选；时间面板传具体时刻，早于当前时间则禁用
+  const disabledExecutionDate = (date: Date | number) => {
+    const target = dayjs(date);
+    const now = dayjs();
+    if (target.isSame(now, 'day') && target.format('HH:mm:ss') === '00:00:00') {
+      return false;
+    }
+    return target.isBefore(now);
+  };
 
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
+
+  const specifiedExecutionTimeRules = [
+    {
+      message: t('指定执行时间不能早于当前时间'),
+      trigger: 'change',
+      validator: (value?: Date) => !value || dayjs(value).isAfter(dayjs()),
+    },
+  ];
 
   // 关联复制记录的复制方向；拿不到时按允许填写处理，由后端校验兜底
   const copyType = ref<CopyModes>();
@@ -194,7 +214,7 @@
         payload: createTicketPayload(ticketDetail),
         specified_execution_time: details.specified_execution_time
           ? dayjs(details.specified_execution_time).toDate()
-          : new Date(),
+          : undefined,
         tableData: [
           {
             bill_id: info.bill_id,
@@ -257,7 +277,7 @@
   const cloneFormData = (data: ReturnType<typeof createDefaultFormData>) => ({
     execute_mode: data.execute_mode,
     payload: { ...data.payload },
-    specified_execution_time: new Date(data.specified_execution_time),
+    specified_execution_time: data.specified_execution_time ? new Date(data.specified_execution_time) : undefined,
     tableData: data.tableData.map((item) => ({
       ...item,
       key_black_regex: [...item.key_black_regex],
@@ -305,7 +325,7 @@
               src_cluster: info.src_cluster,
             },
           ],
-          ...(formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION
+          ...(formData.execute_mode === ExecuteModes.SCHEDULED_EXECUTION && formData.specified_execution_time
             ? { specified_execution_time: formatDatetime(formData.specified_execution_time) }
             : {}),
         },
