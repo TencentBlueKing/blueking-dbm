@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 import logging
 
 from django.apps import AppConfig
+from django.db import DEFAULT_DB_ALIAS, router
 from django.db.models.signals import post_migrate, post_save
 
 logger = logging.getLogger("root")
@@ -18,7 +19,10 @@ logger = logging.getLogger("root")
 
 def init_ticket_flow_config(sender, **kwargs):
     from backend.ticket.handler import TicketHandler
-    from backend.ticket.models import ClusterOperateRecord
+    from backend.ticket.models import ClusterOperateRecord, TicketFlowsConfig
+
+    if not router.allow_migrate_model(kwargs.get("using", DEFAULT_DB_ALIAS), TicketFlowsConfig):
+        return
 
     try:
         TicketHandler.ticket_flow_config_init()
