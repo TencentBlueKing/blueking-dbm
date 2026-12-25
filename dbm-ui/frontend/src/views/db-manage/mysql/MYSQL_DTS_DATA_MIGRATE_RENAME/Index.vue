@@ -73,11 +73,11 @@
         <AvailableResourceColumn
           :params="{
             city: item.source_cluster.region,
-            subzones: item.source_cluster.cluster_subzones.join(','),
+            subzones: item.source_cluster.cluster_subzones?.join(','),
             for_bizs: [currentBizId, 0],
             resource_types: [DBTypes.MYSQL, 'PUBLIC'],
             spec_id: item.spec_id,
-            labels: item.labels.map((label) => label.id).join(','),
+            labels: item.labels.map((label) => label.id)?.join(','),
           }" />
         <OperationColumn
           v-model:table-data="formData.tableData"
