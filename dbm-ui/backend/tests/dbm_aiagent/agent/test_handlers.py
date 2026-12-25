@@ -185,13 +185,13 @@ class TestChatResourceManagerFactory:
     def test_celery_task_uses_spec_agent_code_and_user_origin(self, chat_dispatch):
         module, cache = chat_dispatch
         cache.set(module.CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code="s-1"), "tester")
-        manager = MagicMock(use_user_identity=False)
+        manager = MagicMock(use_user_identity=True)
         with patch.object(
             module, "_current_chat_task_spec", return_value={"agent_code": "ai-tendis-agent", "session_code": "s-1"}
         ), patch.object(module, "build_resource_manager", return_value=manager) as build:
             result = module.build_chat_resource_manager(username="tester", model="m", tenant_id="t")
-        build.assert_called_once_with("ai-tendis-agent", "tester", "m", tenant_id="t")
-        assert result.use_user_identity is True
+        build.assert_called_once_with("ai-tendis-agent", "tester", "m", tenant_id="t", use_user_identity=True)
+        assert result is manager
 
     @pytest.mark.parametrize("origin", [None, "someone-else"])
     def test_backend_or_other_user_keeps_backend_identity(self, chat_dispatch, origin):
@@ -200,8 +200,9 @@ class TestChatResourceManagerFactory:
             cache.set(module.CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code="s-1"), origin)
         with patch.object(
             module, "_current_chat_task_spec", return_value={"agent_code": "ai-dbm", "session_code": "s-1"}
-        ), patch.object(module, "build_resource_manager", return_value=MagicMock(use_user_identity=False)):
+        ), patch.object(module, "build_resource_manager", return_value=MagicMock(use_user_identity=False)) as build:
             result = module.build_chat_resource_manager(username="tester")
+        build.assert_called_once_with("ai-dbm", "tester", "", tenant_id="", use_user_identity=False)
         assert result.use_user_identity is False
 
     def test_inline_dispatch_uses_context_agent_code(self, chat_dispatch):
@@ -211,7 +212,7 @@ class TestChatResourceManagerFactory:
         ) as build:
             with module.chat_dispatch_context("ai-tendis-agent", "s-1"):
                 module.build_chat_resource_manager(username="tester")
-        build.assert_called_once_with("ai-tendis-agent", "tester", "", tenant_id="")
+        build.assert_called_once_with("ai-tendis-agent", "tester", "", tenant_id="", use_user_identity=False)
 
 
 class TestPrepareChatDispatch:
@@ -1059,9 +1060,45 @@ class TestAdminWebAccessToken:
             assert rm.username == ""
             assert rm.resolve_access_token("admin") == "virtual-token"
             assert rm.resolve_access_token("bk_dbm_paas") == "virtual-token"
-            assert rm.resolve_access_token("") == "virtual-token"
+            # 空用户名（如全局 resource_manager() 或后台 get_client()）必须返回空串，走 Agent 纯应用态
+            assert rm.resolve_access_token("") == ""
+            assert rm.resolve_access_token() == ""
 
         mock_resolve.assert_not_called()
+
+    def test_global_singleton_get_client_uses_agent_app_auth_without_virtual_token(self, manager_module, settings):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = "bk_dbm_paas"
+        settings.DBM_APP_ACCESS_TOKEN = "bk-dbm-virtual-token"
+
+        with patch.object(manager_module, "local", MagicMock(request=None)):
+            rm = manager_module.DBMAgentResourceManager()
+            client = rm.get_client()
+
+        assert rm.username == ""
+        assert client.session.auth.auth.get("access_token") is None
+        assert client.session.auth.auth["bk_app_code"] == "ai-dbm"
+        assert client.session.auth.auth["bk_app_secret"] == "ai-dbm-secret"
+
+    def test_prepare_chat_dispatch_skips_mark_when_web_user_differs_from_target_admin(
+        self, chat_dispatch, manager_module, settings
+    ):
+        settings.AGENT_APP_CODE = "ai-dbm"
+        settings.AGENT_APP_SECRET = "ai-dbm-secret"
+        settings.DBM_APP_USER = "bk_dbm_paas"
+        settings.DBM_APP_ACCESS_TOKEN = "virtual-token"
+
+        dispatch_mod, dispatch_cache = chat_dispatch
+        web_req = MagicMock(user=MagicMock(username="alice"))
+        with patch.object(manager_module, "local", MagicMock(request=web_req)), patch.object(
+            dispatch_mod.DataAPI, "is_backend_request", return_value=False
+        ):
+            rm = manager_module.DBMAgentResourceManager(username="admin")
+            dispatch_mod.prepare_chat_dispatch(rm, "admin", "s-backend-summary")
+
+        assert rm.username == ""
+        assert dispatch_cache.data == {}
 
     def test_worker_restores_web_admin_username_and_reads_prewarmed_token(
         self, chat_dispatch, manager_module, settings

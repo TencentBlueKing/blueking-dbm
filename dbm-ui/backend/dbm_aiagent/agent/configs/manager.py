@@ -67,17 +67,20 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         agent_secret: str = None,
         model: str = "",
         tenant_id: str = "",
+        use_user_identity: bool = False,
     ):
         """
         :param model: 覆盖智能体发布时配置的 chat_model，为空时沿用平台配置
         :param tenant_id: 租户 ID；未显式传入时回退部署环境变量 BK_TENANT_ID
+        :param use_user_identity: 是否沿用前端用户身份（Web 端发起并投递到 Celery worker 执行的会话）
         """
         agent_code = agent_code or settings.AGENT_APP_CODE
         agent_secret = agent_secret or settings.AGENT_APP_SECRET
         # 用户在 Web 端发起、由 Celery worker 执行的对话：沿用用户身份，不切到后台 MCP 鉴权
-        self.use_user_identity = False
-        # 后台任务的管理员调用不传递真实 username（#19139）；前端登录的管理员保留真实身份用于用户态换票
-        if self._is_admin_user(username) and not self._is_user_origin(username):
+        self.use_user_identity = use_user_identity
+        # 后台任务的管理员调用不传递真实 username（#19139），避免 get_client() 走 DBM 虚拟 token 覆盖 Agent 凭证；
+        # 前端登录的管理员（含投递到 Celery 的前端会话）保留真实身份用于用户态换票
+        if self._is_admin_user(username) and not self.is_user_origin(username):
             username = ""
         super().__init__(
             app_code=agent_code,
@@ -92,7 +95,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """判断用户名是否为平台默认管理员"""
         return bool(username) and username in ("admin", DEFAULT_USERNAME)
 
-    def _is_user_origin(self, username: str) -> bool:
+    def is_user_origin(self, username: str) -> bool:
         """判断当前调用是否来源于前端用户请求（包含前端管理员登录及由 Web 投递到 Celery 的会话）"""
         if not username:
             return False
@@ -192,21 +195,25 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         """解析 access_token：
 
         - 显式传入 access_token：直接使用；
+        - 空用户（如全局 resource_manager() 或后台纯应用态 get_client()）：返回空串，沿用 Agent 应用凭证；
         - 虚拟用户(DBM_APP_USER)：使用 DBM 平台虚拟账户 token（由 DBM app_code 派发，用于后台任务）；
         - 前端真实请求（含前端登录的管理员）：必须以 Agent app_code 为主体，携带用户身份向鉴权网关换取 token（带缓存）；
-        - 后台任务管理员 / 空用户：使用 DBM 平台虚拟账户 token（未配置时为空，走纯应用态兜底）。
+        - 后台任务管理员：使用 DBM 平台虚拟账户 token（未配置时为空，走纯应用态兜底）。
         """
         if self.access_token:
             return self.access_token
 
         _username = username or self.username
+        if not _username:
+            return ""
+
         if settings.DBM_APP_USER and _username == settings.DBM_APP_USER:
             return settings.DBM_APP_ACCESS_TOKEN
 
-        if self._is_user_origin(_username):
+        if self.is_user_origin(_username):
             return self._resolve_user_access_token(_username)
 
-        if not _username or self._is_admin_user(_username):
+        if self._is_admin_user(_username):
             return settings.DBM_APP_ACCESS_TOKEN
 
         return self._resolve_user_access_token(_username)
@@ -293,7 +300,7 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
             client.update_headers({"X-Bk-Tenant-Id": BK_TENANT_ID})
         # 前端用户请求（含前端登录的管理员）或非管理员真实用户，直接沿用用户态路由与凭证
         executor = executor_info.get("executor", "")
-        if self._is_user_origin(executor) or (executor and not self._is_admin_user(executor)):
+        if self.is_user_origin(executor) or (executor and not self._is_admin_user(executor)):
             return client
         if settings.DBM_APP_ACCESS_TOKEN:
             # 固化 URL 里的 app_code 为项目主 app_code，保持与 DBM_APP_ACCESS_TOKEN 所属应用一致
@@ -305,7 +312,13 @@ class DBMAgentResourceManager(LLMOverrideResourceManager):
         return self._configure_app_scoped_paas_sbx_client(client)
 
 
-def build_resource_manager(agent_code, username, model: str = "", tenant_id: str = "") -> DBMAgentResourceManager:
+def build_resource_manager(
+    agent_code,
+    username,
+    model: str = "",
+    tenant_id: str = "",
+    use_user_identity: bool = False,
+) -> DBMAgentResourceManager:
     """
     构建子智能体 resource-manager
     如果没配置，则默认走主智能体调用（快捷指令路由）
@@ -313,12 +326,15 @@ def build_resource_manager(agent_code, username, model: str = "", tenant_id: str
     :param username: 用户名，用于用户态 access_token 注入（view 层透传）
     :param model: 覆盖智能体发布时配置的 chat_model，为空时沿用平台配置
     :param tenant_id: 租户 ID，未传时由 DBMAgentResourceManager 回退到 BK_TENANT_ID
+    :param use_user_identity: 是否沿用前端用户身份（Web 端投递到 Celery worker 执行的会话）
     """
     agent_token_config = SystemSettings.get_setting_value(key=SystemSettingsEnum.AGENT_TOKEN_CONFIG, default={})
     agent_token = agent_token_config.get(agent_code, "")
     if not agent_token:
-        return DBMAgentResourceManager(username, model=model, tenant_id=tenant_id)
-    return DBMAgentResourceManager(username, agent_code, agent_token, model=model, tenant_id=tenant_id)
+        return DBMAgentResourceManager(username, model=model, tenant_id=tenant_id, use_user_identity=use_user_identity)
+    return DBMAgentResourceManager(
+        username, agent_code, agent_token, model=model, tenant_id=tenant_id, use_user_identity=use_user_identity
+    )
 
 
 def build_session_manager(agent_code, username, tenant_id: str = "") -> SessionManager:
