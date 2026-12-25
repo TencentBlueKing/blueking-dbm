@@ -52,7 +52,9 @@ class EsFlow(object):
             self.domain = data.get("domain")
             self.http_port = data.get("http_port")
             self.bk_cloud_id = data.get("bk_cloud_id")
-            self.city_code = data.get("city_code")
+            self.city_code = data.get("city_code") or ""
+            self.bk_cloud_region = data.get("bk_cloud_region") or ""
+            self.bk_cloud_zone_list = data.get("bk_cloud_zone_list")
             self.disaster_tolerance_level = data.get("disaster_tolerance_level")
 
             # 从dbconfig获取配置信息
@@ -141,6 +143,8 @@ class EsFlow(object):
             "city_code": self.city_code,
             "disaster_tolerance_level": self.disaster_tolerance_level,
         }
+        if self.ticket_type == TicketType.ES_APPLY:
+            flow_data.update(bk_cloud_region=self.bk_cloud_region, bk_cloud_zone_list=self.bk_cloud_zone_list)
         return flow_data
 
     def __get_flow_data(self) -> dict:

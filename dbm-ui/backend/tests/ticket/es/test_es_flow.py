@@ -9,12 +9,17 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from copy import deepcopy
+from unittest.mock import patch
 
 import pytest
+from rest_framework import serializers
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine, Spec, StorageInstance
+from backend.dbm_aiagent.mcp_tools.es.impl.es_bill import submit_es_apply_bill
+from backend.dbm_aiagent.mcp_tools.es.serializers.es_bill import SubmitBillEsApplyInputSerializer
 from backend.tests.mock_data.ticket.es_flow import (
     ES_APPLY_DATA,
     ES_CLUSTER_DATA,
@@ -27,6 +32,9 @@ from backend.tests.mock_data.ticket.es_flow import (
 )
 from backend.tests.ticket.decorator import use_pipeline_mock
 from backend.tests.ticket.server_base import BaseTicketTest
+from backend.ticket.builders import BuilderFactory
+from backend.ticket.builders.es.es_apply import EsApplyDetailSerializer
+from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("test")
 pytestmark = pytest.mark.django_db
@@ -58,9 +66,67 @@ class TestEsFlow(BaseTicketTest):
     es测试类
     """
 
-    @classmethod
-    def apply_patches(cls):
-        super().apply_patches()
+    def test_only_deployment_uses_v2(self):
+        assert BuilderFactory.need_resource_apply_v2(TicketType.ES_APPLY)
+        assert not BuilderFactory.need_resource_apply_v2(TicketType.ES_SCALE_UP)
+        assert not BuilderFactory.need_resource_apply_v2(TicketType.ES_REPLACE)
+
+    def test_apply_location(self):
+        data = deepcopy(ES_APPLY_DATA["details"])
+        data["resource_spec"]["master"]["location_spec"] = {"city": "default"}
+        context = {"bk_biz_id": ES_APPLY_DATA["bk_biz_id"], "ticket_type": TicketType.ES_APPLY}
+        slz = EsApplyDetailSerializer(data=data, context=context)
+        slz.is_valid(raise_exception=True)
+        assert "city_code" not in slz.validated_data
+        for spec in slz.validated_data["resource_spec"].values():
+            assert spec["location_spec"] == {"bk_cloud_region": "ap-guangzhou"}
+
+        data["resource_spec"]["master"]["location_spec"] = {"bk_cloud_region": "ap-shanghai"}
+        with pytest.raises(serializers.ValidationError, match="云地域"):
+            EsApplyDetailSerializer(data=data, context=context).is_valid(raise_exception=True)
+
+    @pytest.mark.parametrize("serializer", [EsApplyDetailSerializer, SubmitBillEsApplyInputSerializer])
+    @pytest.mark.parametrize("field", ["region", "city_code"])
+    def test_apply_rejects_legacy_city(self, field, serializer):
+        data = {
+            **ES_APPLY_DATA["details"],
+            "bk_biz_id": 3,
+            "version": "7.2.0",
+            "bk_cloud_region": "default",
+            field: "上海",
+        }
+        slz = serializer(data=data)
+        assert not slz.is_valid()
+        assert field in slz.errors
+
+    @pytest.mark.parametrize("role_region", ["ap-shanghai", "default"])
+    def test_mcp_apply_rejects_conflicting_region(self, role_region):
+        data = deepcopy(ES_APPLY_DATA["details"])
+        data["resource_spec"]["hot"]["location_spec"] = {"bk_cloud_region": role_region}
+        slz = SubmitBillEsApplyInputSerializer(data={**data, "bk_biz_id": 3, "version": data["db_version"]})
+        assert not slz.is_valid()
+        assert "resource_spec" in slz.errors
+
+    def test_apply_infers_missing_top_region(self):
+        data = deepcopy(ES_APPLY_DATA["details"])
+        data.pop("bk_cloud_region")
+        data["resource_spec"]["master"].pop("location_spec")
+        attrs = EsApplyDetailSerializer().to_internal_value(data)
+        assert attrs["bk_cloud_region"] == "ap-guangzhou"
+        assert attrs["resource_spec"]["master"]["location_spec"] == {"bk_cloud_region": "ap-guangzhou"}
+
+    def test_mcp_apply_uses_cloud_location(self):
+        data = deepcopy(ES_APPLY_DATA["details"])
+        data["resource_spec"]["hot"].pop("location_spec")
+        slz = SubmitBillEsApplyInputSerializer(data={**data, "bk_biz_id": 3, "version": data["db_version"]})
+        slz.is_valid(raise_exception=True)
+        with patch("backend.dbm_aiagent.mcp_tools.es.impl.es_bill.Ticket.create_ticket") as create_ticket:
+            submit_es_apply_bill(**slz.validated_data)
+        details = create_ticket.call_args.kwargs["details"]
+        assert details["bk_cloud_region"] == "ap-guangzhou"
+        assert "city_code" not in details
+        for spec in details["resource_spec"].values():
+            assert spec["location_spec"] == {"bk_cloud_region": "ap-guangzhou"}
 
     @use_pipeline_mock
     def test_es_apply_flow(self):

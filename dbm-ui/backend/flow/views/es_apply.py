@@ -31,7 +31,7 @@ class InstallEsSceneApiView(FlowTestView):
         "cluster_name": "viper-cluster",
         "cluster_alias": "测试集群",
         "ip_source": "manual_input",
-        "city_code": "深圳",
+        "bk_cloud_region": "default",
         "db_app_abbr": "blueking",
         "db_version": "7.10.2",
         "username": "username",

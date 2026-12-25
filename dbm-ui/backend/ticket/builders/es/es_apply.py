@@ -18,11 +18,12 @@ from rest_framework import serializers
 from backend.configuration.constants import DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
 from backend.db_meta.enums import ClusterType
-from backend.db_services.dbbase.constants import ES_DEFAULT_PORT
+from backend.db_services.dbbase.constants import ES_DEFAULT_PORT, IpSource
+from backend.db_services.dbresource.apply_protocol import RANDOM_REGION
 from backend.flow.engine.controller.es import EsController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
-from backend.ticket.builders.common.base import DeployClusterTagsField
+from backend.ticket.builders.common.base import DeployClusterTagsField, set_cloud_zone_list
 from backend.ticket.builders.common.bigdata import BaseEsTicketFlowBuilder, BigDataApplyDetailsSerializer
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
@@ -30,11 +31,73 @@ from backend.ticket.constants import TicketType
 logger = logging.getLogger("root")
 
 
-class EsApplyDetailSerializer(BigDataApplyDetailsSerializer):
+class EsApplyLocationMixin:
+    def to_internal_value(self, data):
+        attrs = super().to_internal_value(data)
+        for field in ("region", "city_code"):
+            if data.get(field) not in (None, "", RANDOM_REGION):
+                raise serializers.ValidationError({field: _("已废弃，请改用 bk_cloud_region")})
+
+        if attrs.get("ip_source", IpSource.RESOURCE_POOL) == IpSource.RESOURCE_POOL and "resource_spec" in attrs:
+            self._sync_cloud_region(attrs)
+        return attrs
+
+    @staticmethod
+    def _sync_cloud_region(attrs):
+        """顶层和参与选机的角色共用一个地域；显式 default 不等同于遗漏。"""
+        specs = attrs["resource_spec"]
+        if not isinstance(specs, dict):
+            raise serializers.ValidationError({"resource_spec": _("资源池规格必须是字典")})
+
+        region = attrs.get("bk_cloud_region")
+        normalized_specs = specs.copy()
+        locations = {}
+        for role, spec in specs.items():
+            if not spec:
+                continue
+            if not isinstance(spec, dict):
+                raise serializers.ValidationError({"resource_spec": _("角色 {} 的规格必须是字典").format(role)})
+            if not spec.get("count"):
+                continue
+            location = spec.get("location_spec")
+            if location is not None and not isinstance(location, dict):
+                raise serializers.ValidationError({"resource_spec": _("角色 {} 的 location_spec 必须是字典").format(role)})
+            location = dict(location or {})
+            if location.pop("city", None) not in (None, "", RANDOM_REGION):
+                raise serializers.ValidationError(
+                    {"resource_spec": _("角色 {} 的 city 已废弃，请改用 bk_cloud_region").format(role)}
+                )
+            role_region = location.get("bk_cloud_region")
+            if role_region is not None and not isinstance(role_region, str):
+                raise serializers.ValidationError({"resource_spec": _("角色 {} 的云地域必须是字符串").format(role)})
+            role_region = (role_region or "").strip()
+            if region and role_region and role_region != region:
+                raise serializers.ValidationError(
+                    {"resource_spec": _("角色 {} 的云地域 {} 与 {} 冲突").format(role, role_region, region)}
+                )
+            region = region or role_region
+            locations[role] = location
+
+        for role, location in locations.items():
+            if region:
+                location["bk_cloud_region"] = region
+            normalized_specs[role] = {**specs[role], "location_spec": location}
+        attrs["resource_spec"] = normalized_specs
+        if region:
+            attrs["bk_cloud_region"] = region
+
+
+class EsApplyDetailSerializer(EsApplyLocationMixin, BigDataApplyDetailsSerializer):
+    city_code = None
     tags = DeployClusterTagsField()
     http_port = serializers.IntegerField(help_text=_("端口"), default=ES_DEFAULT_PORT)
     apply_clb = serializers.BooleanField(help_text=_("集群部署成功后是否创建CLB"), required=False, default=False)
     apply_polaris = serializers.BooleanField(help_text=_("集群部署成功后是否创建北极星"), required=False, default=False)
+
+    def get_city_name(self, obj):
+        if obj.get("city_code"):
+            return super().get_city_name(obj)
+        return obj.get("bk_cloud_region") or ""
 
     def validate(self, attrs):
         """
@@ -72,7 +135,7 @@ class EsApplyFlowParamBuilder(builders.FlowParamBuilder):
         {
             "db_app_abbr": "blueking",
             "bk_biz_id": 2005000002,
-            "city_code": "深圳",
+            "bk_cloud_region": "default",
             "cluster_name": "cluster",
             "created_by": "admin",
             "db_version": "7.10.2",
@@ -115,6 +178,7 @@ class EsApplyFlowParamBuilder(builders.FlowParamBuilder):
             "uid": 346
         }
         """
+        set_cloud_zone_list(self.ticket_data, role=BigDataRole.Es.MASTER.value, ticket_type=self.ticket.ticket_type)
         self.ticket_data.update(
             {
                 "username": get_random_string(8),
@@ -148,7 +212,9 @@ class EsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
         next_flow.save(update_fields=["details"])
 
 
-@builders.BuilderFactory.register(TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es)
+@builders.BuilderFactory.register(
+    TicketType.ES_APPLY, is_apply=True, cluster_type=ClusterType.Es, resource_apply_v2=True
+)
 class EsApplyFlowBuilder(BaseEsTicketFlowBuilder):
     serializer = EsApplyDetailSerializer
     inner_flow_builder = EsApplyFlowParamBuilder

@@ -117,7 +117,9 @@ class EsDBMeta(object):
             "storages": storage_instances,
             "creator": self.ticket_data["created_by"],
             "major_version": self.ticket_data["db_version"],
-            "region": self.ticket_data["city_code"],
+            "bk_cloud_region": self.ticket_data.get("bk_cloud_region") or "",
+            "cloud_zone_list": self.ticket_data.get("bk_cloud_zone_list"),
+            "region": self.ticket_data.get("city_code") or "",  # 兼容已进入部署流程的旧单据
             "disaster_tolerance_level": self.ticket_data["disaster_tolerance_level"],
             "tags": self.ticket_data.get("tags", []),
         }
