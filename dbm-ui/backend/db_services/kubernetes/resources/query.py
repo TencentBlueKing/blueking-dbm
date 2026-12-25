@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import logging
 from typing import Any, Callable, Dict, List
 
 from django.db.models import Q
@@ -19,7 +20,12 @@ from backend.db_meta.models import Cluster, Tag
 from backend.db_services.dbbase.resources import query
 from backend.db_services.dbbase.resources.query import CommonExportQueryResourceMixin, ResourceList
 from backend.db_services.kubernetes.utils import offset_to_page, parse_deploy_params
+from backend.exceptions import AppBaseException
 from backend.ticket.constants import TicketType
+from backend.utils.basic import chunk_lists
+
+logger = logging.getLogger(__name__)
+CLUSTER_REFS_BATCH_SIZE = 100
 
 
 def _split_multi_value(value: str) -> List[str]:
@@ -167,19 +173,39 @@ class KubernetesBaseListRetrieveResource(query.ListRetrieveResource, KubernetesB
             bk_biz_id, query_params, limit, offset, filter_params_map, filter_func_map, **kwargs
         )
 
+    @staticmethod
+    def fill_cluster_refs(clusters):
+        """按当前页 DBM 集群 ID 补充部署信息，单批失败时保留其他批次和原分页。"""
+        refs = {}
+        cluster_ids = list(dict.fromkeys(cluster["id"] for cluster in clusters))
+        for ids in chunk_lists(cluster_ids, CLUSTER_REFS_BATCH_SIZE):
+            try:
+                rows = KubernetesApi.batch_cluster_refs({"clusterIds": ids}, use_admin=True)
+            except AppBaseException:
+                logger.warning("批量获取 K8s 集群概要失败，cluster_ids=%s", ids, exc_info=True)
+                continue
+            if not isinstance(rows, list):
+                logger.warning("DBS 集群概要响应格式异常，cluster_ids=%s", ids)
+                continue
+            for row in rows:
+                if not isinstance(row, dict) or row.get("dbmClusterId") not in ids:
+                    continue
+                refs[row["dbmClusterId"]] = row
+
+        for cluster in clusters:
+            ref = refs.get(cluster["id"], {})
+            cluster["k8s_cluster_name"] = ref.get("k8sClusterName") or ""
+            cluster["namespace"] = ref.get("namespace") or ""
+
     @classmethod
     def _retrieve_cluster(cls, cluster_details: Dict[str, Any], cluster_id: int) -> Dict[str, Any]:
-        """集群详情补充 k8s 元数据
-
-        k8s_cluster_name / namespace / components 依赖第三方接口（cluster_detail），
-        仅在详情接口返回；列表接口不再逐集群请求，避免 N+1 拖慢列表。
-        """
+        """详情复用 DBS 单集群查询，同时补充部署信息与组件。"""
         cluster_details = super()._retrieve_cluster(cluster_details, cluster_id)
         cluster_detail = KubernetesApi.cluster_detail({"cluster_id": cluster_id}, use_admin=True) or {}
         cluster_details.update(
             {
-                "k8s_cluster_name": (cluster_detail.get("k8sClusterConfig") or {}).get("clusterName", ""),
-                "namespace": cluster_detail.get("namespace", ""),
+                "k8s_cluster_name": (cluster_detail.get("k8sClusterConfig") or {}).get("clusterName") or "",
+                "namespace": cluster_detail.get("namespace") or "",
                 "components": (cluster_detail.get("addonInfo") or {}).get("topology", {}).get("components", []),
             }
         )

@@ -70,6 +70,7 @@ class KubernetesResourceViewSet(ResourceViewSet):
         query_params = self.params_validate(self.query_serializer_class)
         query_params.setdefault("bk_username", request.user.username)
         data = self.paginator.paginate_list(request, bk_biz_id, self.query_class.list_clusters, query_params)
+        self.query_class.fill_cluster_refs(data)
         return self.get_paginated_response(data)
 
     @action(methods=["GET"], detail=False, url_path="retrieve_instance")
