@@ -690,23 +690,87 @@ auto_renew: false
 
 ## 快照对齐（align_snapshot）
 
-仅在 `synced: true` 时启用。启动时先做一次同步关系校验（`confirm_sync`），按 target 自身配置分派：未配 `dts_master_addr` 的走原生复制，要求 `SHOW REPLICA STATUS`（5.7 为 `SHOW SLAVE STATUS`）有结果、`Source_Host:Source_Port` 指向 source、`Replica_IO_Running = Yes`；配了 `dts_master_addr` 的走 DTS，要求任务 `stage = Running`（见 [DTS 同步](#dts-同步非原生复制)）。任一不满足直接报错退出。
+### 安全防御预检
 
-对齐流程（以 MySQL 8.0 为例）：
+对齐前会在每轮尝试之前执行一次只读预检（`align_precheck`），失败直接拦下本轮对齐；预检只读、不加锁、不修改复制状态。
+
+| 检查项 | 对象 | 判据 | 覆盖场景 |
+|------|------|------|------|
+| 长事务 | source + 所有 target | 未提交事务时长 ≥ 3s（`innodb_trx`，排除自身连接） | 1. 长事务阻塞 FTWRL<br>2. MDL 级联阻塞 |
+| 长查询 | source + 所有 target | 活跃语句时长 ≥ 3s（`processlist`，排除 `Sleep` 等非查询命令） | 1. 长查询阻塞 FTWRL<br>2. 等待 MDL 的 DDL、查询 |
+| 元数据锁 | source + 所有 target | 1. `processlist` 有等锁会话（`Waiting for table metadata lock` / `table flush` / `global read lock`）<br>2. `metadata_locks` 有 `PENDING` 锁<br>3. 有 `EXCLUSIVE` 锁（活跃 DDL）<br>4. 有 `EXPLICIT` 锁或 `GLOBAL` / `BACKUP LOCK`<br>5. `table_handles.EXTERNAL_LOCK` 非空 | 1. MDL 排队加剧级联<br>2. 正在执行的短 DDL<br>3. 残留全局读锁 / 备份锁<br>4. `LOCK TABLES` 持有者（Sleep 连接） |
+| 线程负载 | source + 所有 target | `Threads_running` ≥ 阈值（默认 25） | 高并发下 MDL 排队级联 |
+| 同步健康与延迟 | 所有 target | 原生：<br>1. 复制关系指向 source<br>2. IO / SQL 线程 `Yes`、errno 为 0<br>3. 无残留 `Until_Condition`<br>4. 位点同 binlog 文件、差值 ≤ 10MB 且不超前<br>DTS：<br>1. `stage = Running`<br>2. 无残留 `until_position`<br>3. 位点同文件、差值 ≤ 10MB | 1. 复制线程停止或报错<br>2. 复制关系漂移<br>3. 残留 until 条件<br>4. 复制延迟过大 |
+
+#### 失败处理
+
+- 预检失败不会触发 `align_safe_guard`（此时尚未停复制、未加锁、连接未失效），也不重连；按对齐重试的同样退避（1s → 3s → 9s → 10s，最多 5 次）重试，仍失败才终止本轮对齐。
+- 命中多个实例 / 多个检查项时先聚合，一次性报错并带出实例、事务 / 查询 / 位点 / 锁的关键信息。
+
+#### 阈值
+
+| 项 | 阈值 | 说明 |
+|------|------|------|
+| 长事务 | 3s | `LONG_TRX_SECS` |
+| 长查询 | 3s | `LONG_QUERY_SECS` |
+| 复制位点差值 | 10MB | `MAX_LAG_BYTES`，要求同 binlog 文件且不超前 |
+| 线程负载 | `throttle.metrics.thread_running`（默认 25） | 与限流配置共用（见 [负载控制（throttle）](#负载控制throttle)） |
+
+#### 元数据锁检查说明
+
+- `processlist` 等待态：抓 `STATE` 含 `metadata lock` / `global read lock` 或为 `Waiting for table flush` 的会话，5.5+ 通用，作为旧版本 / 探针未开启时的兜底。
+- `metadata_locks`：
+  - `LOCK_STATUS = 'PENDING'`：已有 MDL 在排队。
+  - `LOCK_TYPE = 'EXCLUSIVE'`：DDL 正在执行。
+  - `LOCK_DURATION = 'EXPLICIT'` 或 `OBJECT_TYPE` 为 `GLOBAL` / `BACKUP LOCK`：残留全局读锁或备份锁。
+  - 排除 `COMMIT`（与 `GLOBAL` 成对出现，避免重复）、`USER LEVEL LOCK`（`GET_LOCK()`）、`LOCKING SERVICE`。
+- `table_handles`：`EXTERNAL_LOCK` 非空，抓 `LOCK TABLES ... READ/WRITE` 持有者（连接在 `processlist` 里可能显示为 `Sleep`）。
+- 所有查询都通过 `performance_schema.threads` 映射 `processlist_id` 并排除自身连接。
+
+#### 版本兼容
+
+| 能力 | 5.5 / 5.6 | 5.7 | 8.0 |
+|------|-----------|-----|-----|
+| 长事务 / 长查询 / 线程负载 | 可用 | 可用 | 可用 |
+| 同步健康（原生复制） | `SHOW SLAVE STATUS` | `SHOW SLAVE STATUS` | `SHOW REPLICA STATUS`（8.0.22+） |
+| 元数据锁：`processlist` 等待态 | 可用 | 可用 | 可用 |
+| 元数据锁：`metadata_locks` | 无此表，自动跳过 | 5.7.5+ 有 | 有 |
+| 元数据锁：`table_handles` | 无此表，自动跳过 | 5.7.3+ 有 | 有 |
+| 元数据锁：`events_statements_current` | 5.5 无（随 `metadata_locks` 一起跳过） | 有 | 有 |
+
+- 查询 `performance_schema` 表报“表 / 库不存在”（错误码 `1146` / `1109` / `1049`）时自动跳过对应子项，不影响其他检查。
+- 5.7 上若 `wait/lock/metadata/sql/mdl` 探针未开启，`metadata_locks` 为空（不报错，其余子项照常）。
+- 5.5 / 5.6 按 `MySQL57` 方言走旧语法；元数据锁仅有 `processlist` 兜底，`LOCK TABLES` 的 `Sleep` 持有者抓不到。
+- 社区版 5.5 / 5.6 不在支持范围；5.5 / 5.6 仅支持 `tmysql`。8.0 需 8.0.22+（`SHOW REPLICA STATUS` / `STOP REPLICA` 语法限制，与对齐流程一致）。
+
+### 启用与前置校验
+
+仅在 `synced: true` 时启用。启动时先做一次同步关系校验（`confirm_sync`），按 target 自身配置分派：未配 `dts_master_addr` 的走原生复制，要求 `SHOW REPLICA STATUS`（5.7 及更早为 `SHOW SLAVE STATUS`）有结果、`Source_Host:Source_Port` 指向 source、`Replica_IO_Running = Yes`；配了 `dts_master_addr` 的走 DTS，要求任务 `stage = Running`（见 [DTS 同步](#dts-同步非原生复制)）。任一不满足直接报错退出。
+
+### 对齐流程
+
+以 MySQL 8.0 为例：
 
 1. 所有 target：`STOP REPLICA`
 2. source：`FLUSH TABLES WITH READ LOCK`（受 `lock_wait_timeout` 约束）→ `SHOW MASTER STATUS` 读取当前 file/pos → `START TRANSACTION WITH CONSISTENT SNAPSHOT` → `UNLOCK TABLES`
 3. 每个 target：`START REPLICA UNTIL` 到上述 file/pos → 轮询 `SHOW REPLICA STATUS` 直到追上位点 → `FLUSH TABLES WITH READ LOCK` → `START TRANSACTION WITH CONSISTENT SNAPSHOT` → `UNLOCK TABLES` → `START REPLICA`，随后**回读确认** SQL / IO 线程已恢复运行
 4. 之后所有校验查询都基于这两个一致性快照，全程无锁
 
-> MySQL 5.7 使用等价的旧语法：`STOP SLAVE` / `SHOW MASTER STATUS` / `START SLAVE UNTIL` / `SHOW SLAVE STATUS`。
+> MySQL 5.7 及更早（含 5.5 / 5.6）使用等价的旧语法：`STOP SLAVE` / `SHOW MASTER STATUS` / `START SLAVE UNTIL` / `SHOW SLAVE STATUS`。
 
-- **快照刷新**：每张表校验完成后，若快照持有时长达到 `re_align_interval`，则 `COMMIT` 释放旧快照并重新执行上述对齐，避免长事务撑大 undo log。
+### 异常处理与重试
+
 - **异常保护**：对齐失败时自动清理——`KILL` source 与 target 的快照连接并把复制拉回来，不留全局锁、不让从库停摆。
 - **恢复必须确认**：`START REPLICA` 返回成功**不代表**线程在跑（MySQL 文档明确警告该语句不校验接收线程是否连上；8.0.26 之前遇到 MTS gap 时更只回一个 warning、applier 并不会启动）。因此每次拉回复制后都会回读 `SHOW REPLICA STATUS`，确认 `Replica_SQL_Running` 与 `Replica_IO_Running` 都为 `Yes`；未恢复则退避 500ms 重发，最多 3 次。仍然失败时打印 `error!`，并把 `Last_SQL_Errno` / `Last_SQL_Error` / `Until_Condition` 一并写入日志，本轮对齐以失败告终——收尾失败的错误会覆盖原始对齐错误，因为它比对齐失败严重得多。
 - **不受中止方式影响**：`STOP REPLICA` 与 `START REPLICA` 总是成对出现。过载中止、`terminate`、`SIGTERM`、`timeout` 到点都只会在 chunk 边界上协作式停下，不会把 future 从中间丢弃，因此不会留下"复制停着跑路"的状态。
 - **自动重试**：清理后重建连接并重新对齐，退避间隔 1s → 3s → 9s → 10s（封顶），最多尝试 5 次（含首轮）；全部失败才报错退出。FTWRL 超时多为瞬时 MDL 冲突，重试可避免一次抖动就让整个校验任务作废。
+
+### 快照刷新与释放
+
+- **快照刷新**：每张表校验完成后，若快照持有时长达到 `re_align_interval`，则 `COMMIT` 释放旧快照并重新执行上述对齐，避免长事务撑大 undo log。
 - **释放**：整个校验结束时对所有连接 `COMMIT` 释放快照（受 `commit_timeout` 约束）。
+
+### 配置项
 
 | 字段 | 默认 | 说明 |
 |------|------|------|

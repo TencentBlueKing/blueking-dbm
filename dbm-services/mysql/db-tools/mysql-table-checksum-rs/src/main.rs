@@ -12,7 +12,7 @@ use time::UtcOffset;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::fmt::FormatFields;
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::fmt::time::OffsetTime;
@@ -140,15 +140,31 @@ async fn async_main(
 
     let listener = bind_socket().await?;
 
+    tokio::spawn(run_control_server(listener));
+
+    // 取消是协作式的：第一次信号只置 cancel_token，等当前操作自己收尾（守住复制/锁的清理）；
+    // 如果卡在不响应取消的语句上（如等元数据锁的 DDL），再按一次信号就强制退出。
     tokio::spawn(async {
         let mut sigterm = signal(SignalKind::terminate()).unwrap();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {},
-            _ = sigterm.recv() => {},
-            _ = tokio::time::sleep(config::CHECKSUM_CONFIG().timeout) => {},
-            _ = run_control_server(listener)=>{}
+        let mut cancelled = false;
+        let mut timeout_fired = false;
+        loop {
+            let signal_name = tokio::select! {
+                _ = tokio::signal::ctrl_c() => "SIGINT",
+                _ = sigterm.recv() => "SIGTERM",
+                _ = tokio::time::sleep(config::CHECKSUM_CONFIG().timeout), if !timeout_fired => {
+                    timeout_fired = true;
+                    "global timeout"
+                }
+            };
+            if cancelled {
+                warn!("received {signal_name} again, force exit");
+                std::process::exit(if signal_name == "SIGTERM" { 143 } else { 130 });
+            }
+            cancelled = true;
+            warn!("received {signal_name}, cancelling (press Ctrl+C again to force exit)");
+            cancel_token().cancel();
         }
-        cancel_token().cancel();
     });
 
     // 控制 socket 必须先起，stagger 等待期间也能被 terminate 打断
