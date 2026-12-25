@@ -1,0 +1,252 @@
+/**
+ * MIT License
+ *
+ * Copyright (c) 2023 腾讯蓝鲸
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+package switchcore
+
+import (
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// switchStepName is the name type of a switch step.
+type switchStepName string
+
+const (
+	// switchStepNone is the empty switch step name.
+	switchStepNone switchStepName = ""
+	// switchRecordRollbackStepSuffix identifies rollback steps that must not become the terminate step.
+	switchRecordRollbackStepSuffix switchStepName = "_rollback"
+
+	// StepInstCheckStatus is the step name of checking instance status.
+	StepInstCheckStatus switchStepName = "inst_check_status"
+	// StepInstSetStatus is the step name of setting instance unavailable.
+	StepInstSetStatus switchStepName = "inst_set_status"
+	// StepInstLockCluster is the step name of locking the instance cluster.
+	StepInstLockCluster switchStepName = "inst_lock_cluster"
+	// StepInstCheckBeforeSwitch is the step name of checking before instance switch.
+	StepInstCheckBeforeSwitch switchStepName = "inst_check_before_switch"
+	// StepInstDoSwitch is the step name of doing instance switch.
+	StepInstDoSwitch switchStepName = "inst_do_switch"
+	// StepInstUpdateMetaInfo is the step name of updating instance meta info.
+	StepInstUpdateMetaInfo switchStepName = "inst_update_meta_info"
+	// StepInstDoFinal is the step name of doing instance final operations.
+	StepInstDoFinal switchStepName = "inst_do_final"
+	// StepInstRollback is the step name of rolling back instance switch.
+	StepInstRollback switchStepName = "inst_rollback"
+
+	// StepHostCheckStatus is the step name of checking host instance status.
+	StepHostCheckStatus switchStepName = "host_check_status"
+	// StepHostSetUnavailable is the step name of setting the host unavailable.
+	StepHostSetUnavailable switchStepName = "host_set_machine_unavailable"
+	// StepHostCheckBeforeSwitch is the step name of checking before host switch.
+	StepHostCheckBeforeSwitch switchStepName = "host_check_before_switch"
+	// StepHostDoSwitch is the step name of doing host switch.
+	StepHostDoSwitch switchStepName = "host_do_switch"
+
+	// StepClusterCheckStatus is the step name of checking cluster status.
+	StepClusterCheckStatus switchStepName = "cluster_check_status"
+	// StepClusterSetStatus is the step name of setting cluster instances unavailable.
+	StepClusterSetStatus switchStepName = "cluster_set_status"
+	// StepClusterLockCluster is the step name of locking the cluster.
+	StepClusterLockCluster switchStepName = "cluster_lock_cluster"
+	// StepClusterCheckBeforeSwitch is the step name of checking before cluster switch.
+	StepClusterCheckBeforeSwitch switchStepName = "cluster_check_before_switch"
+	// StepClusterDoSwitch is the step name of doing cluster switch.
+	StepClusterDoSwitch switchStepName = "cluster_do_switch"
+	// StepClusterUpdateMetaInfo is the step name of updating cluster meta info.
+	StepClusterUpdateMetaInfo switchStepName = "cluster_update_meta_info"
+	// StepClusterDoFinal is the step name of doing cluster final operations.
+	StepClusterDoFinal switchStepName = "cluster_do_final"
+	// StepClusterRollback is the step name of rolling back cluster switch.
+	StepClusterRollback switchStepName = "cluster_rollback"
+)
+
+// SwitchStepRecord records the start and finish time of one switch step.
+type SwitchStepRecord struct {
+	Name         string `json:"name"`
+	StartTime    string `json:"start_time"`
+	FinishedTime string `json:"finished_time,omitempty"`
+}
+
+// SwitchRecord records one switch call: a single instance, the instances on one host,
+// or the instances of one cluster. Only the identity fields of that switch level are set,
+// and Steps are kept in execution order.
+type SwitchRecord struct {
+	BkCloudID int `json:"bk_cloud_id"`
+
+	InstIP   string `json:"inst_ip,omitempty"`
+	InstPort int    `json:"inst_port,omitempty"`
+
+	HostIP    string `json:"host_ip,omitempty"`
+	HostPorts []int  `json:"host_ports,omitempty"`
+
+	ClusterName  string   `json:"cluster_name,omitempty"`
+	ClusterInsts []string `json:"cluster_insts,omitempty"`
+
+	Success       bool               `json:"success"`
+	StartTime     string             `json:"start_time"`
+	FinishedTime  string             `json:"finished_time"`
+	TerminateStep string             `json:"terminate_step,omitempty"`
+	Steps         []SwitchStepRecord `json:"steps,omitempty"`
+}
+
+// Clone returns a copy of the record that shares no slice with it.
+func (r *SwitchRecord) Clone() SwitchRecord {
+	if r == nil {
+		return SwitchRecord{}
+	}
+
+	cloned := *r
+	cloned.HostPorts = slices.Clone(r.HostPorts)
+	cloned.ClusterInsts = slices.Clone(r.ClusterInsts)
+	cloned.Steps = slices.Clone(r.Steps)
+	return cloned
+}
+
+// formatSwitchInstAddr formats an instance address as ip:port.
+func formatSwitchInstAddr(ip string, port int) string {
+	return net.JoinHostPort(ip, strconv.Itoa(port))
+}
+
+// switchRecordNow returns the current time in the switch record time format.
+func switchRecordNow() string {
+	return time.Now().Format(time.RFC3339Nano)
+}
+
+// isRollbackStep reports whether the step is a rollback step.
+func isRollbackStep(step switchStepName) bool {
+	return strings.HasSuffix(string(step), string(switchRecordRollbackStepSuffix))
+}
+
+// switchRecordRecorder records the start and finish time of each switch step in order.
+// All its methods are no-ops when record is nil.
+type switchRecordRecorder struct {
+	record       *SwitchRecord
+	lastMainStep switchStepName
+}
+
+// beginInstanceSwitchRecord resets record with the instance identity and starts recording.
+func beginInstanceSwitchRecord(record *SwitchRecord, ins SwitchableInstance) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
+	}
+
+	*record = SwitchRecord{
+		BkCloudID: ins.GetBkCloudID(),
+		InstIP:    ins.GetIP(),
+		InstPort:  ins.GetPort(),
+	}
+	return startSwitchRecord(record)
+}
+
+// beginHostSwitchRecord resets record with the host identity and starts recording.
+// Host ports are sorted ascending.
+func beginHostSwitchRecord(record *SwitchRecord, swInstMap map[MetadataKey]SwitchableInstance) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
+	}
+
+	*record = SwitchRecord{HostPorts: make([]int, 0, len(swInstMap))}
+	for _, ins := range swInstMap {
+		record.BkCloudID = ins.GetBkCloudID()
+		record.HostIP = ins.GetIP()
+		record.HostPorts = append(record.HostPorts, ins.GetPort())
+	}
+	slices.Sort(record.HostPorts)
+	return startSwitchRecord(record)
+}
+
+// beginClusterSwitchRecord resets record with the cluster identity and starts recording.
+// Cluster instances are the instances to switch, formatted as ip:port and sorted ascending.
+func beginClusterSwitchRecord(record *SwitchRecord, swCluster SwitchableCluster) *switchRecordRecorder {
+	if record == nil {
+		return &switchRecordRecorder{}
+	}
+
+	switchInsts := swCluster.GetSwitchInstances()
+	*record = SwitchRecord{
+		BkCloudID:    swCluster.GetBkCloudID(),
+		ClusterName:  swCluster.GetCluster(),
+		ClusterInsts: make([]string, 0, len(switchInsts)),
+	}
+	for _, inst := range switchInsts {
+		if inst == nil {
+			continue
+		}
+		record.ClusterInsts = append(record.ClusterInsts, formatSwitchInstAddr(inst.IP, inst.Port))
+	}
+	slices.Sort(record.ClusterInsts)
+	return startSwitchRecord(record)
+}
+
+// startSwitchRecord records the switch start time and returns a step recorder.
+// The recorder's finish method records the last step finish time, the terminate step,
+// the switch result and the switch finish time; it must be deferred right after the record
+// begins so that early returns are recorded too.
+func startSwitchRecord(record *SwitchRecord) *switchRecordRecorder {
+	record.StartTime = switchRecordNow()
+	return &switchRecordRecorder{record: record}
+}
+
+// finishCurrentStep sets the finish time of the running step, if any.
+func (r *switchRecordRecorder) finishCurrentStep(now string) {
+	if len(r.record.Steps) == 0 {
+		return
+	}
+	r.record.Steps[len(r.record.Steps)-1].FinishedTime = now
+}
+
+// enter finishes the current step and starts the given step.
+func (r *switchRecordRecorder) enter(step switchStepName) {
+	if r == nil || r.record == nil {
+		return
+	}
+
+	now := switchRecordNow()
+	r.finishCurrentStep(now)
+	r.record.Steps = append(r.record.Steps, SwitchStepRecord{Name: string(step), StartTime: now})
+	if !isRollbackStep(step) {
+		r.lastMainStep = step
+	}
+}
+
+// finish finishes the current step and records the terminate step, the switch result and
+// the switch finish time. success points to the named switch result so that a deferred call
+// reads its final value; a nil success records a failure.
+func (r *switchRecordRecorder) finish(success *bool) {
+	if r == nil || r.record == nil {
+		return
+	}
+
+	now := switchRecordNow()
+	r.finishCurrentStep(now)
+	if r.lastMainStep != switchStepNone {
+		r.record.TerminateStep = string(r.lastMainStep)
+	}
+	r.record.Success = (success != nil && *success)
+	r.record.FinishedTime = now
+}

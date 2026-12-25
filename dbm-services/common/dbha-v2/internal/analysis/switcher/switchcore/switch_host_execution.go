@@ -434,10 +434,14 @@ func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance) (proce
 // SwitchSameHostInstances switches instances on the same host.
 // It returns true if all instances are switched successfully, otherwise returns false.
 // The errMap is a map of instance key to error, only contains the errors of instances that failed to switch.
-func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance) (
-	switchSuccess bool, errMap map[MetadataKey]error) {
+// When record is non-nil, it is reset and filled with the details of this host switch.
+func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance,
+	record *SwitchRecord) (switchSuccess bool, errMap map[MetadataKey]error) {
+	rec := beginHostSwitchRecord(record, swInstMap)
+	defer rec.finish(&switchSuccess)
 	errMap = make(map[MetadataKey]error)
 
+	rec.enter(StepHostCheckStatus)
 	// Step 1: serially check the status of all instances on the host (fast, in-memory).
 	if statusFailedInsts := checkStatusForHostSwitch(ctx, swInstMap); len(statusFailedInsts) > 0 {
 		err := gerrors.Newf(gerrors.Failure, "pre-status check unpass for some instances on the same host, "+
@@ -448,6 +452,7 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 		return false, errMap
 	}
 
+	rec.enter(StepHostSetUnavailable)
 	// Step 2: mark every instance on this machine unavailable.
 	var hostIP string
 	for _, ins := range swInstMap {
@@ -461,6 +466,7 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 		return false, errMap
 	}
 
+	rec.enter(StepHostCheckBeforeSwitch)
 	// Step 3: check-before-switch in parallel, locking each cluster only once.
 	switchNotRequiredInsts, checkFailedInsts := checkOnSameHost(ctx, swInstMap)
 
@@ -479,6 +485,7 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 		return false, errMap
 	}
 
+	rec.enter(StepHostDoSwitch)
 	// Step 4: do the actual switch for instances that require switching.
 	instsToSwitch := make(map[MetadataKey]SwitchableInstance, len(swInstMap))
 	for instKey, swInst := range swInstMap {

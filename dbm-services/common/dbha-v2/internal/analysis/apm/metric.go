@@ -49,6 +49,10 @@ const (
 	MetricQueryTypeReadMetadata      = "read_metadata"
 	MetricQueryTypeReadSkipInstances = "read_skip_instances"
 	MetricQueryTypeReadDBStatus      = "read_db_status"
+
+	// MetricQueryTypeReadDBStatusPerBatch is the time of one sharded status query, while
+	// MetricQueryTypeReadDBStatus is the total time of all shards of one business.
+	MetricQueryTypeReadDBStatusPerBatch = "read_db_status_per_batch"
 )
 
 var (

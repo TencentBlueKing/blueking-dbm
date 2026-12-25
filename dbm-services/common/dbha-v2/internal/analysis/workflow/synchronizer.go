@@ -52,6 +52,12 @@ const (
 	blackWhiteListQueryRetryInterval = 2 * time.Second
 )
 
+type metadataFetchResult struct {
+	hashValue int
+	response  *dbm.Response
+	err       error
+}
+
 // Synchronizer periodically syncs DBM metadata into the local database cache.
 type Synchronizer struct {
 	db           *hamysql.GormDB
@@ -199,6 +205,64 @@ func (s *Synchronizer) saveRespond(resp *dbm.Response) error {
 	return err
 }
 
+// fetchMetadataResults starts concurrent workers for all hash buckets.
+// The returned channel is closed after all workers finish.
+func (s *Synchronizer) fetchMetadataResults(
+	ctx context.Context,
+	baseReq dbm.Request,
+	hashCnt int,
+) <-chan metadataFetchResult {
+	concurrency := config.DbmApiMetadataConcurrency()
+	if concurrency > hashCnt {
+		concurrency = hashCnt
+	}
+
+	jobs := make(chan int)
+	results := make(chan metadataFetchResult, concurrency)
+
+	var workers sync.WaitGroup
+	workers.Add(concurrency)
+	for range concurrency {
+		go func() {
+			defer workers.Done()
+			for hashValue := range jobs {
+				req := baseReq
+				req.HashValue = hashValue
+				_, metaRsp, err := s.cli.RequestMetadata(ctx, &req)
+				result := metadataFetchResult{
+					hashValue: hashValue,
+					response:  metaRsp,
+					err:       err,
+				}
+				select {
+				case results <- result:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+
+	go func() {
+		defer close(jobs)
+		for idx := 0; idx < hashCnt; idx++ {
+			select {
+			case jobs <- idx:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		workers.Wait()
+		close(results)
+	}()
+
+	return results
+}
+
+// syncMetadataFromDbm syncs metadata from dbm.
 func (s *Synchronizer) syncMetadataFromDbm(ctx context.Context) error {
 	start := time.Now()
 	hashCnt := config.Cfg.Workflow.DbmApiMetadataHashCnt
@@ -208,28 +272,36 @@ func (s *Synchronizer) syncMetadataFromDbm(ctx context.Context) error {
 	req.Statuses = []string{string(dbm.Running), string(dbm.Available)}
 
 	var hasError bool
-	for idx := range hashCnt {
-		req.HashValue = idx
+	if hashCnt > 0 {
+		resultCh := s.fetchMetadataResults(ctx, req, hashCnt)
+		for result := range resultCh {
+			if result.err != nil {
+				if errors.Is(result.err, dbm.ErrNoResponse) {
+					continue
+				}
+				if ctx.Err() != nil {
+					continue
+				}
 
-		_, metaRsp, err := s.cli.RequestMetadata(ctx, &req)
-		if err != nil {
-			if errors.Is(err, dbm.ErrNoResponse) {
+				logger.Warn(
+					"failed to request metadata from dbm, api: %s, hash_value: %d, errmsg: %s",
+					config.Cfg.Workflow.DbmApiMetadata.Api,
+					result.hashValue,
+					result.err,
+				)
+
+				hasError = true
 				continue
 			}
 
-			logger.Warn(
-				"failed to request metadata from dbm, api: %s, hash_value: %d, errmsg: %s",
-				config.Cfg.Workflow.DbmApiMetadata.Api,
-				req.HashValue,
-				err,
-			)
+			if ctx.Err() != nil {
+				continue
+			}
 
-			hasError = true
-			continue
-		}
-
-		if err := s.saveRespond(metaRsp); err != nil {
-			logger.Warn("failed to save metadata, rows: %d, errmsg: %s", len(metaRsp.Data), err)
+			if err := s.saveRespond(result.response); err != nil {
+				logger.Warn("failed to save metadata, rows: %d, errmsg: %s",
+					len(result.response.Data), err)
+			}
 		}
 	}
 

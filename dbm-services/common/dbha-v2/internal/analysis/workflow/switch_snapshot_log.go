@@ -303,6 +303,16 @@ func (s *SwitchingSnapshotReport) ReportAfterSwitchingSnapshot(rsp *switcher.Res
 		s.SnapshotData.InstancesJSON = instancesJSON
 	}
 
+	switchDetailJSON, err := json.Marshal(rsp.GetSwitchDetail())
+	if err != nil {
+		logger.Warn(
+			"failed to marshal switch detail for switching snapshot, switchId: %s, errmsg: %s",
+			s.SnapshotData.DbSwitchingSnapshotLog.SwitchID, err)
+		switchDetailJSON = json.RawMessage("{}")
+	}
+	s.SnapshotData.SwitchDetailJSON = switchDetailJSON
+	s.SnapshotData.DbSwitchingSnapshotLog.SetSwitchDetail(switchDetailJSON)
+
 	// set finished time, action, status and result based on the switch response
 	now := time.Now()
 	s.SnapshotData.DbSwitchingSnapshotLog.FinishedTime = &now

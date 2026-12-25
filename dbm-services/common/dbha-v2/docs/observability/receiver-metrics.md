@@ -142,7 +142,9 @@ sum by (instance, db_type, reason) (rate(dbha_v2_receiver_sink_drop_messages_tot
   `unknown` 会出现在 `$db_type` 变量里，选 All 即可覆盖这些丢弃。
 - 进程启动时，每个带标签的指标会预先生成一条标签全为空、值为 0 的序列。没有其他筛选条件的分组面板，用 `!=""` 排除这条序列。
 - 启动时间面板的单位选 `From Now`（日期时间），乘以 1000 是因为 Grafana 按毫秒解释时间戳。
-- 落库延迟 P95 接近 60000 ms 时，数据已接近 analysis 的指标读取窗口（`readDbMetricOffsetDuration`，默认 `-60s`）。
+- 落库延迟 P95 接近 analysis 的指标读取窗口时，数据有被判为未上报的风险。读取窗口按 DB 类型配置
+  （`readDbMetricOffsetDuration.common` 默认 `-30s`，`readDbMetricOffsetDuration.redis` 默认 `-15s`），
+  Redis 的窗口更短，应以它为准。
 
 ## 6. 基数说明
 

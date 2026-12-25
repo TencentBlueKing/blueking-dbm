@@ -148,7 +148,10 @@ func (r *Redis) InstanceLevelSwitch(ctx context.Context, switchLoggers []switchl
 
 			swInst.SetSwitchLogger(switchLoggers)
 
-			if switchSuccess, swErr := switchcore.SwitchSingleInstance(ctx, swInst); !switchSuccess {
+			record := &switchcore.SwitchRecord{}
+			switchSuccess, swErr := switchcore.SwitchSingleInstance(ctx, swInst, record)
+			rsp.AddSwitchDetail(record)
+			if !switchSuccess {
 				swReporter.ReportSwitchLogf(switchlogger.SwitchFail, "failed to switch the single redis instance, errmsg: %s",
 					swErr.Error())
 				rsp.AddFailureInst(instKey, inst)

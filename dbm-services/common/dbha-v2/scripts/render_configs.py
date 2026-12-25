@@ -95,6 +95,27 @@ _PROBE_HARVEST_FIELD_DEFAULTS = {
 _DEFAULT_ADMIN_PROBE_METADATA_CACHE_MAX_AGE = "10m"
 _DEFAULT_ADMIN_PROBE_METADATA_TOMBSTONE_AGE = "24h"
 
+# Default concurrent DBM metadata sync requests. Matches the analysis config default.
+_DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY = "4"
+
+# workflow.readDbMetricOffsetDuration per-DB-type windows. Older rc files lack these keys; fill
+# the defaults so an upgrade renders.
+_READ_DB_METRIC_OFFSET_COMMON_KEY = "ANALYSIS_WORKFLOW_READ_DB_METRIC_OFFSET_DURATION_COMMON"
+_READ_DB_METRIC_OFFSET_REDIS_KEY = "ANALYSIS_WORKFLOW_READ_DB_METRIC_OFFSET_DURATION_REDIS"
+_DEFAULT_READ_DB_METRIC_OFFSET_COMMON = "-30s"
+_DEFAULT_READ_DB_METRIC_OFFSET_REDIS = "-15s"
+
+# Slower switch-related DBM APIs use an individual timeout. Existing rc files predate
+# these keys; fill them so an upgrade renders instead of failing on missing placeholders.
+_DBM_API_TIMEOUT_DEFAULTS = {
+    "COMMON_DBM_API_SWAP_MYSQL_ROLE_TIMEOUT": "30s",
+    "COMMON_DBM_API_SWAP_TENDIS_CLUSTER_TIMEOUT": "30s",
+    "COMMON_DBM_API_DOMAIN_GET_TIMEOUT": "30s",
+    "COMMON_DBM_API_DOMAIN_DELETE_TIMEOUT": "30s",
+    "COMMON_DBM_API_CLB_DEREGISTER_TIMEOUT": "30s",
+    "COMMON_DBM_API_POLARIS_UNBIND_TIMEOUT": "30s",
+}
+
 # receiver MySQL sink session binlog mode. Empty or missing rc values become server.
 _DEFAULT_RECEIVER_SINK_MYSQL_BINLOG_MODE = "server"
 
@@ -124,6 +145,16 @@ _RECEIVER_TUNING_DEFAULTS = {
 # before these placeholders existed must still render.
 _DEFAULT_ENABLE_CACHE_STATUS_SYNC = "true"
 _DEFAULT_CACHE_STATUS_SYNC_TIMEOUT = "5s"
+
+# Switch log handler defaults. Match config defaults; an rc written before these
+# placeholders existed must still render.
+_SWITCH_LOG_DEFAULTS = {
+    "ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_SWITCH_LOG_OPEN_CHECK_TIMEOUT": "10s",
+    "ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_SWITCH_LOG_BATCH_SIZE": "64",
+    "ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_SWITCH_LOG_FLUSH_INTERVAL": "200ms",
+    "ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_SWITCH_LOG_QUEUE_SIZE": "64000",
+    "ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_SWITCH_LOG_CLOSE_TIMEOUT": "60s",
+}
 
 # analysis workflow.retention defaults. Values match DefaultRetentionConfig. An rc written
 # before the retention placeholders existed would otherwise fail rendering.
@@ -395,6 +426,32 @@ def apply_analysis_retention_defaults(values: Dict[str, str]) -> None:
             values[key] = default
 
 
+def apply_analysis_metadata_sync_defaults(values: Dict[str, str]) -> None:
+    """Fill the metadata sync concurrency placeholder when an old rc omits it."""
+    if not values.get("ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY", "").strip():
+        values["ANALYSIS_WORKFLOW_DBM_API_METADATA_CONCURRENCY"] = (
+            _DEFAULT_ANALYSIS_DBM_API_METADATA_CONCURRENCY
+        )
+
+
+def apply_analysis_read_db_metric_offset_defaults(values: Dict[str, str]) -> None:
+    """Fill the per-DB-type status look-back windows when an old rc omits them.
+
+    A missing window gets its default; a key the rc already sets is left unchanged.
+    """
+    if not values.get(_READ_DB_METRIC_OFFSET_COMMON_KEY, "").strip():
+        values[_READ_DB_METRIC_OFFSET_COMMON_KEY] = _DEFAULT_READ_DB_METRIC_OFFSET_COMMON
+    if not values.get(_READ_DB_METRIC_OFFSET_REDIS_KEY, "").strip():
+        values[_READ_DB_METRIC_OFFSET_REDIS_KEY] = _DEFAULT_READ_DB_METRIC_OFFSET_REDIS
+
+
+def apply_dbm_api_timeout_defaults(values: Dict[str, str]) -> None:
+    """Fill per-API DBM timeout placeholders when an old rc omits them."""
+    for key, default in _DBM_API_TIMEOUT_DEFAULTS.items():
+        if not values.get(key, "").strip():
+            values[key] = default
+
+
 def apply_cache_status_sync_defaults(values: Dict[str, str]) -> None:
     """Fill switchflow.common cache-status-sync keys when an old rc omits them."""
     if not values.get("ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_ENABLE_CACHE_STATUS_SYNC", "").strip():
@@ -405,6 +462,13 @@ def apply_cache_status_sync_defaults(values: Dict[str, str]) -> None:
         values["ANALYSIS_WORKFLOW_SWITCHFLOW_COMMON_CACHE_STATUS_SYNC_TIMEOUT"] = (
             _DEFAULT_CACHE_STATUS_SYNC_TIMEOUT
         )
+
+
+def apply_switch_log_defaults(values: Dict[str, str]) -> None:
+    """Fill switchflow.common switch-log placeholders when an old rc omits them."""
+    for key, default in _SWITCH_LOG_DEFAULTS.items():
+        if not values.get(key, "").strip():
+            values[key] = default
 
 
 def apply_probe_admin_sync_defaults(values: Dict[str, str], ip_detect_host: str) -> None:
@@ -723,9 +787,13 @@ def main() -> None:
         apply_admin_probe_metadata_defaults(values)
         apply_admin_probe_health_disk_write_dirs_default(values)
         apply_analysis_retention_defaults(values)
+        apply_analysis_metadata_sync_defaults(values)
+        apply_analysis_read_db_metric_offset_defaults(values)
+        apply_dbm_api_timeout_defaults(values)
         apply_receiver_sink_mysql_binlog_mode_default(values)
         apply_receiver_tuning_defaults(values)
         apply_cache_status_sync_defaults(values)
+        apply_switch_log_defaults(values)
     else:
         reject_probe_shard_file_keys(values)
         apply_probe_reporter_local_socket_port_default(values)

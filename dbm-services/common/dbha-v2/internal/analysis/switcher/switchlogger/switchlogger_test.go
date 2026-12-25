@@ -25,6 +25,8 @@
 package switchlogger
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -34,6 +36,8 @@ import (
 	"testing"
 	"time"
 
+	"dbm-services/common/dbha-v2/internal/analysis/config"
+	"dbm-services/common/dbha-v2/internal/analysis/storage"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 )
 
@@ -53,6 +57,7 @@ var testConfig = struct {
 // stressResult collects the result of one switch task or one switch goroutine inside a task
 type stressResult struct {
 	openCost      time.Duration
+	closeCost     time.Duration
 	openErr       error
 	appendCosts   []time.Duration
 	appendErrs    []error
@@ -190,11 +195,11 @@ func TestLogToStdHandler(t *testing.T) {
 func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 	// stress test configuration
 	const (
-		switchTaskNum             = 10
-		switchGoroutineNumPerTask = 128
-		recordsPerGoroutine       = 50
-		maxAppendInterval         = 100 * time.Millisecond
-		maxReportedErrorsNum      = 10
+		switchTaskNum             = 2
+		switchGoroutineNumPerTask = 3000
+		recordsPerGoroutine       = 40
+		maxAppendInterval         = 500 * time.Millisecond
+		maxReportedErrorsNum      = 20
 	)
 
 	if testing.Short() {
@@ -231,7 +236,11 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 			if taskRes.openErr != nil {
 				return
 			}
-			defer handler.Close()
+			defer func() {
+				closeStart := time.Now()
+				handler.Close()
+				taskRes.closeCost = time.Since(closeStart)
+			}()
 
 			var taskWg sync.WaitGroup
 			var mu sync.Mutex
@@ -290,6 +299,7 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 		appendSuccCnt int
 		appendFailCnt int
 		openCosts     []time.Duration
+		closeCosts    []time.Duration
 		appendCosts   []time.Duration
 		errs          []error
 	)
@@ -301,6 +311,7 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 			continue
 		}
 		openCosts = append(openCosts, res.openCost)
+		closeCosts = append(closeCosts, res.closeCost)
 		appendSuccCnt += res.appendSuccCnt
 		appendFailCnt += res.appendFailCnt
 		appendCosts = append(appendCosts, res.appendCosts...)
@@ -313,6 +324,8 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 		appendSuccCnt+appendFailCnt, totalCost)
 	t.Logf("open:   total=%d, fail=%d, %s",
 		switchTaskNum, openFailCnt, summarizeDurations(openCosts))
+	t.Logf("close:  total=%d, %s",
+		len(closeCosts), summarizeDurations(closeCosts))
 	t.Logf("append: total=%d, success=%d, fail=%d, %s",
 		appendSuccCnt+appendFailCnt, appendSuccCnt, appendFailCnt, summarizeDurations(appendCosts))
 
@@ -330,4 +343,122 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 	}
 	t.Logf("stress test finished, please check if there are %d records whose content contains 'stress run %d'",
 		expected, runID)
+}
+
+// TestNewLogToDbHandlerFromConfig checks that every switch-log tuning knob is read from
+// analysis config, and that invalid values fall back to the built-in defaults.
+func TestNewLogToDbHandlerFromConfig(t *testing.T) {
+	oldCfg := config.Cfg
+	defer func() { config.Cfg = oldCfg }()
+
+	config.Cfg.Storage.Endpoint = "tcp://127.0.0.1:3306"
+	common := &config.Cfg.Workflow.SwitchFlow.Common
+	common.SwitchLogWriteTimeout = 2 * time.Second
+	common.DbConnectTimeout = 4 * time.Second
+	common.SwitchLogOpenCheckTimeout = 6 * time.Second
+	common.SwitchLogBatchSize = 128
+	common.SwitchLogFlushInterval = 500 * time.Millisecond
+	common.SwitchLogQueueSize = 8192
+	common.SwitchLogCloseTimeout = 30 * time.Second
+
+	hdl, err := NewLogToDbHandlerFromConfig()
+	if err != nil {
+		t.Fatalf("NewLogToDbHandlerFromConfig failed: %v", err)
+	}
+	if hdl.writeTimeout != 2*time.Second || hdl.connectTimeout != 4*time.Second ||
+		hdl.openCheckTimeout != 6*time.Second || hdl.batchSize != 128 ||
+		hdl.flushInterval != 500*time.Millisecond || hdl.queueSize != 8192 ||
+		hdl.closeTimeout != 30*time.Second {
+		t.Fatalf("config values not applied: %+v", hdl)
+	}
+
+	common.SwitchLogWriteTimeout = 0
+	common.DbConnectTimeout = 0
+	common.SwitchLogOpenCheckTimeout = 0
+	common.SwitchLogBatchSize = 0
+	common.SwitchLogFlushInterval = 0
+	common.SwitchLogQueueSize = 0
+	common.SwitchLogCloseTimeout = 0
+
+	hdl, err = NewLogToDbHandlerFromConfig()
+	if err != nil {
+		t.Fatalf("NewLogToDbHandlerFromConfig with defaults failed: %v", err)
+	}
+	if hdl.writeTimeout != SwitchLogDefaultDbWriteTimeout ||
+		hdl.connectTimeout != SwitchLogDefaultDbConnectTimeout ||
+		hdl.openCheckTimeout != SwitchLogDefaultDbOpenCheckTimeout ||
+		hdl.batchSize != switchLogDefaultBatchSize ||
+		hdl.flushInterval != switchLogDefaultFlushInterval ||
+		hdl.queueSize != switchLogDefaultQueueSize ||
+		hdl.closeTimeout != switchLogDefaultCloseTimeout {
+		t.Fatalf("default values not applied: %+v", hdl)
+	}
+}
+
+// TestLogToDbHandlerCloseStopsAtDeadlineWithBlockedWrite checks that Close returns at
+// closeTimeout even when a write never releases the write slot, and that a concurrent
+// Flush is cancelled by the same deadline.
+func TestLogToDbHandlerCloseStopsAtDeadlineWithBlockedWrite(t *testing.T) {
+	hdl := NewLogToDbHandler("tcp", "127.0.0.1", 3306, "", "", 10*time.Second, time.Second, time.Second)
+	hdl.closeTimeout = 200 * time.Millisecond
+	hdl.flushInterval = 10 * time.Millisecond
+	hdl.logDb = &storage.DbhaData{}
+	hdl.startFlusher()
+
+	// hold the write slot so both the flusher and Flush block acquiring it
+	hdl.writeSem <- struct{}{}
+	defer func() { <-hdl.writeSem }()
+
+	if err := hdl.Append(&hamodel.DbSwitchingLog{}); err != nil {
+		t.Fatalf("Append failed: %v", err)
+	}
+	waitUntil := time.Now().Add(time.Second)
+	for {
+		hdl.mu.Lock()
+		empty := len(hdl.buf) == 0
+		hdl.mu.Unlock()
+		if empty {
+			break
+		}
+		if time.Now().After(waitUntil) {
+			t.Fatal("flusher did not take the buffered record")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelFlush()
+	flushErr := make(chan error, 1)
+	go func() { flushErr <- hdl.Flush(flushCtx) }()
+
+	begin := time.Now()
+	hdl.Close()
+	elapsed := time.Since(begin)
+
+	if elapsed < hdl.closeTimeout || elapsed > hdl.closeTimeout+500*time.Millisecond {
+		t.Fatalf("Close took %s, want around %s", elapsed, hdl.closeTimeout)
+	}
+	select {
+	case err := <-flushErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Flush got %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Flush was not cancelled by Close")
+	}
+
+	// the pool must be closed even while the write slot is still held
+	waitUntil = time.Now().Add(time.Second)
+	for {
+		hdl.mu.Lock()
+		closed := hdl.logDb == nil
+		hdl.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(waitUntil) {
+			t.Fatal("database pool was not closed while the write slot was still held")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }

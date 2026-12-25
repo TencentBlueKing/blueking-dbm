@@ -49,6 +49,7 @@ const (
 	DbSwitchingSnapshotLogFieldStatus          = "status"
 	DbSwitchingSnapshotLogFieldStartTime       = "start_time"
 	DbSwitchingSnapshotLogFieldFinishedTime    = "finished_time"
+	DbSwitchingSnapshotLogFieldSwitchDetail    = "switch_detail"
 )
 
 // SnapshotActionType identifies the action of a switching snapshot record.
@@ -110,10 +111,11 @@ type DbSwitchingSnapshotLog struct {
 	Instances       JSON[[]*SwitchingSnapshotInstance] `gorm:"column:instances;type:json"                      json:"instances,omitempty"`
 	OriginInstances JSON[json.RawMessage]              `gorm:"column:origin_instances;type:json"               json:"origin_instances,omitempty"`
 	Reason          string                             `gorm:"column:reason"                                   json:"reason,omitempty"`
-	Result          string                             `gorm:"column:result;type:mediumtext" migrate:"historical:varchar(128)" json:"result,omitempty"`
+	Result          string                             `gorm:"column:result;type:mediumtext"                   json:"result,omitempty"            migrate:"historical:varchar(128)"`
 	Status          DbSwitchingSnapshotLogStatus       `gorm:"column:status;index:idx_status"                  json:"status,omitempty"`
 	StartTime       *time.Time                         `gorm:"column:start_time;autoCreateTime;index:idx_time" json:"start_time"`
 	FinishedTime    *time.Time                         `gorm:"column:finished_time;type:datetime"              json:"finished_time,omitempty"`
+	SwitchDetail    JSON[json.RawMessage]              `gorm:"column:switch_detail;type:json"                  json:"switch_detail,omitempty"`
 }
 
 // SetInstances sets the Instances field.
@@ -137,6 +139,14 @@ func (t *DbSwitchingSnapshotLog) SetStrategies(strategies []*DbSwitchingStrategy
 		return
 	}
 	t.Strategies = JSON[[]*DbSwitchingStrategy]{Data: strategies, Valid: true}
+}
+
+// SetSwitchDetail sets the SwitchDetail field from raw JSON bytes.
+func (t *DbSwitchingSnapshotLog) SetSwitchDetail(raw json.RawMessage) {
+	if len(raw) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	t.SwitchDetail = JSON[json.RawMessage]{Data: raw, Valid: true}
 }
 
 // TableName returns the name of switching log table

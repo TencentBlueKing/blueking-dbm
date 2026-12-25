@@ -43,6 +43,17 @@ const defaultPidFile = "./pids/analysis.pid"
 // defaultSshTimeout is the default overall time budget of one SSH probe.
 const defaultSshTimeout = 10 * time.Second
 
+const (
+	// defaultDbmApiTimeout is the fallback timeout for regular DBM and DBHA v1 API requests.
+	defaultDbmApiTimeout = 10 * time.Second
+	// defaultDbmApiLongTimeout is the fallback timeout for slower switch-related APIs.
+	defaultDbmApiLongTimeout = 30 * time.Second
+)
+
+// DefaultDbmApiMetadataConcurrency is the default number of concurrent metadata requests
+// during one periodic DBM metadata sync round.
+const DefaultDbmApiMetadataConcurrency = 4
+
 var Cfg = Configuration{
 	Name:    "analysis",
 	PidFile: defaultPidFile,
@@ -53,7 +64,7 @@ var Cfg = Configuration{
 		ScanInterval:               3 * time.Second,
 		UpdateDbmCacheInterval:     10 * time.Second,
 		ReadDbMetaOffsetDuration:   -24 * time.Hour,
-		ReadDbMetricOffsetDuration: -60 * time.Second,
+		ReadDbMetricOffsetDuration: DefaultDbMetricOffsets(),
 		ReadDbEventOffsetDuration:  -10 * time.Minute,
 		PopInterval:                5 * time.Second,
 		PopSwitchSemSize:           10,
@@ -62,6 +73,7 @@ var Cfg = Configuration{
 		ReportedInstanceTTL:        10 * time.Minute,
 		SwitchTimeout:              10 * time.Minute,
 		DbmApiMetadataHashCnt:      minDbmApiMetadataHashCnt,
+		DbmApiMetadataConcurrency:  DefaultDbmApiMetadataConcurrency,
 		EnableWhiteListForSwitch:   true,
 		EnableWhiteListForScan:     true,
 		SwitchFlow: SwitchFlowConfig{
@@ -71,8 +83,13 @@ var Cfg = Configuration{
 				ClusterLevelSwitchMaxClusterNum:  32,
 				ClusterLevelSwitchMaxInstanceNum: 64,
 				DbmApiMaxConcurrentRequests:      8,
-				SwitchLogWriteTimeout:            1 * time.Second,
 				DbConnectTimeout:                 10 * time.Second,
+				SwitchLogWriteTimeout:            1 * time.Second,
+				SwitchLogOpenCheckTimeout:        10 * time.Second,
+				SwitchLogBatchSize:               64,
+				SwitchLogFlushInterval:           200 * time.Millisecond,
+				SwitchLogQueueSize:               64000,
+				SwitchLogCloseTimeout:            60 * time.Second,
 				ClusterLockTimeout:               60 * time.Second,
 				EnableCacheStatusSync:            true,
 				CacheStatusSyncTimeout:           5 * time.Second,
@@ -147,8 +164,13 @@ type SwitchFlowCommonConfig struct {
 	HostLevelSwitchMaxInstanceNum    int           `yaml:"hostLevelSwitchMaxInstanceNum"    mapstructure:"hostLevelSwitchMaxInstanceNum"`
 	ClusterLevelSwitchMaxClusterNum  int           `yaml:"clusterLevelSwitchMaxClusterNum"  mapstructure:"clusterLevelSwitchMaxClusterNum"`
 	ClusterLevelSwitchMaxInstanceNum int           `yaml:"clusterLevelSwitchMaxInstanceNum" mapstructure:"clusterLevelSwitchMaxInstanceNum"`
-	SwitchLogWriteTimeout            time.Duration `yaml:"switchLogWriteTimeout"            mapstructure:"switchLogWriteTimeout"`
 	DbConnectTimeout                 time.Duration `yaml:"dbConnectTimeout"                 mapstructure:"dbConnectTimeout"`
+	SwitchLogWriteTimeout            time.Duration `yaml:"switchLogWriteTimeout"            mapstructure:"switchLogWriteTimeout"`
+	SwitchLogOpenCheckTimeout        time.Duration `yaml:"switchLogOpenCheckTimeout"        mapstructure:"switchLogOpenCheckTimeout"`
+	SwitchLogBatchSize               int           `yaml:"switchLogBatchSize"               mapstructure:"switchLogBatchSize"`
+	SwitchLogFlushInterval           time.Duration `yaml:"switchLogFlushInterval"           mapstructure:"switchLogFlushInterval"`
+	SwitchLogQueueSize               int           `yaml:"switchLogQueueSize"               mapstructure:"switchLogQueueSize"`
+	SwitchLogCloseTimeout            time.Duration `yaml:"switchLogCloseTimeout"            mapstructure:"switchLogCloseTimeout"`
 	ClusterLockTimeout               time.Duration `yaml:"clusterLockTimeout"               mapstructure:"clusterLockTimeout"`
 	EnableCacheStatusSync            bool          `yaml:"enableCacheStatusSync"            mapstructure:"enableCacheStatusSync"`
 	CacheStatusSyncTimeout           time.Duration `yaml:"cacheStatusSyncTimeout"           mapstructure:"cacheStatusSyncTimeout"`
@@ -187,7 +209,7 @@ type WorkflowConfig struct {
 	ScanInterval                 time.Duration    `yaml:"scanInterval"                 mapstructure:"scanInterval"`
 	UpdateDbmCacheInterval       time.Duration    `yaml:"updateDbmCacheInterval"       mapstructure:"updateDbmCacheInterval"`
 	ReadDbMetaOffsetDuration     time.Duration    `yaml:"readDbMetaOffsetDuration"     mapstructure:"readDbMetaOffsetDuration"`
-	ReadDbMetricOffsetDuration   time.Duration    `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
+	ReadDbMetricOffsetDuration   DbMetricOffsets  `yaml:"readDbMetricOffsetDuration"   mapstructure:"readDbMetricOffsetDuration"`
 	ReadDbEventOffsetDuration    time.Duration    `yaml:"readDbEventOffsetDuration"    mapstructure:"readDbEventOffsetDuration"`
 	EnableSwitching              bool             `yaml:"enableSwitching"              mapstructure:"enableSwitching"`
 	EnableWhiteListForSwitch     bool             `yaml:"enableWhiteListForSwitch"     mapstructure:"enableWhiteListForSwitch"`
@@ -199,6 +221,7 @@ type WorkflowConfig struct {
 	ReportedInstanceTTL          time.Duration    `yaml:"reportedInstanceTTL"          mapstructure:"reportedInstanceTTL"`
 	SwitchTimeout                time.Duration    `yaml:"switchTimeout"                mapstructure:"switchTimeout"`
 	DbmApiMetadataHashCnt        int              `yaml:"dbmApiMetadataHashCnt"        mapstructure:"dbmApiMetadataHashCnt"`
+	DbmApiMetadataConcurrency    int              `yaml:"dbmApiMetadataConcurrency"    mapstructure:"dbmApiMetadataConcurrency"`
 	SwitchFlow                   SwitchFlowConfig `yaml:"switchflow"                   mapstructure:"switchflow"`
 	Retention                    RetentionConfig  `yaml:"retention"                    mapstructure:"retention"`
 	DbmApiMetadata               DbmApi           `yaml:"dbmApiMetadata"               mapstructure:"dbmApiMetadata"`
@@ -308,7 +331,10 @@ func Load(configFilePath string) error {
 		return err
 	}
 
+	Cfg.Workflow.ReadDbMetricOffsetDuration = normalizeDbMetricOffsets(Cfg.Workflow.ReadDbMetricOffsetDuration)
 	Cfg.Workflow.DbmApiMetadataHashCnt = clampDbmApiMetadataHashCnt(Cfg.Workflow.DbmApiMetadataHashCnt)
+	Cfg.Workflow.DbmApiMetadataConcurrency = DbmApiMetadataConcurrency()
+	normalizeDbmApiTimeouts()
 
 	if Cfg.PidFile == "" {
 		Cfg.PidFile = defaultPidFile
@@ -359,6 +385,45 @@ func clampDbmApiMetadataHashCnt(hashCnt int) int {
 	}
 
 	return hashCnt
+}
+
+// DbmApiMetadataConcurrency returns the configured concurrent metadata sync request count,
+// falling back to DefaultDbmApiMetadataConcurrency when the value is invalid.
+func DbmApiMetadataConcurrency() int {
+	concurrency := Cfg.Workflow.DbmApiMetadataConcurrency
+	if concurrency <= 0 {
+		logger.Warn(
+			"dbm api metadata concurrency is invalid, configured: %d, fallback: %d",
+			concurrency, DefaultDbmApiMetadataConcurrency,
+		)
+		return DefaultDbmApiMetadataConcurrency
+	}
+
+	return concurrency
+}
+
+func normalizeDbmApiTimeouts() {
+	normalizeDbmApiTimeout("dbmApiMetadata", &Cfg.Workflow.DbmApiMetadata, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiUpdateStatus", &Cfg.Workflow.DbmApiUpdateStatus, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiSetMachinesUnavailable", &Cfg.Workflow.DbmApiSetMachinesUnavailable, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiSwapMysqlRole", &Cfg.Workflow.DbmApiSwapMysqlRole, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiSwapTendisCluster", &Cfg.Workflow.DbmApiSwapTendisCluster, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDomainGet", &Cfg.Workflow.DbmApiDomainGet, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDomainDelete", &Cfg.Workflow.DbmApiDomainDelete, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiCLBDeregister", &Cfg.Workflow.DbmApiCLBDeregister, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiPolarisUnbind", &Cfg.Workflow.DbmApiPolarisUnbind, defaultDbmApiLongTimeout)
+	normalizeDbmApiTimeout("dbmApiDumperSwitch", &Cfg.Workflow.DbmApiDumperSwitch, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbmApiQueryRedisPassword", &Cfg.Workflow.DbmApiQueryRedisPassword, defaultDbmApiTimeout)
+	normalizeDbmApiTimeout("dbhav1ApiBlackWhitelistGet", &Cfg.Workflow.Dbhav1ApiBlackWhitelistGet, defaultDbmApiTimeout)
+}
+
+func normalizeDbmApiTimeout(name string, api *DbmApi, fallback time.Duration) {
+	if api.Timeout > 0 {
+		return
+	}
+
+	logger.Warn("invalid api timeout, api-name: %s, timeout: %s, fallback: %s", name, api.Timeout, fallback)
+	api.Timeout = fallback
 }
 
 func clampSshTimeout(timeout time.Duration) time.Duration {

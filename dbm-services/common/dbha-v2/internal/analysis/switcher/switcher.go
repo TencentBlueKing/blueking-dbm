@@ -68,12 +68,57 @@ func (req *Request) GetDbInstMetadata() []*dbm.DbInstMetadata {
 	return req.InstData
 }
 
+// SwitchDetail records the details of each switch call of one switch request.
+// Each data entry is one switched instance, host or cluster.
+type SwitchDetail struct {
+	Count int                       `json:"count,omitempty"`
+	Data  []switchcore.SwitchRecord `json:"data,omitempty"`
+}
+
 // Response contains the result of switching operation
 type Response struct {
 	FailureInsts  map[switchcore.MetadataKey]*dbm.DbInstMetadata
 	NewMasterInfo map[switchcore.MetadataKey]*switchcore.NewMasterInfo
+	SwitchDetail  SwitchDetail
 	Err           error
 	mu            sync.Mutex
+}
+
+// AddSwitchDetail appends a copy of record as one switch detail entry in a concurrency-safe way.
+// A nil record means the switch call does not record a detail and is skipped.
+func (rsp *Response) AddSwitchDetail(record *switchcore.SwitchRecord) {
+	if rsp == nil || record == nil {
+		return
+	}
+
+	detail := record.Clone()
+
+	rsp.mu.Lock()
+	defer rsp.mu.Unlock()
+
+	rsp.SwitchDetail.Count++
+	rsp.SwitchDetail.Data = append(rsp.SwitchDetail.Data, detail)
+}
+
+// GetSwitchDetail returns a copy of the switch detail under rsp.mu.
+func (rsp *Response) GetSwitchDetail() SwitchDetail {
+	if rsp == nil {
+		return SwitchDetail{}
+	}
+
+	rsp.mu.Lock()
+	defer rsp.mu.Unlock()
+
+	detail := SwitchDetail{Count: rsp.SwitchDetail.Count}
+	if len(rsp.SwitchDetail.Data) == 0 {
+		return detail
+	}
+
+	detail.Data = make([]switchcore.SwitchRecord, len(rsp.SwitchDetail.Data))
+	for i := range rsp.SwitchDetail.Data {
+		detail.Data[i] = rsp.SwitchDetail.Data[i].Clone()
+	}
+	return detail
 }
 
 // GetFailureInsts returns a copy of failed instances under rsp.mu.
