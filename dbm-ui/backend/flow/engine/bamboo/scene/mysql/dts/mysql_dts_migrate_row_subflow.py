@@ -10,6 +10,7 @@ specific language governing permissions and limitations under the License.
 """
 from django.utils.translation import gettext as _
 
+from backend.db_meta.models import Cluster
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_subflow import mysql_dts_migrate_subflow
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_task_clean_subflow import mysql_dts_task_clean_subflow
@@ -24,8 +25,8 @@ from backend.flow.utils.mysql.dts.migrate_helper import build_ticket_dts_clean_n
 from backend.flow.utils.mysql.dts.migrate_plan import DtsMigratePlan
 
 
-def build_migrate_row_sub_name(plan) -> str:
-    """画布行节点名：{src_id} 迁移-> {dst_id}。"""
+def _collect_plan_cluster_ids(plan) -> tuple[list[int], list[int]]:
+    """收集 plan 中去重且保序的源端与目标端集群 ID 列表。"""
     src_ids: list[int] = []
     dst_ids: list[int] = []
     seen_src: set[int] = set()
@@ -40,8 +41,28 @@ def build_migrate_row_sub_name(plan) -> str:
         if dst and dst not in seen_dst:
             seen_dst.add(dst)
             dst_ids.append(int(dst))
-    src_label = ",".join(str(i) for i in src_ids) or "-"
-    dst_label = ",".join(str(i) for i in dst_ids) or "-"
+    return src_ids, dst_ids
+
+
+def load_plan_cluster_domains(plans: list) -> dict[int, str]:
+    """批量查询多个迁移计划涉及的集群域名，返回 {cluster_id: immute_domain}。"""
+    cluster_ids: set[int] = set()
+    for plan in plans:
+        src_ids, dst_ids = _collect_plan_cluster_ids(plan)
+        cluster_ids.update(src_ids)
+        cluster_ids.update(dst_ids)
+    if not cluster_ids:
+        return {}
+    return dict(Cluster.objects.filter(id__in=cluster_ids).values_list("id", "immute_domain"))
+
+
+def build_migrate_row_sub_name(plan, cluster_domains: dict[int, str] | None = None) -> str:
+    """画布行节点名：{src_domain} 迁移-> {dst_domain}（查不到域名时回退为 cluster_id）。"""
+    src_ids, dst_ids = _collect_plan_cluster_ids(plan)
+    if cluster_domains is None:
+        cluster_domains = load_plan_cluster_domains([plan])
+    src_label = ",".join(cluster_domains.get(cid) or str(cid) for cid in src_ids) or "-"
+    dst_label = ",".join(cluster_domains.get(cid) or str(cid) for cid in dst_ids) or "-"
     return _("{} 迁移-> {}").format(src_label, dst_label)
 
 
@@ -131,6 +152,8 @@ def build_parallel_migrate_row_pipelines(
     creator = data.get("created_by", "")
     bk_biz_id = int(data["bk_biz_id"])
     ticket_id = int(data.get("ticket_id", 0) or 0)
+    # 批量查询所有行涉及的集群域名，避免多行场景逐行查库
+    cluster_domains = load_plan_cluster_domains(migrate_plans)
     row_subs = []
     for idx, plan in enumerate(migrate_plans):
         if migrate_type:
@@ -142,7 +165,7 @@ def build_parallel_migrate_row_pipelines(
                 ticket_id=ticket_id,
                 migrate_plan=plan,
                 creator=creator,
-                sub_name=build_migrate_row_sub_name(plan),
+                sub_name=build_migrate_row_sub_name(plan, cluster_domains=cluster_domains),
                 row_key=f"row-{idx}",
             )
         )
