@@ -651,6 +651,40 @@ class TicketFlowBuilder:
             flow_alias=_("单据审批"),
         )
 
+    def build_pause_flow(self):
+        """构建人工确认节点，返回 Flow 实例"""
+        return Flow(
+            ticket=self.ticket,
+            flow_type=FlowType.PAUSE.value,
+            details=self.pause_node_builder(self.ticket).get_params(),
+            flow_alias=_("人工确认"),
+        )
+
+    def build_flows_after_pause(self):
+        """构建人工确认节点之后的流程(资源申请/inner/自定义)，返回未落库的 Flow 实例列表。
+
+        用于待执行阶段重新编辑时重建后续节点，不包含定时/人工确认模板本身。
+        """
+        flows = []
+
+        # 判断并添加资源申请节点
+        if self.need_resource_pool:
+            if not self.resource_apply_builder:
+                flow_type, resource_builder = FlowType.RESOURCE_BATCH_APPLY, self.resource_batch_apply_builder
+            else:
+                flow_type, resource_builder = FlowType.RESOURCE_APPLY, self.resource_apply_builder
+            flows.append(
+                Flow(
+                    ticket=self.ticket,
+                    flow_type=flow_type,
+                    details=resource_builder(self.ticket).get_params(),
+                    flow_alias=_("资源申请"),
+                ),
+            )
+
+        flows.extend(self.build_flows_after_resource())
+        return flows
+
     def build_flows_after_itsm(self):
         """
         构建审批节点之后的尾巴流程(定时/人工确认/资源申请/inner)，返回未落库的 Flow 实例列表
@@ -670,31 +704,9 @@ class TicketFlowBuilder:
 
         # 判断并添加人工确认节点
         if self.need_manual_confirm:
-            flows.append(
-                Flow(
-                    ticket=self.ticket,
-                    flow_type=FlowType.PAUSE.value,
-                    details=self.pause_node_builder(self.ticket).get_params(),
-                    flow_alias=_("人工确认"),
-                ),
-            )
+            flows.append(self.build_pause_flow())
 
-        # 判断并添加资源申请节点
-        if self.need_resource_pool:
-            if not self.resource_apply_builder:
-                flow_type, resource_builder = FlowType.RESOURCE_BATCH_APPLY, self.resource_batch_apply_builder
-            else:
-                flow_type, resource_builder = FlowType.RESOURCE_APPLY, self.resource_apply_builder
-            flows.append(
-                Flow(
-                    ticket=self.ticket,
-                    flow_type=flow_type,
-                    details=resource_builder(self.ticket).get_params(),
-                    flow_alias=_("资源申请"),
-                ),
-            )
-
-        flows.extend(self.build_flows_after_resource())
+        flows.extend(self.build_flows_after_pause())
         return flows
 
     def build_flows_after_resource(self):

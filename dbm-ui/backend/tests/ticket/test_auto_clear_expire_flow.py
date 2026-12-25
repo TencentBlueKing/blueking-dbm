@@ -38,6 +38,9 @@ def query_fixture(django_db_blocker):
         TODO_DATA[1]["ticket"] = ticket
         TODO_DATA[1]["flow"] = flows[1]
         Todo.objects.bulk_create([Todo(**data) for data in TODO_DATA])
+        # PAUSE 超时以 APPROVE 待办的创建时间计时，这里把待办创建时间置为过期
+        with connection.cursor() as cursor:
+            cursor.execute("UPDATE ticket_todo SET create_at = %s WHERE id = %s", ["2025-06-28 10:05:48", 522])
         tk_config = TicketFlowsConfig.objects.get(ticket_type=TICKET_DATA["ticket_type"])
         tk_config.configs = TICKET_CONFIG_DATA
         tk_config.save()

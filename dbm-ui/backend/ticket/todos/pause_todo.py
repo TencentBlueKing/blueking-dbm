@@ -10,13 +10,25 @@ specific language governing permissions and limitations under the License.
 """
 from dataclasses import dataclass
 
+from django.db import transaction
+from django.utils.translation import gettext as _
+
 from backend.db_meta.models.sqlserver_dts import DtsStatus, SqlserverDtsInfo
 from backend.db_services.redis.hot_key_analysis.models import RedisHotKeyRecord
 from backend.flow.consts import StateType
 from backend.ticket import todos
-from backend.ticket.constants import TicketFlowStatus, TicketType, TodoType
+from backend.ticket.constants import (
+    TODO_RUNNING_STATUS,
+    FlowType,
+    TicketFlowStatus,
+    TicketModifyType,
+    TicketType,
+    TodoType,
+)
+from backend.ticket.exceptions import TodoDuplicateProcessException
 from backend.ticket.flow_manager.inner import InnerFlow
 from backend.ticket.flow_manager.manager import TicketFlowManager
+from backend.ticket.models import Ticket, TicketSnapshot
 from backend.ticket.todos import BaseTodoContext, TodoActionType
 
 
@@ -56,11 +68,28 @@ class PauseTodo(todos.TodoActor):
                 RedisHotKeyRecord.objects.filter(ticket_id=self.todo.ticket.id).update(status=StateType.REVOKED)
             return
 
-        self.todo.set_success(username, action)
+        # 确认执行：与改单共用单据行锁，避免版本校验通过后被并发重新编辑改写内容；
+        # 下一流程在事务提交后触发，避免把资源申请等外部调用包进事务
+        with transaction.atomic():
+            ticket = Ticket.objects.select_for_update().get(id=self.todo.ticket_id)
+            # 锁内重读待办状态：并发的需审批改单可能已先拿到锁并关闭了该待办
+            self.todo.refresh_from_db(fields=["status"])
+            if self.todo.status not in TODO_RUNNING_STATUS:
+                raise TodoDuplicateProcessException(_("当前代办操作已经处理，不能重复处理！"))
 
-        # 所有待办完成后，执行后面的flow
-        if not self.todo.ticket.todo_of_ticket.exist_unfinished():
-            TicketFlowManager(ticket=self.todo.ticket).run_next_flow()
+            # 仅对发生过重新编辑的单据强校验内容版本，避免未改过单的存量调用方(如外部 OpenAPI)因不带版本号被拦截
+            if self.todo.flow.flow_type == FlowType.PAUSE.value:
+                from backend.ticket.modify import TicketModifyHandler
+
+                if TicketSnapshot.objects.filter(ticket_id=ticket.id, mode=TicketModifyType.RE_EDIT).exists():
+                    TicketModifyHandler.check_content_version(ticket, (params or {}).get("version"))
+
+            self.todo.set_success(username, action)
+
+            # 无未完成待办时先把暂停节点落为成功，使并发的待执行重新编辑因找不到 RUNNING 的 PAUSE 而失败
+            if not ticket.todo_of_ticket.exist_unfinished():
+                self.todo.flow.update_status(TicketFlowStatus.SUCCEEDED)
+                transaction.on_commit(lambda: TicketFlowManager(ticket=ticket).run_next_flow())
 
 
 @todos.TodoActorFactory.register(TodoType.RESOURCE_REPLENISH)
