@@ -21,7 +21,7 @@
         module-id="k8s">
         <DbMenuItem
           icon="cluster"
-          route-name="VictoriametricsClusterList">
+          route-name="VictoriametricsCluster">
           {{ t('标准集群') }}
           <template #append>
             <CountTag
@@ -31,7 +31,7 @@
         </DbMenuItem>
         <DbMenuItem
           icon="danjiedi-2"
-          route-name="VictoriametricsSelectList">
+          route-name="VictoriametricsSelect">
           {{ t('查询集群') }}
           <template #append>
             <CountTag
