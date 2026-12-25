@@ -653,7 +653,16 @@ func (w *Workflow) handleStaleInstances(
 	meta *GroupMetadata,
 	keys []string,
 ) {
-	defer w.markDoneAll(keys)
+	start := time.Now()
+	logger.Info("stale instance cleanup started, bizId: %d, cloudId: %d, instances: %d, startTime: %s",
+		group.BkBizID, group.BkCloudID, len(stale), start)
+	defer func() {
+		w.markDoneAll(keys)
+
+		logger.Info("stale instance cleanup finished, bizId: %d, cloudId: %d, instances: %d, "+
+			"startTime: %s, cost: %s",
+			group.BkBizID, group.BkCloudID, len(stale), start, time.Since(start).Round(time.Millisecond))
+	}()
 
 	timeout := config.Cfg.Workflow.StaleMetadataSyncTimeout
 	if timeout <= 0 {
