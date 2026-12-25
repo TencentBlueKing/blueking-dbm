@@ -30,6 +30,8 @@ import { hasUnsavedChange } from '@utils';
 
 import i18n from '@locales/index';
 import BkTrace from '@blueking/bk-trace-core';
+import { BkRumWeb } from '@blueking/rum-web';
+import { vueRouterSource } from '@blueking/rum-web/vue-router';
 import { BkXssFilterDirective } from '@blueking/xss-filter';
 
 import App from './App.vue';
@@ -91,8 +93,36 @@ const environPromise = systemEnvironStore
   .catch(() => null);
 
 Promise.all([fetchFunController(), fetchBizs(), environPromise]).then(() => {
-  app.use(getRouter());
+  const router = getRouter();
+  app.use(router);
   const { urls } = systemEnvironStore;
+  const rumAppName = urls.RUM_APP_NAME?.trim();
+  const rumToken = urls.RUM_TOKEN?.trim();
+  const rumEndpoint = (urls.RUM_URL?.trim() || undefined) ?? 'https://bk-rum.woa.com';
+  const isRumEndpointValid = URL.canParse(rumEndpoint) && /^https?:\/\//i.test(rumEndpoint);
+  // 配置统一由后端环境配置下发；缺少配置或上报地址不是 HTTP(S) 时不启动
+  if (urls.RUM_ENABLED === true && rumAppName && rumToken && isRumEndpointValid) {
+    new BkRumWeb({
+      application: {
+        environment: import.meta.env.MODE,
+        name: rumAppName,
+        version: urls.APP_VERSION,
+      },
+      tracking: {
+        blankScreen: {
+          rootSelector: '#app',
+        },
+        view: {
+          excludedActivityUrls: /\/v1\/rum(?:\?|$)/,
+          source: vueRouterSource(router),
+        },
+      },
+      transport: {
+        endpoint: rumEndpoint,
+        token: rumToken,
+      },
+    });
+  }
   const reportUrl = urls.BKDATA_FRONTEND_REPORT_URL;
   window.PROJECT_CONFIG.AI_LOG_ANALYSIS_OPEN = !!urls.BK_AIDEV_LOG_ANALYSIS_URL;
   if (reportUrl) {
