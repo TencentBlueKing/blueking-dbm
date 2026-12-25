@@ -151,7 +151,9 @@ class _NameServiceApi(BaseApi):
         # "department":"xxx",
         # "business":"xxx",
         # "comment":"测试",
+        # "dbtype":"redis",
         # "ips":["1.1.1.1:52026","2.2.2.2:52026"]}
+        # dbtype 为集群所属的 db 类型：redis 相关架构集群传 "redis"，es 集群传 "es"
         # 返回参数
         # {"code": 0, "message": "ok",
         # "data":{"servicename":"polaris.xxx","servicetoken":"xxx", "alias":"xxx", "aliastoken":"xxx"}}

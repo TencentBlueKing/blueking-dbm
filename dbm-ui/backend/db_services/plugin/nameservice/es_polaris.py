@@ -64,6 +64,7 @@ def create_service_alias_bind_targets(cluster_id: int) -> Dict[str, Any]:
             "business": business,
             "ips": instances,
             "comment": comment,
+            "dbtype": DBType.Es.value,
         },
         raw=True,
     )
