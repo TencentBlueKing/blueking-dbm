@@ -20,7 +20,8 @@
   </BkButton>
   <div
     v-if="clusterInfo.domain"
-    class="openarea-source-cluster">
+    class="openarea-source-cluster"
+    :class="{ 'is-invalid': isInvalid }">
     {{ clusterInfo.domain }}（{{ clusterInfo.type === 'tendbha' ? t('主从') : t('单节点') }}）
     <DbIcon
       class="delete-icon"
@@ -46,13 +47,19 @@
 
   import ClusterSelector, { type TabConfig } from '@components/cluster-selector/Index.vue';
 
-  type Emits = (e: 'change') => void;
+  interface Props {
+    isInvalid?: boolean;
+  }
+
+  defineProps<Props>();
 
   const emits = defineEmits<Emits>();
 
   const sourceClusterId = defineModel<number>({
     required: true,
   });
+
+  type Emits = (e: 'change') => void;
 
   const { t } = useI18n();
 
@@ -67,9 +74,9 @@
     },
   } as unknown as Record<string, TabConfig>;
 
-  const clusterInfo = ref({
+  const clusterInfo = ref<{ domain: string; type: ClusterTypes }>({
     domain: '',
-    type: 'tendbha',
+    type: ClusterTypes.TENDBHA,
   });
   const isShow = ref(false);
   const selectedCluster = shallowRef<Record<string, TendbhaModel[]>>({
@@ -85,7 +92,7 @@
     sourceClusterId.value = 0;
     clusterInfo.value = {
       domain: '',
-      type: '',
+      type: ClusterTypes.TENDBHA,
     };
     emits('change');
   };
@@ -111,10 +118,10 @@
       sourceClusterId.value = 0;
       clusterInfo.value = {
         domain: '',
-        type: '',
+        type: ClusterTypes.TENDBHA,
       };
     },
-    set(data: { domain: string; type: string }) {
+    set(data: { domain: string; type: ClusterTypes }) {
       clusterInfo.value = data;
     },
   });
@@ -130,6 +137,10 @@
       font-size: 13px;
       color: #3a84ff;
       cursor: pointer;
+    }
+
+    &.is-invalid {
+      color: #ea3636;
     }
   }
 </style>

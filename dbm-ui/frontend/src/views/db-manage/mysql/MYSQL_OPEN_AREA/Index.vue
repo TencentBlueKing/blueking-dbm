@@ -46,7 +46,20 @@
     </TableColumn>
     <TableColumn
       col-key="source_cluster.immute_domain"
-      :title="t('源集群')" />
+      :title="t('源集群')">
+      <template #default="{ row: data }: { row: OpenareaTemplateModel }">
+        <span
+          v-bk-tooltips="{ content: t('源集群已被删除'), disabled: !isSourceDeleted(data) }"
+          class="source-cluster-cell">
+          <span :class="{ 'is-deleted': isSourceDeleted(data) }">{{ data.source_cluster.immute_domain || '--' }}</span>
+          <DbTag
+            v-if="isSourceDeleted(data)"
+            class="ml-8">
+            {{ t('已删除') }}
+          </DbTag>
+        </span>
+      </template>
+    </TableColumn>
     <TableColumn
       col-key="updater"
       :title="t('更新人')">
@@ -68,18 +81,16 @@
       :title="t('操作')"
       :width="140">
       <template #default="{ row: data }: { row: OpenareaTemplateModel }">
-        <RouterLink
-          :to="{
-            name: 'MySQLOpenareaCreate',
-            params: {
-              id: data.id,
-            },
-            query: {
-              from: route.name as string,
-            },
-          }">
-          {{ t('开区') }}
-        </RouterLink>
+        <span
+          v-bk-tooltips="{ content: t('源集群已被删除，请先编辑模板更换源集群'), disabled: !isSourceDeleted(data) }">
+          <BkButton
+            :disabled="isSourceDeleted(data)"
+            text
+            theme="primary"
+            @click="handleGoOpenArea(data)">
+            {{ t('开区') }}
+          </BkButton>
+        </span>
         <AuthRouterLink
           action-id="mysql_openarea_manage"
           class="ml-16"
@@ -141,6 +152,21 @@
   const tableRef = ref();
   const baseParams = {
     cluster_type: clusterTypesByDBType[DBTypes.MYSQL].join(','),
+  };
+
+  const isSourceDeleted = (data: OpenareaTemplateModel) => data.is_source_cluster_decommissioned;
+
+  const handleGoOpenArea = (data: OpenareaTemplateModel) => {
+    if (isSourceDeleted(data)) return;
+    router.push({
+      name: 'MySQLOpenareaCreate',
+      params: {
+        id: data.id,
+      },
+      query: {
+        from: route.name as string,
+      },
+    });
   };
 
   useTicketDetail<Mysql.OpenArea>(TicketTypes.MYSQL_OPEN_AREA, {
@@ -214,5 +240,15 @@
   .header-action {
     display: flex;
     justify-content: space-between;
+  }
+
+  .source-cluster-cell {
+    display: inline-flex;
+    align-items: center;
+
+    .is-deleted {
+      color: #c4c6cc;
+      text-decoration: line-through;
+    }
   }
 </style>

@@ -11,7 +11,7 @@
         class="openarea-template-create mb-32"
         :model="formData">
         <DbCard :title="t('基本信息')">
-          <BkFormItem
+          <DbFormItem
             :label="t('模块名称')"
             property="config_name"
             required>
@@ -21,7 +21,7 @@
               :placeholder="t('请输入模板名称')"
               show-word-limit
               style="width: 560px" />
-          </BkFormItem>
+          </DbFormItem>
         </DbCard>
         <DbCard
           class="mt-18"
@@ -35,23 +35,29 @@
             <SourceCluster
               ref="sourceClusterRef"
               v-model="formData.source_cluster_id"
+              :is-invalid="isSourceDeleted"
               @change="handleChangeCluster" />
+            <div
+              v-if="isSourceDeleted"
+              class="source-cluster-error">
+              {{ t('源集群已被删除，请重新选择') }}
+            </div>
           </DbFormItem>
           <!-- 克隆的规则由 configRuleRef.getValue() 内部的表格校验兜住，这里不绑 property -->
-          <BkFormItem
+          <DbFormItem
             :label="t('克隆的规则')"
             required>
             <ConfigRule
               ref="configRuleRef"
               :cluster-id="formData.source_cluster_id"
               :data="formData.config_rules" />
-          </BkFormItem>
-          <BkFormItem :label="t('初始化权限规则')">
+          </DbFormItem>
+          <DbFormItem :label="t('初始化权限规则')">
             <PermissionRule
               ref="permissionRuleRef"
               v-model="permissionRules"
               v-model:source-cluster-id="formData.source_cluster_id" />
-          </BkFormItem>
+          </DbFormItem>
         </DbCard>
       </BkForm>
       <template #action>
@@ -87,7 +93,7 @@
 
   import { useBeforeClose, useMarkChanged } from '@hooks';
 
-  import { TicketTypes } from '@common/const';
+  import { ClusterTypes, TicketTypes } from '@common/const';
 
   import { messageSuccess } from '@utils';
 
@@ -127,11 +133,13 @@
 
   const formData = reactive(genDefaultValue());
 
+  const isSourceDeleted = ref(false);
+
   const sourceClusterRules = [
     {
-      message: t('请选择源集群'),
+      message: () => (isSourceDeleted.value ? t('源集群已被删除，请重新选择') : t('请选择源集群')),
       trigger: 'change',
-      validator: (value: number) => value > 0,
+      validator: (value: number) => value > 0 && !isSourceDeleted.value,
     },
   ];
 
@@ -142,10 +150,11 @@
       formData.config_name = data.config_name;
       formData.source_cluster_id = data.source_cluster_id;
       formData.config_rules = data.config_rules;
+      isSourceDeleted.value = data.is_source_cluster_decommissioned;
 
       sourceClusterRef.value?.set({
         domain: data.source_cluster.immute_domain,
-        type: data.cluster_type,
+        type: data.cluster_type as ClusterTypes,
       });
 
       permissionRules.value = data.related_authorize;
@@ -202,6 +211,7 @@
   };
 
   const handleChangeCluster = () => {
+    isSourceDeleted.value = false;
     // SourceCluster 不会主动触发表单项校验，选中集群后手动清掉提交时留下的错误态
     if (formData.source_cluster_id) {
       formRef.value?.clearValidate('source_cluster_id');
@@ -243,5 +253,11 @@
     .bk-form-label {
       font-size: 12px;
     }
+  }
+
+  .source-cluster-error {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #ea3636;
   }
 </style>
