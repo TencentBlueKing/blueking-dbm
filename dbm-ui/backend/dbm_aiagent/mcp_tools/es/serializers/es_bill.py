@@ -16,6 +16,7 @@ from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum
 from backend.db_services.dbbase.constants import ES_DEFAULT_PORT
+from backend.ticket.builders.es.es_apply import EsApplyLocationMixin
 
 # ES 集群包含的节点角色
 ES_ROLES = ["master", "hot", "cold", "client"]
@@ -174,7 +175,7 @@ class SubmitBillEsDestroyInputSerializer(SubmitBillEsBaseInputSerializer):
         return attrs
 
 
-class SubmitBillEsApplyInputSerializer(serializers.Serializer):
+class SubmitBillEsApplyInputSerializer(EsApplyLocationMixin, serializers.Serializer):
     bk_biz_id = serializers.IntegerField(help_text=_("业务 id, bk_biz_id"), min_value=1)
     cluster_name = serializers.CharField(help_text=_("集群名称"))
     resource_spec = LenientJSONField(
@@ -188,7 +189,7 @@ class SubmitBillEsApplyInputSerializer(serializers.Serializer):
     http_port = serializers.IntegerField(
         help_text=_("端口，范围 1-65535，默认 9200"), min_value=1, max_value=65535, required=False, default=ES_DEFAULT_PORT
     )
-    city_code = serializers.CharField(help_text=_("城市代码，如 default、上海、深圳等"))
+    bk_cloud_region = serializers.CharField(help_text=_("云地域，如 ap-guangzhou；随机地域传 default"))
     cluster_alias = serializers.CharField(help_text=_("集群别名，默认空字符串"), required=False, allow_blank=True, default="")
     bk_cloud_id = serializers.IntegerField(help_text=_("云区域ID，非负整数，默认 0"), min_value=0, required=False, default=0)
     disaster_tolerance_level = serializers.ChoiceField(
@@ -214,12 +215,6 @@ class SubmitBillEsApplyInputSerializer(serializers.Serializer):
         value = value.strip()
         if not re.match(r"^\d+\.\d+\.\d+$", value):
             raise serializers.ValidationError(_("ES版本格式不正确，应为 x.y.z 格式，如 7.10.2"))
-        return value
-
-    def validate_city_code(self, value):
-        value = value.strip()
-        if not value:
-            raise serializers.ValidationError(_("city_code不能为空"))
         return value
 
     def validate(self, attrs):

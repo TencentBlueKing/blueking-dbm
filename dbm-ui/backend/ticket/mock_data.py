@@ -62,7 +62,7 @@ CREATE_ES_TICKET_DATA = {
     # 业务专属协议
     "details": {
         "cluster_name": "viper-cluster",
-        "city_code": _("深圳"),
+        "bk_cloud_region": "ap-guangzhou",
         "db_version": "3.2.3",
         "http_port": 9200,
         "nodes": {

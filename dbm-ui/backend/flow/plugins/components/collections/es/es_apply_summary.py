@@ -110,7 +110,7 @@ def add_es_apply_summary_output_act(
     @param es_pipeline: 当前ES部署流程的Builder实例，节点会直接追加到该流程中
     @param bk_biz_id: 业务id
     @param domain_name: 集群主域名
-    @param region: 地区(城市代码)
+    @param region: 部署选择的云地域，旧单据展示城市代码
     @param version: 集群版本号
     @param http_port: 集群端口
     @param apply_clb: 单据是否创建了clb

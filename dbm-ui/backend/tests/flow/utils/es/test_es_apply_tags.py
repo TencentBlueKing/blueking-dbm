@@ -103,12 +103,48 @@ def _call_create(tags=_UNSET, **overrides):
         "immute_domain": "es.es01.demo.db",
         "db_module_id": 123,
         "major_version": "1.0.0",
+        "storages": [{"ip": "127.0.0.1", "port": 9200}],
     }
     kwargs.update(overrides)
     if tags is not _UNSET:
         kwargs["tags"] = tags
     # create 被 @transaction.atomic 包装，单测里直接调用未包装的实现，避免连库
     return es_cluster_create.__wrapped__(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "location, expected_region, expected_cloud",
+    [
+        ({"bk_cloud_region": "ap-shanghai"}, "上海", "ap-shanghai"),
+        ({"bk_cloud_region": "default"}, "default", "ap-shanghai"),
+        ({"city_code": "深圳"}, "深圳", ""),
+        ({"city_code": "default"}, "default", ""),
+    ],
+)
+def test_deploy_writes_cloud_region_and_legacy_city(
+    patched_flow, patched_create, location, expected_region, expected_cloud
+):
+    data = _ticket_data(ticket_type="ES_APPLY")
+    data.pop("city_code")
+    data.update(location)
+    with mock.patch(
+        "backend.flow.engine.bamboo.scene.es.es_flow.DBConfigApi.query_conf_item", return_value={"content": {}}
+    ):
+        flow = EsApplyFlow("root_id", data)
+    EsDBMeta(flow._EsApplyFlow__get_flow_data()).es_apply()
+    kwargs = patched_flow.call_args.kwargs
+    machine = mock.Mock(bk_cloud_region="ap-shanghai")
+    machine.bk_city.logical_city.name = "上海"
+    with mock.patch(f"{_API_MODULE}.Machine.objects.filter") as machine_filter:
+        machine_filter.return_value.select_related.return_value = [machine]
+        _call_create(
+            bk_cloud_region=kwargs["bk_cloud_region"],
+            region=kwargs["region"],
+            cloud_zone_list=kwargs["cloud_zone_list"],
+        )
+        machine_filter.assert_called_once_with(bk_cloud_id=0, ip__in={"127.0.0.1"})
+    stored = patched_create[1].objects.create.call_args.kwargs
+    assert (stored["bk_cloud_region"], stored["region"]) == (expected_cloud, expected_region)
 
 
 def test_create_binds_tags_with_real_cluster_id(patched_create):
