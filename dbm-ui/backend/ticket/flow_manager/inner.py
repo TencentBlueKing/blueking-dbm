@@ -165,8 +165,28 @@ class InnerFlow(BaseTicketFlow):
                     operator = ""
                 fail_todo.set_status(operator, todo_status)
 
+    def _is_mysql_dts_precheck_flow(self) -> bool:
+        """判断当前 InnerFlow 是否为 MySQL DTS 只读预检查节点。
+
+        预检查节点与正式迁移节点共用同一张单据的 ticket_type，因此不能仅凭 ticket_type 决定是否预占 ToDo，
+        需通过 controller_info.func_name 区分。
+        """
+        controller_info = (self.flow_obj.details or {}).get("controller_info") or {}
+        return controller_info.get("func_name") == "mysql_dts_precheck_scene"
+
     def check_exclusive_operations(self):
-        """判断执行互斥"""
+        """判断执行互斥（包含两套相互独立的互斥检查）。
+
+        1. 业务迁移记录互斥（SqlserverDtsInfo / MysqlDtsInfo.dts_info_clusive）：
+           仅检查迁移记录表中的活跃状态，不联查 Ticket.status。
+           对于 MySQL DTS 迁移单据：
+           - 预检查 InnerFlow：仅做只读 dts_info_clusive() 检查，不提前写入 ToDo 占坑，
+             避免后续资源池申请等待期白白锁死集群，或在非 InnerFlow 节点中止时残留 ToDo。
+           - 正式迁移 InnerFlow：调用 check_exclusive_and_reserve() 原子预占 ToDo 并校验互斥，
+             缩小 check→update_meta 并发窗口。
+        2. 集群操作互斥（Cluster.handle_exclusive_operations）：
+           基于 ClusterOperateRecord 与 ticket/exclusive_ticket.xlsx 矩阵校验。
+        """
         # TODO: 目前来说，执行互斥对于同时提单或者同时重试的操作是防不住的。
         #  一种更好的实现机制是利用二阶段锁(利用select_for_update, 需要mysql 8.0后端)：
         #  1. 首先获取全局锁global key
@@ -184,28 +204,36 @@ class InnerFlow(BaseTicketFlow):
                 ticket_id=self.ticket.id, ticket_type=ticket_type, details=self.ticket.details
             )
         if ticket_type in _MYSQL_DTS_MIGRATE_TICKET_TYPES:
-            # 预占 ToDo + 互斥（ToDo/FullOnline），缩小 check→update_meta 并发窗口
-            # rename 单按行推断 migrate_type，这里不整单写死
-            if ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE:
-                migrate_type = "mysql_to_mysql"
-            elif ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO:
-                migrate_type = "ha_to_cluster"
-            elif ticket_type in (
-                TicketType.TENDBCLUSTER_DTS_DATA_MIGRATE,
-                TicketType.TENDBCLUSTER_DTS_DATA_MIGRATE_RENAME,
-            ):
-                # 不能沿用 rename 留空按行推断：TenDBCluster 源不在推断函数支持范围内
-                migrate_type = "cluster_to_cluster"
+            if self._is_mysql_dts_precheck_flow():
+                # 预检查阶段仅做只读互斥校验，不提前占坑
+                MysqlDtsInfo.dts_info_clusive(
+                    ticket_id=self.ticket.id,
+                    ticket_type=ticket_type,
+                    details=self.ticket.details,
+                )
             else:
-                migrate_type = ""
-            MysqlDtsInfo.check_exclusive_and_reserve(
-                ticket_id=self.ticket.id,
-                ticket_type=ticket_type,
-                details=self.ticket.details,
-                bk_biz_id=self.ticket.bk_biz_id,
-                migrate_type=migrate_type,
-                creator=getattr(self.ticket, "creator", "") or "",
-            )
+                # 正式迁移入口预占 ToDo + 互斥（ToDo/FullOnline），缩小 check→update_meta 并发窗口
+                # rename 单按行推断 migrate_type，这里不整单写死
+                if ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE:
+                    migrate_type = "mysql_to_mysql"
+                elif ticket_type == TicketType.MYSQL_DTS_DATA_MIGRATE_HETERO:
+                    migrate_type = "ha_to_cluster"
+                elif ticket_type in (
+                    TicketType.TENDBCLUSTER_DTS_DATA_MIGRATE,
+                    TicketType.TENDBCLUSTER_DTS_DATA_MIGRATE_RENAME,
+                ):
+                    # 不能沿用 rename 留空按行推断：TenDBCluster 源不在推断函数支持范围内
+                    migrate_type = "cluster_to_cluster"
+                else:
+                    migrate_type = ""
+                MysqlDtsInfo.check_exclusive_and_reserve(
+                    ticket_id=self.ticket.id,
+                    ticket_type=ticket_type,
+                    details=self.ticket.details,
+                    bk_biz_id=self.ticket.bk_biz_id,
+                    migrate_type=migrate_type,
+                    creator=getattr(self.ticket, "creator", "") or "",
+                )
 
         cluster_ids = fetch_cluster_ids(details=self.ticket.details)
         Cluster.handle_exclusive_operations(
@@ -271,6 +299,7 @@ class InnerFlow(BaseTicketFlow):
         super()._retry()
 
     def _release_mysql_dts_todo(self) -> None:
+        """幂等释放本单仍处于 ToDo 的 MySQL DTS 占位记录（仅针对迁移单据类型）。"""
         if self.ticket.ticket_type not in _MYSQL_DTS_MIGRATE_TICKET_TYPES:
             return
         MysqlDtsInfo.release_todo_placeholders(ticket_id=self.ticket.id)

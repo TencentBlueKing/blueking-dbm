@@ -355,11 +355,11 @@ class MysqlDtsMigrateHandlerRecycleTest(TestCase):
     @patch("backend.flow.signal.mysql_dts_migrate_handler.best_effort_drop_dts_temp_accounts_from_snapshots")
     @patch("backend.flow.signal.mysql_dts_migrate_handler.BambooEngine")
     def test_running_only_updates_matching_task(self, mock_engine_cls, mock_drop):
-        """RUNNING 同样按行过滤，不把兄弟行刷成 FullOnline。"""
+        """RUNNING 同样按行过滤，只恢复匹配行的 FullFailed，不把兄弟行刷成 FullOnline。"""
         MysqlDtsInfo.objects.filter(ticket_id=self.ticket_id, dts_task_id="task-1").update(
-            status=MysqlDtsStatus.ToDo.value
+            status=MysqlDtsStatus.FullFailed.value
         )
-        self._create_sibling("task-2", status=MysqlDtsStatus.ToDo.value)
+        self._create_sibling("task-2", status=MysqlDtsStatus.FullFailed.value)
         mock_engine_cls.return_value = self._mock_engine(
             {"global_data": {"ticket_id": self.ticket_id, "dts_task_ids": ["task-1"]}}
         )
@@ -369,7 +369,24 @@ class MysqlDtsMigrateHandlerRecycleTest(TestCase):
         running = MysqlDtsInfo.objects.get(ticket_id=self.ticket_id, dts_task_id="task-1")
         sibling = MysqlDtsInfo.objects.get(ticket_id=self.ticket_id, dts_task_id="task-2")
         self.assertEqual(running.status, MysqlDtsStatus.FullOnline.value)
-        self.assertEqual(sibling.status, MysqlDtsStatus.ToDo.value)
+        self.assertEqual(sibling.status, MysqlDtsStatus.FullFailed.value)
+
+    @patch("backend.flow.signal.mysql_dts_migrate_handler.best_effort_drop_dts_temp_accounts_from_snapshots")
+    @patch("backend.flow.signal.mysql_dts_migrate_handler.BambooEngine")
+    def test_running_does_not_overwrite_todo(self, mock_engine_cls, mock_drop):
+        """单行 ToDo 收到 RUNNING 信号（含预检查流）时不得误升成 FullOnline。"""
+        MysqlDtsInfo.objects.filter(ticket_id=self.ticket_id, dts_task_id="task-1").update(
+            status=MysqlDtsStatus.ToDo.value
+        )
+        mock_engine_cls.return_value = self._mock_engine(
+            {"global_data": {"ticket_id": self.ticket_id, "created_by": "tester"}}
+        )
+        handler = TICKET_TYPE_HANDLERS.get(TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME.lower())
+        handler(root_id="root-precheck-1", node_id="node-precheck-1", status=StateType.RUNNING)
+
+        info = MysqlDtsInfo.objects.get(ticket_id=self.ticket_id, dts_task_id="task-1")
+        self.assertEqual(info.status, MysqlDtsStatus.ToDo.value)
+        mock_drop.assert_not_called()
 
 
 class FinalizeCleanupDtsTest(SimpleTestCase):

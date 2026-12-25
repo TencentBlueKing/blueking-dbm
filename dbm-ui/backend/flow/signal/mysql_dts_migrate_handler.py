@@ -82,8 +82,17 @@ def _extract_dts_task_ids(node_inputs: dict) -> list[str]:
 
 
 def _sync_migrate_status(ticket_id: int, status: StateType, node_inputs: dict | None = None):
-    # call_ticket_handler 透传的是节点级 to_state；每个节点 FINISHED 都会触发本回调。
-    # 迁移 status 由 update_meta / cutover_meta 等组件写入；节点 FINISHED 不再改库。
+    """按节点生命周期信号同步 MysqlDtsInfo.status。
+
+    重要边界（防止预检查流/子节点信号污染互斥状态）：
+    - 预检查 InnerFlow 与正式迁移 InnerFlow 共用同一个 ticket_type，节点信号都会进入本函数。
+    - call_ticket_handler 透传的是节点级 to_state；每个节点 FINISHED 都会触发本回调，不改库。
+    - ToDo → FullOnline 必须由正式迁移流程的 MysqlDtsUpdateMetaService 显式写入；
+      RUNNING 信号禁止把 ToDo 误升成 FullOnline（否则 release_todo_placeholders 无法回收占坑）。
+    - RUNNING/FAILED：排除业务终态（Disconnected/Terminated），且按 dts_task_id 过滤，
+      避免多行并行时单个节点失败释放兄弟行互斥。
+    - REVOKED：可将 ToDo/FullOnline 收成 Terminated，但不得覆盖已 cutover 成功的 Disconnected。
+    """
     status_map = {
         StateType.RUNNING: MysqlDtsStatus.FullOnline.value,
         StateType.FAILED: MysqlDtsStatus.FullFailed.value,
@@ -93,9 +102,6 @@ def _sync_migrate_status(ticket_id: int, status: StateType, node_inputs: dict | 
     if not mapped:
         return
     qs = MysqlDtsInfo.objects.filter(ticket_id=ticket_id)
-    # 节点生命周期信号不能盖掉业务终态：
-    # - RUNNING/FAILED：排除 Disconnected/Terminated，且必须按行过滤，避免一行失败释放兄弟行互斥
-    # - REVOKED：可把进行中行标 Terminated，但不得盖掉已 cutover 成功的 Disconnected
     if status in (StateType.RUNNING, StateType.FAILED):
         task_ids = _extract_dts_task_ids(node_inputs or {})
         if task_ids:
@@ -103,7 +109,9 @@ def _sync_migrate_status(ticket_id: int, status: StateType, node_inputs: dict | 
         elif qs.count() > 1:
             logger.warning(_("DTS 迁移节点 {} 无法定位 dts_task_id，跳过整单状态回写 ticket_id={}").format(status, ticket_id))
             return
-        qs = qs.exclude(status__in=_TERMINAL_MIGRATE_STATUSES)
+        # RUNNING 禁止覆盖 ToDo：只允许 update_meta 显式完成 ToDo → FullOnline 状态跃迁
+        excluded = _TERMINAL_MIGRATE_STATUSES | ({MysqlDtsStatus.ToDo.value} if status == StateType.RUNNING else set())
+        qs = qs.exclude(status__in=excluded)
     elif status == StateType.REVOKED:
         qs = qs.exclude(status=MysqlDtsStatus.Disconnected.value)
     qs.update(status=mapped)
