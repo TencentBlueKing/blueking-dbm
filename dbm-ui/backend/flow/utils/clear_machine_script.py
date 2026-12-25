@@ -360,6 +360,47 @@ rm -rf /data1/mongodata /data/mongodata /data/mongolog /data/dbbak/* /data/insta
 rm -rf /usr/local/mongodb /usr/local/mongodb-linux*
 rm -rf /home/mysql/dbmon /home/mysql/filebeat-deploy /home/mysql/install /home/mysql/prometheus
 rm -rf /home/mysql/log /home/mysql/bk-dbmon /home/mysql/dbtools /home/mysql/dbareport
+
+# Only clean up boot entry and restore sysctl/THP settings when MongoDB 8.0 THP files exist
+has_mongo_80_thp=0
+if [ -f /etc/mongodb/mongo-80-thp.sh ] || [ -f /etc/sysctl.d/99-mongodb80.conf ] || [ -f /etc/mongodb/thp.orig ]; then
+    has_mongo_80_thp=1
+fi
+if [ "$has_mongo_80_thp" -eq 1 ]; then
+    for rc in /etc/rc.local /etc/rc.d/rc.local; do
+        if [ -f "$rc" ]; then
+            real_rc=$(readlink -f "$rc" 2>/dev/null || echo "$rc")
+            [ -f "$real_rc" ] && sed -i '/mongo-80-thp\\.sh/d' "$real_rc"
+        fi
+    done
+
+    THP_ENABLED_RESTORE="madvise"
+    THP_DEFRAG_RESTORE="madvise"
+    THP_MAX_PTES_NONE_RESTORE="511"
+    VM_OVERCOMMIT_RESTORE="0"
+    if [ -f /etc/mongodb/thp.orig ]; then
+        while IFS='=' read -r k v; do
+            case "$k" in
+                THP_ENABLED) [ -n "$v" ] && THP_ENABLED_RESTORE="$v" ;;
+                THP_DEFRAG) [ -n "$v" ] && THP_DEFRAG_RESTORE="$v" ;;
+                THP_MAX_PTES_NONE) [ -n "$v" ] && THP_MAX_PTES_NONE_RESTORE="$v" ;;
+                VM_OVERCOMMIT_MEMORY) [ -n "$v" ] && VM_OVERCOMMIT_RESTORE="$v" ;;
+            esac
+        done < /etc/mongodb/thp.orig
+    fi
+
+    rm -f /etc/mongodb/mongo-80-thp.sh /etc/mongodb/thp.orig /etc/sysctl.d/99-mongodb80.conf
+    rmdir /etc/mongodb 2>/dev/null || true
+
+    THP=/sys/kernel/mm/transparent_hugepage
+    [ -d "$THP" ] || THP=/sys/kernel/mm/redhat_transparent_hugepage
+    if [ -d "$THP" ]; then
+        [ -w "$THP/enabled" ] && echo "$THP_ENABLED_RESTORE" > "$THP/enabled" || true
+        [ -w "$THP/defrag" ] && echo "$THP_DEFRAG_RESTORE" > "$THP/defrag" || true
+        [ -w "$THP/khugepaged/max_ptes_none" ] && echo "$THP_MAX_PTES_NONE_RESTORE" > "$THP/khugepaged/max_ptes_none" || true
+    fi
+    PATH="/usr/sbin:/sbin:$PATH" sysctl -w "vm.overcommit_memory=$VM_OVERCOMMIT_RESTORE" >/dev/null 2>&1 || true
+fi
 """
 
 riak_clear_machine_script = """

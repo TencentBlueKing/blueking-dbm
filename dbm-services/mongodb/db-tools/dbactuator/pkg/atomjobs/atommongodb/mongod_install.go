@@ -44,23 +44,29 @@ const MongoDBPortMax = 29999
 const DefaultPerm = 0755
 
 const (
-	installFileLockWaitTimeout  = 5 * time.Minute
-	installFileLockLogInterval  = 10 * time.Second
-	installFileLockRetryBackoff = 1 * time.Second
+	installFileLockWaitTimeout     = 5 * time.Minute
+	installFileLockPermWaitTimeout = 5 * time.Second
+	installFileLockLogInterval     = 10 * time.Second
+	installFileLockRetryBackoff    = 1 * time.Second
+	dbToolsChownTimeout            = 60 * time.Second
+	dbToolsLockFileName            = ".mg.lock"
+	mongoToolsMarkerDir            = "mongotools"
 )
 
 // MongoDBConfParams 配置文件参数
 type MongoDBConfParams struct {
 	common.MediaPkg `json:"mediapkg"`
-	IP              string `json:"ip" validate:"required"`
-	Port            int    `json:"port" validate:"required"`
-	DbVersion       string `json:"dbVersion" validate:"required"`
-	InstanceType    string `json:"instanceType" validate:"required"` // mongos mongod
-	SetId           string `json:"setId" validate:"required"`        // 复制集为集群id，cluster为集群id+序号
-	KeyFile         string `json:"keyFile" validate:"required"`      // keyFile的内容 app-setId
-	Auth            bool   `json:"auth"`                             // true：以验证方式启动mongod false：以非验证方式启动mongod
-	ClusterRole     string `json:"clusterRole"`                      // 部署cluster时填写，shardsvr  configsvr；部署复制集时为空
-	DbConfig        struct {
+	// DbToolsPkg 为可选参数；nil 表示旧调用方或 E2E 未传，跳过 mongotools 部署
+	DbToolsPkg   *common.MediaPkg `json:"dbtools_pkg,omitempty"`
+	IP           string           `json:"ip" validate:"required"`
+	Port         int              `json:"port" validate:"required"`
+	DbVersion    string           `json:"dbVersion" validate:"required"`
+	InstanceType string           `json:"instanceType" validate:"required"` // mongos mongod
+	SetId        string           `json:"setId" validate:"required"`        // 复制集为集群id，cluster为集群id+序号
+	KeyFile      string           `json:"keyFile" validate:"required"`      // keyFile的内容 app-setId
+	Auth         bool             `json:"auth"`                             // true：以验证方式启动mongod false：以非验证方式启动mongod
+	ClusterRole  string           `json:"clusterRole"`                      // 部署cluster时填写，shardsvr  configsvr；部署复制集时为空
+	DbConfig     struct {
 		SlowOpThresholdMs int    `json:"slowOpThresholdMs"`
 		CacheSizeGB       int    `json:"cacheSizeGB"`
 		OplogSizeMB       int    `json:"oplogSizeMB" validate:"required"`
@@ -90,6 +96,12 @@ type MongoDBInstall struct {
 	KeyFilePath           string
 	InstallPackagePath    string
 	LockFilePath          string // 锁文件路径
+	DbToolsDir            string
+	DbToolsMgDir          string
+	DbToolsCacheDir       string
+	DbToolsPackagePath    string
+	DbToolsLockFilePath   string
+	chownRunner           func(args ...string) error // 单测可注入，nil 时走 mycmd chown
 }
 
 // NewMongoDBInstall 实例化结构体
@@ -110,6 +122,10 @@ func (m *MongoDBInstall) Run() error {
 		return err
 	}
 	if status {
+		// mongod 已安装且版本配置一致，仍幂等确保 dbtools 已部署
+		if err = m.installDbTools(); err != nil {
+			return fmt.Errorf("mongod already installed, but install dbtools failed: %w", err)
+		}
 		return nil
 	}
 
@@ -120,6 +136,11 @@ func (m *MongoDBInstall) Run() error {
 
 	// 创建目录并修改属主
 	if err = m.mkdir(); err != nil {
+		return err
+	}
+
+	// 部署 dbtools (mongotools.tar.gz) 到 /home/mysql/dbtools/mg/ 并修改属主
+	if err = m.installDbTools(); err != nil {
 		return err
 	}
 
@@ -165,6 +186,14 @@ func (m *MongoDBInstall) Init(runtime *jobruntime.JobGenericRuntime) error {
 
 	// 获取信息
 	m.InstallPackagePath = m.ConfParams.MediaPkg.GetAbsolutePath()
+	m.DbToolsDir = consts.DbToolsPath
+	m.DbToolsMgDir = filepath.Join(consts.DbToolsPath, "mg")
+	m.DbToolsCacheDir = consts.PackageCachePath
+	// 锁文件放在 /home/mysql/dbtools/.mg.lock，便于与以 mysql 运行的 install_dbmon 共用
+	m.DbToolsLockFilePath = filepath.Join(consts.DbToolsPath, dbToolsLockFileName)
+	if m.ConfParams.DbToolsPkg != nil {
+		m.DbToolsPackagePath = filepath.Join(consts.PackageSavePath, filepath.Base(m.ConfParams.DbToolsPkg.Pkg))
+	}
 
 	// 设置各种路径
 	strPort := strconv.Itoa(m.ConfParams.Port)
@@ -346,6 +375,24 @@ func (m *MongoDBInstall) checkParams() (bool, error) {
 		return false, fmt.Errorf("validate install package md5 fail, md5 is incorrect")
 	}
 
+	// 如传入 dbtools_pkg，校验其文件存在且 md5 一致
+	if m.ConfParams.DbToolsPkg != nil {
+		m.runtime.Logger.Info("start to validate dbtools package")
+		if flag := util.FileExists(m.DbToolsPackagePath); !flag {
+			m.runtime.Logger.Error("validate dbtools package, %s is not existed", m.DbToolsPackagePath)
+			return false, fmt.Errorf("validate dbtools package, %s is not existed", m.DbToolsPackagePath)
+		}
+		dbToolsMd5, err := util.GetFileMd5(m.DbToolsPackagePath)
+		if err != nil {
+			m.runtime.Logger.Error("validate dbtools package md5 fail, error:%s", err)
+			return false, fmt.Errorf("validate dbtools package md5 fail, error:%s", err)
+		}
+		if m.ConfParams.DbToolsPkg.PkgMd5 != dbToolsMd5 {
+			m.runtime.Logger.Error("validate dbtools package md5 fail, md5 is incorrect")
+			return false, fmt.Errorf("validate dbtools package md5 fail, md5 is incorrect")
+		}
+	}
+
 	// 校验端口是否使用
 	flag, err := m.checkPortUsed()
 	if err != nil {
@@ -372,6 +419,121 @@ func (m *MongoDBInstall) checkParams() (bool, error) {
 	return false, nil
 }
 
+func acquireFileLockWithRuntime(rt *jobruntime.JobGenericRuntime, lockFilePath string) (func(), error) {
+	return acquireFileLockWithTimeouts(
+		rt, lockFilePath, installFileLockWaitTimeout, installFileLockPermWaitTimeout,
+	)
+}
+
+func acquireFileLockWithTimeouts(
+	rt *jobruntime.JobGenericRuntime,
+	lockFilePath string,
+	waitTimeout time.Duration,
+	permWaitTimeout time.Duration,
+) (func(), error) {
+	rt.Logger.Info("start to get file lock, lock_file:%s", lockFilePath)
+	// 获取锁（带超时，避免无限等待）；打开锁文件遇到瞬时 EACCES/ENOENT 时只在较短 permWaitTimeout 内重试，
+	// 避免老机器目录属主为 root 时白等 5 分钟。
+	startAt := time.Now()
+	nextLogAt := startAt.Add(installFileLockLogInterval)
+	var fileLock *common.FileLock
+	var err error
+	for {
+		if fileLock == nil {
+			fileLock, err = common.NewFileLock(lockFilePath)
+			if err != nil {
+				if !os.IsPermission(err) && !os.IsNotExist(err) {
+					return nil, fmt.Errorf("create file lock fail, lock_file:%s, err:%w", lockFilePath, err)
+				}
+				if time.Now().After(startAt.Add(permWaitTimeout)) {
+					return nil, fmt.Errorf(
+						"open file lock timeout after %s, lock_file:%s, last_err:%w",
+						permWaitTimeout, lockFilePath, err,
+					)
+				}
+			}
+		}
+		if fileLock != nil {
+			err = fileLock.Lock()
+			if err == nil {
+				rt.Logger.Info("get file lock successfully, lock_file:%s", lockFilePath)
+				break
+			}
+		}
+		if time.Now().After(startAt.Add(waitTimeout)) {
+			if fileLock != nil && fileLock.FD != nil {
+				_ = fileLock.FD.Close()
+			}
+			return nil, fmt.Errorf("get file lock timeout after %s, lock_file:%s, last_err:%w",
+				waitTimeout, lockFilePath, err)
+		}
+		if time.Now().After(nextLogAt) {
+			rt.Logger.Warn("waiting file lock, lock_file:%s, elapsed:%s, err:%v",
+				lockFilePath, time.Since(startAt), err)
+			nextLogAt = time.Now().Add(installFileLockLogInterval)
+		}
+		time.Sleep(installFileLockRetryBackoff)
+	}
+	release := func() {
+		if unlockErr := fileLock.UnLock(); unlockErr != nil {
+			rt.Logger.Warn("release file lock fail, lock_file:%s, err:%v", lockFilePath, unlockErr)
+		} else {
+			rt.Logger.Info("release file lock successfully, lock_file:%s", lockFilePath)
+		}
+	}
+	return release, nil
+}
+
+func (m *MongoDBInstall) acquireFileLock(lockFilePath string) (func(), error) {
+	return acquireFileLockWithRuntime(m.runtime, lockFilePath)
+}
+
+func (m *MongoDBInstall) runChown(args ...string) error {
+	if m.chownRunner != nil {
+		return m.chownRunner(args...)
+	}
+	cmdArgs := make([]any, 0, len(args)+1)
+	cmdArgs = append(cmdArgs, "chown")
+	for _, a := range args {
+		cmdArgs = append(cmdArgs, a)
+	}
+	_, err := mycmd.New(cmdArgs...).Run(dbToolsChownTimeout)
+	return err
+}
+
+// ensureDbToolsLockFile 预先创建锁文件并修正属主，确保以 mysql 运行的 install_dbmon 可读写共用
+func (m *MongoDBInstall) ensureDbToolsLockFile() error {
+	f, err := os.OpenFile(m.DbToolsLockFilePath, os.O_CREATE|os.O_RDWR, 0644)
+	if err != nil {
+		return fmt.Errorf("create dbtools lock file %s fail, err:%v", m.DbToolsLockFilePath, err)
+	}
+	_ = f.Close()
+	if m.OsUser != "" && m.OsGroup != "" {
+		owner := m.OsUser + ":" + m.OsGroup
+		if err := m.runChown(owner, m.DbToolsLockFilePath); err != nil {
+			return fmt.Errorf("chown dbtools lock file %s fail, err:%v", m.DbToolsLockFilePath, err)
+		}
+	}
+	return nil
+}
+
+// chownDbToolsDirs 仅对 DbToolsDir 做非递归 chown -h，只对 DbToolsMgDir 做递归 chown -R。
+// DbToolsDir (/home/mysql/dbtools) 可能是指向其他目录的软链接（例如 Redis DbToolsMediaPkg.Install 创建），
+// 且可能包含非 mg 的子目录，因此不能对 DbToolsDir 做 -R。
+func (m *MongoDBInstall) chownDbToolsDirs() error {
+	if m.OsUser == "" || m.OsGroup == "" {
+		return nil
+	}
+	owner := m.OsUser + ":" + m.OsGroup
+	if err := m.runChown("-h", owner, m.DbToolsDir); err != nil {
+		return fmt.Errorf("chown dbtools dir %s fail, err:%v", m.DbToolsDir, err)
+	}
+	if err := m.runChown("-R", owner, m.DbToolsMgDir); err != nil {
+		return fmt.Errorf("chown dbtools mg dir %s fail, err:%v", m.DbToolsMgDir, err)
+	}
+	return nil
+}
+
 // unTarAndCreateSoftLink 解压安装包，创建软链接并给目录授权
 func (m *MongoDBInstall) unTarAndCreateSoftLink() error {
 	// 解压目录
@@ -382,38 +544,11 @@ func (m *MongoDBInstall) unTarAndCreateSoftLink() error {
 
 	// 解压安装包并授权
 	// 安装多实例并发执行添加文件锁
-	m.runtime.Logger.Info("start to get install file lock")
-	fileLock, err := common.NewFileLock(m.LockFilePath)
+	release, err := m.acquireFileLock(m.LockFilePath)
 	if err != nil {
-		return fmt.Errorf("create install file lock fail, lock_file:%s, err:%v", m.LockFilePath, err)
+		return err
 	}
-	// 获取锁（带超时，避免无限等待）
-	startAt := time.Now()
-	nextLogAt := startAt.Add(installFileLockLogInterval)
-	for {
-		err = fileLock.Lock()
-		if err == nil {
-			m.runtime.Logger.Info("get install file lock successfully")
-			break
-		}
-		if time.Now().After(startAt.Add(installFileLockWaitTimeout)) {
-			return fmt.Errorf("get install file lock timeout after %s, lock_file:%s, last_err:%v",
-				installFileLockWaitTimeout, m.LockFilePath, err)
-		}
-		if time.Now().After(nextLogAt) {
-			m.runtime.Logger.Warn("waiting install file lock, lock_file:%s, elapsed:%s, err:%v",
-				m.LockFilePath, time.Since(startAt), err)
-			nextLogAt = time.Now().Add(installFileLockLogInterval)
-		}
-		time.Sleep(installFileLockRetryBackoff)
-	}
-	defer func() {
-		if unlockErr := fileLock.UnLock(); unlockErr != nil {
-			m.runtime.Logger.Warn("release install file lock fail, lock_file:%s, err:%v", m.LockFilePath, unlockErr)
-		} else {
-			m.runtime.Logger.Info("release install file lock successfully")
-		}
-	}()
+	defer release()
 
 	if err = common.UnTarAndCreateSoftLinkAndChown(m.runtime, m.BinDir,
 		m.InstallPackagePath, unTarPath, installPath, m.OsUser, m.OsGroup); err != nil {
@@ -435,6 +570,90 @@ func (m *MongoDBInstall) unTarAndCreateSoftLink() error {
 			installPath, version)
 	}
 	m.runtime.Logger.Info("check mongod version successfully")
+	return nil
+}
+
+// installDbTools 解压 dbtools(mongotools.tar.gz) 到 /home/mysql/dbtools/mg/，并缓存与修正属主。
+// 注意：与 install_dbmon 共用 /home/mysql/dbtools/.mg.lock；且绝不主动创建 /data/dbbak，
+// 避免在备份盘为 /data1 的机器上改变 consts.GetMongoBackupDir() 的判定结果。
+func (m *MongoDBInstall) installDbTools() error {
+	if m.ConfParams.DbToolsPkg == nil {
+		m.runtime.Logger.Info("dbtools_pkg is not specified, skip installing mongotools")
+		return nil
+	}
+
+	// 仅在路径本身存在时检查并清理坏软链，避免首次部署打印误导性的 delete badlink 日志
+	if _, lstatErr := os.Lstat(m.DbToolsDir); lstatErr == nil {
+		if deleted, err := util.TryDeleteBadLink(m.DbToolsDir); err != nil {
+			return fmt.Errorf("delete badlink %s fail, err:%v", m.DbToolsDir, err)
+		} else if deleted {
+			m.runtime.Logger.Info("delete badlink %s", m.DbToolsDir)
+		}
+	}
+
+	// 仅创建 mg 目录（连同父目录 dbtools），不创建缓存目录 DbToolsCacheDir (/data/dbbak)
+	if err := util.MkDirsIfNotExistsWithPerm([]string{m.DbToolsMgDir}, DefaultPerm); err != nil {
+		return fmt.Errorf("create dbtools directory %s fail, err:%v", m.DbToolsMgDir, err)
+	}
+
+	// 拿锁前先确保锁文件已创建并修正属主为 mysql:mysql，消除 root 属主锁文件残留导致 install_dbmon EACCES 的隐患
+	if err := m.ensureDbToolsLockFile(); err != nil {
+		return err
+	}
+
+	release, err := m.acquireFileLock(m.DbToolsLockFilePath)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	fileName := filepath.Base(m.DbToolsPackagePath)
+	prevFile := filepath.Join(m.DbToolsCacheDir, fileName)
+	newFile := m.DbToolsPackagePath
+	markerDir := filepath.Join(m.DbToolsMgDir, mongoToolsMarkerDir)
+
+	if util.DirExists(markerDir) && fileMd5Eq(prevFile, newFile) {
+		// 跳过分支也做一次属主对齐，保证幂等且可自愈
+		if err := m.chownDbToolsDirs(); err != nil {
+			return err
+		}
+		if m.OsUser != "" && m.OsGroup != "" && util.FileExists(prevFile) {
+			owner := m.OsUser + ":" + m.OsGroup
+			if err := m.runChown(owner, prevFile); err != nil {
+				return fmt.Errorf("chown cached dbtools file %s fail, err:%v", prevFile, err)
+			}
+		}
+		m.runtime.Logger.Info(
+			"installDbTools %s to %s skipped. Because the MD5 value of the file has not changed.",
+			newFile, m.DbToolsMgDir)
+		return nil
+	}
+
+	// 严格按「解压 -> 修正属主 -> 写缓存」顺序执行，避免 chown 失败后缓存已写入导致重试被跳过
+	if _, err := untarMedia("", newFile, m.DbToolsMgDir); err != nil {
+		return fmt.Errorf("untar dbtools %s to %s fail, err:%v", newFile, m.DbToolsMgDir, err)
+	}
+	if err := m.chownDbToolsDirs(); err != nil {
+		return err
+	}
+
+	if util.DirExists(m.DbToolsCacheDir) {
+		if err := cpfile(newFile, prevFile); err != nil {
+			return fmt.Errorf("cache dbtools %s to %s fail, err:%v", newFile, prevFile, err)
+		}
+		if m.OsUser != "" && m.OsGroup != "" {
+			owner := m.OsUser + ":" + m.OsGroup
+			if err := m.runChown(owner, prevFile); err != nil {
+				return fmt.Errorf("chown cached dbtools file %s fail, err:%v", prevFile, err)
+			}
+		}
+	} else {
+		m.runtime.Logger.Warn(
+			"dbtools cache dir %s does not exist, skip caching %s",
+			m.DbToolsCacheDir, fileName)
+	}
+
+	m.runtime.Logger.Info("installDbTools %s to %s done", newFile, m.DbToolsMgDir)
 	return nil
 }
 

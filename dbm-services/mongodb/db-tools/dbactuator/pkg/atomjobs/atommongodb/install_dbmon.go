@@ -260,9 +260,27 @@ func (job *installDbmonJob) updateDbTool() error {
 	fileName := path.Base(job.params.DbToolsPkg.Pkg)
 	prevFile := path.Join(consts.PackageCachePath, fileName)
 	newFile := path.Join(consts.PackageSavePath, fileName)
-	dstDir := "/home/mysql/dbtools/mg/"
+	dstDir := path.Join(consts.DbToolsPath, "mg")
 	util.MkDirsIfNotExists([]string{dstDir})
-	skipped, err := untarMedia(prevFile, newFile, dstDir)
+
+	release, err := acquireFileLockWithRuntime(job.runtime, path.Join(consts.DbToolsPath, dbToolsLockFileName))
+	if err != nil {
+		// 老机器上 /home/mysql/dbtools 可能归属 root，mysql 用户无法建锁文件；权限错误降级为无锁继续，避免回归失败
+		if errors.Is(err, os.ErrPermission) {
+			job.runtime.Logger.Warn("updateDbTool acquire lock permission denied, fallback to unlocked: %v", err)
+		} else {
+			return errors.Wrap(err, "updateDbTool lock")
+		}
+	} else {
+		defer release()
+	}
+
+	// 若 mg/mongotools 目录不存在，即便缓存 md5 一致也要重新解压
+	cachePrev := prevFile
+	if !util.DirExists(path.Join(dstDir, "mongotools")) {
+		cachePrev = ""
+	}
+	skipped, err := untarMedia(cachePrev, newFile, dstDir)
 	if err != nil {
 		return errors.Wrap(err, "updateDbTool")
 	}

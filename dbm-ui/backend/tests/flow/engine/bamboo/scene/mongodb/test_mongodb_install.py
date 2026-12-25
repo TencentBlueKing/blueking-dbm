@@ -411,3 +411,241 @@ def test_grant_sessions_chunk_role_uses_commands_supported_by_legacy_mongo_shell
     assert "createRole: roleName" in script
     assert "grantRolesToUser: username" in script
     assert script.count("admin.runCommand(") == 2
+
+
+def test_mongodb_pkg_excludes_dbtools_by_default():
+    from backend import env
+    from backend.configuration.constants import DBType
+    from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
+
+    fake_actuator = MagicMock(path="mongodb/actuator/mongo-dbactuator")
+    fake_mongo = MagicMock(path="mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz")
+
+    with patch.object(GetFileList, "__init__", return_value=None), patch(
+        "backend.flow.utils.mongodb.version_utils.lookup_mongodb_package",
+        return_value=fake_mongo,
+    ) as mock_lookup, patch(
+        "backend.flow.utils.mongodb.version_utils.get_mongodb_package_v2_release",
+    ) as mock_v2:
+        gfl = GetFileList(db_type=DBType.MongoDB)
+        gfl.actuator_pkg = fake_actuator
+        files = gfl.mongodb_pkg(db_version="mongodb-7.0.28")
+
+    mock_lookup.assert_called_once_with("mongodb-7.0.28")
+    mock_v2.assert_not_called()
+    prefix = f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}"
+    assert files == [
+        f"{prefix}/mongodb/actuator/mongo-dbactuator",
+        f"{prefix}/mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz",
+    ]
+
+
+def test_mongodb_pkg_includes_dbtools_when_requested():
+    from backend import env
+    from backend.configuration.constants import DBType
+    from backend.flow.consts import MediumEnum
+    from backend.flow.engine.bamboo.scene.common.get_file_list import GetFileList
+
+    fake_actuator = MagicMock(path="mongodb/actuator/mongo-dbactuator")
+    fake_mongo = MagicMock(path="mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz")
+    fake_dbtools = MagicMock(path="mongodb/dbtools/mongotools.tar.gz")
+
+    with patch.object(GetFileList, "__init__", return_value=None), patch(
+        "backend.flow.utils.mongodb.version_utils.lookup_mongodb_package",
+        return_value=fake_mongo,
+    ) as mock_lookup, patch(
+        "backend.flow.utils.mongodb.version_utils.get_mongodb_package_v2_release",
+        return_value=fake_dbtools,
+    ) as mock_v2:
+        gfl = GetFileList(db_type=DBType.MongoDB)
+        gfl.actuator_pkg = fake_actuator
+        files = gfl.mongodb_pkg(db_version="mongodb-7.0.28", include_dbtools=True)
+
+    mock_lookup.assert_called_once_with("mongodb-7.0.28")
+    mock_v2.assert_called_once_with(MediumEnum.DBTools.value)
+    prefix = f"{env.BKREPO_PROJECT}/{env.BKREPO_BUCKET}"
+    assert files == [
+        f"{prefix}/mongodb/actuator/mongo-dbactuator",
+        f"{prefix}/mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz",
+        f"{prefix}/mongodb/dbtools/mongotools.tar.gz",
+    ]
+
+
+def test_get_send_media_kwargs_all_includes_dbtools():
+    from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
+
+    ak = ActKwargs()
+    ak.file_path = "/data"
+    ak.db_release_version = "mongodb-7.0.28"
+    ak.payload = {"hosts": [{"ip": "1.1.1.1", "bk_cloud_id": 0}]}
+
+    expected_files = [
+        "proj/bucket/mongodb/actuator/mongo-dbactuator",
+        "proj/bucket/mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz",
+        "proj/bucket/mongodb/dbtools/mongotools.tar.gz",
+    ]
+    fake_gfl = MagicMock()
+    fake_gfl.mongodb_pkg.return_value = expected_files
+
+    with patch.object(ak, "ensure_flow_version_context"), patch(
+        "backend.flow.utils.mongodb.mongodb_dataclass.GetFileList",
+        return_value=fake_gfl,
+    ):
+        kwargs = ak.get_send_media_kwargs(media_type="all")
+
+    fake_gfl.mongodb_pkg.assert_called_once_with(db_version="mongodb-7.0.28", include_dbtools=True)
+    assert kwargs["file_list"] == expected_files
+    assert kwargs["file_target_path"] == "/data/install"
+
+
+def test_get_install_mongod_kwargs_includes_dbtools_pkg():
+    from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
+
+    ak = ActKwargs()
+    ak.file_path = "/data"
+    ak.db_release_version = "mongodb-7.0.28"
+    ak.payload = {"db_version": "7.0.28", "key_file": "cluster-key"}
+    ak.replicaset_info = {
+        "set_id": "rs1",
+        "port": 27001,
+        "cacheSizeGB": 2,
+        "oplogSizeMB": 1024,
+        "key_file": "rs-key",
+    }
+    fake_mongo = MagicMock(path="mongodb/7.0/mongodb-linux-x86_64-7.0.28.tgz", md5="1" * 32)
+    fake_dbtools = MagicMock(path="mongodb/dbtools/mongotools.tar.gz", md5="2" * 32)
+
+    def _fake_get_mongodb_conf():
+        ak.db_conf = {"slowOpThresholdMs": 100}
+
+    with patch("backend.flow.utils.mongodb.version_utils.lookup_mongodb_package", return_value=fake_mongo,), patch(
+        "backend.flow.utils.mongodb.version_utils.get_mongodb_package_v2_release",
+        return_value=fake_dbtools,
+    ), patch.object(ak, "get_mongodb_conf", side_effect=_fake_get_mongodb_conf):
+        kwargs = ak.get_install_mongod_kwargs(node={"ip": "127.0.0.1", "bk_cloud_id": 0}, cluster_role="")
+
+    payload = kwargs["db_act_template"]["payload"]
+    assert payload["mediapkg"] == {
+        "pkg": "mongodb-linux-x86_64-7.0.28.tgz",
+        "pkg_md5": "1" * 32,
+    }
+    assert payload["dbtools_pkg"] == {
+        "pkg": "mongotools.tar.gz",
+        "pkg_md5": "2" * 32,
+    }
+
+
+def test_mongo_clear_machine_script_cleans_mongo_80_thp(tmp_path):
+    import subprocess
+
+    from backend.flow.utils.clear_machine_script import mongo_clear_machine_script
+
+    assert "has_mongo_80_thp" in mongo_clear_machine_script
+    assert "mongo-80-thp\\.sh" in mongo_clear_machine_script
+    assert "/etc/mongodb/mongo-80-thp.sh" in mongo_clear_machine_script
+    assert "/etc/mongodb/thp.orig" in mongo_clear_machine_script
+    assert "/etc/sysctl.d/99-mongodb80.conf" in mongo_clear_machine_script
+
+    # 提取 THP 清理片段，用临时目录替换系统路径，实际用 bash 验证 8.0 与非 8.0 两种场景
+    marker = "has_mongo_80_thp=0"
+    snippet = mongo_clear_machine_script[mongo_clear_machine_script.index(marker) :]
+
+    def _run_snippet(root):
+        etc_dir = root / "etc"
+        sys_thp = root / "sys_thp"
+        (etc_dir / "rc.d").mkdir(parents=True, exist_ok=True)
+        (etc_dir / "sysctl.d").mkdir(parents=True, exist_ok=True)
+        (sys_thp / "khugepaged").mkdir(parents=True, exist_ok=True)
+        rc_real = etc_dir / "rc.d" / "rc.local"
+        rc_link = etc_dir / "rc.local"
+        rc_link.symlink_to(rc_real)
+        (sys_thp / "enabled").write_text("always\n")
+        (sys_thp / "defrag").write_text("defer+madvise\n")
+        (sys_thp / "khugepaged" / "max_ptes_none").write_text("0\n")
+
+        patched = (
+            snippet.replace("/etc/mongodb", str(etc_dir / "mongodb"))
+            .replace("/etc/rc.local", str(rc_link))
+            .replace("/etc/rc.d/rc.local", str(rc_real))
+            .replace("/etc/sysctl.d/99-mongodb80.conf", str(etc_dir / "sysctl.d" / "99-mongodb80.conf"))
+            .replace("/sys/kernel/mm/transparent_hugepage", str(sys_thp))
+            .replace("/sbin/sysctl", "true")
+            .replace("sysctl -w", "true")
+        )
+        return etc_dir, sys_thp, rc_real, rc_link, patched
+
+    # 1. 非 8.0 机器：无脚本/配置时不得修改 THP 和 rc.local
+    etc_dir, sys_thp, rc_real, rc_link, patched = _run_snippet(tmp_path / "non80")
+    rc_real.write_text("#!/bin/bash\necho keep\nexit 0\n")
+    subprocess.run(["bash", "-c", patched], check=True)
+    assert (sys_thp / "enabled").read_text().strip() == "always"
+    assert (sys_thp / "defrag").read_text().strip() == "defer+madvise"
+    assert (sys_thp / "khugepaged" / "max_ptes_none").read_text().strip() == "0"
+    assert rc_link.is_symlink()
+
+    # 2. 8.0 机器：有脚本和 thp.orig 时，清理启动项、删除文件、按 thp.orig 恢复原值且保留 rc.local 软链
+    etc_dir, sys_thp, rc_real, rc_link, patched = _run_snippet(tmp_path / "is80")
+    (etc_dir / "mongodb").mkdir(parents=True, exist_ok=True)
+    (etc_dir / "mongodb" / "mongo-80-thp.sh").write_text("#!/bin/sh\n")
+    (etc_dir / "mongodb" / "thp.orig").write_text(
+        "THP_ENABLED=always\nTHP_DEFRAG=madvise\nTHP_MAX_PTES_NONE=511\nVM_OVERCOMMIT_MEMORY=0\n"
+    )
+    (etc_dir / "sysctl.d" / "99-mongodb80.conf").write_text("vm.overcommit_memory = 1\n")
+    rc_real.write_text(
+        "#!/bin/bash\necho keep\n/bin/sh /etc/mongodb/mongo-80-thp.sh >>/var/log/mongo-80-thp.log 2>&1 || true\nexit 0\n"
+    )
+    subprocess.run(["bash", "-c", patched], check=True)
+    assert rc_link.is_symlink()
+    assert "mongo-80-thp.sh" not in rc_real.read_text()
+    assert "echo keep" in rc_real.read_text()
+    assert not (etc_dir / "mongodb").exists()
+    assert not (etc_dir / "sysctl.d" / "99-mongodb80.conf").exists()
+    assert (sys_thp / "enabled").read_text().strip() == "always"
+    assert (sys_thp / "defrag").read_text().strip() == "madvise"
+    assert (sys_thp / "khugepaged" / "max_ptes_none").read_text().strip() == "511"
+
+
+def test_get_os_init_kwargs_passes_db_version():
+    from backend.flow.utils.mongodb.mongodb_dataclass import ActKwargs
+
+    def _build(db_release_version, payload_db_version):
+        ak = ActKwargs()
+        ak.file_path = "/data"
+        ak.db_release_version = db_release_version
+        ak.payload = {"hosts": [{"ip": "1.1.1.1", "bk_cloud_id": 0}]}
+        if payload_db_version is not None:
+            ak.payload["db_version"] = payload_db_version
+        ak.os_conf = {"user": "mysql", "group": "mysql", "install_dir": "/data", "backup_dir": "/data"}
+        with patch.object(ak, "get_mongodb_os_conf"), patch.object(ak, "get_password", return_value="pwd"):
+            return ak.get_os_init_kwargs()["db_act_template"]["payload"]["dbVersion"]
+
+    assert _build("mongodb-8.0.4", "8.0") == "mongodb-8.0.4"
+    assert _build(None, "8.0.4") == "mongodb-8.0.4"
+    assert _build(None, None) == ""
+
+
+def test_migrate_get_os_init_info_passes_db_version():
+    from backend.flow.utils.mongodb.mongodb_migrate_dataclass import MigrateActKwargs
+
+    def _build(payload, source_cluster_info):
+        ak = MigrateActKwargs.__new__(MigrateActKwargs)
+        ak.bk_cloud_id = 0
+        ak.hosts = [{"ip": "1.1.1.1", "bk_cloud_id": 0}]
+        ak.payload = payload
+        ak.source_cluster_info = source_cluster_info
+        ak.os_conf = {
+            "user": "mysql",
+            "group": "mysql",
+            "file_path": "/data",
+            "install_dir": "/data",
+            "backup_dir": "/data",
+        }
+        with patch(
+            "backend.flow.utils.mongodb.mongodb_migrate_dataclass.MongoDBPassword.get_password_from_db",
+            return_value={"password": "pwd"},
+        ):
+            return ak.get_os_init_info()["db_act_template"]["payload"]["dbVersion"]
+
+    assert _build({"db_version": "mongodb-8.0.4"}, {"major_version": "mongodb-7.0"}) == "mongodb-8.0.4"
+    assert _build({}, {"major_version": "mongodb-8.0"}) == "mongodb-8.0"
+    assert _build({}, {}) == ""
