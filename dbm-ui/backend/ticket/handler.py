@@ -8,11 +8,15 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import ast
+import inspect
 import json
 import logging
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
+from textwrap import dedent
 from typing import Dict, List
 
 from django.conf import settings
@@ -57,6 +61,35 @@ from backend.ticket.models import Flow, Ticket, TicketFlowsConfig, Todo
 from backend.ticket.todos import TodoActionType, TodoActorFactory
 
 logger = logging.getLogger("root")
+
+
+@lru_cache(maxsize=None)
+def _fixed_flow_switch(prop):
+    """仅识别直接返回布尔常量的属性，不执行依赖单据上下文的 getter。"""
+    if not isinstance(prop, property) or prop.fget is None:
+        return None
+    try:
+        func = ast.parse(dedent(inspect.getsource(prop.fget))).body[0]
+    except (OSError, TypeError, SyntaxError):
+        logger.warning("无法读取单据流程属性 %s，保留原配置", prop.fget)
+        return None
+    if not isinstance(func, ast.FunctionDef):
+        return None
+    body = func.body[1:] if ast.get_docstring(func) is not None else func.body
+    if len(body) == 1 and isinstance(body[0], ast.Return):
+        value = body[0].value
+        if isinstance(value, ast.Constant) and isinstance(value.value, bool):
+            return value.value
+    return None
+
+
+def _fixed_flow_configs(builder):
+    fixed = {}
+    for key in (FlowTypeConfig.NEED_ITSM, FlowTypeConfig.NEED_MANUAL_CONFIRM):
+        value = _fixed_flow_switch(inspect.getattr_static(builder, key.value, None))
+        if value is not None:
+            fixed[key.value] = value
+    return fixed
 
 
 class TicketHandler:
@@ -195,8 +228,9 @@ class TicketHandler:
     @classmethod
     def ticket_flow_config_init(cls):
         """初始化单据配置"""
-        exist_flow_configs = TicketFlowsConfig.objects.all()
-        exist_ticket_types = [config.ticket_type for config in exist_flow_configs]
+        fixed = {key: _fixed_flow_configs(builder) for key, builder in BuilderFactory.registry.items()}
+        exist_flow_configs = TicketFlowsConfig.objects.only("id", "ticket_type")
+        exist_ticket_types = {config.ticket_type for config in exist_flow_configs}
 
         # 删除不存在的单据流程
         deleted_configs = [
@@ -218,12 +252,28 @@ class TicketHandler:
                     FlowTypeConfig.NEED_ITSM: flow_class.default_need_itsm,
                     # 单据过期配置
                     FlowTypeConfig.EXPIRE_CONFIG: flow_class.default_expire_config,
+                    **fixed[ticket_type],
                 },
             )
             for ticket_type, flow_class in BuilderFactory.registry.items()
             if ticket_type not in exist_ticket_types
         ]
         TicketFlowsConfig.objects.bulk_create(created_configs)
+
+        # 同步已存在的全局、业务和集群配置，保留动态开关和其他配置项。
+        types = [key for key in exist_ticket_types if fixed.get(key)]
+        if not types:
+            return
+        with transaction.atomic():
+            configs = TicketFlowsConfig.objects.select_for_update().filter(ticket_type__in=types)
+            changed = []
+            for config in configs.only("id", "ticket_type", "configs"):
+                switches = fixed[config.ticket_type]
+                if any(config.configs.get(key) is not value for key, value in switches.items()):
+                    config.configs = {**config.configs, **switches}
+                    changed.append(config)
+            if changed:
+                TicketFlowsConfig.objects.bulk_update(changed, ["configs"], batch_size=200)
 
     @classmethod
     def get_itsm_fields(cls, ticket_type):
