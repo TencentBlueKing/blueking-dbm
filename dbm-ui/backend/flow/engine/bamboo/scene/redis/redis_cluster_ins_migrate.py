@@ -36,7 +36,9 @@ from backend.flow.engine.bamboo.scene.redis.atom_jobs import (
     RedisBatchInstallAtomJob,
     RedisBatchShutdownAtomJob,
     RedisClusterSwitchAtomJob,
+    RedisLocalRedoSlaveAtomJob,
     RedisMakeSyncAtomJob,
+    need_local_redo_slave,
 )
 from backend.flow.plugins.components.collections.common.pause import PauseComponent
 from backend.flow.plugins.components.collections.redis.exec_actuator_script import ExecuteDBActuatorScriptComponent
@@ -353,6 +355,13 @@ class RedisClusterInsMigrateFlow(object):
                 )
 
             sub_pipeline.add_parallel_sub_pipeline(sub_flow_list=redis_shutdown_sub_pipelines)
+
+            # > 4.0 版本需要重做一下slave，否则可能会丢数据（与扩缩容保持一致）
+            if need_local_redo_slave(act_kwargs.cluster["cluster_type"], act_kwargs.cluster["db_version"]):
+                sub_pipeline.add_parallel_sub_pipeline(
+                    sub_flow_list=RedisLocalRedoSlaveAtomJob(self.root_id, self.data, act_kwargs, sync_relations)
+                )
+
             # 新老机器刷新dbmon
             acts_list = []
             for ip, ports in shutdown_ip_ports.items():
