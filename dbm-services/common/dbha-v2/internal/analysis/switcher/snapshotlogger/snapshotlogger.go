@@ -49,22 +49,37 @@ type SnapshotLogger = SwitchSnapshotLogger[*SwitchingSnapshotData]
 
 // StdSwitchingSnapshotData is the data structure for switching snapshot logging to standard output.
 type StdSwitchingSnapshotData struct {
-	StartTime             *time.Time      `json:"start_time,omitempty"`
-	FinishedTime          *time.Time      `json:"finished_time,omitempty"`
-	BkBizID               int             `json:"bk_biz_id,omitempty"`
-	BkCloudID             int             `json:"bk_cloud_id"`
-	Reason                string          `json:"reason,omitempty"`
-	Result                string          `json:"result,omitempty"`
-	Status                string          `json:"status,omitempty"`
-	DbType                string          `json:"db_type,omitempty"`
-	ActionScope           string          `json:"action_scope,omitempty"`
-	Action                string          `json:"action,omitempty"`
-	StrategyJSON          json.RawMessage `json:"strategy,omitempty"`
-	StrategiesJSON        json.RawMessage `json:"strategies,omitempty"`
-	FailureInstancesJSON  json.RawMessage `json:"failure_instances,omitempty"`
-	MetadataSetJSON       json.RawMessage `json:"metadata_set,omitempty"`
-	InstancesJSON         json.RawMessage `json:"instances,omitempty"`
-	OriginInstancesJSON   json.RawMessage `json:"origin_instances,omitempty"`
+	StartTime    *time.Time `json:"start_time,omitempty"`
+	FinishedTime *time.Time `json:"finished_time,omitempty"`
+	BkBizID      int        `json:"bk_biz_id,omitempty"`
+	BkCloudID    int        `json:"bk_cloud_id"`
+	Reason       string     `json:"reason,omitempty"`
+	Result       string     `json:"result,omitempty"`
+	Status       string     `json:"status,omitempty"`
+	DbType       string     `json:"db_type,omitempty"`
+	// ActionScope holds the action scope of the request, such as host or instance.
+	ActionScope string `json:"action_scope,omitempty"`
+	// Action holds what the task does, such as switching or notifying only.
+	Action string `json:"action,omitempty"`
+	// StrategyJSON holds the strategy bound to this task, which its failure instances matched.
+	StrategyJSON json.RawMessage `json:"strategy,omitempty"`
+	// StrategiesJSON holds all the strategies matched by the failure group before they are
+	// split into tasks.
+	StrategiesJSON json.RawMessage `json:"strategies,omitempty"`
+	// FailureInstancesJSON holds the failure instances handled by this snapshot, for example the
+	// instances bound to one strategy, with their events and detection times.
+	FailureInstancesJSON json.RawMessage `json:"failure_instances,omitempty"`
+	// MetadataSetJSON holds the DBM metadata of the instances in the switch request, which is the
+	// usable part of the raw DBM response after filtering.
+	MetadataSetJSON json.RawMessage `json:"metadata_set,omitempty"`
+	// InstancesJSON holds the per-instance switch results written after the switch, such as the
+	// new master and the instance status.
+	InstancesJSON json.RawMessage `json:"instances,omitempty"`
+	// OriginInstancesJSON holds all failure instances of the failure group before any filtering
+	// and strategy matching.
+	OriginInstancesJSON json.RawMessage `json:"origin_instances,omitempty"`
+	// OriginMetadataSetJSON holds the raw DBM metadata response for the IPs of the failure group,
+	// including the instances with unavailable status.
 	OriginMetadataSetJSON json.RawMessage `json:"origin_metadata_set,omitempty"`
 }
 
