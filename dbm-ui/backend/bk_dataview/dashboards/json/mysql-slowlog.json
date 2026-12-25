@@ -24,22 +24,7 @@
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
-  "links": [
-    {
-      "asDropdown": false,
-      "icon": "external link",
-      "includeVars": true,
-      "keepTime": true,
-      "tags": [
-        "MySQL_AI_SLOWLOG"
-      ],
-      "targetBlank": false,
-      "title": "New link",
-      "tooltip": "",
-      "type": "dashboards",
-      "url": ""
-    }
-  ],
+  "links": [],
   "liveNow": false,
   "panels": [
     {
@@ -47,43 +32,19 @@
         "type": "mysql",
         "uid": "${DS_DBM-STATSDB}"
       },
-      "description": "slowlog collected from instance host",
+      "description": "按  db 过滤：db_name: \"xxx\"",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
           "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
             },
-            "insertNulls": false,
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "auto",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
+            "filterable": false,
+            "inspect": false
           },
           "mappings": [],
           "thresholds": {
@@ -100,44 +61,185 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query_time"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.filterable",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows_examined"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rows_sent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "client_host"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "db_name"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query_digest_text"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "query_string"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 443
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "username"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "instance_port"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dteventtimestamp"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
-        "h": 6,
-        "w": 12,
+        "h": 11,
+        "w": 24,
         "x": 0,
         "y": 0
       },
-      "id": 24,
-      "interval": "1m",
+      "id": 26,
       "options": {
-        "legend": {
-          "calcs": [],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
+        "cellHeight": "md",
+        "footer": {
+          "countRows": false,
+          "enablePagination": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
+        "showHeader": true,
+        "sortBy": []
       },
+      "pluginVersion": "10.4.10",
       "targets": [
         {
-          "dataset": "__internal_schema",
+          "dataset": "bk_dbm_stats",
           "datasource": {
             "type": "mysql",
             "uid": "${DS_DBM-STATSDB}"
           },
           "editorMode": "code",
-          "format": "time_series",
+          "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT \n  sql_timestamp div 60 * 60 as time,\n  instance_role,\n  concat(instance_host, \":\", instance_port) as instance,\n  count(*) as value\nFROM tb_mysql_slow_log \nWHERE cluster_domain = '$cluster_domain'\nAND instance_role = '$instance_role'\nAND sql_timestamp >= $__unixEpochFrom() and sql_timestamp <= $__unixEpochTo()\nGROUP BY time,instance_role,instance_host,instance_port\nORDER BY time ASC",
+          "rawSql": "SELECT dteventtimestamp,query_time,rows_examined,rows_sent,username,\n db_name, query_string, query_digest_md5, query_digest_text,\n instance_host,instance_port,instance_role,client_host,session_id,query_command,table_names\nFROM tb_mysql_slow_log \nWHERE cluster_domain = '$cluster_domain'\nAND instance_role = '$instance_role'\nAND sql_timestamp >= $__unixEpochFrom() and sql_timestamp <= $__unixEpochTo()\nAND db_name like $db\nAND query_digest_md5 like '$digest'\nORDER BY sql_timestamp DESC\nLIMIT $limit",
           "refId": "A",
           "sql": {
             "columns": [
               {
-                "parameters": [],
+                "parameters": [
+                  {
+                    "name": "query_digest_md5",
+                    "type": "functionParameter"
+                  }
+                ],
+                "type": "function"
+              },
+              {
+                "parameters": [
+                  {
+                    "name": "query_digest_text",
+                    "type": "functionParameter"
+                  }
+                ],
                 "type": "function"
               }
             ],
@@ -150,160 +252,12 @@
               }
             ],
             "limit": 50
-          }
+          },
+          "table": "tb_mysql_slow_log"
         }
       ],
-      "title": "Slow logs for Instance",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "bkmonitor-timeseries-datasource",
-        "uid": "${DS_蓝鲸监控_-_指标数据}"
-      },
-      "description": "global_status_slow_queries",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": false,
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "auto",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 12,
-        "x": 12,
-        "y": 0
-      },
-      "id": 25,
-      "interval": "1m",
-      "options": {
-        "legend": {
-          "calcs": [
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "right",
-          "showLegend": true,
-          "sortBy": "Max",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "cluster": [],
-          "datasource": {
-            "type": "bkmonitor-timeseries-datasource",
-            "uid": "${DS_蓝鲸监控_-_指标数据}"
-          },
-          "enableDownSampling": true,
-          "expressionList": [],
-          "format": "time_series",
-          "host": [],
-          "mode": "ui",
-          "module": [],
-          "promqlAlias": "",
-          "query_configs": [
-            {
-              "alias": "$tag_instance_role, $tag_instance",
-              "data_label": "exporter_dbm_mysqld_exporter",
-              "data_source_label": "bk_monitor",
-              "data_type_label": "time_series",
-              "display": true,
-              "filter_dict": {},
-              "functions": [
-                {
-                  "id": "increase",
-                  "params": [
-                    {
-                      "id": "window",
-                      "value": "1m"
-                    }
-                  ]
-                }
-              ],
-              "group_by": [
-                "instance",
-                "instance_role"
-              ],
-              "interval": 60,
-              "interval_unit": "s",
-              "method": "SUM",
-              "metric_field": "mysql_global_status_slow_queries",
-              "refId": "a",
-              "result_table_id": "exporter_dbm_mysqld_exporter",
-              "result_table_label": "component",
-              "time_field": "time",
-              "where": [
-                {
-                  "key": "cluster_domain",
-                  "method": "eq",
-                  "value": [
-                    "$cluster_domain"
-                  ]
-                }
-              ]
-            }
-          ],
-          "refId": "A",
-          "source": "",
-          "step": "",
-          "type": "range"
-        }
-      ],
-      "title": "Slow queries (1m_sum)",
-      "type": "timeseries"
+      "title": "Slow query logs detail limit $limit: [$instance_role]",
+      "type": "table"
     },
     {
       "datasource": {
@@ -327,10 +281,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
+        "h": 10,
         "w": 8,
         "x": 0,
-        "y": 6
+        "y": 11
       },
       "id": 27,
       "options": {
@@ -413,10 +367,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
+        "h": 10,
         "w": 8,
         "x": 8,
-        "y": 6
+        "y": 11
       },
       "id": 28,
       "options": {
@@ -499,10 +453,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 8,
+        "h": 10,
         "w": 8,
         "x": 16,
-        "y": 6
+        "y": 11
       },
       "id": 29,
       "options": {
@@ -564,22 +518,46 @@
     },
     {
       "datasource": {
-        "type": "mysql",
-        "uid": "${DS_DBM-STATSDB}"
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_-_指标数据}"
       },
-      "description": "按  db 过滤：db_name: \"xxx\"",
+      "description": "global_status_slow_queries",
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
           "custom": {
-            "align": "auto",
-            "cellOptions": {
-              "type": "auto"
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
             },
-            "filterable": false,
-            "inspect": false
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
           },
           "mappings": [],
           "thresholds": {
@@ -594,171 +572,197 @@
                 "value": 80
               }
             ]
-          }
+          },
+          "unit": "cpm"
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "query_time"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 90
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "rows_examined"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "rows_sent"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 90
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "client_host"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 120
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "db_name"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 140
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "query_digest_text"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 220
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "query_string"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 260
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "username"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 90
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "instance_port"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "gridPos": {
-        "h": 11,
-        "w": 24,
+        "h": 5,
+        "w": 12,
         "x": 0,
-        "y": 14
+        "y": 21
       },
-      "id": 26,
+      "id": 25,
+      "interval": "1m",
       "options": {
-        "cellHeight": "md",
-        "footer": {
-          "countRows": false,
-          "enablePagination": false,
-          "fields": "",
-          "reducer": [
-            "sum"
+        "legend": {
+          "calcs": [
+            "max"
           ],
-          "show": false
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
         },
-        "showHeader": true,
-        "sortBy": []
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       },
-      "pluginVersion": "10.4.10",
       "targets": [
         {
-          "dataset": "bk_dbm_stats",
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_-_指标数据}"
+          },
+          "enableDownSampling": true,
+          "expressionList": [],
+          "format": "time_series",
+          "host": [],
+          "mode": "ui",
+          "module": [],
+          "promqlAlias": "",
+          "query_configs": [
+            {
+              "alias": "$tag_instance_role, $tag_instance",
+              "data_label": "exporter_dbm_mysqld_exporter",
+              "data_source_label": "bk_monitor",
+              "data_type_label": "time_series",
+              "display": true,
+              "filter_dict": {},
+              "functions": [
+                {
+                  "id": "increase",
+                  "params": [
+                    {
+                      "id": "window",
+                      "value": "1m"
+                    }
+                  ]
+                }
+              ],
+              "group_by": [
+                "instance",
+                "instance_role"
+              ],
+              "interval": 60,
+              "interval_unit": "s",
+              "method": "SUM",
+              "metric_field": "mysql_global_status_slow_queries",
+              "refId": "a",
+              "result_table_id": "exporter_dbm_mysqld_exporter",
+              "result_table_label": "component",
+              "time_field": "time",
+              "where": [
+                {
+                  "key": "cluster_domain",
+                  "method": "eq",
+                  "value": [
+                    "$cluster_domain"
+                  ]
+                }
+              ]
+            }
+          ],
+          "refId": "A",
+          "source": "",
+          "step": "",
+          "type": "range"
+        }
+      ],
+      "title": "Slow query total count /min (metric)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "${DS_DBM-STATSDB}"
+      },
+      "description": "slow-logs items counted",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "unit": "cpm"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "id": 24,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "dataset": "__internal_schema",
           "datasource": {
             "type": "mysql",
             "uid": "${DS_DBM-STATSDB}"
           },
           "editorMode": "code",
-          "format": "table",
+          "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT dteventtimestamp,query_time,rows_examined,rows_sent,username,\n db_name,query_digest_md5, query_digest_text, query_string,\n instance_host,instance_port,instance_role,client_host,session_id,query_command,table_names\nFROM tb_mysql_slow_log \nWHERE cluster_domain = '$cluster_domain'\nAND instance_role = '$instance_role'\nAND sql_timestamp >= $__unixEpochFrom() and sql_timestamp <= $__unixEpochTo()\nAND db_name like $db\nAND query_digest_md5 like '$digest'\nORDER BY sql_timestamp DESC\nLIMIT 1000",
+          "rawSql": "SELECT \n  sql_timestamp div 60 * 60 as time,\n  instance_role,\n  concat(instance_host, \":\", instance_port) as instance,\n  count(*) as value\nFROM tb_mysql_slow_log \nWHERE cluster_domain = '$cluster_domain'\nAND instance_role = '$instance_role'\nAND sql_timestamp >= $__unixEpochFrom() and sql_timestamp <= $__unixEpochTo()\nGROUP BY time,instance_role,instance_host,instance_port\nORDER BY time ASC",
           "refId": "A",
           "sql": {
             "columns": [
               {
-                "parameters": [
-                  {
-                    "name": "query_digest_md5",
-                    "type": "functionParameter"
-                  }
-                ],
-                "type": "function"
-              },
-              {
-                "parameters": [
-                  {
-                    "name": "query_digest_text",
-                    "type": "functionParameter"
-                  }
-                ],
+                "parameters": [],
                 "type": "function"
               }
             ],
@@ -771,12 +775,11 @@
               }
             ],
             "limit": 50
-          },
-          "table": "tb_mysql_slow_log"
+          }
         }
       ],
-      "title": "Slow query logs detail [$instance_role]: limit 1000",
-      "type": "table"
+      "title": "Slow query total count /min (logs)",
+      "type": "timeseries"
     },
     {
       "collapsed": true,
@@ -784,7 +787,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 25
+        "y": 26
       },
       "id": 17,
       "panels": [
@@ -852,7 +855,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 26
+            "y": 28
           },
           "id": 18,
           "interval": "1m",
@@ -1003,7 +1006,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 33
+            "y": 35
           },
           "id": 22,
           "interval": "1m",
@@ -1123,7 +1126,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 39
+            "y": 41
           },
           "id": 19,
           "interval": "1m",
@@ -1243,7 +1246,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 45
+            "y": 47
           },
           "id": 20,
           "interval": "1m",
@@ -1452,7 +1455,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 51
+            "y": 53
           },
           "id": 21,
           "interval": "1m",
@@ -1660,7 +1663,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 58
+            "y": 60
           },
           "id": 23,
           "interval": "1m",
@@ -1872,6 +1875,20 @@
         "skipUrlSync": false,
         "type": "custom",
         "refresh": 1
+      },
+      {
+        "current": {},
+        "description": "返回慢查询明细条数",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "name": "limit",
+        "options": [],
+        "query": "1000,5000,10000,9999999",
+        "queryValue": "",
+        "skipUrlSync": false,
+        "type": "custom",
+        "refresh": 1
       }
     ]
   },
@@ -1882,7 +1899,7 @@
   "timepicker": {},
   "timezone": "default",
   "title": "MySQL慢查询",
-  "version": 75,
+  "version": 79,
   "weekStart": "",
   "__inputs": [
     {

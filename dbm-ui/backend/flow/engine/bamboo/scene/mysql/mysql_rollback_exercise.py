@@ -23,14 +23,13 @@ from django.utils.translation import gettext as _
 from backend import env
 from backend.components.dbresource.client import DBResourceApi
 from backend.configuration.constants import MYSQL_DATA_RESTORE_TIME, DBType
-from backend.db_meta.enums import ClusterType, InstanceInnerRole, VersionPhase
+from backend.db_meta.enums import ClusterType, InstanceInnerRole
 from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.models import Cluster
 from backend.db_package.exceptions import DBPackageBaseException
 from backend.db_package.models import Package
 from backend.db_periodic_task.models import MySQLBackupRecoverTask, TaskStatus
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
-from backend.db_services.ipchooser.constants import BkOsType
 from backend.flow.consts import DBA_ROOT_USER, MediumEnum, MysqlVersionToDBBackupForMap, RollbackType
 from backend.flow.engine.bamboo.scene.common.builder import Builder, Conditions, SubBuilder
 from backend.flow.engine.bamboo.scene.common.machine_os_init import insert_host_event
@@ -77,9 +76,6 @@ from backend.utils.time import datetime2str, str2datetime
 
 logger = logging.getLogger("flow")
 
-# V2 备份介质取自 version_series.name=beta（非 latest）；优先 alpha，无则兼容 release
-_BACKUP_VERSION_SERIES_NAME = "beta"
-_BACKUP_PHASE_PRIORITY = [VersionPhase.ALPHA.value, VersionPhase.RELEASE.value]
 # 演练 binlog 前滚固定窗口：备份结束时间 + 1 小时
 EXERCISE_BINLOG_WINDOW = timedelta(hours=1)
 
@@ -89,61 +85,6 @@ def calc_exercise_binlog_rollback_time(backup_end_time) -> str:
     if not backup_end_time:
         return ""
     return datetime2str(str2datetime(backup_end_time) + EXERCISE_BINLOG_WINDOW)
-
-
-def _get_v2_package_by_phase(
-    db_type: str,
-    pkg_type: str,
-    phase: str,
-    permit_os_type: str = BkOsType.LINUX.value,
-) -> Optional[Package]:
-    """
-    获取指定数据库类型、介质类型和版本阶段（phase）的 V2 备份介质包
-
-    逻辑说明：
-    - 根据给定的 db_type、pkg_type、phase 检索可用、并启用的备份包，限定 version_series 名称为 beta
-    - 默认按 permit_os_type=Linux 过滤介质包
-    - 若存在多个备份包，优先选择 full_version 数值最大者；
-      同一版本时，优先选择 recommend 和 priority 高的包
-
-    返回：
-    - 若找到符合条件的 Package 实例则返回，否则返回 None
-    """
-    packages = list(
-        Package.objects.filter(
-            enable=True,
-            permit_os_type=permit_os_type,
-            db_version__phase=phase,
-            db_version__enable=True,
-            db_version__version_series__name=_BACKUP_VERSION_SERIES_NAME,
-            db_version__version_series__distribution__db_type=db_type,
-            db_version__version_series__distribution__pkg_type=pkg_type,
-        ).select_related("db_version")
-    )
-    if not packages:
-        return None
-    # 按 full_version 数值比较取最大版本，recommend/priority 作为同版本时的 tiebreaker
-    return max(
-        packages,
-        key=lambda pkg: (pkg.db_version.full_version_n, pkg.db_version.recommend, pkg.priority),
-    )
-
-
-def _resolve_v2_backup_package(db_type: str, pkg_type: str, permit_os_type: str = BkOsType.LINUX.value) -> Package:
-    for phase in _BACKUP_PHASE_PRIORITY:
-        pkg = _get_v2_package_by_phase(db_type, pkg_type, phase, permit_os_type=permit_os_type)
-        if pkg:
-            logger.info(
-                _("V2 备份包命中 series={}, phase={}, pkg_type={}, package_id={}").format(
-                    _BACKUP_VERSION_SERIES_NAME, phase, pkg_type, pkg.id
-                )
-            )
-            return pkg
-    raise DBPackageBaseException(
-        _("未找到 V2 备份介质: series={}, pkg_type={}, permit_os_type={}").format(
-            _BACKUP_VERSION_SERIES_NAME, pkg_type, permit_os_type
-        )
-    )
 
 
 class MySQLRollbackExerciseFlow(object):
@@ -628,7 +569,16 @@ class MySQLRollbackExerciseFlow(object):
 
     def _build_reinstall_v2_dbbackup_subflow(self, cluster_class: Cluster):
         backup_pkg_type = MysqlVersionToDBBackupForMap[self.data["db_version"]]
-        backup_pkg = _resolve_v2_backup_package(DBType.MySQL.value, backup_pkg_type)
+        backup_pkg = Package.get_package_v2_series_nightly(pkg_type=backup_pkg_type, db_type=DBType.MySQL.value)
+        if not backup_pkg:
+            logger.warning(_("未找到 nightly V2 备份介质，回退 latest release: pkg_type={}").format(backup_pkg_type))
+            backup_pkg = Package.get_package_v2_series_latest_release(
+                pkg_type=backup_pkg_type, db_type=DBType.MySQL.value
+            )
+        if not backup_pkg:
+            raise DBPackageBaseException(
+                _("未找到 V2 备份介质: pkg_type={}, db_type={}").format(backup_pkg_type, DBType.MySQL.value)
+            )
         rollback_ip = self.rollback_host["ip"]
 
         sub_pipeline = SubBuilder(root_id=self.root_id, data=copy.deepcopy(self.data))
