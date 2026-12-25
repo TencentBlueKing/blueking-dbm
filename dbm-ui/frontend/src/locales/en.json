@@ -7018,8 +7018,14 @@
   "故障主机规格": "Faulty Host Specification",
   "申请规格": "Requested Specification",
   "下架主机 IP": "Removed Host IP",
-  "这行勿动！新增翻译请在上一行添加！": "",
+  "源集群已被删除": "Source cluster has been deleted",
+  "源集群已被删除，请先编辑模板更换源集群": "Source cluster has been deleted. Edit the template to select another source cluster first",
+  "源集群已被删除，请重新选择": "Source cluster has been deleted. Please select again",
+  "已删除": "Deleted",
+  "等n个": "and {n} more",
+  "该集群被n个开区模板引用（名称列表），删除后需更换源集群才能继续开区": "This cluster is referenced by {0} zone opening template(s) ({1}). Select another source cluster before opening zones after deletion",
   "后自动终止": "before automatic termination",
   "已选 n 项": "{n} items selected",
-  "清空选择": "Clear selection"
+  "清空选择": "Clear selection",
+  "这行勿动！新增翻译请在上一行添加！": ""
 }

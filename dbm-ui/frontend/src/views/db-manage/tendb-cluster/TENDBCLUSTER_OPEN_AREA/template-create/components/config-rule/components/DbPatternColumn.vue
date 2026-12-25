@@ -88,9 +88,11 @@
 
   watch(
     () => props.sourceDb,
-    () => {
-      if (!isEditMode && props.sourceDb && !modelValue.value) {
-        modelValue.value = `${props.sourceDb}_{ID}`;
+    (sourceDb, prevSourceDb) => {
+      const defaultPattern = prevSourceDb ? `${prevSourceDb}_{ID}` : '';
+      const isDefaultPattern = !modelValue.value || modelValue.value === defaultPattern;
+      if (sourceDb && isDefaultPattern && (!isEditMode || defaultPattern)) {
+        modelValue.value = `${sourceDb}_{ID}`;
       }
     },
   );

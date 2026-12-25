@@ -14,6 +14,9 @@
 import { InfoBox, Input } from 'bkui-vue';
 import { h, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
+
+import { getList as getOpenareaTemplateList } from '@services/source/openarea';
 
 import { useCreateTicket } from '@hooks';
 
@@ -263,28 +266,69 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
     });
   };
 
-  const handleDeleteCluster = <T extends ClusterCommon>(dataList: T[]) => {
+  const handleDeleteCluster = async <T extends ClusterCommon>(dataList: T[]) => {
     operateRemark.value = '';
     const clusterDisplayNames = dataList.map(getClusterDisplayName).join('，');
-    const subTitle = () => (
-      <>
-        <div style='background-color: #F5F7FA; padding: 8px 16px;'>
-          <div>
-            {t('集群')} :
-            <span
-              class='ml-8'
-              style='color: #313238'>
-              {clusterDisplayNames}
-            </span>
+    const clusterIds = new Set(dataList.map((item) => item.id));
+    const clusterDomains = new Set(dataList.map((item) => item.master_domain).filter(Boolean));
+
+    let relatedTemplateNames: string[] = [];
+    try {
+      const { results } = await getOpenareaTemplateList({ limit: -1, offset: 0 });
+      relatedTemplateNames = results
+        .filter(
+          (item) =>
+            clusterIds.has(item.source_cluster_id) ||
+            Boolean(item.source_cluster.id && clusterIds.has(item.source_cluster.id)) ||
+            Boolean(item.source_cluster.immute_domain && clusterDomains.has(item.source_cluster.immute_domain)),
+        )
+        .map((item) => item.config_name);
+    } catch {
+      relatedTemplateNames = [];
+    }
+
+    const templateRouteName =
+      clusterType === ClusterTypes.TENDBCLUSTER ? TicketTypes.TENDBCLUSTER_OPEN_AREA : TicketTypes.MYSQL_OPEN_AREA;
+    const subTitle = () => {
+      const templateCount = relatedTemplateNames.length;
+      const templateNames =
+        templateCount > 5
+          ? `${relatedTemplateNames.slice(0, 5).join('、')}${t('等n个', [templateCount - 5])}`
+          : relatedTemplateNames.join('、');
+      return (
+        <>
+          <div style='background-color: #F5F7FA; padding: 8px 16px;'>
+            <div>
+              {t('集群')} :
+              <span
+                class='ml-8'
+                style='color: #313238'>
+                {clusterDisplayNames}
+              </span>
+            </div>
+            <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
+            <div class='mt-4'>1. {t('删除xxx集群', [clusterDisplayNames])}</div>
+            <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterDisplayNames])}</div>
+            <div class='mt-4'>3. {t('回收主机')}</div>
+            {templateCount > 0 && (
+              <div class='mt-4'>
+                4.{' '}
+                {t('该集群被n个开区模板引用（名称列表），删除后需更换源集群才能继续开区', [
+                  templateCount,
+                  templateNames,
+                ])}
+                <RouterLink
+                  class='ml-8'
+                  to={{ name: templateRouteName }}>
+                  {t('去查看')}
+                </RouterLink>
+              </div>
+            )}
           </div>
-          <div class='mt-4'>{t('删除后将产生以下影响')}：</div>
-          <div class='mt-4'>1. {t('删除xxx集群', [clusterDisplayNames])}</div>
-          <div class='mt-4'>2. {t('删除xxx实例数据，停止相关进程', [clusterDisplayNames])}</div>
-          <div class='mt-4'>3. {t('回收主机')}</div>
-        </div>
-        {renderRemarkInput()}
-      </>
-    );
+          {renderRemarkInput()}
+        </>
+      );
+    };
     const instance = InfoBox({
       cancelText: t('取消'),
       confirmText: t('删除'),

@@ -18,7 +18,6 @@ export default class Opeanarea {
   config_name: string;
   config_rules: {
     data_tblist: string[];
-    priv_data: number[];
     schema_tblist: string[];
     source_db: string;
     target_db_pattern: string;
@@ -26,6 +25,7 @@ export default class Opeanarea {
   create_at: string;
   creator: string;
   id: number;
+  is_source_cluster_decommissioned: boolean;
   permission: {
     // 聚合权限（灰度期可选，缺省 false）
     mysql_openarea_manage?: boolean;
@@ -33,6 +33,7 @@ export default class Opeanarea {
   };
   related_authorize: number[];
   source_cluster: {
+    bk_biz_id: number;
     bk_cloud_id: number;
     cluster_type: string;
     id: number;
@@ -42,6 +43,16 @@ export default class Opeanarea {
     region: string;
   };
   source_cluster_id: number;
+  source_cluster_snapshot: {
+    bk_biz_id: number;
+    bk_cloud_id: number;
+    cluster_type: string;
+    id: number;
+    immute_domain: string;
+    major_version: string;
+    name: string;
+    region: string;
+  };
   update_at: string;
   updater: string;
 
@@ -53,10 +64,12 @@ export default class Opeanarea {
     this.create_at = payload.create_at;
     this.creator = payload.creator;
     this.id = payload.id;
+    this.is_source_cluster_decommissioned = payload.is_source_cluster_decommissioned;
     this.permission = payload.permission || {};
     this.related_authorize = payload.related_authorize || [];
     this.source_cluster = payload.source_cluster || {};
     this.source_cluster_id = payload.source_cluster_id;
+    this.source_cluster_snapshot = payload.source_cluster_snapshot || {};
     this.update_at = payload.update_at;
     this.updater = payload.updater;
   }
