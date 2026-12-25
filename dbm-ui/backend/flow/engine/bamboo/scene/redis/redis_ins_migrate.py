@@ -26,7 +26,9 @@ from backend.flow.engine.bamboo.scene.redis.atom_jobs import (
     RedisBatchInstallAtomJob,
     RedisBatchShutdownAtomJob,
     RedisClusterSwitchAtomJob,
+    RedisLocalRedoSlaveAtomJob,
     RedisMakeSyncAtomJob,
+    need_local_redo_slave,
 )
 from backend.flow.plugins.components.collections.common.download_backup_client import DownloadBackupClientComponent
 from backend.flow.plugins.components.collections.common.install_nodeman_plugin import (
@@ -429,6 +431,19 @@ class RedisSingleInsMigrateFlow(object):
                     src_sub_pipeline.build_sub_process(sub_name=_("{}同步子流程").format(src_master_info["cluster_name"]))
                 )
             sub_pipeline.add_parallel_sub_pipeline(sub_flow_list=src_sub_pipelines)
+
+            # > 4.0 版本需要重做一下slave，否则可能会丢数据（与扩缩容保持一致）
+            # 多个源集群共用同一对目标机器，所有源实例下架完成后统一重做一次，避免并行子流程重复停启dbmon
+            if need_local_redo_slave(cluster_type, db_version):
+                # actuator 仅用 cluster_id/immute_domain 做标识，密码按端口从本机配置文件读取，这里取第一个源集群即可
+                act_kwargs.cluster["cluster_id"] = src_master_list[0]["cluster_id"]
+                act_kwargs.cluster["immute_domain"] = src_master_list[0]["immute_domain"]
+                redo_relations = self.generate_sync_relation(
+                    act_kwargs, dest_master_ip, dest_slave_ip, src_master_list
+                )
+                sub_pipeline.add_parallel_sub_pipeline(
+                    sub_flow_list=RedisLocalRedoSlaveAtomJob(self.root_id, self.data, act_kwargs, redo_relations)
+                )
 
             # 刷新dbmon
             acts_list = []
