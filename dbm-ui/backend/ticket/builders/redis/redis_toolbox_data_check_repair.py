@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
@@ -20,6 +21,7 @@ from backend.ticket.builders.common.base import BaseOperateResourceParamBuilder
 from backend.ticket.builders.common.field import DBTimezoneField
 from backend.ticket.builders.redis.base import BaseRedisTicketFlowBuilder, RedisBaseOperateDetailSerializer
 from backend.ticket.constants import TicketType
+from backend.utils.time import str2datetime
 
 
 class RedisDataCheckRepairDetailSerializer(RedisBaseOperateDetailSerializer):
@@ -62,6 +64,8 @@ class RedisDataCheckRepairDetailSerializer(RedisBaseOperateDetailSerializer):
         if attrs["execute_mode"] == ExecuteMode.SCHEDULED_EXECUTION:
             if not attrs.get("specified_execution_time"):
                 raise serializers.ValidationError({"specified_execution_time": _("定时执行必须指定执行时间")})
+            if str2datetime(attrs["specified_execution_time"]) < timezone.now():
+                raise serializers.ValidationError({"specified_execution_time": _("指定执行时间不能早于当前时间")})
             attrs["trigger_time"] = attrs["specified_execution_time"]
         else:
             attrs.pop("specified_execution_time", None)
@@ -100,6 +104,13 @@ class RedisDataCheckRepairFlowBuilder(BaseRedisTicketFlowBuilder):
     inner_flow_builder = RedisDataCheckRepairParamBuilder
     inner_flow_name = _("Redis 数据校验与修复")
     resource_batch_apply_builder = RedisDataCheckRepairResourceParamBuilder
+
+    default_need_manual_confirm = False
+    editable_need_manual_confirm = False
+
+    @property
+    def need_manual_confirm(self):
+        return False
 
     @property
     def need_timer(self):

@@ -1,9 +1,11 @@
+from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from backend.ticket.builders.redis import redis_toolbox_data_check_repair as check
+from backend.ticket.flow_manager import timer
 
 
 @pytest.fixture
@@ -35,7 +37,9 @@ def test_flow_params(records, scheduled):
         data_repair_enabled=True,
     )
     ticket = SimpleNamespace(details=details)
-    assert check.RedisDataCheckRepairFlowBuilder.need_timer.fget(SimpleNamespace(ticket=ticket)) is scheduled
+    flow = SimpleNamespace(ticket=ticket, ticket_configs=[SimpleNamespace(configs={"need_manual_confirm": True})])
+    assert check.RedisDataCheckRepairFlowBuilder.need_timer.fget(flow) is scheduled
+    assert check.RedisDataCheckRepairFlowBuilder.need_manual_confirm.fget(flow) is False
     if scheduled:
         assert details["trigger_time"] == schedule["specified_execution_time"]
     else:
@@ -85,3 +89,34 @@ def test_legacy_flow_params():
     builder = check.RedisDataCheckRepairParamBuilder(SimpleNamespace(details=details))
     builder.format_ticket_data()
     assert builder.ticket_data == details
+
+
+@pytest.mark.parametrize("seconds", [59, 60, 61])
+def test_schedule_boundary(records, seconds):
+    now = datetime(2030, 1, 1, 4, 1, tzinfo=timezone.utc)
+    value = f"2030-01-01T12:{seconds // 60:02}:{seconds % 60:02}+08:00"
+    with patch.object(check.timezone, "now", return_value=now):
+        if seconds < 60:
+            with pytest.raises(check.serializers.ValidationError) as exc:
+                submit(execute_mode="scheduled_execution", specified_execution_time=value)
+            assert "specified_execution_time" in exc.value.detail
+        else:
+            assert submit(execute_mode="scheduled_execution", specified_execution_time=value)["trigger_time"] == value
+
+
+@pytest.mark.parametrize("run_time, expired", [("11:59:00", False), ("12:00:00", True), ("12:01:00", True)])
+def test_timer_after_approval(run_time, expired):
+    flow = Mock()
+    flow.ticket.ticket_type = check.TicketType.REDIS_DATACOPY_CHECK_REPAIR.value
+    flow.run_time = f"2030-01-01T{run_time}+08:00"
+    flow.trigger_time = "2030-01-01T12:00:00+08:00"
+    with patch.object(timer.Todo.objects, "get") as get_todo, patch.object(timer, "apply_ticket_task") as enqueue:
+        get_todo.return_value.type = timer.TodoType.TIMER
+        timer.TimerFlow._run(flow)
+        assert flow.expired_flag is expired
+        if not expired:
+            enqueue.assert_called_once()
+            assert get_todo.return_value.type == timer.TodoType.TIMER
+        else:
+            enqueue.assert_not_called()
+            assert get_todo.return_value.type == timer.TodoType.APPROVE
