@@ -1,121 +1,124 @@
 <template>
   <div class="k8s-cluster-detail-instance-list-box">
     <div class="action-box mb-16">
-      <div
-        v-if="slots.role"
-        class="role-slot">
-        <slot name="role" />
-        <div class="slot-divider ml-12 mr-12"></div>
+      <div class="component-action-row">
+        <div
+          v-if="slots.role"
+          class="role-slot">
+          <slot name="role" />
+          <div class="slot-divider ml-12 mr-12"></div>
+        </div>
+        <AuthButton
+          :action-id="manageActionId"
+          :disabled="total === 0"
+          :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
+          :resource="clusterData.id"
+          style="width: 105px"
+          @click="handlePatchComponentConfigShow">
+          {{ t('配置变更') }}
+        </AuthButton>
+        <AuthButton
+          :action-id="manageActionId"
+          class="ml-8"
+          :disabled="total === 0"
+          :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
+          :resource="clusterData.id"
+          style="width: 105px"
+          @click="handleBatchRestart">
+          {{ t('重启组件') }}
+        </AuthButton>
+        <DbDropdown
+          class="instance-batch-copy mr-8"
+          :disabled="total === 0">
+          <template #default="{ popoverShow }">
+            <BkButton
+              class="ml-8"
+              :disabled="total === 0"
+              style="width: 105px">
+              {{ t('更多配置') }}
+              <DbIcon
+                class="ml-4"
+                :class="{ 'is-show': popoverShow }"
+                type="up-big" />
+            </BkButton>
+          </template>
+          <template #content>
+            <DbDropdownMenu class="dropdown-menu-with-button">
+              <AuthTemplate
+                :action-id="manageActionId"
+                :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
+                :resource="clusterData.id">
+                <DbDropdownItem>
+                  <BkButton
+                    style="width: 105px"
+                    text
+                    @click="handleVscalingComponentShow">
+                    {{ t('升降配置') }}
+                  </BkButton>
+                </DbDropdownItem>
+                <DbDropdownItem v-if="isDiskExpansionShow">
+                  <BkButton
+                    style="width: 105px"
+                    text
+                    @click="handleVexpansionComponentShow">
+                    {{ t('磁盘扩容') }}
+                  </BkButton>
+                </DbDropdownItem>
+                <!-- VictoriaMetrics 的 vminsert / vmselect 支持缩容，走扩缩容弹窗；vmstorage 只允许水平扩容 -->
+                <DbDropdownItem v-if="isVmHorizontalScalingRole">
+                  <BkButton
+                    style="width: 105px"
+                    text
+                    @click="handleHorizontalScalingShow">
+                    {{ t('水平扩缩容') }}
+                  </BkButton>
+                </DbDropdownItem>
+                <DbDropdownItem
+                  v-if="
+                    !isVmHorizontalScalingRole &&
+                    [
+                      ClusterTypes.K8S_SURREALDB_HA,
+                      ClusterTypes.K8S_QDRANT_HA,
+                      ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER,
+                      ClusterTypes.K8S_VICTORIAMETRICS_SELECT,
+                    ].includes(clusterType)
+                  ">
+                  <BkButton
+                    style="width: 105px"
+                    text
+                    @click="handleHscalingComponentShow">
+                    {{ t('水平扩容') }}
+                  </BkButton>
+                </DbDropdownItem>
+                <!-- <DbDropdownItem v-if="isVmstorageClbTab">
+                  <BkButton
+                    style="width: 105px"
+                    text
+                    @click="handleToggleClb(!vmstorageClbEnabled)">
+                    {{ vmstorageClbEnabled ? t('停用 CLB') : t('启用 CLB') }}
+                  </BkButton>
+                </DbDropdownItem> -->
+              </AuthTemplate>
+            </DbDropdownMenu>
+          </template>
+        </DbDropdown>
       </div>
-      <InstanceBatchCopy
-        field="podName"
-        :get-table-data="getBatchCopyData"
-        :selected="selectedList" />
-      <InstanceBatchCopy
-        class="ml-8"
-        field="node"
-        :get-table-data="getBatchCopyData"
-        :selected="selectedList" />
-      <AuthButton
-        :action-id="manageActionId"
-        class="ml-8"
-        :disabled="total === 0"
-        :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
-        :resource="clusterData.id"
-        style="width: 105px"
-        @click="handlePatchComponentConfigShow">
-        {{ t('配置变更') }}
-      </AuthButton>
-      <AuthButton
-        :action-id="manageActionId"
-        class="ml-8"
-        :disabled="total === 0"
-        :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
-        :resource="clusterData.id"
-        style="width: 105px"
-        @click="handleBatchRestart">
-        {{ t('重启') }}
-      </AuthButton>
-      <DbDropdown
-        class="instance-batch-copy mr-8"
-        :disabled="total === 0">
-        <template #default="{ popoverShow }">
-          <BkButton
-            class="ml-8"
-            :disabled="total === 0"
-            style="width: 105px">
-            {{ t('更多配置') }}
-            <DbIcon
-              class="ml-4"
-              :class="{ 'is-show': popoverShow }"
-              type="up-big" />
-          </BkButton>
-        </template>
-        <template #content>
-          <DbDropdownMenu class="dropdown-menu-with-button">
-            <AuthTemplate
-              :action-id="manageActionId"
-              :permission="clusterData.permission[manageActionId as keyof typeof clusterData.permission]"
-              :resource="clusterData.id">
-              <DbDropdownItem>
-                <BkButton
-                  style="width: 105px"
-                  text
-                  @click="handleVscalingComponentShow">
-                  {{ t('升降配置') }}
-                </BkButton>
-              </DbDropdownItem>
-              <DbDropdownItem v-if="isDiskExpansionShow">
-                <BkButton
-                  style="width: 105px"
-                  text
-                  @click="handleVexpansionComponentShow">
-                  {{ t('磁盘扩容') }}
-                </BkButton>
-              </DbDropdownItem>
-              <!-- VictoriaMetrics 的 vminsert / vmselect 支持缩容，走扩缩容弹窗；vmstorage 只允许水平扩容 -->
-              <DbDropdownItem v-if="isVmHorizontalScalingRole">
-                <BkButton
-                  style="width: 105px"
-                  text
-                  @click="handleHorizontalScalingShow">
-                  {{ t('水平扩缩容') }}
-                </BkButton>
-              </DbDropdownItem>
-              <DbDropdownItem
-                v-if="
-                  !isVmHorizontalScalingRole &&
-                  [
-                    ClusterTypes.K8S_SURREALDB_HA,
-                    ClusterTypes.K8S_QDRANT_HA,
-                    ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER,
-                    ClusterTypes.K8S_VICTORIAMETRICS_SELECT,
-                  ].includes(clusterType)
-                ">
-                <BkButton
-                  style="width: 105px"
-                  text
-                  @click="handleHscalingComponentShow">
-                  {{ t('水平扩容') }}
-                </BkButton>
-              </DbDropdownItem>
-              <!-- <DbDropdownItem v-if="isVmstorageClbTab">
-                <BkButton
-                  style="width: 105px"
-                  text
-                  @click="handleToggleClb(!vmstorageClbEnabled)">
-                  {{ vmstorageClbEnabled ? t('停用 CLB') : t('启用 CLB') }}
-                </BkButton>
-              </DbDropdownItem> -->
-            </AuthTemplate>
-          </DbDropdownMenu>
-        </template>
-      </DbDropdown>
-      <DbQuickSearch
-        v-model="searchValue"
-        :data="quickSearchData"
-        style="width: 500px; margin-left: auto"
-        @change="handleQuickSearchChange" />
+      <div class="instance-action-row">
+        <InstanceBatchCopy
+          field="podName"
+          :get-table-data="getBatchCopyData"
+          :selected="selectedList" />
+        <InstanceBatchCopy
+          class="ml-8"
+          field="node"
+          :get-table-data="getBatchCopyData"
+          :selected="selectedList" />
+        <DbQuickSearch
+          v-model="searchValue"
+          :data="quickSearchData"
+          style="width: 500px; margin-left: auto"
+          @change="handleQuickSearchChange" />
+      </div>
     </div>
     <DbTable
       ref="instanceTable"
@@ -543,6 +546,22 @@
 
     .action-box {
       display: flex;
+      flex-direction: column;
+
+      .component-action-row,
+      .instance-action-row {
+        display: flex;
+        align-items: center;
+      }
+
+      .component-action-row {
+        padding-bottom: 8px;
+      }
+
+      .instance-action-row {
+        padding-top: 8px;
+        border-top: 1px solid #dcdee5;
+      }
 
       .role-slot {
         display: flex;

@@ -3,7 +3,7 @@ import ClusterStateInfo from './base-info/ClusterStateInfo.vue';
 import BaseInfo, {
   ClbInfo,
   ColdResourceInfo,
-  K8SClusterName,
+  K8SDeployInfo,
   K8SSpec,
   // InfoItem as BaseInfoItem,
   // InfoList as BaseInfoList,
@@ -32,7 +32,7 @@ export {
   DisplayBox,
   HostListFieldColumn,
   InstanceListFieldColumn,
-  K8SClusterName,
+  K8SDeployInfo,
   K8SInstanceList,
   K8SSpec,
   RoleSpec,

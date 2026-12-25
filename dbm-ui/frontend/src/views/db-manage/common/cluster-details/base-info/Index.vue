@@ -94,13 +94,13 @@
   import ColdResourceInfo from './ColdResourceInfo.vue';
   import CommonInfo from './CommonInfo.vue';
   import InfoList, { InfoItem } from './components/Index.vue';
-  import K8SClusterName from './K8SClusterName.vue';
+  import K8SDeployInfo from './K8SDeployInfo.vue';
   import K8SSpec from './K8SSpec.vue';
   import ModuleNameInfo from './ModuleNameInfo.vue';
   import PolarisInfo from './PolarisInfo.vue';
   import type { ClusterDetailModel, ISupportClusterType } from './types';
 
-  export { ClbInfo, ColdResourceInfo, InfoItem, InfoList, K8SClusterName, K8SSpec, ModuleNameInfo, PolarisInfo };
+  export { ClbInfo, ColdResourceInfo, InfoItem, InfoList, K8SDeployInfo, K8SSpec, ModuleNameInfo, PolarisInfo };
 </script>
 <script setup lang="ts" generic="T extends ISupportClusterType">
   export interface Props<C extends ISupportClusterType> {
