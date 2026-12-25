@@ -15,7 +15,10 @@ def resolve_exec_host_from_row(row: dict, bk_cloud_id: int = None):
 
         job = ExecHost.objects.filter(
             id=exec_host_id,
-            status__in=(ExecHostStatus.DEPLOYING.value, ExecHostStatus.RUNNING.value),
+            status__in=(
+                ExecHostStatus.DEPLOYING.value,
+                ExecHostStatus.RUNNING.value,
+            ),
         ).first()
         if not job:
             raise Exception(_("执行机 id={} 不存在或未处于可用状态").format(exec_host_id))

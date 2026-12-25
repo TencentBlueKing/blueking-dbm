@@ -498,6 +498,9 @@ class RecycleCleanMachineParamBuilder(FlowParamBuilder):
         DBType.Sqlserver.value: "",
         DBType.MongoDB.value: "",
         DBType.Riak.value: "",
+        # 执行机等 common 分组没有独立清机场景，走 MySQL 清机编排；
+        # 真正下发的账号/脚本由 clear_machine_script 的 common 映射决定。
+        "common": "mysql.MySQLController.mysql_machine_clear_scene",
     }
 
     def __init__(self, ticket: Ticket):

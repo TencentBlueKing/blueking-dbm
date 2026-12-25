@@ -29,6 +29,7 @@ from backend.db_meta.models import Machine
 from backend.db_meta.models.cluster_monitor import HOST_BKLOG_PLUGINS
 from backend.db_services.cmdb.biz import get_or_create_resource_module, get_resource_biz
 from backend.db_services.dbbase.constants import IpDest
+from backend.db_services.dbresource.constants import RESOURCE_POOL_PUBLIC_TYPE
 from backend.db_services.ipchooser.constants import BK_OS_CODE__TYPE, BkOsType
 from backend.flow.consts import LINUX_ADMIN_USER_FOR_CHECK, WINDOW_ADMIN_USER_FOR_CHECK, OperateCollectorActionEnum
 from backend.flow.engine.bamboo.scene.common.builder import Builder, SubBuilder
@@ -62,6 +63,13 @@ from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket, Todo
 
 logger = logging.getLogger("flow")
+
+
+def resolve_recycle_resource_type(db_type: str) -> str:
+    """回收导入资源池的 resource_type。common / 空分组回到 PUBLIC。"""
+    if not db_type or db_type == "common":
+        return RESOURCE_POOL_PUBLIC_TYPE
+    return db_type
 
 
 def insert_host_event(params, data, kwargs, global_data):
@@ -420,7 +428,7 @@ class ImportResourceInitStepFlow(object):
                 for_biz=0,
                 # 导入业务是资源池业务
                 bk_biz_id=resource_biz,
-                resource_type=common_kwargs.db_type,
+                resource_type=resolve_recycle_resource_type(common_kwargs.db_type),
                 os_type=resource_hosts[0]["os_type"],
                 hosts=resource_hosts,
                 return_resource=True,

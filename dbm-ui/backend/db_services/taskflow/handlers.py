@@ -135,6 +135,15 @@ class TaskFlowHandler:
         operate_type = FlowNodeOperateType.FORCE_SKIP if is_force else FlowNodeOperateType.SKIP
         FlowNodeOperateRecord.insert_record(node_id, operator, operate_type, remark, root_id=self.root_id)
 
+        try:
+            from backend.exec_host.allocator import ExecHostAllocator
+
+            ExecHostAllocator.reacquire_by_root_id(self.root_id)
+        except Exception as reacquire_err:  # pylint: disable=broad-except
+            error_msg = _("重新占用 ExecHost 槽位失败: {}").format(reacquire_err)
+            logger.warning("reacquire ExecHost lease failed root_id=%s err=%s", self.root_id, reacquire_err)
+            raise SkipNodeException(error_msg)
+
         result = BambooEngine(root_id=self.root_id).skip_node(node_id=node_id, is_force=is_force)
         if not result.result:
             raise SkipNodeException(",".join(result.exc.args))

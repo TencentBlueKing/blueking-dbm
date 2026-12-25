@@ -54,6 +54,7 @@ class ExtensionType(StrStructuredEnum):
     DBHA = EnumField("DBHA", _("数据库高可用服务"))
     REDIS_DTS = EnumField("REDIS_DTS", _("Redis DTS服务"))
     CONSOLE_DUMP_CENTER = EnumField("CONSOLE_DUMP_CENTER", _("控制台转储中心"))
+    # deprecated: 已由 ExecHost 执行机池替代，保留枚举以免历史 DBExtension 反序列化失败
     MONGODB_EXPORT_CENTER = EnumField("MONGODB_EXPORT_CENTER", _("MongoDB 数据导出中心"))
     REDIS_KEYSTAT_CENTER = EnumField("REDIS_KEYSTAT_CENTER", _("Redis内存分析统计中转机器"))
     # dbha-v2 相关扩展类型

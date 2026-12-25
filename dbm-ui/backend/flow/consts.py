@@ -362,6 +362,7 @@ class MediumEnum(StrStructuredEnum):
     RedisDts = EnumField("redis-dts", _("redis-dts"))
     MySQLDts = EnumField("mysql-dts", _("mysql-dts"))
     RedisModules = EnumField("redis-modules", _("redis-modules"))
+    RedisKeystat = EnumField("redis-keystat", _("redis-keystat"))
     TBinlogDumper = EnumField("tbinlogdumper", _("tbinlogdumper实例"))
     Sqlserver = EnumField("sqlserver", _("sqlserver实例"))
     MongoDB = EnumField("mongodb", _("mongodb"))
@@ -408,6 +409,7 @@ class CloudServiceModuleName(StrStructuredEnum):
     DRS = EnumField("drs.service.module", _("drs服务模块"))
     DBHA = EnumField("dbha.service.module", _("dbha服务模块"))
     REDIS_DTS = EnumField("redis_dts.service.module", _("redis_dts服务模块"))
+    EXECHOST = EnumField("exechost.service.module", _("执行机服务模块"))
 
 
 class MediumFileTypeEnum(IntStructuredEnum):
@@ -612,6 +614,7 @@ class RedisActuatorActionEnum(StrStructuredEnum):
     PROXY_REUSE = EnumField("proxy_reuse", _("proxy_reuse"))
     KEYSTAT = EnumField("keystat", _("keystat"))
     KEYSTAT_SET_MAXMEMORY_POLICY = EnumField("keystat_set_maxmemory_policy", _("keystat_set_maxmemory_policy"))
+    VALUE_EXTRACT = EnumField("value_extract", _("value_extract"))
     CLEAN_RESIDUAL_EXPORTER = EnumField("redis_clean_residual_exporter", _("redis_clean_residual_exporter"))
 
 

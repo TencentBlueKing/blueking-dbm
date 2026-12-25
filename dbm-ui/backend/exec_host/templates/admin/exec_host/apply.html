@@ -1,0 +1,52 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static "admin/css/forms.css" %}">
+<style>
+  .exec-host-apply-form { max-width: 760px; }
+  .exec-host-apply-form .form-row { padding: 8px 0; }
+  .exec-host-apply-form label { display: inline-block; min-width: 140px; font-weight: 600; }
+  .exec-host-apply-form .help { color: #666; margin-left: 8px; }
+  .exec-host-apply-form .errorlist { color: #ba2121; margin: 4px 0 0 140px; }
+  .exec-host-apply-success { background: #dfd; border: 1px solid #6c6; padding: 10px 12px; margin: 12px 0; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% trans "Home" %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label='exec_host' %}">ExecHost</a>
+  &rsaquo; {% trans "执行机申领" %}
+</div>
+{% endblock %}
+
+{% block content %}
+<h1>{% trans "执行机申领" %} ExecHost</h1>
+<p>{% trans "提交后将创建 EXEC_HOST_APPLY 单据，仅支持资源池申请。" %}</p>
+{% if ticket %}
+<div class="exec-host-apply-success">
+  {% blocktrans with ticket_id=ticket.id ticket_url=ticket.url %}
+  单据已创建，单据号: {{ ticket_id }}，
+  {% endblocktrans %}
+  <a href="{{ ticket.url }}" target="_blank" rel="noopener noreferrer">{{ ticket.url }}</a>
+</div>
+{% endif %}
+<form method="post" class="exec-host-apply-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+  <div class="form-row">
+    {{ field.label_tag }}
+    {{ field }}
+    {% if field.help_text %}<span class="help">{{ field.help_text }}</span>{% endif %}
+    {{ field.errors }}
+  </div>
+  {% endfor %}
+  <div class="submit-row">
+    <input type="submit" value="{% trans "提交申领单据" %}" class="default">
+    <a href="{% url 'admin:exec_host_exechost_changelist' %}" class="closelink">{% trans "返回执行机列表" %}</a>
+  </div>
+</form>
+{% endblock %}

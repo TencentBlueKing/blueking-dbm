@@ -103,6 +103,7 @@ const redisKeyShardQueryRoute = {
 };
 
 const redisKeyExtractRoute = createRouteItem(TicketTypes.REDIS_KEYS_EXTRACT, t('Key 操作'));
+const redisValueExtractRoute = createRouteItem(TicketTypes.REDIS_VALUES_EXTRACT, t('提取 Value'));
 const redisKeyDeleteRoute = createRouteItem(TicketTypes.REDIS_KEYS_DELETE, t('Key 操作'));
 const redisBackupRoute = createRouteItem(TicketTypes.REDIS_BACKUP, t('备份'));
 const redisPurgeRoute = createRouteItem(TicketTypes.REDIS_PURGE, t('清档'));
@@ -145,6 +146,7 @@ const toolboxDbConsoleRouteMap = {
   'redis.toolbox.installModule': redisInstallModuleRoute,
   'redis.toolbox.keyDelete': redisKeyDeleteRoute,
   'redis.toolbox.keyExtract': redisKeyExtractRoute,
+  'redis.toolbox.valueExtract': redisValueExtractRoute,
   'redis.toolbox.keyShardQuery': redisKeyShardQueryRoute,
   'redis.toolbox.masterSlaveSwap': redisMasterFailoverRoute,
   'redis.toolbox.memoryAnalysis': redisMemoryAnalysisRoute,

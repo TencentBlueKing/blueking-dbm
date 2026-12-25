@@ -26,6 +26,7 @@ from backend.iam_app.dataclass import ResourceEnum
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.handlers.drf_perm.taskflow import TaskFlowPermission
 from backend.ticket.builders.redis.redis_key_extract import KEY_FILE_PREFIX
+from backend.ticket.builders.redis.redis_value_extract import resolve_rule_key_count, result_files
 from backend.ticket.models import Ticket
 from backend.utils.time import datetime2str
 
@@ -72,7 +73,8 @@ class KeyOpsViewSet(viewsets.ReadOnlyAuditedModelViewSet):
             # 兼容集群被删除的极端情况
             cluster = Cluster.objects.filter(pk=rule["cluster_id"]).last()
             path = os.path.join(KEY_FILE_PREFIX.format(biz=ticket.bk_biz_id), biz_domain_name)
-            _, files = storage.listdir(path)
+            _, listed_files = storage.listdir(path)
+            files = result_files(listed_files)
             total_size = sum(f["size"] for f in files)
             task_files.append(
                 {
@@ -84,6 +86,7 @@ class KeyOpsViewSet(viewsets.ReadOnlyAuditedModelViewSet):
                     "domain": rule["domain"],
                     "path": path,
                     "created_time": datetime2str(ticket.create_at),
+                    "key_count": resolve_rule_key_count(ticket, rule, storage, path, listed_files),
                     "files": [
                         {
                             "size": f["size"],

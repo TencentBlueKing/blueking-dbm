@@ -8,6 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 from collections import defaultdict
 from typing import List
 
@@ -58,6 +59,10 @@ class RedisKeyStatParamBuilder(builders.FlowParamBuilder):
 
     def post_callback(self):
         flow = self.ticket.current_flow()
+        from backend.exec_host.allocator import ExecHostAllocator
+
+        if flow:
+            ExecHostAllocator.release_by_root_id(flow.flow_obj_id)
         # 更新记录表状态
         record_ids = [info["record_id"] for info in self.ticket_data["infos"]]
         if flow.status == TicketFlowStatus.SUCCEEDED.value:

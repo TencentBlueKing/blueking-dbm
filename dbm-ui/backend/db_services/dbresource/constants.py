@@ -12,6 +12,7 @@ specific language governing permissions and limitations under the License.
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
+from backend.configuration.constants import DBType
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_services.dbresource.handlers import (
     MongoDBShardSpecFilter,
@@ -23,6 +24,15 @@ from backend.db_services.dbresource.handlers import (
 )
 
 SWAGGER_TAG = _("资源池")
+
+# 资源池通用类型。主机 rs_type / 申领 resource_type 使用该约定值。
+RESOURCE_POOL_PUBLIC_TYPE = "PUBLIC"
+
+
+def get_resource_pool_types():
+    """资源池合法 resource_type：PUBLIC + DBType。"""
+    return [RESOURCE_POOL_PUBLIC_TYPE, *DBType.get_values()]
+
 
 RESOURCE_IMPORT_TASK_FIELD = "{user}_resource_import_task_field"
 RESOURCE_IMPORT_EXPIRE_TIME = 7 * 24 * 60 * 60

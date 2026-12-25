@@ -40,7 +40,10 @@ logger = logging.getLogger("root")
 
 class RecycleHostDetailSerializer(serializers.Serializer):
     recycle_hosts = serializers.JSONField(help_text=_("下架机器的回收信息"), default=[])
-    group = serializers.ChoiceField(help_text=_("所属组件"), choices=DBType.get_choices())
+    group = serializers.ChoiceField(
+        help_text=_("所属组件"),
+        choices=[*DBType.get_choices(), ("common", _("Common"))],
+    )
     cluster_type = serializers.CharField(help_text=_("所属集群"), default="")
     dts_deploy_path = serializers.CharField(help_text=_("DTS 部署目录"), default="", allow_blank=True)
     dts_deploy_path_by_host = serializers.JSONField(help_text=_("按主机的 DTS 部署目录"), required=False, default=dict)

@@ -15,6 +15,7 @@ import pytest
 from bamboo_engine.api import EngineAPIResult
 from django.utils import timezone
 
+from backend.db_services.taskflow.exceptions import SkipNodeException
 from backend.db_services.taskflow.handlers import TaskFlowHandler
 from backend.flow.consts import StateType
 from backend.flow.models import FlowNode, FlowNodeOperateRecord, FlowTree
@@ -145,7 +146,8 @@ class TestTaskFlowHandler:
         FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
 
     @patch("backend.flow.engine.bamboo.engine.BambooEngine.skip_node")
-    def test_skip_node(self, mock_skip, test_flow_node):
+    @patch("backend.exec_host.allocator.ExecHostAllocator.reacquire_by_root_id")
+    def test_skip_node(self, mock_reacquire, mock_skip, test_flow_node):
         """测试跳过节点"""
         mock_skip.return_value = EngineAPIResult(result=True, message="跳过成功")
 
@@ -153,7 +155,22 @@ class TestTaskFlowHandler:
         result = handler.skip_node(node_id=taskflow.NODE_ID, operator="admin")
 
         assert result.result
+        mock_reacquire.assert_called_once_with(taskflow.ROOT_ID)
         # 清理
+        FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
+
+    @patch("backend.flow.engine.bamboo.engine.BambooEngine.skip_node")
+    @patch("backend.exec_host.allocator.ExecHostAllocator.reacquire_by_root_id")
+    def test_skip_node_reacquire_failure(self, mock_reacquire, mock_skip, test_flow_node):
+        """跳过失败节点时占槽失败则不继续跳过"""
+        mock_reacquire.side_effect = Exception("no slot")
+
+        handler = TaskFlowHandler(root_id=taskflow.ROOT_ID)
+        with pytest.raises(SkipNodeException, match="重新占用 ExecHost 槽位失败"):
+            handler.skip_node(node_id=taskflow.NODE_ID, operator="admin")
+
+        mock_reacquire.assert_called_once_with(taskflow.ROOT_ID)
+        mock_skip.assert_not_called()
         FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
 
     @patch("backend.flow.engine.bamboo.engine.BambooEngine.force_fail_node")
@@ -507,8 +524,9 @@ class TestTaskFlowHandler:
         FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
 
     @patch("backend.flow.engine.bamboo.engine.BambooEngine.skip_node")
+    @patch("backend.exec_host.allocator.ExecHostAllocator.reacquire_by_root_id")
     @patch("backend.flow.engine.bamboo.engine.BambooEngine.get_pipeline_tree_states")
-    def test_batch_skip_nodes(self, mock_get_states, mock_skip, test_failed_flow_node):
+    def test_batch_skip_nodes(self, mock_get_states, mock_reacquire, mock_skip, test_failed_flow_node):
         """测试批量跳过节点"""
         mock_get_states.return_value = {
             "activities": {
@@ -521,6 +539,7 @@ class TestTaskFlowHandler:
         handler.batch_skip_nodes(operator="admin")
 
         assert mock_skip.called
+        mock_reacquire.assert_called_with(taskflow.ROOT_ID)
         # 清理
         FlowNodeOperateRecord.objects.filter(root_id=taskflow.ROOT_ID).delete()
 
