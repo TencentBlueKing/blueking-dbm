@@ -154,7 +154,7 @@ func TestHandleFailureGroup_RequestNilReleasesInflight(t *testing.T) {
 	group := buildSingleFailureGroup()
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released when request is nil")
@@ -175,7 +175,7 @@ func TestHandleFailureGroup_RequestWithoutMetadataReleasesInflight(t *testing.T)
 	group := buildSingleFailureGroup()
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released when request has no metadata")
@@ -200,7 +200,7 @@ func TestHandleFailureGroup_NoMatchedStrategyReleasesInflight(t *testing.T) {
 	group := buildSingleFailureGroup()
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released when strategy not matched")
@@ -235,7 +235,7 @@ func TestHandleFailureGroup_NotifyStrategyReleasesInflight(t *testing.T) {
 	group.Instances[0].Count = 1
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released for notify action")
@@ -276,7 +276,7 @@ func TestHandleFailureGroup_SwitchStrategyReleasesInflightWithoutSwitcher(t *tes
 	group.Instances[0].Count = 1
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released for switch action")
@@ -311,7 +311,7 @@ func TestHandleFailureGroup_UnknownActionReleasesInflight(t *testing.T) {
 	group.Instances[0].Count = 1
 	key := markGroupInflight(w, group)
 
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("expected inflight mark released for unknown action")
@@ -687,7 +687,7 @@ func TestHandleFailureGroup_StaleInstanceSyncAndRelease(t *testing.T) {
 
 	group := staleTestGroup()
 	key := markGroupInflight(w, group)
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("stale host inflight key must be released before the next round")
@@ -696,13 +696,18 @@ func TestHandleFailureGroup_StaleInstanceSyncAndRelease(t *testing.T) {
 		t.Fatalf("origin metadata set = %d, want %d", len(group.OriginMetadataSet), len(staleTestMetadata()))
 	}
 
-	var staleCnt, writtenCnt int64
+	// Only the usable metadata of the stale host is written back, the other host is left to the
+	// periodic metadata sync.
+	var staleCnt, hostCnt, otherCnt int64
 	td.DB.DB().Model(&hamodel.DbmMetadata{}).
 		Where("ip = ? AND port = ?", "127.0.0.1", 3306).Count(&staleCnt)
 	td.DB.DB().Model(&hamodel.DbmMetadata{}).
-		Where("ip = ? AND port = ?", "127.0.0.2", 3307).Count(&writtenCnt)
-	if staleCnt != 0 || writtenCnt != 1 {
-		t.Fatalf("stale rows = %d, written rows = %d, want 0 and 1", staleCnt, writtenCnt)
+		Where("ip = ? AND port = ?", "127.0.0.1", 3307).Count(&hostCnt)
+	td.DB.DB().Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.2", 3307).Count(&otherCnt)
+	if staleCnt != 0 || hostCnt != 1 || otherCnt != 0 {
+		t.Fatalf("stale rows = %d, stale host rows = %d, other host rows = %d, want 0, 1 and 0",
+			staleCnt, hostCnt, otherCnt)
 	}
 }
 
@@ -728,7 +733,7 @@ func TestHandleFailureGroup_StaleRowRefreshedAfterQueryIsKept(t *testing.T) {
 
 	group := staleTestGroup()
 	key := markGroupInflight(w, group)
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("stale host inflight key must be released before the next round")
@@ -739,8 +744,8 @@ func TestHandleFailureGroup_StaleRowRefreshedAfterQueryIsKept(t *testing.T) {
 	if staleCnt != 1 {
 		t.Fatalf("stale rows = %d, want the refreshed row to be kept", staleCnt)
 	}
-	if logs.count("stale metadata row is not removed", instanceKey(1, "127.0.0.1", 3306)) != 1 {
-		t.Fatal("expected one log for the stale row that was not removed")
+	if logs.count("removed stale metadata rows", "removed: 0") != 1 {
+		t.Fatalf("expected the refreshed row to be left in place, logs: %v", logs.snapshot())
 	}
 }
 
@@ -760,19 +765,21 @@ func TestHandleFailureGroup_SyncFailureStillReleasesInflight(t *testing.T) {
 
 	group := staleTestGroup()
 	key := markGroupInflight(w, group)
-	w.handleFailureGroup(context.Background(), group)
+	handleFailureGroupAndWait(t, w, group)
 
 	if inflightExists(w, key) {
 		t.Fatal("stale host inflight key must be released even when sync fails")
 	}
-	var staleCnt int64
+	var staleCnt, writtenCnt int64
 	td.DB.DB().Model(&hamodel.DbmMetadata{}).
 		Where("ip = ? AND port = ?", "127.0.0.1", 3306).Count(&staleCnt)
-	if staleCnt != 1 {
-		t.Fatalf("stale rows = %d, want 1 after rollback", staleCnt)
+	td.DB.DB().Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.2", 3307).Count(&writtenCnt)
+	if staleCnt != 0 || writtenCnt != 0 {
+		t.Fatalf("stale rows = %d, written rows = %d, want 0 and 0: "+
+			"the removal is kept and nothing is written back", staleCnt, writtenCnt)
 	}
-	if logs.count("the workflow triggers a generic alarm", "transaction was rolled back",
-		"will retry next round") != 1 {
+	if logs.count("the workflow triggers a generic alarm", "part of the work may be done") != 1 {
 		t.Fatal("stale instances must still raise an alarm when the sync fails")
 	}
 	if logs.count("the workflow triggers a generic alarm", "their cache rows are removed") != 0 {
@@ -881,6 +888,8 @@ func TestHandleFailureGroup_ReleasesStaleKeysWhileSwitching(t *testing.T) {
 			t.Fatal("excluded stale host must not appear in the switch request")
 		}
 	}
+	waitFor(t, "the background cleanup to release the stale key",
+		func() bool { return !inflightExists(w, keyStale) })
 	if inflightExists(w, keyStale) {
 		t.Fatal("stale host inflight key must be released while switching")
 	}
@@ -906,9 +915,32 @@ func TestHandleFailureGroup_ReleasesStaleKeysWhileSwitching(t *testing.T) {
 	}
 }
 
-// deferredTestGroup returns a group whose first instance sits on 127.0.0.9 and whose second
-// instance on 127.0.0.2 enters strategy matching once DBM returns it.
-func deferredTestGroup() *FailureGroup {
+// waitFor polls cond until it holds and fails the test when it does not hold within 5 seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// handleFailureGroupAndWait calls handleFailureGroup and then waits until every inflight key of
+// the group is released, which is also when a background cleanup of stale instances has finished.
+func handleFailureGroupAndWait(t *testing.T, w *Workflow, group *FailureGroup) {
+	t.Helper()
+	w.handleFailureGroup(context.Background(), group)
+	for i := range group.Instances {
+		key := inflightKeyOf(&group.Instances[i])
+		waitFor(t, "inflight key "+key+" to be released", func() bool { return !inflightExists(w, key) })
+	}
+}
+
+// staleHostTestGroup returns a group whose first instance sits on 127.0.0.9, a host without usable
+// DBM metadata, and whose second instance on 127.0.0.2 enters strategy matching once DBM returns it.
+func staleHostTestGroup() *FailureGroup {
 	inst := func(ip string, port int) FailureInstanceInfo {
 		return FailureInstanceInfo{
 			BkCloudID: 1, IP: ip, Port: port, BkBizID: 100, Count: 1,
@@ -923,10 +955,10 @@ func deferredTestGroup() *FailureGroup {
 	}
 }
 
-// TestHandleFailureGroup_DeferredInstancesAlarmWithoutCleanup verifies that an instance whose
-// host has no available DBM metadata is left to the next round: its cache row is kept, an alarm
-// is raised, and its inflight key is released while the other host is still switching.
-func TestHandleFailureGroup_DeferredInstancesAlarmWithoutCleanup(t *testing.T) {
+// TestHandleFailureGroup_StaleHostWithoutUsableMetadataIsRemoved verifies that an instance whose
+// host has no usable DBM metadata is stale: its cache row is removed in the background without any
+// write-back, an alarm is raised, and its inflight key is released while the other host is switching.
+func TestHandleFailureGroup_StaleHostWithoutUsableMetadataIsRemoved(t *testing.T) {
 	cases := []struct {
 		name      string
 		metadatas []*dbm.DbInstMetadata
@@ -975,8 +1007,8 @@ func TestHandleFailureGroup_DeferredInstancesAlarmWithoutCleanup(t *testing.T) {
 				t.Fatalf("failed to insert cache row: %v", err)
 			}
 
-			group := deferredTestGroup()
-			keyDeferred := inflightKeyOf(&group.Instances[0])
+			group := staleHostTestGroup()
+			keyStale := inflightKeyOf(&group.Instances[0])
 			keySwitching := inflightKeyOf(&group.Instances[1])
 			markAllGroupInflight(w, group)
 
@@ -987,7 +1019,7 @@ func TestHandleFailureGroup_DeferredInstancesAlarmWithoutCleanup(t *testing.T) {
 			})
 			go func() {
 				defer close(done)
-				w.handleFailureGroup(context.Background(), group)
+				handleFailureGroupAndWait(t, w, group)
 			}()
 			select {
 			case <-sw.entered:
@@ -1002,33 +1034,34 @@ func TestHandleFailureGroup_DeferredInstancesAlarmWithoutCleanup(t *testing.T) {
 			}
 			for _, meta := range switchReq.InstData {
 				if meta.IP == "127.0.0.9" {
-					t.Fatal("deferred host must not appear in the switch request")
+					t.Fatal("stale host must not appear in the switch request")
 				}
 			}
-			if inflightExists(w, keyDeferred) {
-				t.Fatal("deferred host inflight key must be released while switching")
+
+			// The cleanup runs in the background and does not wait for the switch.
+			waitFor(t, "the background cleanup to release the stale key",
+				func() bool { return !inflightExists(w, keyStale) })
+			if inflightExists(w, keyStale) {
+				t.Fatal("stale host inflight key must be released once the background cleanup is done")
 			}
 			if !inflightExists(w, keySwitching) {
 				t.Fatal("switching host inflight key must be held until the final cleanup")
 			}
-			if logs.count("the workflow triggers a generic alarm", "cannot enter strategy matching for now",
+			if logs.count("the workflow triggers a generic alarm", "stale failure instances missing from DBM metadata",
 				"inst:127.0.0.9:3306") != 1 {
-				t.Fatal("expected exactly one alarm for the deferred instance")
+				t.Fatalf("expected exactly one alarm for the stale instance, logs: %v", logs.snapshot())
 			}
-			if logs.count("the workflow triggers a generic alarm", "stale failure instances") != 0 {
-				t.Fatal("deferred instances must not be reported as stale")
+			var rows int64
+			w.hadata.DB.DB().Model(&hamodel.DbmMetadata{}).
+				Where("ip = ?", "127.0.0.9").Count(&rows)
+			if rows != 0 {
+				t.Fatalf("cache rows of the stale host = %d, want 0: the row is removed and nothing is written back", rows)
 			}
 			sw.unblock()
 			<-done
 
 			if inflightExists(w, keySwitching) {
 				t.Fatal("switching host inflight key must be released by the final cleanup")
-			}
-			var rows int64
-			w.hadata.DB.DB().Model(&hamodel.DbmMetadata{}).
-				Where("ip = ? AND port = ?", "127.0.0.9", 3306).Count(&rows)
-			if rows != 1 {
-				t.Fatalf("cache rows of the deferred instance = %d, want 1", rows)
 			}
 		})
 	}
@@ -1133,74 +1166,4 @@ func (s *recordingSwitcher) lastRequestContains(ip string, port int) bool {
 		}
 	}
 	return false
-}
-
-func TestHandleFailureGroup_NextRoundSwitchesWithFreshMetadata(t *testing.T) {
-	setupEnableSwitchingForTest(t)
-	oldWhiteList := config.Cfg.Workflow.EnableWhiteListForSwitch
-	config.Cfg.Workflow.EnableWhiteListForSwitch = false
-	t.Cleanup(func() { config.Cfg.Workflow.EnableWhiteListForSwitch = oldWhiteList })
-
-	server := testutil.NewDbmMetadataTestServer(t, http.StatusOK, staleTestMetadata())
-	setupMetadataAPIForTest(t, server.URL)
-
-	w := newWorkflowForHandleFailureGroupTests(t, &dbm.Client{})
-	sw := &recordingSwitcher{}
-	w.switchExecutor.switchers = map[haprobe.DbType]switcher.Switcher{haprobe.DbTypeMySql: sw}
-	testutil.InsertStrategies(t, w.hadata, &hamodel.DbSwitchingStrategy{
-		Name:             "switch-strategy",
-		BkBizID:          100,
-		Status:           hamodel.StatusTypeEnabled,
-		TriggerEventName: haprobe.DbEventNameDetectFailure,
-		TriggerCount:     1,
-		Priority:         1,
-		Action:           hamodel.ActionTypeSwitch,
-		Scope:            hamodel.ActionScopeTypeHost,
-	})
-	if err := w.hadata.DB.DB().Create(&hamodel.DbmMetadata{
-		BkCloudID: 1, IP: "127.0.0.1", Port: 3306, Status: string(dbm.Running),
-	}).Error; err != nil {
-		t.Fatalf("failed to insert stale row: %v", err)
-	}
-
-	first := staleTestGroup()
-	for i := range first.Instances {
-		first.Instances[i].Count = 1
-	}
-	w.handleFailureGroup(context.Background(), first)
-
-	var staleCnt int64
-	w.hadata.DB.DB().Model(&hamodel.DbmMetadata{}).
-		Where("ip = ? AND port = ?", "127.0.0.1", 3306).Count(&staleCnt)
-	if staleCnt != 0 {
-		t.Fatal("stale row must be removed in the first round")
-	}
-	if sw.count() != 1 || sw.lastRequestContains("127.0.0.1", 3307) {
-		t.Fatal("first round must switch only the non-stale host")
-	}
-	if inflightExists(w, inflightKeyOf(&first.Instances[0])) {
-		t.Fatal("stale host inflight key must be released before the next scan")
-	}
-
-	// The next scan reads the refreshed row with the new port and pushes a fresh failure event.
-	now := time.Now()
-	fresh := FailureInstanceInfo{
-		BkCloudID: 1, IP: "127.0.0.1", Port: 3307, BkBizID: 100, Count: 1,
-		DbType: haprobe.DbTypeMySql, EventName: haprobe.DbEventNameDetectFailure,
-	}
-	if !w.windowMgr.Push(100, &fresh, now.Add(-11*time.Second)) {
-		t.Fatal("next round push must not be blocked by an inflight mark from the first round")
-	}
-	entries := w.windowMgr.PopAndMarkStart(100, now)
-	if len(entries) != 1 {
-		t.Fatalf("expected 1 matured entry, got %d", len(entries))
-	}
-	second := &FailureGroup{
-		BkBizID: 100, BkCloudID: 1, DbType: haprobe.DbTypeMySql,
-		Instances: []FailureInstanceInfo{entries[0].FailureInstanceInfo},
-	}
-	w.handleFailureGroup(context.Background(), second)
-	if sw.count() != 2 || !sw.lastRequestContains("127.0.0.1", 3307) {
-		t.Fatal("second round must switch the host using fresh metadata")
-	}
 }

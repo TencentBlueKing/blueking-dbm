@@ -590,20 +590,18 @@ func (w *Workflow) handleFailureGroup(ctx context.Context, group *FailureGroup) 
 	}
 	req := groupMeta.Request
 
-	matchable, stale, deferred := classifyFailureInstancesByMetadata(group.Instances, groupMeta)
-	if len(deferred) > 0 {
-		// Deferred instances are only alarmed in this round. Release their inflight keys at once
-		// and drop them from the final cleanup, so the next round can take them again.
-		deferredKeys := collectGroupInflightKeys(deferred)
-		releaseKeys = filterOutReleasedKeys(releaseKeys, deferredKeys)
-		w.handleDeferredInstances(group, deferred, deferredKeys)
-	}
+	matchable, stale := classifyFailureInstancesByMetadata(group.Instances, groupMeta)
 	if len(stale) > 0 {
-		// Stale instances get their cache cleaned and their host metadata synced, then an alarm.
-		// Their inflight keys are released once that is done and dropped from the final cleanup.
+		// Stale instances are cleaned and synced in the background, so strategy matching and
+		// switching are not delayed. Their inflight keys are released once that is done and
+		// dropped from the final cleanup.
 		staleKeys := collectGroupInflightKeys(stale)
 		releaseKeys = filterOutReleasedKeys(releaseKeys, staleKeys)
-		w.handleStaleInstances(ctx, group, stale, groupMeta, staleKeys)
+		safe.Go(func() {
+			w.handleStaleInstances(ctx, group, stale, groupMeta, staleKeys)
+		}, safe.WithLabel("stale-instances"), safe.WithOnPanic(func(pi safe.PanicInfo) {
+			logger.Error("panic in stale instance handling, biz_id: %d, errmsg: %s", group.BkBizID, pi.Reason)
+		}))
 	}
 	if len(matchable) == 0 {
 		logger.Info("no instances for strategy matching after metadata classification and host exclusion, "+
@@ -645,22 +643,9 @@ func (w *Workflow) handleFailureGroup(ctx context.Context, group *FailureGroup) 
 	wait()
 }
 
-// handleDeferredInstances alarms on failure instances whose host has no available DBM metadata.
-// They keep being probed in the next round, so their inflight keys are released in advance.
-// keys are the inflight keys of deferred and are released once this function returns.
-func (w *Workflow) handleDeferredInstances(group *FailureGroup, deferred []FailureInstanceInfo, keys []string) {
-	defer w.markDoneAll(keys)
-
-	w.alarm.TriggerWorkflowAlarm(group.BkBizID, fmt.Sprintf(
-		"failure instances cannot enter strategy matching for now: DBM returned no available metadata "+
-			"for their hosts; probing and DBM metadata queries continue every round so that they can "+
-			"still enter strategy matching once DBM metadata becomes available, instances: [%s]",
-		FormatInstanceNotifySummary(deferred)))
-}
-
-// handleStaleInstances cleans and syncs the metadata of stale instances and alarms on them.
-// Their host is handled again in the next round, so the inflight keys are released in advance.
-// keys are the inflight keys of stale and are released once this function returns.
+// handleStaleInstances removes the cache rows of stale instances, writes the usable metadata of
+// their hosts back and alarms on them. It runs in the background and is bounded by
+// StaleMetadataSyncTimeout. keys are the inflight keys of stale and are released once this function returns.
 func (w *Workflow) handleStaleInstances(
 	ctx context.Context,
 	group *FailureGroup,
@@ -670,22 +655,35 @@ func (w *Workflow) handleStaleInstances(
 ) {
 	defer w.markDoneAll(keys)
 
+	timeout := config.Cfg.Workflow.StaleMetadataSyncTimeout
+	if timeout <= 0 {
+		timeout = config.DefaultStaleMetadataSyncTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	// Only the usable metadata of the stale hosts is written back; nothing is written when there is none.
+	var metadatas []*dbm.DbInstMetadata
+	if hostReq := filterRequestByHosts(meta.Request, stale); hostReq != nil {
+		metadatas = hostReq.InstData
+	}
+
 	summary := FormatInstanceNotifySummary(stale)
-	err := w.dbmSync.SyncStaleInstances(ctx, stale, meta.Request.InstData, meta.QueriedAt)
+	err := w.dbmSync.SyncStaleInstances(ctx, stale, metadatas, meta.QueriedAt)
 	if err != nil {
 		logger.Warn("failed to sync stale instances, bizId: %d, cloudId: %d, errmsg: %s",
 			group.BkBizID, group.BkCloudID, err)
 		w.alarm.TriggerWorkflowAlarm(group.BkBizID, fmt.Sprintf(
 			"failed to clean up stale failure instances: an error occurred while removing their stale "+
-				"cache rows and syncing host metadata, the transaction was rolled back, errmsg: %s; "+
-				"notify only and will retry next round, instances: [%s]", err, summary))
+				"cache rows and syncing host metadata, errmsg: %s; notify only; part of the work may be "+
+				"done, the rest is completed by the next round or the periodic metadata sync, "+
+				"instances: [%s]", err, summary))
 		return
 	}
 	w.alarm.TriggerWorkflowAlarm(group.BkBizID, fmt.Sprintf(
-		"stale failure instances missing from DBM metadata while their hosts have available metadata, "+
-			"notify only; their cache rows are removed and the latest host metadata is written back; "+
-			"other failure instances on the same hosts go to strategy matching in the next round, "+
-			"instances: [%s]", summary))
+		"stale failure instances missing from DBM metadata, notify only; their cache rows are removed "+
+			"and the usable metadata of their hosts is written back; other failure instances on the "+
+			"same hosts go to strategy matching in the next round, instances: [%s]", summary))
 }
 
 type groupTask struct {

@@ -221,15 +221,15 @@ func filterUnboundInstances(instances []FailureInstanceInfo, bound map[string]st
 	return out
 }
 
-// classifyFailureInstancesByMetadata classifies failure instances by the DBM metadata of their hosts
-// and returns them as matchable (enter strategy matching), stale (missing from the response but on
-// a host with available metadata, cleaned and synced by the caller) and deferred (host without
-// available metadata, left to the next round). Instances on a host with stale metadata are left out
-// of matching as well, so the host is only cleaned and synced in this round.
+// classifyFailureInstancesByMetadata classifies failure instances by the DBM metadata and returns
+// them as matchable (returned with usable metadata, they enter strategy matching) and stale (missing
+// from the response, their cache rows are cleaned and their host metadata synced by the caller).
+// Instances returned with unavailable metadata are left out. Instances on a host with stale metadata
+// are left out of matching as well, so the host is only cleaned and synced in this round.
 func classifyFailureInstancesByMetadata(
 	groupInsts []FailureInstanceInfo,
 	meta *GroupMetadata,
-) (matchable, stale, deferred []FailureInstanceInfo) {
+) (matchable, stale []FailureInstanceInfo) {
 	matchable = make([]FailureInstanceInfo, 0, len(groupInsts))
 	excludedHosts := make(map[string]struct{})
 	for _, inst := range groupInsts {
@@ -242,22 +242,17 @@ func classifyFailureInstancesByMetadata(
 			logger.Warn("exclude failure instance from strategy matching, inst: %s, reason: metadata unavailable", key)
 			continue
 		}
-		host := hostKey(inst.BkCloudID, inst.IP)
-		if _, ok := meta.AvailableHostKeys[host]; !ok {
-			logger.Warn("defer failure instance to next round: no metadata matched the instance and no available "+
-				"metadata was returned for its host; keep probing and querying DBM metadata every round "+
-				"so that it can still enter strategy matching once DBM metadata becomes available, "+
-				"inst: %s, host: %s", key, host)
-			deferred = append(deferred, inst)
-			continue
-		}
-		logger.Warn("possibly stale failure instance, notify only and refresh metadata, inst: %s", key)
+		logger.Warn("treat failure instance as stale, inst: %s, "+
+			"reason: no metadata matched it; it is left out of strategy matching", key)
 		stale = append(stale, inst)
-		excludedHosts[host] = struct{}{}
+		host := hostKey(inst.BkCloudID, inst.IP)
+		if _, ok := meta.AvailableHostKeys[host]; ok {
+			excludedHosts[host] = struct{}{}
+		}
 	}
 
 	if len(excludedHosts) == 0 {
-		return matchable, stale, deferred
+		return matchable, stale
 	}
 	out := make([]FailureInstanceInfo, 0, len(matchable))
 	for _, inst := range matchable {
@@ -269,7 +264,7 @@ func classifyFailureInstancesByMetadata(
 		}
 		out = append(out, inst)
 	}
-	return out, stale, deferred
+	return out, stale
 }
 
 // filterRequestByHosts builds a request containing metadata for the requested hosts only.
