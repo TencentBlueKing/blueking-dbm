@@ -8,12 +8,17 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import logging
+
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
+
+logger = logging.getLogger("root")
 
 
 class CustomFuncNameEnum(StrStructuredEnum):
@@ -143,8 +148,26 @@ class FunctionController(models.Model):
                     calculate_functions(func_data["children"], parent_name=name)
 
         calculate_functions(FUNCTION_CONTROLLER_INIT_MAP)
+        # 社区版开关：环境变量只作为首次默认值，已有记录不覆盖，便于 admin 修改后保持
+        if ("community", None) not in exist_functions:
+            to_be_created_functions.append(
+                FunctionController(name="community", is_enabled=env.IS_COMMUNITY_ENABLE, parent_name=None)
+            )
         FunctionController.objects.bulk_create(to_be_created_functions)
         FunctionController.objects.bulk_update(to_be_updated_functions, fields=["is_enabled"])
+
+    @classmethod
+    def is_community_enabled(cls) -> bool:
+        """
+        社区版以 FunctionController 的 community 开关为准。
+        环境变量 IS_COMMUNITY_ENABLE 只作为首次初始化默认值，admin 中可修改。
+        查询失败时按非社区版处理，避免影响主流程。
+        """
+        try:
+            return cls.objects.filter(name="community", is_enabled=True).exists()
+        except Exception as err:  # pylint: disable=broad-except
+            logger.warning("query FunctionController(name=community) failed: {}".format(err))
+            return False
 
     @classmethod
     def get_all_function_controllers(cls, parent_name: str = None, all_fc_ctl: dict = None):

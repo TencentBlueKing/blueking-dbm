@@ -28,6 +28,8 @@ DEFAULT_USERNAME = get_type_env(key="DEFAULT_USERNAME", default="admin", _type=s
 CORS_ALLOWED_ORIGINS = get_type_env(key="CORS_ALLOWED_ORIGINS", default=[], _type=list)
 
 RUN_VER = get_type_env(key="RUN_VER", default="open", _type=str)
+# 是否社区版。默认关闭；该变量只作为 FunctionController.community 的首次初始化默认值，运行时以功能开关为准
+IS_COMMUNITY_ENABLE = get_type_env(key="IS_COMMUNITY_ENABLE", _type=bool, default=False)
 RIO_TOKEN = get_type_env(key="RIO_TOKEN", default="", _type=str)
 
 
@@ -42,6 +44,15 @@ def get_redis_url_env(key: str, db: int) -> str:
     """显式配置优先；未配置或配置为空字符串时由 REDIS_* 拼接"""
     return get_type_env(key=key, default="", _type=str) or build_redis_url(db)
 
+
+# 社区版新建 MySQL、Redis、ES、Kafka 集群的域名后缀，例如 db.example.com。
+# 启动阶段只读取并规范化；是否按社区版使用该后缀，运行时以 FunctionController.community 为准。
+# 格式与长度在域名生成 / Serializer 校验阶段检查，避免配置笔误导致进程起不来。
+CLUSTER_DOMAIN_SUFFIX = "db"
+suffix = get_type_env(key="CLUSTER_DOMAIN_SUFFIX", default="", _type=str).strip().lower()
+cleaned = suffix.strip(".")
+if cleaned:
+    CLUSTER_DOMAIN_SUFFIX = cleaned
 
 REDIS_HOST = get_type_env(key="REDIS_HOST", _type=str, default="localhost")
 REDIS_PORT = get_type_env(key="REDIS_PORT", _type=int, default=6379)
@@ -116,7 +127,6 @@ BK_IAM_USE_APIGATEWAY = True
 BK_IAM_APIGATEWAY = get_type_env(key="BK_IAM_APIGATEWAY", _type=str, default="https://iam-apigw.example.com")
 BK_IAM_API_VERSION = get_type_env(key="BK_IAM_API_VERSION", _type=str, default="v1")
 IAM_APP_URL = get_type_env(key="IAM_APP_URL", _type=str, default="https://iam.example.com")
-BK_IAM_RESOURCE_API_HOST = get_type_env(key="BK_IAM_RESOURCE_API_HOST", _type=str, default="https://bkdbm.example.com")
 BK_IAM_GRADE_MANAGER_ID = get_type_env(key="BK_IAM_GRADE_MANAGER_ID", _type=int, default=0)
 
 # IAM V4 相关配置
@@ -184,6 +194,8 @@ CSRF_TRUSTED_ORIGINS = get_type_env(key="CSRF_TRUSTED_ORIGINS", _type=list, defa
 # SaaS访问地址，用于用户访问/第三方应用跳转/Iframe/Grafana 等场景
 BK_SAAS_HOST = get_type_env(key="BK_SAAS_HOST", _type=str, default="http://bk-dbm.example.com")
 BK_SAAS_BACKEND_HOST = get_type_env(key="BK_SAAS_BACKEND_HOST", _type=str, default=BK_SAAS_HOST)
+# 未单独配置时，权限中心资源回调地址与 SaaS 访问地址一致
+BK_IAM_RESOURCE_API_HOST = get_type_env(key="BK_IAM_RESOURCE_API_HOST", _type=str, default=BK_SAAS_HOST)
 # BK_SAAS_CALLBACK_URL 用于 接口回调/权限中心访问 等场景
 # 通常因证书问题，这里需要使用 http
 BK_SAAS_CALLBACK_URL = get_type_env(key="BK_SAAS_CALLBACK_URL", _type=str, default="") or BK_SAAS_HOST.replace(

@@ -8,12 +8,19 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+import re
 from typing import Dict, List
 
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext_lazy as _
 
+from backend import env
 from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, DBType
+
+# 域名最多九段，给组件、集群、业务及入口别名保留四段
+DOMAIN_SUFFIX_MAX_LABELS = 5
+DOMAIN_SUFFIX_MAX_LEN = 255
+_DOMAIN_SUFFIX_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 
 class ClusterType(StrStructuredEnum):
@@ -187,6 +194,34 @@ class ClusterType(StrStructuredEnum):
         return cluster_type in cls.db_type_cluster_types_map()[DBType.Redis.value]
 
     @classmethod
+    def is_domain_suffix_valid(cls, suffix: str) -> bool:
+        """校验集群域名后缀：1~5 段合法 DNS label，且总长度不超过 255。"""
+        if not suffix or len(suffix) > DOMAIN_SUFFIX_MAX_LEN:
+            return False
+        labels = suffix.split(".")
+        if not 1 <= len(labels) <= DOMAIN_SUFFIX_MAX_LABELS:
+            return False
+        return all(_DOMAIN_SUFFIX_LABEL_PATTERN.fullmatch(label) for label in labels)
+
+    @classmethod
+    def get_domain_suffix(cls, cluster_type: str) -> str:
+        supported_types = (cls.TenDBHA, cls.TenDBSingle, cls.Es, cls.Kafka)
+        if cluster_type in supported_types or cls.is_redis_cluster_type(cluster_type):
+            # 延迟导入，避免与 FunctionController 循环依赖；社区版判定与单据开关保持一致
+            from backend.configuration.models.function_controller import FunctionController
+
+            if FunctionController.is_community_enabled():
+                return env.CLUSTER_DOMAIN_SUFFIX
+        return "db"
+
+    @classmethod
+    def get_mysql_domain_template(cls, role: str = "master") -> str:
+        """按当前域名后缀动态生成 MySQL 主/从域名模板。"""
+        suffix = cls.get_domain_suffix(cls.TenDBHA)
+        prefix = "{db_module_name}db" if role == "master" else "{db_module_name}dr"
+        return f"{prefix}.{{cluster_name}}.{{db_app_abbr}}.{suffix}"
+
+    @classmethod
     def is_ssd_redis(cls, cluster_type: str):
         """is_ssd_redis 判断是否为SSD Redis集群类型. 关键字为SSD,TendisPlus"""
         return cluster_type in [
@@ -239,9 +274,10 @@ class ClusterType(StrStructuredEnum):
     def get_domain_template_map(cls):
         """集群域名带模型信息的域名模板映射， 新增集群类型时需加上"""
 
+        mysql_master_template = cls.get_mysql_domain_template("master")
         return {
-            ClusterType.TenDBHA: MASTER_DOMAIN_INITIAL_VALUE,
-            ClusterType.TenDBSingle: MASTER_DOMAIN_INITIAL_VALUE,
+            ClusterType.TenDBHA: mysql_master_template,
+            ClusterType.TenDBSingle: mysql_master_template,
             ClusterType.SqlserverHA: MASTER_DOMAIN_INITIAL_VALUE,
             ClusterType.SqlserverSingle: MASTER_DOMAIN_INITIAL_VALUE,
             ClusterType.Riak: "riak.{cluster_name}-{db_module_name}.{db_app_abbr}.db",

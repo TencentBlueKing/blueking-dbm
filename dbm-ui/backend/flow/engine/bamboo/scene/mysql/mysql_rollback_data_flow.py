@@ -115,7 +115,8 @@ class MySQLRollbackDataFlow(object):
             cluster_name = "{}-{}".format(cluster_class.name.replace("_", "-"), datetime_str)
             if len(cluster_name) > 48:
                 cluster_name = get_random_string(24)
-            master_domain = "tmpdb.{}.dba.db".format(cluster_name)
+            suffix = ClusterType.get_domain_suffix(ClusterType.TenDBSingle)
+            master_domain = "tmpdb.{}.dba.{}".format(cluster_name, suffix)
             install_ticket["start_mysql_port"] = master.port
             install_ticket["inst_num"] = 1
             install_ticket["ticket_type"] = self.ticket_data["ticket_type"]

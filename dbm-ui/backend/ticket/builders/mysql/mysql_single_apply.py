@@ -19,7 +19,7 @@ from rest_framework import serializers
 from backend.bk_web.constants import LEN_MIDDLE, SMALLEST_POSITIVE_INTEGER
 from backend.components import DBConfigApi
 from backend.components.dbconfig import constants as dbconf_const
-from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, AffinityEnum
+from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
@@ -48,6 +48,8 @@ class DomainSerializer(serializers.Serializer):
     # 此字段是集群名，可考虑跟前端一起调整为 cluster_name
     key = serializers.CharField(help_text=_("域名关键字"), max_length=LEN_MIDDLE)
     tags = DeployClusterTagsField()
+    master = serializers.CharField(help_text=_("主域名"), required=False, allow_blank=True)
+    slave = serializers.CharField(help_text=_("从域名"), required=False, allow_blank=True)
 
 
 class MysqlSingleApplyDetailSerializer(TicketBaseValidateSerializerMixin, serializers.Serializer):
@@ -115,15 +117,35 @@ class MysqlSingleApplyDetailSerializer(TicketBaseValidateSerializerMixin, serial
         # 校验域名长度
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(attrs["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
+        suffix = ClusterType.get_domain_suffix(ClusterType.TenDBSingle)
+        CommonValidate.validate_cluster_domain_suffix(suffix)
+        mysql_domain_template = ClusterType.get_mysql_domain_template("master")
         for key in keys:
-            CommonValidate.validate_mysql_domain(self.get_db_module_name(attrs), db_app_abbr, key)
+            CommonValidate.validate_mysql_domain(
+                self.get_db_module_name(attrs), db_app_abbr, key, template=mysql_domain_template
+            )
 
         # 校验主机是否已在dbmeta中
         if attrs["ip_source"] == IpSource.MANUAL_INPUT:
             role_host_list = list(itertools.chain(*[attrs["nodes"][role] for role in attrs["nodes"]]))
             CommonValidate.validate_hosts_not_in_db_meta(role_host_list)
 
+        # 建单时固化 master，避免后续后缀变更导致历史单据展示被覆盖
+        self._fill_apply_domains(attrs, roles=("master",))
         return attrs
+
+    def _fill_apply_domains(self, attrs, roles=("master",)):
+        """按当前模板生成并写回 domains 中的 master/slave。"""
+        db_module_name = self.get_db_module_name(attrs)
+        bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(attrs["db_module_id"])
+        db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
+        for domain in attrs["domains"]:
+            for role in roles:
+                domain[role] = (
+                    ClusterType.get_mysql_domain_template(role)
+                    .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
+                    .replace("_", "-")
+                )
 
     def get_db_module_name(self, obj):
         db_module_id = obj["db_module_id"]
@@ -148,9 +170,11 @@ class MysqlSingleApplyDetailSerializer(TicketBaseValidateSerializerMixin, serial
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
         for index, domain in enumerate(domains):
-            domains[index]["master"] = MASTER_DOMAIN_INITIAL_VALUE.format(
-                db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-            )
+            # 历史单据优先展示 details 中已生成的域名，避免后缀变更后展示被覆盖
+            if not domain.get("master"):
+                domains[index]["master"] = ClusterType.get_mysql_domain_template("master").format(
+                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
+                )
         return domains
 
 
@@ -164,9 +188,9 @@ class MysqlSingleApplyFlowParamBuilder(builders.FlowParamBuilder):
             {
                 "name": domain["key"],
                 # 域名不允许出现 下划线"_" ，使用 连字符"-" 替换
-                "master": MASTER_DOMAIN_INITIAL_VALUE.format(
-                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                ).replace("_", "-"),
+                "master": ClusterType.get_mysql_domain_template("master")
+                .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
+                .replace("_", "-"),
             }
             for domain in self.ticket_data["domains"]
         ]

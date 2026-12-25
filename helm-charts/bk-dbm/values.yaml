@@ -189,6 +189,10 @@ dbm:
   envs:
     djangoSettingsModule: "config.prod"
     runVer: "open"
+    # 是否社区版，默认关闭
+    isCommunityEnable: false
+    # 社区版集群域名后缀，留空则后端使用 db
+    clusterDomainSuffix: ""
     bkAppCode: "bk_dbm"
     bkAppToken: "bk_dbm_token"
     bkSaasUrl: "https://bkdbm.example.com/"

@@ -17,6 +17,7 @@ from rest_framework import serializers
 from backend.bk_web.constants import LEN_L_LONG
 from backend.bk_web.serializers import AuditedSerializer, TranslationSerializerMixin
 from backend.configuration.constants import PLAT_BIZ_ID, DBType
+from backend.configuration.models import FunctionController
 from backend.core.notify.constants import MsgType
 from backend.ticket import mock_data
 from backend.ticket.builders import BuilderFactory
@@ -134,6 +135,9 @@ class TicketSerializer(AuditedSerializer, serializers.ModelSerializer):
     def validate_ticket_type(self, value):
         if value in BuilderFactory.sensitive_ticket_type:
             raise serializers.ValidationError(_("不允许提交敏感单据类型{}").format(value))
+        # 社区版能力隔离：不支持的单据在提单层拦截，避免绕过前端类型列表
+        if FunctionController.is_community_enabled() and not TicketType.is_community_supported(value):
+            raise serializers.ValidationError(_("社区版不支持提交单据类型{}").format(value))
         return value
 
     def get_todo_operators(self, obj):

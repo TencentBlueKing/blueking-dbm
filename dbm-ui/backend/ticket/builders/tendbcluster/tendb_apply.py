@@ -87,8 +87,12 @@ class TenDBClusterApplyDetailSerializer(TicketBaseValidateSerializerMixin, seria
     def validate(self, attrs):
         attrs = super().validate(attrs)
         # 校验集群域名合法
-        CommonValidate.validate_generate_domain("spider", attrs["cluster_name"], attrs["db_app_abbr"])
-        CommonValidate.validate_generate_domain("spider-slave", attrs["cluster_name"], attrs["db_app_abbr"])
+        CommonValidate.validate_generate_domain(
+            ClusterType.TenDBCluster, "spider", attrs["cluster_name"], attrs["db_app_abbr"]
+        )
+        CommonValidate.validate_generate_domain(
+            ClusterType.TenDBCluster, "spider-slave", attrs["cluster_name"], attrs["db_app_abbr"]
+        )
         # TODO: spider集群部署校验
         # 校验集群名是否重复
         CommonValidate.validate_duplicate_cluster_name(
