@@ -175,7 +175,7 @@ class Package(AuditedModel):
         cls,
         pkg_type: str,
         series: str,
-        phase: str = VersionPhase.RELEASE.value,
+        phase: Optional[str] = VersionPhase.RELEASE.value,
         db_type: Optional[str] = DBType.MySQL,
         permit_os_type: str = BkOsType.LINUX.value,
         only_enable_pkg: bool = False,
@@ -187,6 +187,7 @@ class Package(AuditedModel):
         逻辑说明：
         - 根据给定的 db_type、pkg_type、phase 检索可用、并启用的备份包，限定 version_series 名称为 beta
         - 默认按 permit_os_type=Linux 过滤介质包
+        - phase 为空时不加 phase 过滤条件, 只按 full_version 过滤
         - 若存在多个备份包，优先选择 full_version 数值最大者；
           同一版本时，优先选择 recommend 和 priority 高的包
         - name_prefix 用于按包文件名前缀过滤（如 proxy 升级指定目标版本文件）
@@ -197,10 +198,11 @@ class Package(AuditedModel):
         # 如果 series 为空，不加过滤条件
         filters = {
             "permit_os_type": permit_os_type,
-            "db_version__phase": phase,
             "db_version__version_series__distribution__db_type": db_type,
             "db_version__version_series__distribution__pkg_type": pkg_type,
         }
+        if phase:
+            filters["db_version__phase"] = phase
         if only_enable_pkg:
             filters["enable"] = only_enable_pkg
         if series:
@@ -237,20 +239,55 @@ class Package(AuditedModel):
         )
 
     @classmethod
-    def get_latest_package_v2_alpha(
+    def get_package_v2_series_nightly(
         cls,
         pkg_type: str,
-        series: str = PkgSeries.LATEST.value,
         db_type: Optional[str] = DBType.MySQL,
         name_prefix: Optional[str] = None,
     ) -> Optional["Package"]:
-        phase = str(VersionPhase.ALPHA.value)
         permit_os_type = str(BkOsType.LINUX.value)
         return cls.get_package_v2_by_phase(
             pkg_type=pkg_type,
-            series=series,
-            phase=phase,
+            series=PkgSeries.NIGHTLY.value,
+            phase="",
             permit_os_type=permit_os_type,
+            db_type=db_type,
+            only_enable_pkg=True,
+            name_prefix=name_prefix,
+        )
+
+    @classmethod
+    def get_package_v2_series_latest_release(
+        cls,
+        pkg_type: str,
+        db_type: Optional[str] = DBType.MySQL,
+        name_prefix: Optional[str] = None,
+    ) -> Optional["Package"]:
+        # series: version_series, or version_no
+        return cls.get_package_v2_by_phase(
+            pkg_type=pkg_type,
+            series=PkgSeries.LATEST.value,
+            phase=str(VersionPhase.RELEASE.value),
+            permit_os_type=str(BkOsType.LINUX.value),
+            db_type=db_type,
+            only_enable_pkg=True,
+            name_prefix=name_prefix,
+        )
+
+    @classmethod
+    def get_package_v2_series_latest_phase(
+        cls,
+        pkg_type: str,
+        phase: str,
+        db_type: Optional[str] = DBType.MySQL,
+        name_prefix: Optional[str] = None,
+    ) -> Optional["Package"]:
+        # series: version_series, or version_no
+        return cls.get_package_v2_by_phase(
+            pkg_type=pkg_type,
+            series=PkgSeries.LATEST.value,
+            phase=phase,
+            permit_os_type=str(BkOsType.LINUX.value),
             db_type=db_type,
             only_enable_pkg=True,
             name_prefix=name_prefix,
