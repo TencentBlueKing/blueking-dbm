@@ -72,6 +72,7 @@ class TenDBClusterSwitchNodesFlow(TenDBClusterAddNodesFlow, TenDBClusterReduceNo
         TicketType.TENDBCLUSTER_FORCE_IMPORT_SQLFILE,
         TicketType.TENDBCLUSTER_SEMANTIC_CHECK,
         TicketType.TENDBCLUSTER_AUTHORIZE_RULES,
+        TicketType.TENDBCLUSTER_ADD_CLB,
     ]
 
     # 定义执行替换前临时开放的单据类型列表
@@ -348,7 +349,7 @@ class TenDBClusterSwitchNodesFlow(TenDBClusterAddNodesFlow, TenDBClusterReduceNo
         # 如果是故障自愈场景，不需要做
         if not disable_manual_confirm:
             # 释放对单据的互斥锁
-            # 单据类型：TenDBCLuster的SQL变更/强制变更/模拟执行/授权
+            # 单据类型：TenDBCLuster的SQL变更/强制变更/模拟执行/授权/清档/数据库重命名/接入CLB
             sub_pipeline.add_act(
                 act_name=_("释放变更类单据互斥锁"),
                 act_component_code=AddUnlockTicketTypeConfigComponent.code,
