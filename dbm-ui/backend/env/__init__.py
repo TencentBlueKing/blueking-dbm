@@ -280,6 +280,11 @@ BKAPP_MONITOR_REPORTER_REPORT_INTERVAL = get_type_env(
 # 块大小
 BKAPP_MONITOR_REPORTER_CHUNK_SIZE = get_type_env(key="BKAPP_MONITOR_REPORTER_CHUNK_SIZE", default=200, _type=int)
 
+# 前端 RUM（真实用户监控）配置
+RUM_ENABLED = get_type_env(key="RUM_ENABLED", _type=bool, default=False)
+RUM_APP_NAME = get_type_env(key="RUM_APP_NAME", _type=str, default="")
+RUM_TOKEN = get_type_env(key="RUM_TOKEN", _type=str, default="")
+
 # mysql-crond 相关
 MYSQL_CROND_BEAT_PATH = get_type_env(
     key="MYSQL_CROND_BEAT_PATH", _type=str, default="/usr/local/gse_bkte/plugins/bin/bkmonitorbeat"

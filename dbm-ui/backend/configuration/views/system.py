@@ -138,6 +138,9 @@ class SystemSettingsViewSet(viewsets.SystemViewSet):
             "ENABLE_DBM_AI": env.ENABLE_DBM_AI,
             "DNS_DOMAIN_SERVICE_ENABLED": env.DNS_DOMAIN_SERVICE_ENABLED,
             "USER_MANAGE_FRONTEND_APIGW_DOMAIN": env.USER_MANAGE_FRONTEND_APIGW_DOMAIN,
+            "RUM_ENABLED": env.RUM_ENABLED,
+            "RUM_APP_NAME": env.RUM_APP_NAME,
+            "RUM_TOKEN": env.RUM_TOKEN,
             "LOG_DOWNLOAD_PAGE_SIZE": SystemSettings.get_setting_value(
                 SystemSettingsEnum.LOG_DOWNLOAD_PAGE_SIZE.value, default=DEFAULT_LOG_DOWNLOAD_PAGE_SIZE
             ),
