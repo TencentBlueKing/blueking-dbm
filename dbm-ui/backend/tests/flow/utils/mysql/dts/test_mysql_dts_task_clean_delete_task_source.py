@@ -202,9 +202,14 @@ class OuterRunFlowCleanInputNamesTest(SimpleTestCase):
         )
 
         with patch(f"{module_path}.resolve_migrate_plans_from_ticket_data", return_value=[plan]), patch(
+            f"{self._ROW_MOD}.load_plan_cluster_domains",
+            return_value={1: "src.db", 2: "dst.db"},
+        ), patch(
             f"{self._ROW_MOD}.resolve_migrate_temp_account_for_pipeline",
             return_value=("dts_m_shared", "pwd", ["127.0.0.3"], grant_targets),
-        ), patch(f"{self._ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"), patch(
+        ), patch(
+            f"{self._ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"
+        ), patch(
             f"{self._ROW_MOD}.mysql_dts_migrate_subflow"
         ) as mock_migrate, patch(
             f"{self._ROW_MOD}.mysql_dts_task_clean_subflow"
