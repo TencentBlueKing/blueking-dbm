@@ -61,6 +61,27 @@ class OpenAreaViewSet(viewsets.AuditedModelViewSet):
         bk_biz_id = self.request.parser_context["kwargs"].get("bk_biz_id")
         return self.queryset.filter(bk_biz_id=bk_biz_id).order_by("-update_at")
 
+    def _get_source_cluster_snapshot(self, source_cluster_id):
+        cluster = Cluster.objects.filter(id=source_cluster_id).first()
+        return cluster.simple_desc if cluster else {}
+
+    def perform_create(self, serializer):
+        username = self.request.user.username
+        return serializer.save(
+            creator=username,
+            updater=username,
+            source_cluster_snapshot=self._get_source_cluster_snapshot(serializer.validated_data["source_cluster_id"]),
+        )
+
+    def perform_update(self, serializer):
+        source_cluster_id = serializer.validated_data.get(
+            "source_cluster_id", getattr(serializer.instance, "source_cluster_id", None)
+        )
+        return serializer.save(
+            updater=self.request.user.username,
+            source_cluster_snapshot=self._get_source_cluster_snapshot(source_cluster_id),
+        )
+
     @common_swagger_auto_schema(
         operation_summary=_("创建开区模板"),
         auto_schema=ResponseSwaggerAutoSchema,
@@ -92,7 +113,9 @@ class OpenAreaViewSet(viewsets.AuditedModelViewSet):
             cluster.id: cluster.simple_desc for cluster in Cluster.objects.filter(id__in=source_cluster_ids)
         }
         for data in resp.data["results"]:
-            data["source_cluster"] = cluster_id__info.get(data["source_cluster_id"])
+            data["source_cluster"] = cluster_id__info.get(data["source_cluster_id"]) or (
+                data.get("source_cluster_snapshot") or None
+            )
 
         return resp
 
@@ -104,8 +127,8 @@ class OpenAreaViewSet(viewsets.AuditedModelViewSet):
     )
     def retrieve(self, request, *args, **kwargs):
         resp = super().retrieve(request, *args, **kwargs)
-        # 补充源集群信息
-        resp.data["source_cluster"] = Cluster.objects.get(id=resp.data["source_cluster_id"]).simple_desc
+        # 补充源集群信息，源集群删除后回退到快照
+        resp.data["source_cluster"] = self._get_source_cluster_snapshot(resp.data["source_cluster_id"]) or None
         return resp
 
     @common_swagger_auto_schema(

@@ -15,6 +15,7 @@ from django.db import transaction
 from backend.components import DBPrivManagerApi
 from backend.db_meta.api.cluster_state import ClusterStateService
 from backend.db_meta.models import Cluster, ClusterDBHAExt, ClusterEntry
+from backend.db_services.mysql.open_area.models import TendbOpenAreaConfig
 from backend.flow.consts import MySQLPrivComponent, UserName
 from backend.flow.utils.cc_manage import CcManage
 
@@ -50,6 +51,11 @@ def decommission(cluster: Cluster):
 
     # 删除集群状态
     ClusterStateService.clear(cluster.id)
+
+    # 保存源集群信息快照，供开区模板在集群删除后展示
+    TendbOpenAreaConfig.objects.filter(source_cluster_id=cluster.id).update(
+        source_cluster_snapshot=cluster.simple_desc
+    )
 
     # 删除集群在bkcc对应的模块
     # cc_manage.delete_cluster_modules(db_type=DBType.MySQL.value, cluster=cluster)

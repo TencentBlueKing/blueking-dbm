@@ -27,6 +27,7 @@ class TendbOpenAreaConfig(AuditedModel):
     )
     config_name = models.CharField(max_length=256, help_text=_("开区模板名"))
     source_cluster_id = models.BigIntegerField(help_text=_("源集群ID"))
+    source_cluster_snapshot = models.JSONField(default=dict, blank=True, help_text=_("源集群信息快照，集群删除后用于展示"))
     config_rules = models.JSONField(help_text=_("模板克隆规则列表"))
     related_authorize = models.JSONField(help_text=_("关联的规则列表(目前用于级联规则的修改删除)"))
 

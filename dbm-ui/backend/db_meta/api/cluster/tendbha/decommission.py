@@ -74,8 +74,10 @@ def decommission(cluster: Cluster):
     ClusterDBHAExt.objects.filter(cluster=cluster).delete()
     # 删除集群状态
     ClusterStateService.clear(cluster.id)
-    # 删除集群相关的配置模板
-    TendbOpenAreaConfig.objects.filter(source_cluster_id=cluster.id).delete()
+    # 保存源集群信息快照，供开区模板在集群删除后展示
+    TendbOpenAreaConfig.objects.filter(source_cluster_id=cluster.id).update(
+        source_cluster_snapshot=cluster.simple_desc
+    )
     try:
         DBPartitionApi.cluster_del_conf_v2(
             params={"cluster_type": cluster.cluster_type, "bk_biz_id": cluster.bk_biz_id, "cluster_ids": [cluster.id]}
