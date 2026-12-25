@@ -67,7 +67,7 @@ def list_clusters(limit=20, offset=0, **params):
 
 @pytest.fixture
 def batch():
-    with patch.object(KubernetesApi, "batch_cluster_detail", return_value=[]) as batch:
+    with patch.object(KubernetesApi, "batch_vm_storage_summaries", return_value=[]) as batch:
         yield batch
 
 
@@ -87,7 +87,7 @@ def test_endpoint_only_pages_current_business_standard_clusters(bk_admin, batch)
     assert response.data["count"] == 22
     ids = [cluster.id for cluster in clusters[1:21]]
     assert [item["id"] for item in response.data["results"]] == ids
-    batch.assert_called_once_with({"clusterIds": ids, "vmStorageOnly": True}, use_admin=True)
+    batch.assert_called_once_with({"clusterIds": ids}, use_admin=True)
 
 
 @pytest.mark.parametrize("keyword", ["NGIN", "xample.c", "存储"])
@@ -199,9 +199,9 @@ def test_exclude_bound_of_uses_dbs_ids_and_all_pages_before_count(batch):
         call({"selectClusterId": detail["id"], "page": page, "limit": 100}, use_admin=True) for page in [1, 2]
     ]
     assert batch.call_args_list == [
-        call({"crdClusterIds": list(range(1, 101)), "vmStorageOnly": True}, use_admin=True),
-        call({"crdClusterIds": [crd_id], "vmStorageOnly": True}, use_admin=True),
-        call({"clusterIds": [available.id], "vmStorageOnly": True}, use_admin=True),
+        call({"crdClusterIds": list(range(1, 101))}, use_admin=True),
+        call({"crdClusterIds": [crd_id]}, use_admin=True),
+        call({"clusterIds": [available.id]}, use_admin=True),
     ]
 
 
