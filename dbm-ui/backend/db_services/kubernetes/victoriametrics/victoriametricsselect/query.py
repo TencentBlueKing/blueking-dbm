@@ -123,7 +123,7 @@ class VictoriaMetricsSelectListRetrieveResource(VictoriaMetricsBaseListRetrieveR
                 raise AppBaseException(_("VM 查询集群 BCS 信息缺失"))
             k8s_cluster_name = config["clusterName"]
 
-        # vmStorageOnly 在 DBS 侧限定了 VictoriaMetrics 标准拓扑。
+        # DBS 存储摘要接口返回 VictoriaMetrics 标准拓扑信息。
         storage = get_storage_summaries(bk_biz_id, [cluster.id]).get(cluster.id)
         if not storage or storage.get("clusterName") != cluster.name:
             raise AppBaseException(_("VM 标准集群元数据缺失或不一致"))
