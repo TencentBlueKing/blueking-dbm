@@ -35,23 +35,43 @@ def _minimal_plan(**overrides):
 
 
 class BuildMigrateRowSubNameTest(SimpleTestCase):
-    def test_one_to_one_uses_src_and_dst_cluster_id(self):
+    def test_one_to_one_uses_src_and_dst_cluster_domain(self):
         from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import build_migrate_row_sub_name
 
         spec = SimpleNamespace(
             target_cluster_id=333,
             sources=[SimpleNamespace(cluster_id=322)],
         )
-        self.assertEqual(build_migrate_row_sub_name(_minimal_plan(task_specs=[spec])), "322 迁移-> 333")
+        domains = {322: "src.db", 333: "dst.db"}
+        self.assertEqual(
+            build_migrate_row_sub_name(_minimal_plan(task_specs=[spec]), cluster_domains=domains),
+            "src.db 迁移-> dst.db",
+        )
 
-    def test_many_to_one_joins_source_ids(self):
+    def test_many_to_one_joins_source_domains(self):
         from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import build_migrate_row_sub_name
 
         spec = SimpleNamespace(
             target_cluster_id=200,
             sources=[SimpleNamespace(cluster_id=100), SimpleNamespace(cluster_id=101)],
         )
-        self.assertEqual(build_migrate_row_sub_name(_minimal_plan(task_specs=[spec])), "100,101 迁移-> 200")
+        domains = {100: "src1.db", 101: "src2.db", 200: "dst.db"}
+        self.assertEqual(
+            build_migrate_row_sub_name(_minimal_plan(task_specs=[spec]), cluster_domains=domains),
+            "src1.db,src2.db 迁移-> dst.db",
+        )
+
+    def test_fallback_to_cluster_id_when_domain_missing(self):
+        from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import build_migrate_row_sub_name
+
+        spec = SimpleNamespace(
+            target_cluster_id=333,
+            sources=[SimpleNamespace(cluster_id=322)],
+        )
+        self.assertEqual(
+            build_migrate_row_sub_name(_minimal_plan(task_specs=[spec]), cluster_domains={322: "src.db"}),
+            "src.db 迁移-> 333",
+        )
 
     def test_missing_specs_fallback(self):
         from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import build_migrate_row_sub_name
@@ -78,13 +98,16 @@ class BuildParallelMigrateRowPipelinesTest(SimpleTestCase):
         ]
         pipeline = MagicMock()
 
-        with patch(f"{_ROW_MOD}.resolve_migrate_temp_account_for_pipeline") as mock_acct, patch(
-            f"{_ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"
-        ), patch(f"{_ROW_MOD}.mysql_dts_migrate_subflow") as mock_migrate, patch(
+        with patch(f"{_ROW_MOD}.load_plan_cluster_domains") as mock_domains, patch(
+            f"{_ROW_MOD}.resolve_migrate_temp_account_for_pipeline"
+        ) as mock_acct, patch(f"{_ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"), patch(
+            f"{_ROW_MOD}.mysql_dts_migrate_subflow"
+        ) as mock_migrate, patch(
             f"{_ROW_MOD}.mysql_dts_task_clean_subflow"
         ) as mock_clean, patch(
             f"{_ROW_MOD}.SubBuilder"
         ) as mock_sub_builder:
+            mock_domains.return_value = {322: "a.db", 333: "b.db", 324: "c.db", 335: "d.db"}
             mock_acct.side_effect = [
                 ("dts_m_row0", "pwd0", ["127.0.0.3"], grant_targets),
                 ("dts_m_row1", "pwd1", ["127.0.0.5"], grant_targets),
@@ -106,6 +129,7 @@ class BuildParallelMigrateRowPipelinesTest(SimpleTestCase):
             )
 
             pipeline.add_parallel_sub_pipeline.assert_called_once_with(sub_flow_list=row_built)
+            mock_domains.assert_called_once_with(plans)
             self.assertEqual(mock_acct.call_count, 2)
             migrate_users = [c[0][0].dts_user for c in mock_migrate.call_args_list]
             clean_users = [c[0][0].dts_user for c in mock_clean.call_args_list]
@@ -114,8 +138,8 @@ class BuildParallelMigrateRowPipelinesTest(SimpleTestCase):
             self.assertEqual(plans[0].migrate_type, MigrateType.MYSQL_TO_MYSQL.value)
             self.assertEqual(plans[1].migrate_type, MigrateType.MYSQL_TO_MYSQL.value)
             self.assertNotEqual(migrate_users[0], migrate_users[1])
-            self.assertEqual(row_pipes[0].build_sub_process.call_args.kwargs["sub_name"], "322 迁移-> 333")
-            self.assertEqual(row_pipes[1].build_sub_process.call_args.kwargs["sub_name"], "324 迁移-> 335")
+            self.assertEqual(row_pipes[0].build_sub_process.call_args.kwargs["sub_name"], "a.db 迁移-> b.db")
+            self.assertEqual(row_pipes[1].build_sub_process.call_args.kwargs["sub_name"], "c.db 迁移-> d.db")
 
     def test_single_row_still_one_parallel_branch(self):
         from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import (
@@ -124,7 +148,7 @@ class BuildParallelMigrateRowPipelinesTest(SimpleTestCase):
 
         grant_targets = [DtsGrantTarget(bk_cloud_id=0, address="127.0.0.2:3306", cluster_id=1)]
         pipeline = MagicMock()
-        with patch(
+        with patch(f"{_ROW_MOD}.load_plan_cluster_domains", return_value={10: "src.db", 20: "dst.db"}), patch(
             f"{_ROW_MOD}.resolve_migrate_temp_account_for_pipeline",
             return_value=("dts_m_one", "pwd", ["127.0.0.3"], grant_targets),
         ), patch(f"{_ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"), patch(
@@ -169,7 +193,7 @@ class BuildParallelMigrateRowPipelinesTest(SimpleTestCase):
             _minimal_plan(migrate_type=MigrateType.MYSQL_TO_MYSQL.value),
         ]
         pipeline = MagicMock()
-        with patch(
+        with patch(f"{_ROW_MOD}.load_plan_cluster_domains", return_value={10: "src.db", 20: "dst.db"}), patch(
             f"{_ROW_MOD}.resolve_migrate_temp_account_for_pipeline",
             return_value=("dts_m_mix", "pwd", ["127.0.0.3"], grant_targets),
         ), patch(f"{_ROW_MOD}.resolve_master_addr_from_plan", return_value="127.0.0.4:8261"), patch(
