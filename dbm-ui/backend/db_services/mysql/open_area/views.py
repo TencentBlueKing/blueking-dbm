@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from django.db.models import Exists, OuterRef
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.decorators import action
@@ -57,9 +58,13 @@ class OpenAreaViewSet(viewsets.AuditedModelViewSet):
         return [DBManagePermission()]
 
     def get_queryset(self):
-        # 过滤业务下的集群模板
+        # 过滤业务下的集群模板，并标注源集群是否仍存在（不存在即已下架）
         bk_biz_id = self.request.parser_context["kwargs"].get("bk_biz_id")
-        return self.queryset.filter(bk_biz_id=bk_biz_id).order_by("-update_at")
+        return (
+            self.queryset.filter(bk_biz_id=bk_biz_id)
+            .annotate(source_cluster_exists=Exists(Cluster.objects.filter(id=OuterRef("source_cluster_id"))))
+            .order_by("-update_at")
+        )
 
     def _get_source_cluster_snapshot(self, source_cluster_id):
         cluster = Cluster.objects.filter(id=source_cluster_id).first()

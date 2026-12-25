@@ -32,12 +32,19 @@ class TendbOpenAreaSubConfigSerializer(serializers.Serializer):
 class TendbOpenAreaConfigSerializer(AuditedSerializer, serializers.ModelSerializer):
     config_rules = serializers.ListSerializer(child=TendbOpenAreaSubConfigSerializer(), help_text=_("模板克隆规则列表"))
     related_authorize = serializers.JSONField(help_text=_("授权ID列表"), required=False, default=[])
+    is_source_cluster_decommissioned = serializers.SerializerMethodField(help_text=_("源集群是否已下架"))
 
     class Meta:
         model = TendbOpenAreaConfig
         fields = "__all__"
         extra_kwargs = {"source_cluster_snapshot": {"read_only": True}}
         swagger_schema_fields = {"example": mock_data.OPENAREA_TEMPLATE_DATA}
+
+    def get_is_source_cluster_decommissioned(self, obj) -> bool:
+        # 优先使用 queryset 注解，避免列表查询逐条查库
+        if hasattr(obj, "source_cluster_exists"):
+            return not obj.source_cluster_exists
+        return not Cluster.objects.filter(id=obj.source_cluster_id).exists()
 
     def validate(self, attrs):
         # 校验集群是否存在
