@@ -73,6 +73,7 @@ def create_service_alias_bind_targets(cluster_id: int) -> Dict[str, Any]:
             "business": business,
             "ips": ips,
             "comment": comment,
+            "dbtype": DBType.Redis.value,
         },
         raw=True,
     )
