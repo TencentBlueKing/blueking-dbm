@@ -10,7 +10,6 @@ specific language governing permissions and limitations under the License.
 """
 import logging.config
 from collections import defaultdict
-from copy import deepcopy
 from dataclasses import asdict
 from typing import Dict, Optional
 
@@ -39,6 +38,7 @@ from backend.flow.engine.bamboo.scene.redis.atom_jobs import (
     RedisBatchInstallAtomJob,
     RedisBatchShutdownAtomJob,
     RedisClusterSwitchAtomJob,
+    RedisLocalRedoSlaveAtomJob,
     RedisMakeSyncAtomJob,
 )
 from backend.flow.engine.bamboo.scene.redis.redis_slots_migrate_sub import (
@@ -428,97 +428,7 @@ class RedisBackendScaleFlow(object):
         2、重做slave
         3、启dbmon
         """
-        redis_redo_dr_sub_pipelines, resync_args, install_args = [], deepcopy(act_kwargs), deepcopy(act_kwargs)
-        ip_ports = defaultdict(list)
-        slave_instances_params = defaultdict(list)
-        slave_master_pair = defaultdict()
-        resync_args.cluster = {
-            "bk_biz_id": int(act_kwargs.cluster["bk_biz_id"]),
-            "cluster_id": int(act_kwargs.cluster["cluster_id"]),
-            "cluster_type": act_kwargs.cluster["cluster_type"],
-            "immute_domain": act_kwargs.cluster["immute_domain"],
-            "bk_cloud_id": int(act_kwargs.cluster["bk_cloud_id"]),
-            "instances": [],
-        }
-
-        for sync_link in sync_relations:
-            new_master_ip, new_slave_ip = sync_link["sync_dst1"], sync_link["sync_dst2"]
-            slave_master_pair[new_slave_ip] = new_master_ip
-            for instances in sync_link["ins_link"]:
-                master_port, slave_port = instances["sync_dst1"], instances["sync_dst2"]
-                ip_ports[new_slave_ip].append(int(instances["sync_dst2"]))
-                slave_instances_params[new_slave_ip].append(
-                    {
-                        "master_ip": new_master_ip,
-                        "master_port": int(master_port),
-                        "slave_ip": new_slave_ip,
-                        "slave_port": int(slave_port),
-                    }
-                )
-        for new_slave_ip, instances in slave_instances_params.items():
-            sub_pipeline = SubBuilder(root_id=self.root_id, data=self.data)
-
-            # 停dbmon
-            install_args.cluster["servers"] = [
-                {
-                    "bk_biz_id": str(act_kwargs.cluster["bk_biz_id"]),
-                    "bk_cloud_id": int(act_kwargs.cluster["bk_cloud_id"]),
-                    "server_ports": [],
-                    "server_shards": {},
-                    "cluster_domain": act_kwargs.cluster["immute_domain"],
-                }
-            ]
-            install_args.exec_ip = new_slave_ip
-            install_args.get_redis_payload_func = RedisActPayload.bkdbmon_install.__name__
-            sub_pipeline.add_act(
-                act_name=_("卸载 slave dbmon-{}").format(new_slave_ip),
-                act_component_code=ExecuteDBActuatorScriptComponent.code,
-                kwargs=asdict(install_args),
-            )
-            install_args.exec_ip = slave_master_pair[new_slave_ip]
-            install_args.get_redis_payload_func = RedisActPayload.bkdbmon_install.__name__
-            sub_pipeline.add_act(
-                act_name=_("卸载 master dbmon-{}").format(slave_master_pair[new_slave_ip]),
-                act_component_code=ExecuteDBActuatorScriptComponent.code,
-                kwargs=asdict(install_args),
-            )
-
-            # 重做slave
-            one_resync_args = deepcopy(resync_args)
-            one_resync_args.cluster["instances"] = instances
-            one_resync_args.exec_ip = new_slave_ip
-            one_resync_args.get_redis_payload_func = RedisActPayload.redis_local_redo_dr.__name__
-            sub_pipeline.add_act(
-                act_name=_("{}-本地重建Slave").format(new_slave_ip),
-                act_component_code=ExecuteDBActuatorScriptComponent.code,
-                kwargs=asdict(one_resync_args),
-            )
-
-            # 启动dbmon
-            del install_args.cluster["servers"]
-            install_args.exec_ip = slave_master_pair[new_slave_ip]
-            install_args.cluster["ip"] = slave_master_pair[new_slave_ip]
-            install_args.get_redis_payload_func = RedisActPayload.bkdbmon_install_list_new.__name__
-            sub_pipeline.add_act(
-                act_name=_("部署 master dbmon-{}").format(slave_master_pair[new_slave_ip]),
-                act_component_code=ExecuteDBActuatorScriptComponent.code,
-                kwargs=asdict(install_args),
-            )
-
-            install_args.exec_ip = new_slave_ip
-            install_args.cluster["ip"] = new_slave_ip
-            install_args.get_redis_payload_func = RedisActPayload.bkdbmon_install_list_new.__name__
-            sub_pipeline.add_act(
-                act_name=_("部署 slave dbmon-{}").format(new_slave_ip),
-                act_component_code=ExecuteDBActuatorScriptComponent.code,
-                kwargs=asdict(install_args),
-            )
-
-            redis_redo_dr_sub_pipelines.append(
-                sub_pipeline.build_sub_process(sub_name=_("Redis-{}-重做slave原子任务").format(new_slave_ip))
-            )
-
-        return redis_redo_dr_sub_pipelines
+        return RedisLocalRedoSlaveAtomJob(self.root_id, self.data, act_kwargs, sync_relations)
 
     @staticmethod
     def _add_switch_confirm_pause(sub_pipeline, online_switch_type):
