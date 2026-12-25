@@ -9,10 +9,13 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+from collections import Counter
+
 from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import StaticIntervalGenerator
 
+from backend.components.dbresource.client import DBResourceApi
 from backend.components.hcm.client import HCMApi
 from backend.components.hcm.constants import SUBZONE_ALL
 from backend.db_meta.models import Spec
@@ -22,6 +25,23 @@ from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.utils.base.flow_output import FlowOutputHandler
 from backend.ticket.models import Flow, Ticket
+
+
+def _get_candidate_device_classes(spec, kwargs):
+    """获取本次补货的候选机型：指定机型时仅在指定范围内（去重保序、不截断），否则沿用规格机型列表"""
+    specified = list(dict.fromkeys(kwargs.get("device_class") or []))
+    return specified or list(spec.device_class or [])
+
+
+def _build_disk_params(spec, kwargs):
+    """构造海磊申请磁盘参数：指定了容量的挂载点用指定值，未指定的挂载点沿用规格 min"""
+    capacity_map = {item["mount_point"]: item["size"] for item in (kwargs.get("disk_capacities") or [])}
+    disks = []
+    for storage in spec.storage_spec or []:
+        disk_size = capacity_map.get(storage.get("mount_point"), storage.get("min"))
+        if disk_size:
+            disks.append({"disk_type": storage["type"], "disk_size": disk_size})
+    return disks
 
 
 class HCMResourceReplenishService(BaseService):
@@ -46,6 +66,8 @@ class HCMResourceReplenishService(BaseService):
             raise Exception(_("关联单据/flow不存在，推测此流程已结束/已废弃，建议终止任务"))
 
     def __do_create_apply(self, bk_biz_id, ticket, spec, kwargs, apply_count, device_index):
+        device_types = _get_candidate_device_classes(spec, kwargs)
+        disk = _build_disk_params(spec, kwargs)
         device_index = self.__find_candidate_device(spec, kwargs, device_index)
         try:
             apply_id = HCMApi.create_apply(
@@ -55,17 +77,19 @@ class HCMResourceReplenishService(BaseService):
                 city=kwargs["city"],
                 subzone=kwargs["subzone"],
                 os_name=kwargs["os_name"],
-                device_types=spec.device_class,
-                disk=[{"disk_type": s["type"], "disk_size": s["min"]} for s in spec.storage_spec if s.get("min")],
+                device_types=device_types,
+                disk=disk,
                 count=apply_count,
                 device_index=device_index,
             )
             return apply_id, device_index
         except Exception as e:
-            self.log_error(_("创建申请单错误: {}, 尝试下一个机型申请").format(e))
+            self.log_error(_("创建申请单错误: {}, 尝试下一个机型申请({} {})").format(e, kwargs["city"], device_types[device_index]))
             return self.__do_create_apply(bk_biz_id, ticket, spec, kwargs, apply_count, device_index + 1)
 
     def __do_modify_apply(self, suborder_id, bk_biz_id, ticket, spec, kwargs, apply_count, device_index):
+        device_types = _get_candidate_device_classes(spec, kwargs)
+        disk = _build_disk_params(spec, kwargs)
         device_index = self.__find_candidate_device(spec, kwargs, device_index)
         try:
             HCMApi.modify_apply(
@@ -76,26 +100,29 @@ class HCMResourceReplenishService(BaseService):
                 subzone=kwargs["subzone"],
                 city=kwargs["city"],
                 os_name=kwargs["os_name"],
-                device_types=spec.device_class,
-                disk=[{"disk_type": s["type"], "disk_size": s["min"]} for s in spec.storage_spec if s.get("min")],
+                device_types=device_types,
+                disk=disk,
                 count=apply_count,
                 device_index=device_index,
             )
             return device_index
         except Exception as e:
-            self.log_error(_("修改申请单错误: {}, 尝试下一个机型申请").format(e))
+            self.log_error(_("修改申请单错误: {}, 尝试下一个机型申请({} {})").format(e, kwargs["city"], device_types[device_index]))
             return self.__do_modify_apply(suborder_id, bk_biz_id, ticket, spec, kwargs, apply_count, device_index + 1)
 
     def __find_candidate_device(self, spec, kwargs, candidate_index):
+        candidates = _get_candidate_device_classes(spec, kwargs)
+        # 指定机型时不再套用 CANDIDATE_DEVICE_NUM 上限；未指定时保持原有候选数量限制
+        limit = len(candidates) if kwargs.get("device_class") else min(len(candidates), self.CANDIDATE_DEVICE_NUM)
         # subzone=SUBZONE_ALL（可用区全部+分 Campus（Camplus）生产）：跨园区调度，跳过单园区容量预检，
         # 直接把资源分配交给海磊提单接口，失败时走既有换机型重试流程。
         # 与普通园区一致，候选机型同样不超过 CANDIDATE_DEVICE_NUM，避免机型偏离过远
         if kwargs["subzone"] == SUBZONE_ALL:
-            if candidate_index >= min(len(spec.device_class), self.CANDIDATE_DEVICE_NUM):
+            if candidate_index >= limit:
                 raise Exception(_("在所有候选机型中，都没有库存容量，请稍后重试"))
             return candidate_index
-        for index in range(candidate_index, min(len(spec.device_class), self.CANDIDATE_DEVICE_NUM)):
-            capacity = HCMApi.get_cvm_device_capacity(spec.device_class[index], kwargs["subzone"])
+        for index in range(candidate_index, limit):
+            capacity = HCMApi.get_cvm_device_capacity(candidates[index], kwargs["subzone"])
             if capacity > 0:
                 return index
 
@@ -123,20 +150,22 @@ class HCMResourceReplenishService(BaseService):
             self.log_error(_("该规格{}不存在机型，无法进行资源补货").format(spec.spec_name))
             return False
 
-        # 第一次申请发起新的申请单，如果已有申请单，则重试申请。
+        # 第一次申请发起新的申请单，如果已有申请单且仍为失败暂停状态，则修改申请单重试。
         device_index = 0
         apply_id, suborder_id = flow.context.get("apply_id"), flow.context.get("suborder_id")
+        if suborder_id:
+            # 旧申请单已非失败暂停(可能已 DONE/终止)，不能继续修改申请，改为重新发起申请
+            apply_ticket = HCMApi.get_apply_status(params={"order_id": apply_id}, use_admin=True)["info"][0]
+            if apply_ticket["stage"] != "SUSPEND":
+                self.log_info(_("单据{}状态为{}，非失败暂停状态，重新发起申请").format(apply_id, apply_ticket["stage"]))
+                suborder_id = None
+
         if not suborder_id:
             apply_id, device_index = self.__do_create_apply(bk_biz_id, ticket, spec, kwargs, apply_count, device_index)
         else:
-            # 先判断单据状态，如果已经非失败暂停，则不进行重试(可能是在海磊平台操作了)
-            apply_ticket = HCMApi.get_apply_status(params={"order_id": apply_id}, use_admin=True)["info"][0]
-            if apply_ticket["stage"] != "SUSPEND":
-                self.log_info(_("单据{}状态为{}，非失败暂停状态跳过重试").format(apply_id, apply_ticket["stage"]))
-            else:
-                device_index = self.__do_modify_apply(
-                    suborder_id, bk_biz_id, ticket, spec, kwargs, apply_count, device_index
-                )
+            device_index = self.__do_modify_apply(
+                suborder_id, bk_biz_id, ticket, spec, kwargs, apply_count, device_index
+            )
 
         self.log_info(_("海磊资源单发起成功，单号: {}").format(apply_id))
         data.outputs.apply_id = apply_id
@@ -198,12 +227,53 @@ class HCMResourceReplenishService(BaseService):
 
         # 校验主机是否与申请机型参数一致(暂时仅打印日志提示)，以实际申请的机型为准（重试可能已切换机型）
         current_device_index = device_index or 0
+        candidate_devices = _get_candidate_device_classes(spec, kwargs)
         expected_device_class = (
-            spec.device_class[current_device_index] if current_device_index < len(spec.device_class) else ""
+            candidate_devices[current_device_index] if current_device_index < len(candidate_devices) else ""
         )
         for host in hosts:
             if host["device_class"] != expected_device_class:
                 self.log_error(_("主机{}机型与申请机型{}不一致").format(host["device_class"], expected_device_class))
+
+        # 指定了机型/磁盘容量时，仅符合指定条件的主机才计入交付；两项都不填时保持原流程不变
+        specified_devices = kwargs.get("device_class") or []
+        disk_capacities = kwargs.get("disk_capacities") or []
+        if specified_devices or disk_capacities:
+            cvm_detail = {}
+            if disk_capacities:
+                cvm_detail = DBResourceApi.resource_cvm_detail({"ips": host_ips}) or {}
+            required_sizes = Counter(capacity["size"] for capacity in disk_capacities)
+            qualified_hosts, filtered_hosts = [], []
+            for host in hosts:
+                reason = None
+                if specified_devices and host["device_class"] not in specified_devices:
+                    reason = _("机型{}不在指定机型{}内").format(host["device_class"], specified_devices)
+                elif disk_capacities:
+                    # CVM 详情的数据盘无挂载点信息，按交付标称容量(DiskSize)集合比对指定容量
+                    disk_sizes = Counter(
+                        int(disk.get("DiskSize") or 0)
+                        for disk in (cvm_detail.get(host["ip"]) or {}).get("datadiskList") or []
+                    )
+                    if any(disk_sizes[size] < count for size, count in required_sizes.items()):
+                        reason = _("交付标称容量{}与指定容量{}不一致").format(dict(disk_sizes), dict(required_sizes))
+                if reason:
+                    self.log_error(_("主机{}不符合指定条件，不计入交付：{}").format(host["ip"], reason))
+                    filtered_hosts.append({"ip": host["ip"], "bk_host_id": host["bk_host_id"], "reason": reason})
+                else:
+                    qualified_hosts.append(host)
+            if filtered_hosts:
+                # 被过滤主机清单记录在flow.details，不参与output_data数量统计，重试清空context也不丢失
+                filtered_host_map = {item["bk_host_id"]: item for item in flow.details.get("filtered_hosts") or []}
+                filtered_host_map.update({item["bk_host_id"]: item for item in filtered_hosts})
+                flow.update_details(filtered_hosts=list(filtered_host_map.values()))
+            if not qualified_hosts:
+                self.log_error(
+                    _("申请单{}交付的{}台主机均不符合指定条件，未入池主机: {}").format(
+                        apply_id, len(hosts), [item["ip"] for item in filtered_hosts]
+                    )
+                )
+                return False
+            hosts = qualified_hosts
 
         # 写入单据摘要和上下文信息，要排除已经申请的机器
         from backend.flow.engine.bamboo.scene.common.machine_os_init import ResourceReplenishOutputSerializer
