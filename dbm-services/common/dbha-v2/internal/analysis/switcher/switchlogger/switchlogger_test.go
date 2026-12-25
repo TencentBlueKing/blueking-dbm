@@ -25,6 +25,8 @@
 package switchlogger
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -35,6 +37,7 @@ import (
 	"time"
 
 	"dbm-services/common/dbha-v2/internal/analysis/config"
+	"dbm-services/common/dbha-v2/internal/analysis/storage"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 )
 
@@ -389,5 +392,73 @@ func TestNewLogToDbHandlerFromConfig(t *testing.T) {
 		hdl.queueSize != switchLogDefaultQueueSize ||
 		hdl.closeTimeout != switchLogDefaultCloseTimeout {
 		t.Fatalf("default values not applied: %+v", hdl)
+	}
+}
+
+// TestLogToDbHandlerCloseStopsAtDeadlineWithBlockedWrite checks that Close returns at
+// closeTimeout even when a write never releases the write slot, and that a concurrent
+// Flush is cancelled by the same deadline.
+func TestLogToDbHandlerCloseStopsAtDeadlineWithBlockedWrite(t *testing.T) {
+	hdl := NewLogToDbHandler("tcp", "127.0.0.1", 3306, "", "", 10*time.Second, time.Second, time.Second)
+	hdl.closeTimeout = 200 * time.Millisecond
+	hdl.flushInterval = 10 * time.Millisecond
+	hdl.logDb = &storage.DbhaData{}
+	hdl.startFlusher()
+
+	// hold the write slot so both the flusher and Flush block acquiring it
+	hdl.writeSem <- struct{}{}
+	defer func() { <-hdl.writeSem }()
+
+	if err := hdl.Append(&hamodel.DbSwitchingLog{}); err != nil {
+		t.Fatalf("Append failed: %v", err)
+	}
+	waitUntil := time.Now().Add(time.Second)
+	for {
+		hdl.mu.Lock()
+		empty := len(hdl.buf) == 0
+		hdl.mu.Unlock()
+		if empty {
+			break
+		}
+		if time.Now().After(waitUntil) {
+			t.Fatal("flusher did not take the buffered record")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelFlush()
+	flushErr := make(chan error, 1)
+	go func() { flushErr <- hdl.Flush(flushCtx) }()
+
+	begin := time.Now()
+	hdl.Close()
+	elapsed := time.Since(begin)
+
+	if elapsed < hdl.closeTimeout || elapsed > hdl.closeTimeout+500*time.Millisecond {
+		t.Fatalf("Close took %s, want around %s", elapsed, hdl.closeTimeout)
+	}
+	select {
+	case err := <-flushErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Flush got %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Flush was not cancelled by Close")
+	}
+
+	// the pool must be closed even while the write slot is still held
+	waitUntil = time.Now().Add(time.Second)
+	for {
+		hdl.mu.Lock()
+		closed := hdl.logDb == nil
+		hdl.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(waitUntil) {
+			t.Fatal("database pool was not closed while the write slot was still held")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
