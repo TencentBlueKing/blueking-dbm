@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -912,7 +913,7 @@ func TestClassifyFailureInstancesByMetadata(t *testing.T) {
 		instanceKey(0, "127.0.0.2", 3306): {},
 	}
 
-	matchable, stale, deferred := classifyFailureInstancesByMetadata(group, groupMetadataForTest(req, unavailable))
+	matchable, stale := classifyFailureInstancesByMetadata(group, groupMetadataForTest(req, unavailable))
 	if len(matchable) != 1 {
 		t.Fatalf("expected 1 matchable instance, got %d", len(matchable))
 	}
@@ -922,21 +923,15 @@ func TestClassifyFailureInstancesByMetadata(t *testing.T) {
 	if len(stale) != 0 {
 		t.Fatalf("expected no stale instance, got %d", len(stale))
 	}
-	if len(deferred) != 0 {
-		t.Fatalf("expected no deferred instance, got %d", len(deferred))
-	}
 
-	// Without any metadata every instance is left to the next round instead of being cleaned up.
-	gotMatchable, gotStale, gotDeferred := classifyFailureInstancesByMetadata(
+	// Without any metadata every instance is stale.
+	gotMatchable, gotStale := classifyFailureInstancesByMetadata(
 		group, groupMetadataForTest(&switcher.Request{}, nil))
 	if len(gotMatchable) != 0 {
 		t.Fatalf("expected no matchable instance, got %d", len(gotMatchable))
 	}
-	if len(gotStale) != 0 {
-		t.Fatalf("expected no stale instance, got %d", len(gotStale))
-	}
-	if len(gotDeferred) != len(group) {
-		t.Fatalf("expected %d deferred instances, got %d", len(group), len(gotDeferred))
+	if len(gotStale) != len(group) {
+		t.Fatalf("expected %d stale instances, got %d", len(group), len(gotStale))
 	}
 }
 
@@ -1106,7 +1101,6 @@ func TestClassifyFailureInstancesByMetadata_Classification(t *testing.T) {
 		unavailable   map[string]struct{}
 		wantMatchable []string
 		wantStale     []string
-		wantDeferred  []string
 	}{
 		{
 			name:  "available wins over unavailable on same key",
@@ -1126,19 +1120,19 @@ func TestClassifyFailureInstancesByMetadata_Classification(t *testing.T) {
 			},
 		},
 		{
-			name:         "unmatched key on host without metadata is deferred",
-			group:        []FailureInstanceInfo{inst(1, "127.0.0.3", 3306)},
-			req:          &switcher.Request{},
-			wantDeferred: []string{"127.0.0.3"},
+			name:      "unmatched key on host without metadata is stale",
+			group:     []FailureInstanceInfo{inst(1, "127.0.0.3", 3306)},
+			req:       &switcher.Request{},
+			wantStale: []string{"127.0.0.3"},
 		},
 		{
-			name:  "unmatched key on host with only unavailable metadata is deferred",
+			name:  "unmatched key on host with only unavailable metadata is stale",
 			group: []FailureInstanceInfo{inst(1, "127.0.0.4", 3306)},
 			req:   &switcher.Request{},
 			unavailable: map[string]struct{}{
 				instanceKey(1, "127.0.0.4", 3307): {},
 			},
-			wantDeferred: []string{"127.0.0.4"},
+			wantStale: []string{"127.0.0.4"},
 		},
 		{
 			name:      "unmatched key on host with available metadata is stale",
@@ -1156,7 +1150,7 @@ func TestClassifyFailureInstancesByMetadata_Classification(t *testing.T) {
 				instanceKey(1, "127.0.0.2", 3306): {},
 			},
 			wantMatchable: []string{"127.0.0.1"},
-			wantDeferred:  []string{"127.0.0.3"},
+			wantStale:     []string{"127.0.0.3"},
 		},
 		{
 			name:  "cloud id mismatch is not excluded",
@@ -1165,7 +1159,7 @@ func TestClassifyFailureInstancesByMetadata_Classification(t *testing.T) {
 			unavailable: map[string]struct{}{
 				instanceKey(1, "127.0.0.1", 3306): {},
 			},
-			wantDeferred: []string{"127.0.0.1"},
+			wantStale: []string{"127.0.0.1"},
 		},
 		{
 			name: "stale instance excludes its whole host",
@@ -1185,11 +1179,10 @@ func TestClassifyFailureInstancesByMetadata_Classification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			original := append([]FailureInstanceInfo(nil), tc.group...)
-			gotMatchable, gotStale, gotDeferred := classifyFailureInstancesByMetadata(
+			gotMatchable, gotStale := classifyFailureInstancesByMetadata(
 				tc.group, groupMetadataForTest(tc.req, tc.unavailable))
 			assertInstanceIPs(t, gotMatchable, tc.wantMatchable)
 			assertInstanceIPs(t, gotStale, tc.wantStale)
-			assertInstanceIPs(t, gotDeferred, tc.wantDeferred)
 			if len(original) != len(tc.group) {
 				t.Fatal("input slice length changed")
 			}
@@ -1227,8 +1220,8 @@ func TestClassifyFailureInstancesByMetadata_WarnsWithInstanceKeys(t *testing.T) 
 		key    string
 	}{
 		{"reason: metadata unavailable", instanceKey(1, "127.0.0.1", 3306)},
-		{"defer failure instance to next round", instanceKey(1, "127.0.0.2", 3306)},
-		{"possibly stale failure instance", instanceKey(1, "127.0.0.3", 3306)},
+		{"treat failure instance as stale", instanceKey(1, "127.0.0.2", 3306)},
+		{"treat failure instance as stale", instanceKey(1, "127.0.0.3", 3306)},
 		{"reason: host has stale metadata", instanceKey(1, "127.0.0.3", 3307)},
 	}
 	for _, tc := range cases {
@@ -1285,7 +1278,9 @@ func TestSyncStaleInstances_DeleteAndWriteBack(t *testing.T) {
 	}
 }
 
-func TestSyncStaleInstances_RollbackOnWriteFailure(t *testing.T) {
+// TestSyncStaleInstances_WriteFailureKeepsRemovedRows verifies that a failing write-back does not
+// bring back the cache rows removed before it.
+func TestSyncStaleInstances_WriteFailureKeepsRemovedRows(t *testing.T) {
 	td := testutil.NewTestDbhaData(t)
 	s := &Synchronizer{db: td.DbhaData.DB}
 	old := &hamodel.DbmMetadata{
@@ -1294,7 +1289,7 @@ func TestSyncStaleInstances_RollbackOnWriteFailure(t *testing.T) {
 	if err := td.GormDB.Create(old).Error; err != nil {
 		t.Fatalf("failed to insert stale row: %v", err)
 	}
-	// Abort inserts so saveMetadata fails and the whole transaction rolls back.
+	// Abort inserts so the write-back fails after the stale row has been removed.
 	testutil.CreateFailInsertTrigger(t, td.GormDB)
 
 	req := &switcher.Request{
@@ -1313,8 +1308,209 @@ func TestSyncStaleInstances_RollbackOnWriteFailure(t *testing.T) {
 		Where("ip = ? AND port = ?", "127.0.0.8", 3306).Count(&staleCnt)
 	td.GormDB.Model(&hamodel.DbmMetadata{}).
 		Where("ip = ? AND port = ?", "127.0.0.9", 3307).Count(&writtenCnt)
+	if staleCnt != 0 || writtenCnt != 0 {
+		t.Fatalf("stale rows = %d, written rows = %d, want 0 and 0: "+
+			"the removal is kept and nothing is written back", staleCnt, writtenCnt)
+	}
+}
+
+// TestSyncStaleInstances_HandlesManyRowsInBatches verifies that stale rows are removed and host
+// metadata written back across several batches.
+func TestSyncStaleInstances_HandlesManyRowsInBatches(t *testing.T) {
+	// The test database limits the number of parameters of one statement, so a smaller batch is used.
+	oldBatchSize := staleSyncBatchSize
+	staleSyncBatchSize = 40
+	t.Cleanup(func() { staleSyncBatchSize = oldBatchSize })
+
+	td := testutil.NewTestDbhaData(t)
+	s := &Synchronizer{db: td.DbhaData.DB}
+
+	const total = 130
+	stale := make([]FailureInstanceInfo, 0, total)
+	metadatas := make([]*dbm.DbInstMetadata, 0, total)
+	for i := 0; i < total; i++ {
+		stale = append(stale, FailureInstanceInfo{BkCloudID: 1, IP: "127.0.0.8", Port: 20000 + i})
+		metadatas = append(metadatas, &dbm.DbInstMetadata{
+			BkCloudID: 1, IP: "127.0.0.9", Port: 30000 + i, Status: dbm.Available,
+		})
+	}
+	rows := make([]*hamodel.DbmMetadata, 0, total)
+	for i := 0; i < total; i++ {
+		rows = append(rows, &hamodel.DbmMetadata{
+			BkCloudID: 1, IP: "127.0.0.8", Port: 20000 + i, Status: string(dbm.Running),
+		})
+	}
+	if err := td.GormDB.CreateInBatches(rows, 20).Error; err != nil {
+		t.Fatalf("failed to insert stale rows: %v", err)
+	}
+
+	if err := s.SyncStaleInstances(context.Background(), stale, metadatas, time.Now()); err != nil {
+		t.Fatalf("SyncStaleInstances failed: %v", err)
+	}
+
+	var staleCnt, writtenCnt int64
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ?", "127.0.0.8").Count(&staleCnt)
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ?", "127.0.0.9").Count(&writtenCnt)
+	if staleCnt != 0 || writtenCnt != total {
+		t.Fatalf("stale rows = %d, written rows = %d, want 0 and %d", staleCnt, writtenCnt, total)
+	}
+}
+
+// TestSyncStaleInstances_CancelledContext verifies that nothing is removed or written back when the
+// context is already done.
+func TestSyncStaleInstances_CancelledContext(t *testing.T) {
+	td := testutil.NewTestDbhaData(t)
+	s := &Synchronizer{db: td.DbhaData.DB}
+	if err := td.GormDB.Create(&hamodel.DbmMetadata{
+		BkCloudID: 1, IP: "127.0.0.8", Port: 3306, Status: string(dbm.Running),
+	}).Error; err != nil {
+		t.Fatalf("failed to insert stale row: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stale := []FailureInstanceInfo{{BkCloudID: 1, IP: "127.0.0.8", Port: 3306}}
+	metadatas := []*dbm.DbInstMetadata{{BkCloudID: 1, IP: "127.0.0.9", Port: 3307, Status: dbm.Available}}
+	if err := s.SyncStaleInstances(ctx, stale, metadatas, time.Now()); err == nil {
+		t.Fatal("expected an error when the context is done")
+	}
+
+	var staleCnt, writtenCnt int64
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.8", 3306).Count(&staleCnt)
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.9", 3307).Count(&writtenCnt)
 	if staleCnt != 1 || writtenCnt != 0 {
-		t.Fatalf("rollback failed: stale rows = %d, written rows = %d", staleCnt, writtenCnt)
+		t.Fatalf("stale rows = %d, written rows = %d, want 1 and 0", staleCnt, writtenCnt)
+	}
+}
+
+// TestSyncStaleInstances_FailedRemovalStopsBeforeWriteBack verifies that a failing removal leaves
+// the cache rows in place and that no host metadata is written back.
+func TestSyncStaleInstances_FailedRemovalStopsBeforeWriteBack(t *testing.T) {
+	td := testutil.NewTestDbhaData(t)
+	s := &Synchronizer{db: td.DbhaData.DB}
+	if err := td.GormDB.Create(&hamodel.DbmMetadata{
+		BkCloudID: 1, IP: "127.0.0.8", Port: 3306, Status: string(dbm.Running),
+	}).Error; err != nil {
+		t.Fatalf("failed to insert stale row: %v", err)
+	}
+	testutil.CreateFailDeleteTrigger(t, td.GormDB)
+
+	stale := []FailureInstanceInfo{{BkCloudID: 1, IP: "127.0.0.8", Port: 3306}}
+	metadatas := []*dbm.DbInstMetadata{{BkCloudID: 1, IP: "127.0.0.9", Port: 3307, Status: dbm.Available}}
+	if err := s.SyncStaleInstances(context.Background(), stale, metadatas, time.Now()); err == nil {
+		t.Fatal("expected an error when the removal fails")
+	}
+
+	var staleCnt, writtenCnt int64
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.8", 3306).Count(&staleCnt)
+	td.GormDB.Model(&hamodel.DbmMetadata{}).
+		Where("ip = ? AND port = ?", "127.0.0.9", 3307).Count(&writtenCnt)
+	if staleCnt != 1 || writtenCnt != 0 {
+		t.Fatalf("stale rows = %d, written rows = %d, want 1 and 0", staleCnt, writtenCnt)
+	}
+}
+
+// TestMetadataKeyCondition verifies the condition built for the given instances.
+func TestMetadataKeyCondition(t *testing.T) {
+	cases := []struct {
+		name     string
+		insts    []FailureInstanceInfo
+		wantCond string
+		wantArgs []interface{}
+	}{
+		{
+			name:     "one instance",
+			insts:    []FailureInstanceInfo{{BkCloudID: 1, IP: "127.0.0.1", Port: 3306}},
+			wantCond: "((bk_cloud_id = ? AND ip = ? AND port = ?))",
+			wantArgs: []interface{}{1, "127.0.0.1", 3306},
+		},
+		{
+			name: "several instances",
+			insts: []FailureInstanceInfo{
+				{BkCloudID: 1, IP: "127.0.0.1", Port: 3306},
+				{BkCloudID: 2, IP: "127.0.0.2", Port: 3307},
+			},
+			wantCond: "((bk_cloud_id = ? AND ip = ? AND port = ?) OR (bk_cloud_id = ? AND ip = ? AND port = ?))",
+			wantArgs: []interface{}{1, "127.0.0.1", 3306, 2, "127.0.0.2", 3307},
+		},
+		{
+			// Values are passed as parameters, so they never become part of the statement.
+			name:     "value with quotes is kept as a parameter",
+			insts:    []FailureInstanceInfo{{BkCloudID: 1, IP: "127.0.0.1' OR '1", Port: 3306}},
+			wantCond: "((bk_cloud_id = ? AND ip = ? AND port = ?))",
+			wantArgs: []interface{}{1, "127.0.0.1' OR '1", 3306},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cond, args := metadataKeyCondition(tc.insts)
+			if cond != tc.wantCond {
+				t.Fatalf("cond = %q, want %q", cond, tc.wantCond)
+			}
+			if !reflect.DeepEqual(args, tc.wantArgs) {
+				t.Fatalf("args = %v, want %v", args, tc.wantArgs)
+			}
+		})
+	}
+}
+
+// TestMetadataKeyCondition_MatchesOnlyGivenKeys verifies that the condition matches the rows of the
+// given instances only: an IP or a port that belongs to another instance does not make a row match.
+func TestMetadataKeyCondition_MatchesOnlyGivenKeys(t *testing.T) {
+	td := testutil.NewTestDbhaData(t)
+	for _, row := range []*hamodel.DbmMetadata{
+		{BkCloudID: 1, IP: "127.0.0.1", Port: 3306, Status: string(dbm.Running)},
+		{BkCloudID: 1, IP: "127.0.0.1", Port: 3307, Status: string(dbm.Running)},
+		{BkCloudID: 2, IP: "127.0.0.1", Port: 3306, Status: string(dbm.Running)},
+	} {
+		if err := td.GormDB.Create(row).Error; err != nil {
+			t.Fatalf("failed to insert row: %v", err)
+		}
+	}
+
+	cond, args := metadataKeyCondition([]FailureInstanceInfo{
+		{BkCloudID: 1, IP: "127.0.0.1", Port: 3307},
+		{BkCloudID: 2, IP: "127.0.0.1", Port: 3306},
+	})
+	var rows []hamodel.DbmMetadata
+	if err := td.GormDB.Where(cond, args...).Order("bk_cloud_id, port").Find(&rows).Error; err != nil {
+		t.Fatalf("failed to query with the key condition: %v", err)
+	}
+	if len(rows) != 2 || rows[0].BkCloudID != 1 || rows[0].Port != 3307 ||
+		rows[1].BkCloudID != 2 || rows[1].Port != 3306 {
+		got := make([]string, 0, len(rows))
+		for _, row := range rows {
+			got = append(got, fmt.Sprintf("%d/%s:%d", row.BkCloudID, row.IP, row.Port))
+		}
+		t.Fatalf("matched rows = %v, want [1/127.0.0.1:3307 2/127.0.0.1:3306]", got)
+	}
+}
+
+// TestRemoveStaleRows_SkipsEmptyBatch verifies that nothing is executed for an empty batch.
+func TestRemoveStaleRows_SkipsEmptyBatch(t *testing.T) {
+	td := testutil.NewTestDbhaData(t)
+	s := &Synchronizer{db: td.DbhaData.DB}
+	row := &hamodel.DbmMetadata{
+		BkCloudID: 1, IP: "127.0.0.8", Port: 3306, Status: string(dbm.Running),
+	}
+	if err := td.GormDB.Create(row).Error; err != nil {
+		t.Fatalf("failed to insert row: %v", err)
+	}
+
+	// A statement would remove the row, because the row is older than queriedAt.
+	removed, err := s.removeStaleRows(context.Background(), nil, time.Now().Add(time.Hour))
+	if err != nil || removed != 0 {
+		t.Fatalf("removed = %d, err = %v, want 0 and no error", removed, err)
+	}
+	var rows int64
+	td.GormDB.Model(&hamodel.DbmMetadata{}).Where("ip = ?", "127.0.0.8").Count(&rows)
+	if rows != 1 {
+		t.Fatalf("rows = %d, want 1: the row must be left untouched", rows)
 	}
 }
 

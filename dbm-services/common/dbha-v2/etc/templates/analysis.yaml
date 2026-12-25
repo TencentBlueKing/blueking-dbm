@@ -37,6 +37,7 @@ workflow:
   inflightTTL: {{ANALYSIS_WORKFLOW_INFLIGHT_TTL}}
   reportedInstanceTTL: {{ANALYSIS_WORKFLOW_REPORTED_INSTANCE_TTL}}
   switchTimeout: {{ANALYSIS_WORKFLOW_SWITCH_TIMEOUT}}
+  staleMetadataSyncTimeout: {{ANALYSIS_WORKFLOW_STALE_METADATA_SYNC_TIMEOUT}}
   dbmApiMetadataHashCnt: {{ANALYSIS_WORKFLOW_DBM_API_METADATA_HASH_CNT}}
   switchflow:
     common:
