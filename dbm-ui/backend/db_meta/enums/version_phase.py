@@ -21,4 +21,5 @@ class VersionPhase(StrStructuredEnum):
 
 
 class PkgSeries(StrStructuredEnum):
-    LATEST = EnumField("latest", _("latest"))  # 通常给周边介质使用
+    LATEST = EnumField("latest", _("latest"))  # 通常给周边介质使用, 可以有不同的 phase
+    NIGHTLY = EnumField("nightly", _("nightly"))  # 通常给周边介质使用, 灰度系列，不跟 alpha,beta 抢名字了, nightly没有 Phase
