@@ -119,7 +119,7 @@ func (c *ClusterController) GetClusterInfoByClusterID(ctx *gin.Context) {
 	c.respondCluster(ctx, clusterInfo.ID)
 }
 
-// BatchGetClusterInfoByClusterIDs 返回完整集群详情，或按 vmStorageOnly 返回 VM 存储摘要。
+// BatchGetClusterInfoByClusterIDs 按 DBM cluster ID 返回完整集群详情。
 func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 	ctx.Set(commconst.APIName, commconst.APIMetaClusterBatchByClusterIDs)
 	var req request.BatchGetClusterRequest
@@ -127,23 +127,9 @@ func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 		api.HandleValidationError(ctx, err, &req)
 		return
 	}
-	if len(req.CrdClusterIDs) > 0 && !req.VMStorageOnly {
-		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
-			fmt.Errorf("crdClusterIds requires vmStorageOnly")))
-		return
-	}
-	if len(req.ClusterIDs)+len(req.CrdClusterIDs) > request.MaxBatchClusterIDs {
+	if len(req.ClusterIDs) > request.MaxBatchClusterIDs {
 		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
 			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
-		return
-	}
-	if req.VMStorageOnly {
-		summaries, err := c.clusterProvider.FindVMStorageSummaries(req.ClusterIDs, req.CrdClusterIDs)
-		if err != nil {
-			api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
-			return
-		}
-		api.SuccessResponse(ctx, summaries, commconst.Success)
 		return
 	}
 	clusters, err := c.clusterProvider.FindByDbmClusterIDs(req.ClusterIDs)
@@ -161,6 +147,32 @@ func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
 		data[idx].TopoNameAlias = getTopoNameAlias(data[idx].AddonInfo.AddonType, data[idx].TopoName)
 	}
 	api.SuccessResponse(ctx, data, commconst.Success)
+}
+
+// respondVMStorageSummaries 统一处理 VM 存储摘要查询。
+func (c *ClusterController) respondVMStorageSummaries(ctx *gin.Context, clusterIDs, crdClusterIDs []uint64) {
+	summaries, err := c.clusterProvider.FindVMStorageSummaries(clusterIDs, crdClusterIDs)
+	if err != nil {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
+		return
+	}
+	api.SuccessResponse(ctx, summaries, commconst.Success)
+}
+
+// BatchGetVMStorageSummariesByClusterIDs 批量返回 VM 存储摘要。
+func (c *ClusterController) BatchGetVMStorageSummariesByClusterIDs(ctx *gin.Context) {
+	ctx.Set(commconst.APIName, commconst.APIMetaVMStorageBatchByClusterIDs)
+	var req request.BatchGetVMStorageRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		api.HandleValidationError(ctx, err, &req)
+		return
+	}
+	if len(req.ClusterIDs)+len(req.CrdClusterIDs) > request.MaxBatchClusterIDs {
+		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
+			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
+		return
+	}
+	c.respondVMStorageSummaries(ctx, req.ClusterIDs, req.CrdClusterIDs)
 }
 
 // BatchGetClusterRefsByClusterIDs 按请求顺序返回集群引用，跳过不存在的 DBM cluster ID。

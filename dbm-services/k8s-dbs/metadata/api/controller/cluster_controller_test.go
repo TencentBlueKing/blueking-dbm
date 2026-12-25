@@ -17,11 +17,18 @@ import (
 
 type batchClusterProviderStub struct {
 	provider.K8sCrdClusterProvider
-	find func([]uint64) ([]*entity.K8sCrdClusterEntity, error)
+	find   func([]uint64) ([]*entity.K8sCrdClusterEntity, error)
+	findVM func([]uint64, []uint64) ([]entity.VMStorageSummary, error)
 }
 
 func (p *batchClusterProviderStub) FindRefsByDbmClusterIDs(ids []uint64) ([]*entity.K8sCrdClusterEntity, error) {
 	return p.find(ids)
+}
+
+func (p *batchClusterProviderStub) FindVMStorageSummaries(
+	clusterIDs, crdClusterIDs []uint64,
+) ([]entity.VMStorageSummary, error) {
+	return p.findVM(clusterIDs, crdClusterIDs)
 }
 
 func TestBatchGetClusterRefsByClusterIDsResponse(t *testing.T) {
@@ -106,4 +113,61 @@ func TestBatchGetClusterRefsByClusterIDs(t *testing.T) {
 			require.Equal(t, tt.wantCode == http.StatusOK, result.Result)
 		})
 	}
+}
+
+func TestBatchGetVMStorageSummariesByClusterIDs(t *testing.T) {
+	stub := &batchClusterProviderStub{findVM: func(clusterIDs, crdClusterIDs []uint64) ([]entity.VMStorageSummary, error) {
+		require.Equal(t, []uint64{101, 102}, clusterIDs)
+		require.Empty(t, crdClusterIDs)
+		return []entity.VMStorageSummary{{
+			ID: 201, DbmClusterID: 101, BkBizID: 10, ClusterName: "vm-a",
+			K8sClusterName: "bcs-a", Namespace: "ns-a", VMStorageReplicas: 3,
+			StorageEntryEnabled: true, StorageEntryNodes: []string{"vip.example.com:8000"},
+		}}, nil
+	}}
+	w := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(w)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/vm-storage/batch",
+		strings.NewReader(`{"clusterIds":[101,102]}`))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	NewClusterController(stub).BatchGetVMStorageSummariesByClusterIDs(ctx)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{
+		"result":true,"code":200,"message":"success","error":null,
+		"data":[{
+			"id":201,"dbmClusterId":101,"bkBizId":10,"clusterName":"vm-a",
+			"k8sClusterName":"bcs-a","namespace":"ns-a","vmstorageReplicas":3,
+			"storageEntryEnabled":true,"storageEntryNodes":["vip.example.com:8000"]
+		}]
+	}`, w.Body.String())
+}
+
+func TestBatchGetVMStorageSummariesByClusterIDsLimit(t *testing.T) {
+	ids := make([]uint64, request.MaxBatchClusterIDs+1)
+	for idx := range ids {
+		ids[idx] = uint64(idx + 1)
+	}
+	body, err := json.Marshal(request.BatchGetVMStorageRequest{ClusterIDs: ids})
+	require.NoError(t, err)
+	called := false
+	stub := &batchClusterProviderStub{findVM: func([]uint64, []uint64) ([]entity.VMStorageSummary, error) {
+		called = true
+		return nil, nil
+	}}
+	w := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(w)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/metadata/cluster/dbm/vm-storage/batch",
+		strings.NewReader(string(body)))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	NewClusterController(stub).BatchGetVMStorageSummariesByClusterIDs(ctx)
+
+	require.False(t, called)
+	var result struct {
+		Result bool                `json:"result"`
+		Code   dbserrors.ErrorCode `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.Equal(t, dbserrors.ParameterInvalidError, result.Code)
+	require.False(t, result.Result)
 }

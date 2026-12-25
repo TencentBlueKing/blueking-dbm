@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="ClusterRef 批量引用查询接入文档，使用独立 /dbm/refs/batch 路径，保留旧 batch 详情及 VM 存储摘要接口。">
+  <meta name="description" content="ClusterRef 批量引用查询接入文档，使用独立 /dbm/refs/batch 路径，并将 VM 存储摘要放到独立的 /dbm/vm-storage/batch 路径。">
   <title>批量获取集群引用 ClusterRef · API 接入文档</title>
   <style>
     :root { color-scheme: light; --ink: #19304c; --muted: #53677f; --line: #dce4ef; --brand: #2456d6; }
@@ -95,10 +95,11 @@
           <thead><tr><th scope="col">后端路径（公共前缀 /v4/dbs/metadata/cluster）</th><th scope="col">用途</th></tr></thead>
           <tbody>
             <tr><td><code>/dbm/refs/batch</code></td><td>本文接口：按 <code>clusterIds</code> 查询四字段 ClusterRef。</td></tr>
-            <tr><td><code>/dbm/batch</code></td><td>原接口保留：普通请求返回完整详情；<code>vmStorageOnly=true</code> 返回 VM 存储摘要。摘要支持 <code>clusterIds</code> 或 <code>crdClusterIds</code> 二选一。</td></tr>
+            <tr><td><code>/dbm/batch</code></td><td>按 DBM 集群 ID 返回完整集群详情。</td></tr>
+            <tr><td><code>/dbm/vm-storage/batch</code></td><td>新接口：只返回 VM 存储摘要，支持 <code>clusterIds</code> 或 <code>crdClusterIds</code> 二选一。</td></tr>
           </tbody>
         </table></div>
-        <p>已有 VM 存储来源、节点和绑定查询调用方应继续使用原接口，无需迁移到引用接口。不要从四字段引用推断副本数、业务归属、存储入口是否开放或实际资源是否存在。</p>
+        <p>普通集群引用查询使用本文接口，完整集群详情使用 <code>/dbm/batch</code>，VM 存储来源、节点和绑定查询使用 <code>/dbm/vm-storage/batch</code>。不要从四字段引用推断副本数、业务归属、存储入口是否开放或实际资源是否存在。</p>
       </section>
 
       <section id="auth">
@@ -231,7 +232,7 @@
         </ol>
         <h3>上线前确认</h3>
         <ul>
-          <li>目标环境已部署并在网关发布 <code>/dbm/refs/batch</code> 对应资源；原 VM 调用方仍访问 <code>/dbm/batch</code>。</li>
+          <li>目标环境已部署并在网关发布 <code>/dbm/refs/batch</code> 和 <code>/dbm/vm-storage/batch</code> 对应资源。</li>
           <li>确认实际 URL、应用授权、认证头、令牌更新、限流/超时和支持联系人。</li>
           <li>自测 100/101 项边界、重复 ID、部分/全部未命中、参数错误、HTTP 200 下的业务失败和认证错误。</li>
           <li>仅对网络或瞬时故障按约定有限退避重试，避免无限重试或无上限并发。</li>
