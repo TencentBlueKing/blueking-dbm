@@ -190,8 +190,21 @@ chmod +x "${BIN_DIR}/__BIN__"
     return body.replace("__BIN__", binary)
 
 
+# 软链 dmctl 到 /usr/local/bin，便于 root 和 mysql 直接执行，无需切到 deploy_path/bin。
+# shortcut: 单机多 DTS 集群时后部署/重装会覆盖链接，清理时按 readlink 校验避免误删。
+_LINK_DMCTL_GLOBAL = r"""
+if [[ -f "${BIN_DIR}/dmctl" ]]; then
+  chmod +x "${BIN_DIR}/dmctl" 2>/dev/null || true
+  if [[ -x "${BIN_DIR}/dmctl" ]]; then
+    mkdir -p /usr/local/bin
+    ln -sfn "${BIN_DIR}/dmctl" /usr/local/bin/dmctl
+  fi
+fi
+"""
+
+
 def _build_role_script(binary: str, *, reinstall: bool) -> str:
-    """拼一份 master/worker 的首次部署或重装脚本。"""
+    """拼一份 master/worker 的首次部署或重装脚本，启动就绪后更新全局 dmctl 软链。"""
     parts = [_LAYOUT_VARS, _REQUIRE_PKG]
     if reinstall:
         parts.extend([_REQUIRE_CONF, _REINSTALL_EXTRACT_AND_LINK_BIN, _require_binary(binary, linked=True)])
@@ -204,6 +217,7 @@ def _build_role_script(binary: str, *, reinstall: bool) -> str:
             _START_DAEMON_HELPER,
             f'\nstart_daemon "${{BIN_DIR}}/{binary}" "${{CONF_DIR}}/${{CONFIG_FILE}}" "${{OUTPUT_FILE}}"\n',
             _WAIT_READY.replace("__BIN__", binary).replace("__ACTION__", action),
+            _LINK_DMCTL_GLOBAL,
         ]
     )
     return "".join(parts)
@@ -228,6 +242,10 @@ echo "stopped dts processes under ${DEPLOY_PATH}"
 clean_mysql_dts_data_dir_template = """
 set -euo pipefail
 DEPLOY_PATH={{deploy_path}}
+# 仅移除指向当前 deploy_path 的软链，避免误删同机其他 DTS 集群
+if [[ -L /usr/local/bin/dmctl ]] && [[ "$(readlink /usr/local/bin/dmctl)" == "${DEPLOY_PATH%/}/bin/dmctl" ]]; then
+  rm -f /usr/local/bin/dmctl
+fi
 rm -rf -- "${DEPLOY_PATH}"
 echo "cleaned ${DEPLOY_PATH}"
 """
@@ -250,6 +268,7 @@ _SHELL_QUOTE_KEYS = ("deploy_path", "pkg_name", "config_file", "dts_node_name")
 
 
 def _render(template: str, **kwargs) -> str:
+    """对 _SHELL_QUOTE_KEYS 中的路径/名称参数执行 shlex.quote 后渲染脚本模板。"""
     payload = dict(kwargs)
     for key in _SHELL_QUOTE_KEYS:
         if key in payload and payload[key] is not None:
@@ -258,6 +277,7 @@ def _render(template: str, **kwargs) -> str:
 
 
 def render_push_config_script(deploy_path: str, config_file: str, config_content: str) -> str:
+    """渲染推送节点配置文件到 ``{deploy_path}/conf/{config_file}`` 的脚本。"""
     return _render(
         push_mysql_dts_config_template,
         deploy_path=deploy_path,
@@ -273,6 +293,7 @@ def render_start_master_script(
     dts_node_name: str,
     listen_port: int | None = None,
 ) -> str:
+    """渲染首次部署并启动 Master 节点的脚本，就绪后软链全局 dmctl。"""
     return _render(
         start_mysql_dts_master_template,
         deploy_path=deploy_path,
@@ -290,6 +311,7 @@ def render_start_worker_script(
     dts_node_name: str,
     listen_port: int | None = None,
 ) -> str:
+    """渲染首次部署并启动 Worker 节点的脚本，就绪后软链全局 dmctl。"""
     return _render(
         start_mysql_dts_worker_template,
         deploy_path=deploy_path,
@@ -301,6 +323,7 @@ def render_start_worker_script(
 
 
 def render_stop_process_script(deploy_path: str) -> str:
+    """渲染停止指定部署目录下 dm-worker / dm-master 进程的脚本（先 Worker 后 Master）。"""
     return _render(stop_mysql_dts_process_template, deploy_path=deploy_path)
 
 
@@ -327,6 +350,7 @@ def render_clean_monitor_jobs_script() -> str:
 
 
 def render_clean_data_dir_script(deploy_path: str) -> str:
+    """渲染清理 DTS 部署目录的脚本，并安全移除指向该目录的全局 dmctl 软链。"""
     return _render(clean_mysql_dts_data_dir_template, deploy_path=deploy_path)
 
 
@@ -396,7 +420,7 @@ def render_reinstall_master_script(
     dts_node_name: str,
     listen_port: int | None = None,
 ) -> str:
-    """渲染重装 Master 脚本：解压到隔离目录 + 整目录软链 bin + 用原 conf 拉起。"""
+    """渲染重装 Master 脚本：解压到隔离目录 + 整目录软链 bin + 用原 conf 拉起 + 更新全局 dmctl 软链。"""
     return _render(
         reinstall_mysql_dts_master_template,
         deploy_path=deploy_path,
@@ -414,7 +438,7 @@ def render_reinstall_worker_script(
     dts_node_name: str,
     listen_port: int | None = None,
 ) -> str:
-    """渲染重装 Worker 脚本：解压到隔离目录 + 整目录软链 bin + 用原 conf 拉起。"""
+    """渲染重装 Worker 脚本：解压到隔离目录 + 整目录软链 bin + 用原 conf 拉起 + 更新全局 dmctl 软链。"""
     return _render(
         reinstall_mysql_dts_worker_template,
         deploy_path=deploy_path,
