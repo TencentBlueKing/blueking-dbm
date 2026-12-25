@@ -65,7 +65,7 @@ def dbs():
         "k8sClusterConfig": {"clusterName": "BCS-A"},
     }
     with patch.object(KubernetesApi, "cluster_detail", return_value=query) as detail, patch.object(
-        KubernetesApi, "batch_cluster_detail", return_value=[storage]
+        KubernetesApi, "batch_vm_storage_summaries", return_value=[storage]
     ) as batch:
         yield detail, batch
 
@@ -85,7 +85,7 @@ def test_existing_query_uses_storage_namespace_without_clb(bk_admin, dbs):
     assert response.status_code == 200
     authorize.assert_called_once_with([1, 2])
     detail.assert_called_once_with({"cluster_id": 2}, use_admin=True)
-    batch.assert_called_once_with({"clusterIds": [1], "vmStorageOnly": True}, use_admin=True)
+    batch.assert_called_once_with({"clusterIds": [1]}, use_admin=True)
     assert response.data == {
         "storage_cluster_id": 1,
         "cluster_name": "vm",
@@ -116,7 +116,7 @@ def test_deployment_requires_confirmed_shared_clb(bk_admin, dbs, enabled):
         "is_storage_entry_enabled": enabled is True,
         "storage_nodes": ["vm.example.com:8000", "vm.example.com:8001"] if enabled is True else [],
     }
-    batch.assert_called_once_with({"clusterIds": [1], "vmStorageOnly": True}, use_admin=True)
+    batch.assert_called_once_with({"clusterIds": [1]}, use_admin=True)
     detail.assert_not_called()
     expose.assert_not_called()
     bindings.assert_not_called()

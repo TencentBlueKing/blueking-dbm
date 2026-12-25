@@ -62,7 +62,7 @@ def deployment(db, monkeypatch):
         )
 
     api = Mock()
-    api.batch_cluster_detail.side_effect = lambda p, **kw: [
+    api.batch_vm_storage_summaries.side_effect = lambda p, **kw: [
         row
         for key, row in sources.items()
         if key in p.get("clusterIds", []) or row["id"] in p.get("crdClusterIds", [])
@@ -77,7 +77,7 @@ def deployment(db, monkeypatch):
         k8sClusterConfig={"clusterName": "A"},
     )
     for method in (
-        "batch_cluster_detail",
+        "batch_vm_storage_summaries",
         "create_cluster",
         "cluster_detail",
         "write_back_cluster_id",
@@ -243,7 +243,7 @@ def test_standard_and_historical_query_apply(deployment, standard):
     params = create(vm)
     assert params["topoName"] == ("cluster" if standard else "select")
     assert params["componentList"][0]["env"]["EXTRA_ARGS"]["storageNode"] == MANUAL
-    vm.api.batch_cluster_detail.assert_not_called()
+    vm.api.batch_vm_storage_summaries.assert_not_called()
     codes = [act["act_component_code"] for act in pipeline_acts(vm.ticket)]
     assert ("expose_k8s_vm_vmstorage_service" in codes) == standard
     assert ("expose_k8s_vm_vminsert_service" in codes) == standard

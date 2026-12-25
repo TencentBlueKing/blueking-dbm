@@ -48,7 +48,7 @@ def get_storage_summaries(bk_biz_id: int, cluster_ids: list, *, by_crd_id: bool 
     summaries = {}
     key = "crdClusterIds" if by_crd_id else "clusterIds"
     for ids in chunk_lists(cluster_ids, DBS_BATCH_SIZE):
-        rows = KubernetesApi.batch_cluster_detail({key: ids, "vmStorageOnly": True}, use_admin=True)
+        rows = KubernetesApi.batch_vm_storage_summaries({key: ids}, use_admin=True)
         if not isinstance(rows, list):
             raise AppBaseException(_("DBS 返回的 VM 存储摘要格式异常"))
         for row in rows:
