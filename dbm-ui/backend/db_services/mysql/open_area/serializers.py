@@ -36,6 +36,7 @@ class TendbOpenAreaConfigSerializer(AuditedSerializer, serializers.ModelSerializ
     class Meta:
         model = TendbOpenAreaConfig
         fields = "__all__"
+        extra_kwargs = {"source_cluster_snapshot": {"read_only": True}}
         swagger_schema_fields = {"example": mock_data.OPENAREA_TEMPLATE_DATA}
 
     def validate(self, attrs):
