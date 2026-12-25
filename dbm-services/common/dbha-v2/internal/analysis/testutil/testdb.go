@@ -26,8 +26,10 @@ package testutil
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"dbm-services/common/dbha-v2/internal/analysis/dbm"
@@ -45,14 +47,18 @@ type TestDbhaData struct {
 	GormDB   *gorm.DB
 }
 
-// NewTestDbhaData creates a DbhaData instance backed by SQLite in-memory database for unit testing.
-// It auto-migrates tables and closes the connection when the test ends.
+// NewTestDbhaData creates a DbhaData instance backed by a temporary SQLite database file for unit
+// testing. It auto-migrates tables and removes the database when the test ends.
 func NewTestDbhaData(t *testing.T) *TestDbhaData {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	// A temporary file in WAL mode lets goroutines use the database concurrently: readers are not
+	// blocked by a write transaction held on another connection.
+	dsn := "file:" + filepath.Join(t.TempDir(), "dbha-test.db") +
+		"?_journal_mode=WAL&_sync=OFF&_busy_timeout=5000"
+	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 	if err != nil {
-		t.Fatalf("failed to open sqlite in-memory database: %v", err)
+		t.Fatalf("failed to open sqlite database: %v", err)
 	}
 
 	// auto-migrate tables
@@ -64,6 +70,19 @@ func NewTestDbhaData(t *testing.T) *TestDbhaData {
 	}
 	if err := gormDB.AutoMigrate(&hamodel.DbSwitchingSnapshotLog{}); err != nil {
 		t.Fatalf("failed to auto migrate DbSwitchingSnapshotLog: %v", err)
+	}
+
+	// SQLite index names are database-wide. DbSwitchingStrategy and DbmMetadata both declare
+	// idx_deleted_at / idx_updated_at, so drop the strategy indexes before migrating metadata.
+	for _, name := range []string{"idx_deleted_at", "idx_updated_at"} {
+		if gormDB.Migrator().HasIndex(&hamodel.DbSwitchingStrategy{}, name) {
+			if err := gormDB.Migrator().DropIndex(&hamodel.DbSwitchingStrategy{}, name); err != nil {
+				t.Fatalf("failed to drop index %s: %v", name, err)
+			}
+		}
+	}
+	if err := gormDB.AutoMigrate(&hamodel.DbmMetadata{}); err != nil {
+		t.Fatalf("failed to auto migrate DbmMetadata: %v", err)
 	}
 
 	t.Cleanup(func() {
@@ -97,6 +116,40 @@ func InsertBlackWhiteList(t *testing.T, hadata *storage.DbhaData, records ...*ha
 			t.Fatalf("failed to insert black-white list: %v", err)
 		}
 	}
+}
+
+// CreateFailInsertTrigger installs a trigger that aborts inserts into the metadata cache table
+// and drops it when the test ends, so write-failure rollback can be exercised.
+func CreateFailInsertTrigger(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	name := fmt.Sprintf("fail_insert_%s", hamodel.DbmMetadataTableName)
+	stmt := fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS %s BEFORE INSERT ON %s "+
+		"BEGIN SELECT RAISE(ABORT, 'forced'); END;", name, hamodel.DbmMetadataTableName)
+	if err := gdb.Exec(stmt).Error; err != nil {
+		t.Fatalf("failed to create trigger: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := gdb.Exec(fmt.Sprintf("DROP TRIGGER IF EXISTS %s", name)).Error; err != nil {
+			t.Errorf("failed to drop trigger: %v", err)
+		}
+	})
+}
+
+// CreateFailDeleteTrigger installs a trigger that aborts deletes from the metadata cache table
+// and drops it when the test ends, so a failing removal can be exercised.
+func CreateFailDeleteTrigger(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	name := fmt.Sprintf("fail_delete_%s", hamodel.DbmMetadataTableName)
+	stmt := fmt.Sprintf("CREATE TRIGGER IF NOT EXISTS %s BEFORE DELETE ON %s "+
+		"BEGIN SELECT RAISE(ABORT, 'forced'); END;", name, hamodel.DbmMetadataTableName)
+	if err := gdb.Exec(stmt).Error; err != nil {
+		t.Fatalf("failed to create trigger: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := gdb.Exec(fmt.Sprintf("DROP TRIGGER IF EXISTS %s", name)).Error; err != nil {
+			t.Errorf("failed to drop trigger: %v", err)
+		}
+	})
 }
 
 // NewDbmMetadataTestServer creates a dbm metadata api test server.

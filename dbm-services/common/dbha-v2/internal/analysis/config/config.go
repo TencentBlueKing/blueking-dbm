@@ -61,6 +61,7 @@ var Cfg = Configuration{
 		InflightTTL:                30 * time.Second,
 		ReportedInstanceTTL:        10 * time.Minute,
 		SwitchTimeout:              10 * time.Minute,
+		StaleMetadataSyncTimeout:   DefaultStaleMetadataSyncTimeout,
 		DbmApiMetadataHashCnt:      minDbmApiMetadataHashCnt,
 		EnableWhiteListForSwitch:   true,
 		EnableWhiteListForScan:     true,
@@ -198,6 +199,7 @@ type WorkflowConfig struct {
 	InflightTTL                  time.Duration    `yaml:"inflightTTL"                  mapstructure:"inflightTTL"`
 	ReportedInstanceTTL          time.Duration    `yaml:"reportedInstanceTTL"          mapstructure:"reportedInstanceTTL"`
 	SwitchTimeout                time.Duration    `yaml:"switchTimeout"                mapstructure:"switchTimeout"`
+	StaleMetadataSyncTimeout     time.Duration    `yaml:"staleMetadataSyncTimeout"     mapstructure:"staleMetadataSyncTimeout"`
 	DbmApiMetadataHashCnt        int              `yaml:"dbmApiMetadataHashCnt"        mapstructure:"dbmApiMetadataHashCnt"`
 	SwitchFlow                   SwitchFlowConfig `yaml:"switchflow"                   mapstructure:"switchflow"`
 	Retention                    RetentionConfig  `yaml:"retention"                    mapstructure:"retention"`
@@ -347,6 +349,8 @@ func ValidateWhiteListForScan() error {
 const (
 	SwitchIDVersion          = "00"
 	minDbmApiMetadataHashCnt = 200
+	// DefaultStaleMetadataSyncTimeout bounds the background cleanup and sync of stale metadata cache rows.
+	DefaultStaleMetadataSyncTimeout = 3 * time.Second
 )
 
 func clampDbmApiMetadataHashCnt(hashCnt int) int {

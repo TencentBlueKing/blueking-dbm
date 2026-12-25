@@ -581,34 +581,42 @@ func (w *Workflow) popAndSwitchForBiz(ctx context.Context, bizId int) {
 func (w *Workflow) handleFailureGroup(ctx context.Context, group *FailureGroup) {
 	group.OriginInstances = group.Instances
 
-	groupInflightKeys := collectGroupInflightKeys(group)
-	defer w.markDoneAll(groupInflightKeys)
+	releaseKeys := collectGroupInflightKeys(group.Instances)
+	defer func() { w.markDoneAll(releaseKeys) }()
 
-	req := w.switchExecutor.CreateRequestWithGroup(ctx, group)
-
-	if req == nil {
+	groupMeta := w.switchExecutor.CreateRequestWithGroup(ctx, group)
+	if groupMeta == nil || groupMeta.Request == nil {
 		return
 	}
+	req := groupMeta.Request
 
-	if !req.HasDbInstMetadata() {
-		logger.Warn("no db inst metadata after query, dbType: %s, cloudId: %d, instances: %d",
-			group.DbType, group.BkCloudID, len(group.Instances))
-		return
+	matchable, stale := classifyFailureInstancesByMetadata(group.Instances, groupMeta)
+	if len(stale) > 0 {
+		// Stale instances are cleaned and synced in the background, so strategy matching and
+		// switching are not delayed. Their inflight keys are released once that is done and
+		// dropped from the final cleanup.
+		staleKeys := collectGroupInflightKeys(stale)
+		releaseKeys = filterOutReleasedKeys(releaseKeys, staleKeys)
+		safe.Go(func() {
+			w.handleStaleInstances(ctx, group, stale, groupMeta, staleKeys)
+		}, safe.WithLabel("stale-instances"), safe.WithOnPanic(func(pi safe.PanicInfo) {
+			logger.Error("panic in stale instance handling, biz_id: %d, errmsg: %s", group.BkBizID, pi.Reason)
+		}))
 	}
-
-	availableInsts := excludeUnavailableInstances(group.Instances, req)
-	if len(availableInsts) == 0 {
-		logger.Info("no available instances after excluding unavailable, dbType: %s, cloudId: %d, instances: %d",
+	if len(matchable) == 0 {
+		logger.Info("no instances for strategy matching after metadata classification and host exclusion, "+
+			"dbType: %s, cloudId: %d, instances: %d",
 			group.DbType, group.BkCloudID, len(group.Instances))
 		return
 	}
 
 	matchResult := w.switchExecutor.MatchStrategies(ctx, &FailureGroup{
-		BkBizID:         group.BkBizID,
-		BkCloudID:       group.BkCloudID,
-		DbType:          group.DbType,
-		Instances:       availableInsts,
-		OriginInstances: group.OriginInstances,
+		BkBizID:           group.BkBizID,
+		BkCloudID:         group.BkCloudID,
+		DbType:            group.DbType,
+		Instances:         matchable,
+		OriginInstances:   group.OriginInstances,
+		OriginMetadataSet: group.OriginMetadataSet,
 	})
 	if matchResult == nil {
 		return
@@ -633,6 +641,58 @@ func (w *Workflow) handleFailureGroup(ctx context.Context, group *FailureGroup) 
 		logger.Error("panic in failure group handling, biz_id: %d, errmsg: %s", group.BkBizID, pi.Reason)
 	}))
 	wait()
+}
+
+// handleStaleInstances removes the cache rows of stale instances, writes the usable metadata of
+// their hosts back and alarms on them. It runs in the background and is bounded by
+// StaleMetadataSyncTimeout. keys are the inflight keys of stale and are released once this function returns.
+func (w *Workflow) handleStaleInstances(
+	ctx context.Context,
+	group *FailureGroup,
+	stale []FailureInstanceInfo,
+	meta *GroupMetadata,
+	keys []string,
+) {
+	start := time.Now()
+	logger.Info("stale instance cleanup started, bizId: %d, cloudId: %d, instances: %d, startTime: %s",
+		group.BkBizID, group.BkCloudID, len(stale), start)
+	defer func() {
+		w.markDoneAll(keys)
+
+		logger.Info("stale instance cleanup finished, bizId: %d, cloudId: %d, instances: %d, "+
+			"startTime: %s, cost: %s",
+			group.BkBizID, group.BkCloudID, len(stale), start, time.Since(start).Round(time.Millisecond))
+	}()
+
+	timeout := config.Cfg.Workflow.StaleMetadataSyncTimeout
+	if timeout <= 0 {
+		timeout = config.DefaultStaleMetadataSyncTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	// Only the usable metadata of the stale hosts is written back; nothing is written when there is none.
+	var metadatas []*dbm.DbInstMetadata
+	if hostReq := filterRequestByHosts(meta.Request, stale); hostReq != nil {
+		metadatas = hostReq.InstData
+	}
+
+	summary := FormatInstanceNotifySummary(stale)
+	err := w.dbmSync.SyncStaleInstances(ctx, stale, metadatas, meta.QueriedAt)
+	if err != nil {
+		logger.Warn("failed to sync stale instances, bizId: %d, cloudId: %d, errmsg: %s",
+			group.BkBizID, group.BkCloudID, err)
+		w.alarm.TriggerWorkflowAlarm(group.BkBizID, fmt.Sprintf(
+			"failed to clean up stale failure instances: an error occurred while removing their stale "+
+				"cache rows and syncing host metadata, errmsg: %s; notify only; part of the work may be "+
+				"done, the rest is completed by the next round or the periodic metadata sync, "+
+				"instances: [%s]", err, summary))
+		return
+	}
+	w.alarm.TriggerWorkflowAlarm(group.BkBizID, fmt.Sprintf(
+		"stale failure instances missing from DBM metadata, notify only; their cache rows are removed "+
+			"and the usable metadata of their hosts is written back; other failure instances on the "+
+			"same hosts go to strategy matching in the next round, instances: [%s]", summary))
 }
 
 type groupTask struct {
@@ -669,12 +729,13 @@ func (w *Workflow) buildGroupTasks(req *switcher.Request, groups []*FailureGroup
 		tasks = append(tasks, &groupTask{
 			action: hamodel.ActionTypeSwitch,
 			group: &FailureGroup{
-				BkBizID:         group.BkBizID,
-				BkCloudID:       group.BkCloudID,
-				DbType:          group.DbType,
-				Strategy:        group.Strategy,
-				Instances:       remaining,
-				OriginInstances: group.OriginInstances,
+				BkBizID:           group.BkBizID,
+				BkCloudID:         group.BkCloudID,
+				DbType:            group.DbType,
+				Strategy:          group.Strategy,
+				Instances:         remaining,
+				OriginInstances:   group.OriginInstances,
+				OriginMetadataSet: group.OriginMetadataSet,
 			},
 			req: groupReq,
 		})
@@ -717,13 +778,40 @@ func filterHostsNotOccupied(
 	return out
 }
 
-func collectGroupInflightKeys(group *FailureGroup) []string {
-	keys := make([]string, 0, len(group.Instances))
-	for i := range group.Instances {
-		keys = append(keys, inflightKeyOf(&group.Instances[i]))
+// collectGroupInflightKeys returns the deduplicated inflight keys of the given instances.
+func collectGroupInflightKeys(insts []FailureInstanceInfo) []string {
+	seen := make(map[string]struct{}, len(insts))
+	keys := make([]string, 0, len(insts))
+	for i := range insts {
+		key := inflightKeyOf(&insts[i])
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
 	}
-
 	return keys
+}
+
+// filterOutReleasedKeys returns the keys that are not in released.
+// Keys released before handleFailureGroup returns must be dropped from its final cleanup,
+// because a later pop round may have marked the same key again in the meantime.
+func filterOutReleasedKeys(keys, released []string) []string {
+	if len(released) == 0 {
+		return keys
+	}
+	set := make(map[string]struct{}, len(released))
+	for _, key := range released {
+		set[key] = struct{}{}
+	}
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if _, ok := set[key]; ok {
+			continue
+		}
+		out = append(out, key)
+	}
+	return out
 }
 
 func (w *Workflow) reportNotifySnapshot(

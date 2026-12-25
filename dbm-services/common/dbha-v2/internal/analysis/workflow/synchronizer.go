@@ -28,7 +28,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,8 +138,98 @@ func (s *Synchronizer) saveRespond(resp *dbm.Response) error {
 		}
 	}()
 
+	return saveMetadata(s.db.DB(), resp.Data)
+}
+
+// staleSyncBatchSize is the number of instances handled by one statement when stale cache rows are
+// removed and host metadata is written back.
+var staleSyncBatchSize = 200
+
+// notRefreshedSinceCond matches cache rows that were not refreshed since the given time.
+const notRefreshedSinceCond = "(" + hamodel.DbmMetadataFieldUpdatedAt + " IS NULL OR " +
+	hamodel.DbmMetadataFieldUpdatedAt + " < ?)"
+
+// SyncStaleInstances removes the cache rows of stale instances and writes the latest usable metadata
+// of their hosts back. The work is done in batches and every batch is committed on its own, so a
+// failure or the deadline of ctx leaves only the remaining batches for the next round. A cache row
+// refreshed by the periodic metadata sync after queriedAt is kept: that sync only writes instances
+// returned by DBM, so the instance is back in DBM since the query and the stale judgment no longer holds.
+func (s *Synchronizer) SyncStaleInstances(
+	ctx context.Context,
+	stale []FailureInstanceInfo,
+	metadatas []*dbm.DbInstMetadata,
+	queriedAt time.Time,
+) error {
+	for start := 0; start < len(stale); start += staleSyncBatchSize {
+		end := min(start+staleSyncBatchSize, len(stale))
+		removed, err := s.removeStaleRows(ctx, stale[start:end], queriedAt)
+		if err != nil {
+			return fmt.Errorf("failed to remove stale metadata rows %d-%d, errmsg: %w", start, end, err)
+		}
+		logger.Info("removed stale metadata rows, removed: %d, instances: %d", removed, end-start)
+	}
+
+	datas := buildMetadataRows(metadatas)
+	for start := 0; start < len(datas); start += staleSyncBatchSize {
+		end := min(start+staleSyncBatchSize, len(datas))
+		if err := createMetadata(s.db.DB().WithContext(ctx), datas[start:end]); err != nil {
+			return fmt.Errorf("failed to save metadata rows %d-%d, errmsg: %w", start, end, err)
+		}
+	}
+	return nil
+}
+
+// removeStaleRows removes the cache rows of one batch of stale instances with one statement and
+// returns the number of removed rows. Nothing is executed for an empty batch. Rows that are already
+// absent or that were refreshed after queriedAt are left alone.
+func (s *Synchronizer) removeStaleRows(
+	ctx context.Context,
+	batch []FailureInstanceInfo,
+	queriedAt time.Time,
+) (int64, error) {
+	if len(batch) == 0 {
+		return 0, nil
+	}
+
+	cond, args := metadataKeyCondition(batch)
+	res := s.db.DB().WithContext(ctx).Where(cond, args...).Where(notRefreshedSinceCond, queriedAt).
+		Delete(&hamodel.DbmMetadata{})
+	return res.RowsAffected, res.Error
+}
+
+// metadataKeyCondition builds the condition that matches the given instances by primary key.
+// The keys are compared one by one and joined with OR, because row values are not supported by
+// every database engine.
+func metadataKeyCondition(insts []FailureInstanceInfo) (string, []interface{}) {
+	key := strings.Join([]string{
+		hamodel.DbmMetadataFieldBkCloudID + " = ?",
+		hamodel.DbmMetadataFieldListenIP + " = ?",
+		hamodel.DbmMetadataFieldListenPort + " = ?",
+	}, " AND ")
+
+	var cond strings.Builder
+	cond.WriteString("(")
+	args := make([]interface{}, 0, len(insts)*3)
+	for i, inst := range insts {
+		if i > 0 {
+			cond.WriteString(" OR ")
+		}
+		cond.WriteString("(" + key + ")")
+		args = append(args, inst.BkCloudID, inst.IP, inst.Port)
+	}
+	cond.WriteString(")")
+	return cond.String(), args
+}
+
+// saveMetadata writes DBM metadata into the local cache using the given handle.
+func saveMetadata(handle *gorm.DB, metadatas []*dbm.DbInstMetadata) error {
+	return createMetadata(handle, buildMetadataRows(metadatas))
+}
+
+// buildMetadataRows converts DBM metadata into cache rows.
+func buildMetadataRows(metadatas []*dbm.DbInstMetadata) []*hamodel.DbmMetadata {
 	datas := []*hamodel.DbmMetadata{}
-	for _, rsp := range resp.Data {
+	for _, rsp := range metadatas {
 		meta := &hamodel.DbmMetadata{
 			BkIdcCityID:     rsp.BkIdcCityID,
 			BkBizID:         rsp.BkBizID,
@@ -189,14 +281,21 @@ func (s *Synchronizer) saveRespond(resp *dbm.Response) error {
 		datas = append(datas, meta)
 	}
 
+	return datas
+}
+
+// createMetadata inserts the cache rows, or updates the existing rows with the same primary key.
+func createMetadata(handle *gorm.DB, datas []*hamodel.DbmMetadata) error {
+	if len(datas) == 0 {
+		return nil
+	}
+
 	// A zero DeletedAt is written as 0000-00-00, which strict MySQL rejects. That failure would
 	// skip the updated_at refresh retention relies on, so the column stays unset and stores NULL.
-	err := s.db.DB().Session(&gorm.Session{FullSaveAssociations: true}).
+	return handle.Session(&gorm.Session{FullSaveAssociations: true}).
 		Omit(hamodel.DbmMetadataFieldDeletedAt).
 		Clauses(clause.OnConflict{UpdateAll: true}).
 		Create(datas).Error
-
-	return err
 }
 
 func (s *Synchronizer) syncMetadataFromDbm(ctx context.Context) error {

@@ -79,7 +79,7 @@ Pop 成熟故障组后进入策略匹配与切换边界（对齐 [`SwitchExecuto
 
 匹配流程：
 
-1. `handleFailureGroup` 先查 DBM 元数据并剔除不可用实例（`excludeUnavailableInstances`），无元数据或无可用实例时直接返回。
+1. `handleFailureGroup` 先按 `group.IPs()` 查 DBM 实时元数据：`CreateRequestWithGroup` 返回可用元数据 `req.InstData`、不可用键集合 `Unavailable`，并把接口原始响应挂到 `group.OriginMetadataSet`（仅用于快照）。`classifyFailureInstancesByMetadata` 按实例分类：可用命中 → 进入策略匹配（`matchable`）；不可用命中 → 剔除；其余未命中的实例 → 过时（`stale`）。过时实例所在主机按 `hostKey` 做主机级排除，同主机其它故障实例留待下一轮进入策略匹配。过时实例的处理在后台异步执行，不阻塞策略匹配和切换，超时时间由 `staleMetadataSyncTimeout` 控制（默认 3s）：删除过时缓存行（仅删除 DBM 查询之后未被同步刷新的行），并把该主机的可用元数据写回，为空时不写回；删除和写回按每批 200 个实例分批执行，每批单独提交；处理后发告警，inflight 在后台任务结束时释放。没有可进入策略匹配的实例时直接返回。DBM 对整组 IP 返回空列表时按查询失败处理，直接返回。
 2. `MatchStrategies` 读取业务 + 全局策略后 `SortCandidates` 排序：业务级优先于全局 → `Priority` 小者优先 → 同优先级 switch 优先于 notify。
 3. 按序逐条策略对「尚未绑定的实例 + 事件」贪心匹配：special 策略用注册的 `SpecialMatchFunc`（按角色组合，不校验 EventName），普通策略用 `FilterInstancesByEventAndCount`（EventName 相等且 Count ≥ `TriggerCount`，`TriggerCount≤0` 视为 1）。每条命中的策略生成一个组，已绑定的实例事件不再参与后续策略。
 4. 所有策略都未绑定的实例归入 `Strategy=nil` 的组，按 notify 处理（`TriggerWorkflowAlarm` 告警 + notify 快照）。
