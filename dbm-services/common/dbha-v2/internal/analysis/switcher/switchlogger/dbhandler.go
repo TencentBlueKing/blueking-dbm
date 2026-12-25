@@ -60,9 +60,8 @@ const (
 	switchLogDefaultQueueSize = 64000
 	// switchLogDefaultCloseTimeout caps how long Close waits for the flusher to drain.
 	// Per-batch write timeouts can add up to minutes with a full buffer, so a global bound
-	// keeps switch completion and shutdown from hanging on a slow database. Close may take
-	// one more writeTimeout on top of this bound to let the in-flight SQL return, since every
-	// batch write is bounded by writeTimeout through context cancellation.
+	// keeps switch completion and shutdown from hanging on a slow database: at the deadline
+	// Close cancels in-flight writes and returns without waiting for writeMu.
 	switchLogDefaultCloseTimeout = 60 * time.Second
 )
 
@@ -90,8 +89,9 @@ type LogToDbHandler struct {
 	buf    []*hamodel.DbSwitchingLog
 	closed bool
 
-	// writeMu serializes database writes between the flusher goroutine and Flush.
-	writeMu sync.Mutex
+	// writeSem serializes database writes between the flusher goroutine and Flush.
+	// A channel instead of a mutex lets an acquiring write stop on context cancellation.
+	writeSem chan struct{}
 	// flusherWg waits for the flusher goroutine to exit on close.
 	flusherWg sync.WaitGroup
 	// notifyC wakes the flusher up when the buffer reaches batchSize. It carries a signal only,
@@ -99,6 +99,10 @@ type LogToDbHandler struct {
 	notifyC chan struct{}
 	// closeC stops the flusher after it drains the buffer.
 	closeC chan struct{}
+	// writeCtx is the parent of every database write; Close cancels it when the drain
+	// finishes or its deadline hits so the flusher and any concurrent Flush stop together.
+	writeCtx    context.Context
+	writeCancel context.CancelFunc
 
 	// droppedCnt counts the records rejected because the buffer was full.
 	droppedCnt atomic.Int64
@@ -110,7 +114,7 @@ type LogToDbHandler struct {
 	// the timeout for checking if the switch log table exists
 	openCheckTimeout time.Duration
 	// closeTimeout bounds how long Close waits for buffered records to be drained;
-	// the in-flight write can add up to one more writeTimeout before Close returns
+	// at the deadline Close cancels in-flight writes and returns immediately
 	closeTimeout time.Duration
 
 	// batchSize triggers a flush as soon as the buffer reaches it
@@ -291,6 +295,8 @@ func (hdl *LogToDbHandler) startFlusher() {
 	hdl.closed = false
 	hdl.notifyC = make(chan struct{}, 1)
 	hdl.closeC = make(chan struct{})
+	hdl.writeSem = make(chan struct{}, 1)
+	hdl.writeCtx, hdl.writeCancel = context.WithCancel(context.Background())
 	flushInterval := hdl.flushInterval
 	hdl.mu.Unlock()
 
@@ -299,9 +305,9 @@ func (hdl *LogToDbHandler) startFlusher() {
 }
 
 // Close drains the buffered records and closes the connection to database.
-// Its upper bound is closeTimeout plus one writeTimeout (for the in-flight batch write that
-// holds writeMu): the in-flight write is bounded by writeTimeout via context cancellation,
-// while remaining batches do not add up because Close queues on writeMu ahead of them.
+// It waits at most closeTimeout for the flusher to drain, then cancels every in-flight
+// write (including Flush) and returns without waiting for the write slot; the database
+// is closed in background once that write stops, or after a bounded wait.
 func (hdl *LogToDbHandler) Close() {
 	hdl.mu.Lock()
 	if hdl.closed {
@@ -311,11 +317,11 @@ func (hdl *LogToDbHandler) Close() {
 	hdl.closed = true
 	closeC := hdl.closeC
 	closeTimeout := hdl.closeTimeout
+	writeCancel := hdl.writeCancel
 	hdl.mu.Unlock()
 
 	// stop the flusher only after it has written the remaining records, but bound the
-	// drain wait so a hung database cannot block switch completion or shutdown forever.
-	// The writeMu wait below can add one more writeTimeout for the in-flight batch write.
+	// drain wait so a hung database cannot block switch completion or shutdown forever
 	if closeC != nil {
 		close(closeC)
 		if closeTimeout <= 0 {
@@ -336,16 +342,26 @@ func (hdl *LogToDbHandler) Close() {
 		timer.Stop()
 	}
 
-	hdl.writeMu.Lock()
-	defer hdl.writeMu.Unlock()
+	// cancel the flusher's and any concurrent Flush's write at this deadline, then close
+	// the database in background so Close itself never waits on a hung write
+	if writeCancel != nil {
+		writeCancel()
+	}
+	go hdl.closeDb()
+}
 
-	if hdl.logDb == nil {
-		return
-	}
-	if hdl.logDb.DB != nil {
-		hdl.logDb.DB.Close()
-	}
+// closeDb closes the connection to database. sql.DB.Close is safe to call while a write
+// is in flight: it closes idle connections and marks the pool closed, so the connection
+// held by an in-flight write is closed when that write returns. It must not wait for the
+// write slot, otherwise a hung write could leak the pool forever.
+func (hdl *LogToDbHandler) closeDb() {
+	hdl.mu.Lock()
+	db := hdl.logDb
 	hdl.logDb = nil
+	hdl.mu.Unlock()
+	if db != nil && db.DB != nil {
+		db.DB.Close()
+	}
 }
 
 // Flush writes all records buffered so far to database synchronously.
@@ -354,19 +370,29 @@ func (hdl *LogToDbHandler) Flush(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// a caller without a deadline must not be able to block here (and therefore block Close)
-	// forever on a hung database
+	// a caller without a deadline must not be able to block here forever on a hung database
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, hdl.writeTimeout)
 		defer cancel()
 	}
+	// Close cancels writeCtx at its deadline, a Flush already in progress stops with it
+	if parent := hdl.currentWriteCtx(); parent != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(parent, cancel)
+		defer stop()
+	}
 
 	batch := hdl.takeBuffer()
 	if len(batch) == 0 {
 		// nothing buffered, still wait for a possible in-flight write to finish
-		hdl.writeMu.Lock()
-		hdl.writeMu.Unlock()
+		release, err := hdl.acquireWrite(ctx)
+		if err != nil {
+			return err
+		}
+		release()
 		return nil
 	}
 
@@ -428,16 +454,22 @@ func (hdl *LogToDbHandler) flushLoop(flushInterval time.Duration) {
 }
 
 // flushPending writes all buffered records chunk by chunk, each chunk with its own write timeout.
+// Every chunk derives from writeCtx, so once Close cancels it the remaining chunks fail fast.
 func (hdl *LogToDbHandler) flushPending() {
 	batch := hdl.takeBuffer()
 	total := len(batch)
+
+	parent := hdl.currentWriteCtx()
+	if parent == nil {
+		parent = context.Background()
+	}
 
 	var failedCnt int
 	var lastErr error
 	for len(batch) > 0 {
 		n := min(len(batch), hdl.batchSize)
 
-		ctx, cancel := context.WithTimeout(context.Background(), hdl.writeTimeout)
+		ctx, cancel := context.WithTimeout(parent, hdl.writeTimeout)
 		if err := hdl.writeBatch(ctx, batch[:n]); err != nil {
 			failedCnt += n
 			lastErr = err
@@ -462,16 +494,49 @@ func (hdl *LogToDbHandler) takeBuffer() []*hamodel.DbSwitchingLog {
 	return batch
 }
 
+// acquireWrite takes the single writer slot, or returns ctx.Err() if cancelled first.
+func (hdl *LogToDbHandler) acquireWrite(ctx context.Context) (func(), error) {
+	if hdl.writeSem == nil {
+		return func() {}, nil
+	}
+
+	select {
+	case hdl.writeSem <- struct{}{}:
+		return func() { <-hdl.writeSem }, nil
+	default:
+	}
+
+	select {
+	case hdl.writeSem <- struct{}{}:
+		return func() { <-hdl.writeSem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// currentWriteCtx returns the parent context of database writes, nil before the flusher starts
+func (hdl *LogToDbHandler) currentWriteCtx() context.Context {
+	hdl.mu.Lock()
+	defer hdl.mu.Unlock()
+	return hdl.writeCtx
+}
+
 // writeBatch writes one batch to database, only one writer runs at a time
 func (hdl *LogToDbHandler) writeBatch(ctx context.Context, batch []*hamodel.DbSwitchingLog) error {
-	hdl.writeMu.Lock()
-	defer hdl.writeMu.Unlock()
+	release, err := hdl.acquireWrite(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 
-	if hdl.logDb == nil {
+	hdl.mu.Lock()
+	db := hdl.logDb
+	hdl.mu.Unlock()
+	if db == nil {
 		return gerrors.New(gerrors.Failure, "mysql instance for writing switch log is nil")
 	}
 
-	err := hdl.logDb.SaveSwitchingLog(ctx, batch...)
+	err = db.SaveSwitchingLog(ctx, batch...)
 	if ctx.Err() == context.DeadlineExceeded {
 		return gerrors.Newf(gerrors.Failure, "switch log write timeout after %s", hdl.writeTimeout)
 	}
