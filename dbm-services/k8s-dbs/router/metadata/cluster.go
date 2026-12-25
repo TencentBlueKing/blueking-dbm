@@ -40,6 +40,7 @@ func registerClusterMetaRoutes(
 	clusterMetaGroup.GET("/:id", clusterMetaController.GetClusterInfo)
 	clusterMetaGroup.GET("/dbm/:cluster_id", clusterMetaController.GetClusterInfoByClusterID)
 	clusterMetaGroup.POST("/dbm/batch", clusterMetaController.BatchGetClusterInfoByClusterIDs)
+	clusterMetaGroup.POST("/dbm/vm-storage/batch", clusterMetaController.BatchGetVMStorageSummariesByClusterIDs)
 	clusterMetaGroup.POST("/dbm/refs/batch", clusterMetaController.BatchGetClusterRefsByClusterIDs)
 	clusterMetaGroup.GET("/topology/:id", clusterMetaController.GetClusterTopology)
 	clusterMetaGroup.GET("/search", clusterMetaController.ListCluster)
