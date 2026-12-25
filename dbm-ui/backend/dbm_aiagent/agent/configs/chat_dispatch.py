@@ -100,20 +100,25 @@ def build_chat_resource_manager(username: str = "", model: str = "", tenant_id: 
     """
     spec = _current_chat_task_spec()
     agent_code = spec.get("agent_code") or _dispatching_agent_code.get()
-    manager = build_resource_manager(agent_code, username or "", model or "", tenant_id=tenant_id)
     session_code = spec.get("session_code")
+    use_user_identity = False
     if session_code:
         origin = cache.get(CHAT_USER_ORIGIN_CACHE_KEY_TPL.format(session_code=session_code))
-        manager.use_user_identity = origin is not None and origin == (username or "")
-        # 前端登录的管理员投递到 Celery worker 时，还原真实用户名以便复用预热的 user access_token
-        if manager.use_user_identity and username and not manager.username:
-            manager.username = username
-    return manager
+        use_user_identity = origin is not None and origin == (username or "")
+    return build_resource_manager(
+        agent_code,
+        username or "",
+        model or "",
+        tenant_id=tenant_id,
+        use_user_identity=use_user_identity,
+    )
 
 
 def prepare_chat_dispatch(resource_manager, username: str, session_code: str) -> None:
-    """投递前调用。非后台发起时预热用户 token，并标记该会话按用户身份执行。"""
+    """投递前调用。非后台发起且为当前登录用户本人请求时预热用户 token，并标记该会话按用户身份执行。"""
     if not session_code or DataAPI.is_backend_request(None):
+        return
+    if isinstance(resource_manager, DBMAgentResourceManager) and not resource_manager.is_user_origin(username):
         return
     resource_manager.resolve_access_token(username)
     ttl = getattr(settings, "BKAI_CHAT_QUEUE_TIMEOUT", 300) + 60
