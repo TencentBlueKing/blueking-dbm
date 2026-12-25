@@ -132,3 +132,28 @@ class MysqlDtsTodoReleaseTest(TestCase):
             ticket_type=TicketType.MYSQL_DTS_DATA_MIGRATE.value,
             details={"cluster_id": 10, "target_cluster_id": 300},
         )
+
+    def test_precheck_flow_checks_exclusive_without_reserving_todo(self):
+        """预检查 InnerFlow 仅做只读互斥检查：无冲突不写 ToDo，有冲突仍抛互斥异常。"""
+        ticket = self._ticket(TicketType.MYSQL_DTS_DATA_MIGRATE_RENAME, details=_MIGRATE_DETAILS)
+        flow = self._flow(ticket)
+        flow.details = {"controller_info": {"func_name": "mysql_dts_precheck_scene"}}
+        flow.save(update_fields=["details"])
+
+        InnerFlow(flow).check_exclusive_operations()
+        self.assertFalse(MysqlDtsInfo.objects.filter(ticket_id=ticket.id).exists())
+
+        self._row(ticket.id + 200000, MysqlDtsStatus.ToDo.value, 10, 300, f"conflict-{ticket.id}")
+        with self.assertRaises(ClusterExclusiveOperateException):
+            InnerFlow(flow).check_exclusive_operations()
+
+    def test_migrate_flow_reserves_todo(self):
+        """正式迁移 InnerFlow 调用 check_exclusive_operations() 时会预占 ToDo。"""
+        ticket = self._ticket(TicketType.MYSQL_DTS_DATA_MIGRATE, details=_MIGRATE_DETAILS)
+        flow = self._flow(ticket)
+        flow.details = {"controller_info": {"func_name": "mysql_to_mysql_migrate_scene"}}
+        flow.save(update_fields=["details"])
+
+        InnerFlow(flow).check_exclusive_operations()
+        row = MysqlDtsInfo.objects.get(ticket_id=ticket.id)
+        self.assertEqual(row.status, MysqlDtsStatus.ToDo.value)
