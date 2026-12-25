@@ -9,9 +9,8 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
-from django.utils.translation import gettext_lazy as _
-
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
+from django.utils.translation import gettext_lazy as _
 
 SWAGGER_TAG = _("主机池")
 
@@ -28,6 +27,11 @@ class PoolType(StrStructuredEnum):
 
 class MachineEventType(StrStructuredEnum):
     ImportResource = EnumField("import_resource", _("导入资源池"))
+    HCMReplenish = EnumField("hcm_replenish", _("补货，海磊实际到货"))
+    ReturnOffline = EnumField("return_offline", _("下架归还"))
+    ReturnTerminate = EnumField("return_terminate", _("新机终止归还"))
+    ReturnFault = EnumField("return_fault", _("故障池转入"))
+    ReturnRecycle = EnumField("return_recycle", _("待回收池转入"))
     ApplyResource = EnumField("apply_resource", _("申请资源"))
     ReturnResource = EnumField("return_resource", _("退回资源"))
     ToRecycle = EnumField("to_recycle", _("转入待回收池"))

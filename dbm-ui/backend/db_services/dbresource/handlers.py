@@ -30,6 +30,7 @@ from backend.db_dirty.constants import MachineEventType, PoolType
 from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.enums.spec import SpecClusterType, SpecMachineType
 from backend.db_meta.models import AppCache, Machine, Spec, Tag
+from backend.db_services.dbresource.action_info import build_resource_delete_params, resolve_import_event
 from backend.db_services.dbresource.exceptions import ResourceReturnException, SpecOperateException
 from backend.db_services.dbresource.models import ResourceReplenishRecord
 from backend.db_services.ipchooser.constants import ModeType
@@ -887,6 +888,8 @@ class ResourceHandler(object):
                 operator=username,
                 os_type=os_type,
             )
+            # 导入单据 details 固化 event，流程重试仍按这次保存值传给资源池
+            data["event"] = resolve_import_event(data)
             # 目前产品上重导入只允许从故障池转入资源池
             remark = _("故障池主机转回资源池") if data.get("return_resource") else ""
             # 创建资源导入单据
@@ -933,8 +936,11 @@ class ResourceHandler(object):
             )
             Todo.host_todo_trigger(bk_host_ids, [username], data["event"], None)
 
-        # 调用资源池api删除资源
-        resp = DBResourceApi.resource_delete(params={"bk_host_ids": bk_host_ids}, raw=True)
+        # 调用资源池api删除资源，带上 event 供进出统计落库
+        resp = DBResourceApi.resource_delete(
+            params=build_resource_delete_params(bk_host_ids, event=data["event"], operator=username),
+            raw=True,
+        )
         if resp["code"]:
             raise ResourceReturnException(_("资源删除失败，错误信息: {}").format(resp.get("message")))
         return resp
