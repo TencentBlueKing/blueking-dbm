@@ -1023,15 +1023,15 @@ class MonitorPolicy(AuditedModel):
 
     def sync_policy_common_field(self, sub_policy):
         """同步全局策略和子策略的非脱钩字段，保持一致"""
+        labels = list(set(self.details["labels"]))
         if self.details.get("actions"):
             callbacks = self.details["actions"]
         else:
             callback_actions = get_dbm_alarm_callback_actions()
-            labels = list(set(self.details["labels"]))
             callbacks = self.get_callbacks(labels, callback_actions)
         sub_policy.priority_group_key = self.priority_group_key
         sub_policy.policy_code = self.policy_code
-        sub_policy.details.update(actions=callbacks, priority_group_key=self.priority_group_key)
+        sub_policy.details.update(labels=labels, actions=callbacks, priority_group_key=self.priority_group_key)
         return sub_policy
 
     def sync_platform_policy(self):
