@@ -1,11 +1,16 @@
 ---
 name: create-pr
 description: >-
-  把当前分支从个人 fork 向上游 TencentBlueKing/blueking-dbm 创建 Pull Request。
-  当用户要求创建、提交或发起 PR / Pull Request，或输入 /create-pr 时使用。
+  使用当前仓库的检查、预览确认和创建流程，把分支从个人 fork 提向 TencentBlueKing/blueking-dbm。
+  当用户要求在本仓库提 PR、开 PR 或提交代码供评审时使用（包括指定 base/frontend_master、
+  base/frontend_dev 等目标），不要求点名；先检查并预览确认，不直接调用 gh 或 GitHub API。
 ---
 
 # 创建 Pull Request
+
+有上述意图时，在切换分支、推送或执行 `gh pr create` / GitHub API 创建 PR 前先读本 skill，包括用户已提交代码、
+指定远程分支或只交代了目标分支的情况。
+不需要用户点名；用户指定 `base/` 等远端或已经在本地提交，也不能跳过。
 
 **Input**：`/create-pr` 后可带目标分支与 issue 编号。`#数字` 或纯数字为 issue（缺省时从提交标题末尾 `#\d+`
 提取），其余为目标分支（缺省时用 AskQuestion 询问，推荐 `frontend_dev`）。
