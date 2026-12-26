@@ -21,7 +21,11 @@ from backend.flow.engine.controller.pulsar import PulsarController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
 from backend.ticket.builders.common.base import DeployClusterTagsField
-from backend.ticket.builders.common.bigdata import BasePulsarTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.bigdata import (
+    BasePulsarTicketFlowBuilder,
+    BigDataApplyDetailsSerializer,
+    BigDataApplyResourceParamBuilder,
+)
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
 
@@ -94,7 +98,7 @@ class PulsarApplyFlowParamBuilder(builders.FlowParamBuilder):
         )
 
 
-class PulsarApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+class PulsarApplyResourceParamBuilder(BigDataApplyResourceParamBuilder):
     pass
 
 

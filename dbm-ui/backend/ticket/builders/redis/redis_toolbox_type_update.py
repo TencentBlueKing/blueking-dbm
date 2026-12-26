@@ -13,7 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -96,6 +96,16 @@ class RedisTypeUpdateResourceParamBuilder(RedisUpdateApplyResourceParamBuilder):
     def format(self):
         self.patch_info_common_affinity("backend_group", tolerance=0)
         self.patch_info_common_affinity("proxy", tolerance=0.5)
+        for info in self.ticket_data["infos"]:
+            self.patch_package_os_params(
+                info["resource_spec"], "backend_group", AccessLayer.STORAGE, db_version=info.get("db_version", "")
+            )
+            self.patch_package_os_params(
+                info["resource_spec"],
+                "proxy",
+                AccessLayer.PROXY,
+                cluster_type=info.get("target_cluster_type", ""),
+            )
 
 
 @builders.BuilderFactory.register(

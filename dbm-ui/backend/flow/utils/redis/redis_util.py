@@ -21,7 +21,10 @@ from backend.constants import IP_PORT_DIVIDER
 from backend.db_meta.enums import InstanceRole
 from backend.db_meta.enums.version_phase import PkgSeries
 from backend.db_meta.models import Cluster, StorageInstance
+from backend.db_package.exceptions import PackageNotExistException
 from backend.db_package.models import Package
+from backend.db_services.redis.util import is_predixy_proxy_type
+from backend.db_services.version.constants import PredixyVersion, TwemproxyVersion
 from backend.flow.consts import MediumEnum, RedisCapacityUpdateType
 from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.plugins.components.collections.name_service.name_service import ExecNameServiceOperationComponent
@@ -364,6 +367,38 @@ def get_latest_redis_package_by_version(db_version, upgrade_target=None):
 
         return RedisUpgradePackageResolver([pkg_type]).package(upgrade_target)
     return get_redis_package_v2_release(pkg_type=pkg_type, series=db_version)
+
+
+def get_latest_redis_proxy_package(cluster_type: str, upgrade_target=None) -> Package:
+    """根据集群类型获取最新 proxy 介质包（Predixy / Twemproxy），与部署下发同源。"""
+    version = TwemproxyVersion.TwemproxyLatest
+    pkg_type = MediumEnum.Twemproxy
+    if is_predixy_proxy_type(cluster_type):
+        version = PredixyVersion.PredixyLatest
+        pkg_type = MediumEnum.Predixy
+
+    if upgrade_target:
+        from backend.flow.utils.redis.redis_package_resolver import RedisUpgradePackageResolver
+
+        return RedisUpgradePackageResolver([pkg_type]).package(upgrade_target)
+    return get_redis_package_v2_release(pkg_type=pkg_type, series=version.value)
+
+
+def get_redis_storage_package(db_version: str) -> Package:
+    """根据 db_version 解析 Redis 存储层介质包，与部署下发同源。
+
+    兼容传入版本系列名（如 Redis-6）或具体版本名（如 redis-6.2.14）；查不到包时抛 PackageNotExistException。
+    """
+    try:
+        return get_latest_redis_package_by_version(db_version)
+    except PackageNotExistException:
+        # 部分单据在 FlowParamBuilder 阶段才把小版本名归一化成系列名，资源申请阶段提前尝试归一化
+        from backend.flow.utils.redis.redis_proxy_util import get_major_version_by_version_name
+
+        series = get_major_version_by_version_name(db_version)
+        if series and series != db_version:
+            return get_latest_redis_package_by_version(series)
+        raise
 
 
 def humanbytes(B):
