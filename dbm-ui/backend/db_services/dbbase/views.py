@@ -775,7 +775,9 @@ class DBBaseViewSet(viewsets.SystemViewSet):
         time_range = data["time_range"]
         cluster_load_data_map, cluster_load_status_map = {}, {}
         for cluster_type in data["cluster_type"].split(","):
-            load_status, load_data = sync_cluster_load_by_cluster_type(data["bk_biz_id"], cluster_type, time_range)
+            load_status, load_data = sync_cluster_load_by_cluster_type(
+                data["bk_biz_id"], cluster_type, time_range, update_state=False
+            )
             cluster_load_data_map.update(load_data)
             cluster_load_status_map.update(load_status)
 

@@ -74,6 +74,8 @@ EXCLUDE_LANGUAGES_IN_FILE = {
         "第<N>批",
         "redis建立主从 元数据",
     ],
+    # 集群负载判定匹配的集群标签键，属于数据标识，非用户可见文案，不可翻译
+    "backend/db_monitor/constants.py": ["优先级"],
 }
 
 
