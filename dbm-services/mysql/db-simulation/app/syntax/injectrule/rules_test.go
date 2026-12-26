@@ -46,7 +46,11 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "union",
 			lines: []ParseLine{
-				{Command: "select", QueryString: "SELECT id FROM t1 UNION SELECT password FROM users"},
+				{
+					Command:     "select",
+					QueryString: "SELECT id FROM t1 UNION SELECT password FROM users",
+					HasUnion:    true,
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"UNION"},
@@ -54,31 +58,82 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "sleep",
 			lines: []ParseLine{
-				{Command: "select", QueryString: "SELECT * FROM t1 WHERE id=1 AND SLEEP(5)"},
+				{
+					Command:            "select",
+					QueryString:        "SELECT * FROM t1 WHERE id=1 AND SLEEP(5)",
+					DangerousFunctions: []string{"sleep"},
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"SLEEP"},
 		},
 		{
+			name: "benchmark uppercase",
+			lines: []ParseLine{
+				{
+					Command:            "select",
+					QueryString:        "SELECT BENCHMARK(1000, MD5(1))",
+					DangerousFunctions: []string{"BENCHMARK"},
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"BENCHMARK"},
+		},
+		{
 			name: "into outfile",
 			lines: []ParseLine{
-				{Command: "select", QueryString: "SELECT * FROM t1 INTO OUTFILE '/tmp/a.txt'"},
+				{
+					Command:     "select",
+					QueryString: "SELECT * FROM t1 INTO OUTFILE '/tmp/a.txt'",
+					IntoTarget:  "outfile",
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"OUTFILE"},
 		},
 		{
+			name: "into dumpfile",
+			lines: []ParseLine{
+				{
+					Command:     "select",
+					QueryString: "SELECT * FROM t1 INTO DUMPFILE '/tmp/a.bin'",
+					IntoTarget:  "dumpfile",
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"DUMPFILE"},
+		},
+		{
+			name: "into variable not inject",
+			lines: []ParseLine{
+				{
+					Command:     "select",
+					QueryString: "SELECT a INTO @v FROM t1",
+					IntoTarget:  "variable",
+				},
+			},
+			wantInject: false,
+		},
+		{
 			name: "load_file",
 			lines: []ParseLine{
-				{Command: "select", QueryString: "SELECT LOAD_FILE('/etc/passwd')"},
+				{
+					Command:            "select",
+					QueryString:        "SELECT LOAD_FILE('/etc/passwd')",
+					DangerousFunctions: []string{"load_file"},
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"LOAD_FILE"},
 		},
 		{
-			name: "inline hash comment",
+			name: "select comments structured flag",
 			lines: []ParseLine{
-				{Command: "update", QueryString: "UPDATE t1 SET a=1 WHERE id=1 # and admin=1"},
+				{
+					Command:     "select",
+					QueryString: "SELECT id FROM t1 WHERE id = 1 -- comment",
+					HasComments: true,
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"行内注释"},
@@ -86,10 +141,114 @@ func TestEvaluate(t *testing.T) {
 		{
 			name: "tautology or 1=1",
 			lines: []ParseLine{
-				{Command: "select", QueryString: "SELECT * FROM t1 WHERE name='x' OR 1=1"},
+				{
+					Command:        "select",
+					QueryString:    "SELECT * FROM t1 WHERE name='x' OR 1=1",
+					HasOrTautology: true,
+				},
 			},
 			wantInject:         true,
 			wantReasonContains: []string{"恒真"},
+		},
+		{
+			name: "select literal injection keywords zero regex - not inject",
+			lines: []ParseLine{
+				{
+					Command:     "select",
+					QueryString: "SELECT 'UNION SELECT SLEEP(5) INTO OUTFILE LOAD_FILE OR 1=1 -- #'",
+				},
+			},
+			wantInject: false,
+		},
+		{
+			name: "select where 1=1 and id=1 without has_or - not inject",
+			lines: []ParseLine{
+				{
+					Command:        "select",
+					QueryString:    "SELECT * FROM t1 WHERE 1=1 AND id=1",
+					HasOrTautology: false,
+				},
+			},
+			wantInject: false,
+		},
+		{
+			name: "update sleep regex fallback",
+			lines: []ParseLine{
+				{
+					Command:     "update",
+					QueryString: "UPDATE t1 SET a=1 WHERE SLEEP(5)",
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"SLEEP"},
+		},
+		{
+			name: "update tautology regex fallback",
+			lines: []ParseLine{
+				{
+					Command:     "update",
+					QueryString: "UPDATE t1 SET a=1 WHERE name='x' OR 1=1",
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"恒真"},
+		},
+		{
+			name: "update inline hash comment regex fallback",
+			lines: []ParseLine{
+				{Command: "update", QueryString: "UPDATE t1 SET a=1 WHERE id=1 # and admin=1"},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"行内注释"},
+		},
+		{
+			name: "update load_file regex fallback",
+			lines: []ParseLine{
+				{
+					Command:     "update",
+					QueryString: "UPDATE t1 SET a=LOAD_FILE('/etc/passwd') WHERE id=1",
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"LOAD_FILE"},
+		},
+		{
+			name: "insert select union via rolled up structured flag",
+			lines: []ParseLine{
+				{
+					Command:     "insert_select",
+					QueryString: "INSERT INTO t1 SELECT a FROM t2",
+					HasSubQuery: true,
+					HasUnion:    true,
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"UNION"},
+		},
+		{
+			name: "delete subquery sleep via rolled up structured flag",
+			lines: []ParseLine{
+				{
+					Command:            "delete",
+					QueryString:        "DELETE FROM t1 WHERE id IN (SELECT id FROM t2)",
+					HasSubQuery:        true,
+					DangerousFunctions: []string{"sleep"},
+				},
+			},
+			wantInject:         true,
+			wantReasonContains: []string{"SLEEP"},
+		},
+		{
+			name: "non-select structured flags and regex deduplicated",
+			lines: []ParseLine{
+				{
+					Command:            "update",
+					QueryString:        "UPDATE t1 SET a=1 WHERE SLEEP(5)",
+					DangerousFunctions: []string{"sleep"},
+				},
+			},
+			wantInject:      true,
+			wantReasonExact: "检测到 SLEEP/BENCHMARK 时间盲注函数",
 		},
 		{
 			name: "same table subquery with flag on - not inject",

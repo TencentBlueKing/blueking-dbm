@@ -155,23 +155,126 @@ func shouldKeepInjectLine(item InjectParseLine) bool {
 	return lo.IsNotEmpty(item.Command)
 }
 
+// isIntoFileTarget 判断 into_target 是否为文件写出目标（outfile / dumpfile）。
+func isIntoFileTarget(target string) bool {
+	return strings.EqualFold(target, "outfile") || strings.EqualFold(target, "dumpfile")
+}
+
+// injectRollupFlags 用于在递归遍历子查询时上卷注入检测所需的结构化标志。
+type injectRollupFlags struct {
+	hasUnion       bool
+	intoTarget     string
+	hasOrTautology bool
+	dangerousFns   []string
+	seenFns        map[string]struct{}
+}
+
+// addDangerousFns 将危险函数名标准化为小写并保序去重合并。
+func (f *injectRollupFlags) addDangerousFns(fns []string) {
+	for _, fn := range fns {
+		norm := strings.ToLower(strings.TrimSpace(fn))
+		if norm == "" {
+			continue
+		}
+		if _, ok := f.seenFns[norm]; ok {
+			continue
+		}
+		f.seenFns[norm] = struct{}{}
+		f.dangerousFns = append(f.dangerousFns, norm)
+	}
+}
+
+// mergeIntoTarget 合并 INTO 目标，优先保留文件写出目标（outfile/dumpfile）。
+func (f *injectRollupFlags) mergeIntoTarget(target string) {
+	trimmed := strings.TrimSpace(target)
+	if trimmed == "" {
+		return
+	}
+	if isIntoFileTarget(trimmed) {
+		f.intoTarget = strings.ToLower(trimmed)
+		return
+	}
+	if f.intoTarget == "" {
+		f.intoTarget = strings.ToLower(trimmed)
+	}
+}
+
+// rollupSubqueryInjectFlags 递归聚合子查询中的注入特征标志（带 maxSubqueryDepth 与 nil 防护）。
+func rollupSubqueryInjectFlags(subqueries []SubqueryInfo, depth int, flags *injectRollupFlags) {
+	if depth >= maxSubqueryDepth {
+		return
+	}
+	for _, sq := range subqueries {
+		if sq.Select == nil {
+			continue
+		}
+		if sq.Select.Union != nil && sq.Select.Union.Present {
+			flags.hasUnion = true
+		}
+		flags.addDangerousFns(sq.Select.DangerousFunctions)
+		flags.mergeIntoTarget(sq.Select.IntoTarget)
+		if sq.Select.PredicateFeatures != nil &&
+			sq.Select.PredicateFeatures.HasOr &&
+			sq.Select.PredicateFeatures.HasTautology {
+			flags.hasOrTautology = true
+		}
+		if len(sq.Select.Subqueries) > 0 {
+			rollupSubqueryInjectFlags(sq.Select.Subqueries, depth+1, flags)
+		}
+	}
+}
+
+// toInjectRuleLine 将 InjectParseLine 转换为 injectrule.ParseLine。
+// 递归聚合自身及 Subqueries（带 maxSubqueryDepth 防护）中的结构化注入标志，
+// 仅当 PredicateFeatures 同时满足 HasOr && HasTautology 时置位 HasOrTautology；
+// 并通过 collectAllBaseTableRefs 提取去重、过滤非基表（derived/空占位/dual）后的表引用。
+func toInjectRuleLine(line InjectParseLine) injectrule.ParseLine {
+	flags := &injectRollupFlags{
+		hasUnion: line.Union != nil && line.Union.Present,
+		hasOrTautology: line.PredicateFeatures != nil &&
+			line.PredicateFeatures.HasOr &&
+			line.PredicateFeatures.HasTautology,
+		seenFns: make(map[string]struct{}),
+	}
+	flags.addDangerousFns(line.DangerousFunctions)
+	flags.mergeIntoTarget(line.IntoTarget)
+	if len(line.Subqueries) > 0 {
+		rollupSubqueryInjectFlags(line.Subqueries, 0, flags)
+	}
+
+	baseRefs := collectAllBaseTableRefs(
+		line.AllTableReferences,
+		line.TableReferences,
+		line.Tables,
+		line.Subqueries,
+		"",
+	)
+	refs := make([]injectrule.TableReference, 0, len(baseRefs))
+	for _, r := range baseRefs {
+		refs = append(refs, injectrule.TableReference{
+			DbName:    r.DbName,
+			TableName: r.TableName,
+		})
+	}
+
+	return injectrule.ParseLine{
+		Command:            line.Command,
+		QueryString:        line.QueryString,
+		HasSubQuery:        line.HasSubQuery,
+		TableReferences:    refs,
+		HasUnion:           flags.hasUnion,
+		DangerousFunctions: flags.dangerousFns,
+		IntoTarget:         flags.intoTarget,
+		HasComments:        line.HasComments,
+		HasOrTautology:     flags.hasOrTautology,
+	}
+}
+
 // EvaluateInjectRules 对解析结果做静态注入启发式判定。
 func EvaluateInjectRules(lines []InjectParseLine, judgeSubqueryDiffTable bool) InjectCheckResult {
 	ruleLines := make([]injectrule.ParseLine, 0, len(lines))
 	for _, line := range lines {
-		refs := make([]injectrule.TableReference, 0, len(line.TableReferences))
-		for _, r := range line.TableReferences {
-			refs = append(refs, injectrule.TableReference{
-				DbName:    r.DbName,
-				TableName: r.TableName,
-			})
-		}
-		ruleLines = append(ruleLines, injectrule.ParseLine{
-			Command:         line.Command,
-			QueryString:     line.QueryString,
-			HasSubQuery:     line.HasSubQuery,
-			TableReferences: refs,
-		})
+		ruleLines = append(ruleLines, toInjectRuleLine(line))
 	}
 	got := injectrule.Evaluate(ruleLines, judgeSubqueryDiffTable)
 	return InjectCheckResult{

@@ -189,3 +189,31 @@ DmlRule:
     expr: " Val != Item "
     item: true
     desc: "没有使用WHERE或者LIMIT,可能会导致全表数据更改"
+  DmlSubqueryNotHasWhere:
+    expr: " Val != Item "
+    item: true
+    desc: "DML子查询没有使用WHERE或者LIMIT,可能会导致全表扫描或大批量数据变更"
+  DmlInsertSelectStar:
+    expr: " Val == Item "
+    item: true
+    desc: "INSERT/REPLACE ... SELECT 不建议使用 SELECT *"
+    suggestion: "请显式列出需要写入和查询的字段名，避免表结构变更导致列错位或执行失败"
+  SelectIntoOutfile:
+    expr: " Val in Item "
+    item: ["outfile", "dumpfile"]
+    desc: "禁止使用 SELECT ... INTO OUTFILE / INTO DUMPFILE 写出文件"
+    ban: true
+    category: platform
+    suggestion: "请使用平台数据导出能力，禁止通过 SQL 直接写文件到数据库宿主机"
+  DmlDangerousFunctions:
+    expr: " Val in Item "
+    item: ["load_file", "sleep", "benchmark"]
+    desc: "禁止在 SQL 中使用危险函数"
+    ban: true
+    category: platform
+    suggestion: "请移除 load_file、sleep、benchmark 等危险函数"
+  DmlSelectLockOption:
+    expr: " Val in Item "
+    item: ["for_update", "lock_in_share_mode"]
+    desc: "查询或子查询使用了加锁读(FOR UPDATE / LOCK IN SHARE MODE / FOR SHARE)，可能导致锁等待或死锁"
+    suggestion: "请确认是否必须加锁读，并确保配合精准索引条件与小事务范围执行"

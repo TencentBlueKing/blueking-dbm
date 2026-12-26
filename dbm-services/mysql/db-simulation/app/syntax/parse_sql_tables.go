@@ -137,11 +137,24 @@ func (t *TmysqlParse) parseIncludeTableLines(inputFileName, mysqlVersion string)
 	return queries, nil
 }
 
+// unmarshalIncludeTableLine 反序列化单行解析结果，并按需用 collectAllBaseTableRefs 填充 TableReferences。
+// 普通单表语句若不含 all_table_references、tables 或 subqueries 字段，则保持 TableReferences 为 nil 不输出。
 func unmarshalIncludeTableLine(line []byte) (ParseIncludeTableBase, error) {
 	var baseRes ParseIncludeTableBase
 	if err := json.Unmarshal(line, &baseRes); err != nil {
 		logger.Error("json unmarshal line:%s failed %s", string(line), err.Error())
 		return baseRes, err
+	}
+	var refLine tableRefParseLine
+	if err := json.Unmarshal(line, &refLine); err != nil {
+		logger.Warn("json unmarshal tableRefParseLine failed: %s", err.Error())
+		return baseRes, nil
+	}
+	if len(refLine.AllTableReferences) > 0 || len(refLine.Tables) > 0 || len(refLine.Subqueries) > 0 {
+		refs := collectAllBaseTableRefs(refLine.AllTableReferences, refLine.TableReferences, refLine.Tables, refLine.Subqueries, "")
+		if len(refs) > 0 {
+			baseRes.TableReferences = refs
+		}
 	}
 	return baseRes, nil
 }
