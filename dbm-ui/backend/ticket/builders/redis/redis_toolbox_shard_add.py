@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend.db_meta.enums import AccessLayer
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
 from backend.flow.utils.redis.redis_proxy_util import get_major_version_by_version_name
@@ -64,6 +65,7 @@ class RedisShardAddResourceParamBuilder(BaseOperateResourceParamBuilder):
 
     def format(self):
         self.patch_info_common_affinity(role="backend_group", tolerance=0)
+        self.patch_info_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
 
     def post_callback(self):
         super().post_callback()

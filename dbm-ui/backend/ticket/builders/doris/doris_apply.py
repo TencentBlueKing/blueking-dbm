@@ -25,7 +25,11 @@ from backend.flow.engine.controller.doris import DorisController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
 from backend.ticket.builders.common.base import DeployClusterTagsField
-from backend.ticket.builders.common.bigdata import BaseDorisTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.bigdata import (
+    BaseDorisTicketFlowBuilder,
+    BigDataApplyDetailsSerializer,
+    BigDataApplyResourceParamBuilder,
+)
 from backend.ticket.constants import TicketType
 
 logger = logging.getLogger("root")
@@ -75,7 +79,7 @@ class DorisApplyFlowParamBuilder(builders.FlowParamBuilder):
         )
 
 
-class DorisApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+class DorisApplyResourceParamBuilder(BigDataApplyResourceParamBuilder):
     @classmethod
     def fill_instance_num(cls, next_flow_data, ticket_data, nodes_key):
         """对doris的hot和warm角色填充实例数"""

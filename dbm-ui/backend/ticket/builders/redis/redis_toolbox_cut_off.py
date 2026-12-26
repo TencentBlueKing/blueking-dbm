@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.db_meta.enums import InstanceRole
+from backend.db_meta.enums import AccessLayer, InstanceRole
 from backend.db_meta.models import Cluster, ProxyInstance, StorageInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -87,6 +87,9 @@ class RedisClusterCutOffResourceParamBuilder(BaseOperateResourceParamBuilder):
                 proxy_insts = list(ProxyInstance.objects.select_related("machine").filter(common_filters))
                 exclusive_machine_map = {"proxy": [inst.machine for inst in proxy_insts]}
 
+            access_layer = (
+                AccessLayer.PROXY if info["switch_role"] == InstanceRole.REDIS_PROXY.value else AccessLayer.STORAGE
+            )
             for role in info["resource_spec"]:
                 self.patch_common_affinity(
                     info,
@@ -94,6 +97,13 @@ class RedisClusterCutOffResourceParamBuilder(BaseOperateResourceParamBuilder):
                     cluster=cluster,
                     exclusive_hosts=exclusive_machine_map.get(role.split("_")[-1], []),
                     tolerance=role_tolerance_map[info["switch_role"]],
+                )
+                self.patch_package_os_params(
+                    info["resource_spec"],
+                    role,
+                    access_layer,
+                    db_version=cluster.major_version,
+                    cluster_type=cluster.cluster_type,
                 )
 
     def post_callback(self):

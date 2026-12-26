@@ -24,7 +24,7 @@ from backend import env
 from backend.configuration.constants import AffinityEnum, DBType, SystemSettingsEnum
 from backend.configuration.models import DBAdministrator, SystemSettings
 from backend.db_meta.api.db_module import get_module_layer_version
-from backend.db_meta.enums import MachineType, TenDBClusterSpiderRole
+from backend.db_meta.enums import AccessLayer, MachineType, TenDBClusterSpiderRole
 from backend.db_meta.models import AppCache, Cluster, DBModule, Machine, ProxyInstance, StorageInstance
 from backend.db_package.models import Package
 from backend.db_services.dbbase.constants import IpSource
@@ -444,14 +444,8 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
             self.patch_module_os_params(info.get("resource_spec", {}), role, db_module, access_layer)
 
     @staticmethod
-    def patch_package_os_params(resource_spec: dict, role: str, package: Optional[Package]):
-        """
-        按介质包支持的操作系统，补充单个角色的资源申请参数。
-        迁移升级这类单据自己指定了要安装的介质包，所以按介质包约束，而不是按模块
-        @param resource_spec: 资源申请规格
-        @param role: 申请角色名，即 resource_spec 中的 key
-        @param package: 单据要安装的介质包
-        """
+    def _apply_package_os_params(resource_spec: dict, role: str, package: Optional[Package]):
+        """按介质包支持的操作系统，写入单个角色的资源申请 OS 参数。"""
         # 存量介质包可能没填操作系统类型，保持原有申请行为
         if not package or not package.permit_os_type:
             return
@@ -465,17 +459,120 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         if package.permit_os:
             resource_spec[role]["os_names"] = package.permit_os
 
-    def patch_info_package_os_params(self, role: str):
+    @staticmethod
+    def _resolve_os_package(
+        db_type: str,
+        db_version: str = "",
+        access_layer: str = AccessLayer.STORAGE,
+        cluster_type: str = "",
+    ) -> Optional[Package]:
+        """按组件类型与版本/层解析用于资源申请 OS 约束的介质包，查不到包时直接抛 PackageNotExistException。"""
+        if db_type == DBType.Redis.value:
+            from backend.db_services.redis.util import is_have_proxy
+            from backend.flow.utils.redis.redis_util import get_latest_redis_proxy_package, get_redis_storage_package
+
+            if access_layer == AccessLayer.STORAGE and db_version:
+                return get_redis_storage_package(db_version)
+            if access_layer == AccessLayer.PROXY and is_have_proxy(cluster_type):
+                return get_latest_redis_proxy_package(cluster_type)
+            return None
+
+        # 通用默认规则：大数据（es/hdfs/kafka/pulsar/doris 等）主介质包 pkg_type 与 db_type 同名
+        if db_version:
+            return Package.get_latest_package(version=db_version, pkg_type=db_type, db_type=db_type)
+        return None
+
+    def patch_package_os_params(
+        self,
+        resource_spec: Optional[dict] = None,
+        role: Union[str, List[str], None] = None,
+        access_layer: str = AccessLayer.STORAGE,
+        db_version: Optional[str] = None,
+        cluster_type: Optional[str] = None,
+        package: Optional[Package] = None,
+    ):
+        """按介质包支持的操作系统，补充单次或单条资源申请参数（自动按 self.ticket.group 识别组件）。
+
+        支持直接传入 package，或由 db_version / cluster_type 自动解析介质包。
+        @param resource_spec: 资源申请规格；未传时默认取 self.ticket_data["resource_spec"]
+        @param role: 申请角色名或角色列表；未传时默认填充 resource_spec 下所有非手动选机角色
+        @param access_layer: 角色所在层（AccessLayer.STORAGE / AccessLayer.PROXY）
+        @param db_version: 存储层版本号；未传（None）时默认取 self.ticket_data["db_version"]
+        @param cluster_type: 集群类型；未传（None）时默认取 self.ticket_data["cluster_type"]
+        @param package: 直接指定的介质包；未传时按组件与版本规则自动解析
         """
-        批量申请时，按每条 info 选择的介质包 pkg_id，补充该角色的操作系统参数
-        @param role: 申请角色名
+        resource_spec = self.ticket_data.get("resource_spec", {}) if resource_spec is None else resource_spec
+        if not resource_spec:
+            return
+
+        target_roles = [role] if isinstance(role, str) else list(role or resource_spec.keys())
+        target_roles = [r for r in target_roles if resource_spec.get(r) and "hosts" not in resource_spec[r]]
+        if not target_roles:
+            return
+
+        # 没有指定package, 则按照组件规则解析介质包
+        if package is None:
+            if db_version is None:
+                db_version = self.ticket_data.get("db_version", "")
+            if cluster_type is None:
+                cluster_type = self.ticket_data.get("cluster_type", "")
+            package = self._resolve_os_package(
+                db_type=self.ticket.group,
+                db_version=db_version,
+                access_layer=access_layer,
+                cluster_type=cluster_type,
+            )
+
+        for target_role in target_roles:
+            self._apply_package_os_params(resource_spec, target_role, package)
+
+    def patch_info_package_os_params(
+        self,
+        role: Union[str, List[str], None] = None,
+        access_layer: str = AccessLayer.STORAGE,
+    ):
+        """批量申请时，为每条 info 补充介质包的操作系统约束参数（用法与 patch_info_common_affinity 对齐）。
+
+        - 若 info 包含 pkg_id（如迁移升级单据），直接按 pkg_id 查询介质包。
+        - 否则按组件规则解析介质包：
+          - access_layer=STORAGE：优先取 info["db_version"]，未传或非字符串时兜底取对应 Cluster 的 major_version。
+          - access_layer=PROXY：取对应 Cluster 的 cluster_type。
         """
+        from backend.ticket.builders.common.base import fetch_cluster_ids
+
         infos = self.ticket_data["infos"]
-        package_map = Package.objects.in_bulk([info["pkg_id"] for info in infos])
+
+        # 如果有pkg_id，则直接使用pkg_id查询介质包
+        if any("pkg_id" in info for info in infos):
+            package_map = Package.objects.in_bulk([info["pkg_id"] for info in infos if info.get("pkg_id")])
+            for info in infos:
+                package = package_map.get(info.get("pkg_id"))
+                if package:
+                    resource_spec = info.get("resource_spec", {})
+                    self.patch_package_os_params(resource_spec=resource_spec, role=role, package=package)
+            return
+
+        # 如果没有pkg_id，则按组件规则解析介质包
+        cluster_map = Cluster.objects.in_bulk(fetch_cluster_ids(infos))
 
         for info in infos:
-            package = package_map.get(info["pkg_id"])
-            self.patch_package_os_params(info.get("resource_spec", {}), role, package)
+            db_version, cluster_type = "", ""
+            cluster_ids = fetch_cluster_ids(info) if cluster_map else []
+            cluster = cluster_map.get(cluster_ids[0]) if cluster_ids else None
+            if access_layer == AccessLayer.STORAGE:
+                raw_version = info.get("db_version")
+                cluster_major_version = cluster.major_version if cluster else ""
+                db_version = raw_version if isinstance(raw_version, str) and raw_version else cluster_major_version
+            elif access_layer == AccessLayer.PROXY:
+                cluster_type = cluster.cluster_type if cluster else ""
+
+            self.patch_package_os_params(
+                resource_spec=info.get("resource_spec", {}),
+                role=role,
+                access_layer=access_layer,
+                db_version=db_version,
+                cluster_type=cluster_type,
+            )
 
 
 class RecycleCleanMachineParamBuilder(FlowParamBuilder):

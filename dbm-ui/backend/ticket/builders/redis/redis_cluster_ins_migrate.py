@@ -13,6 +13,7 @@ from collections import defaultdict
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -57,6 +58,7 @@ class RedisClusterInstanceApplyResourceParamBuilder(BaseOperateResourceParamBuil
     def format(self):
         # 资源申请的一些参数补充
         self.patch_info_common_affinity(role="backend_group", tolerance=0)
+        self.patch_info_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
 
     def get_master_slave_map(self, src_cluster):
         master_slave_map = {}

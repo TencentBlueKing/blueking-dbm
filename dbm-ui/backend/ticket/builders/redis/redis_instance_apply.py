@@ -15,6 +15,7 @@ from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum, DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
+from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Cluster, Machine, StorageInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
@@ -166,6 +167,9 @@ class RedisInstanceApplyFlowParamBuilder(builders.FlowParamBuilder):
 
 
 class RedisInstanceApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+    def format(self):
+        self.patch_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
+
     def format_apply_cluster_info(self, ticket_data):
         """补充部署集群的信息"""
         cluster_num, machine_group = len(ticket_data["infos"]), len(ticket_data["nodes"]["backend_group"])

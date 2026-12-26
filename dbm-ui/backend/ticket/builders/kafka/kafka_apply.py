@@ -21,7 +21,11 @@ from backend.flow.engine.controller.kafka import KafkaController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
 from backend.ticket.builders.common.base import DeployClusterTagsField
-from backend.ticket.builders.common.bigdata import BaseKafkaTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.bigdata import (
+    BaseKafkaTicketFlowBuilder,
+    BigDataApplyDetailsSerializer,
+    BigDataApplyResourceParamBuilder,
+)
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
 
@@ -129,7 +133,7 @@ class KafkaApplyFlowParamBuilder(builders.FlowParamBuilder):
         )
 
 
-class KafkaApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+class KafkaApplyResourceParamBuilder(BigDataApplyResourceParamBuilder):
     pass
 
 

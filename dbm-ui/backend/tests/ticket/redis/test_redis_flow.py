@@ -16,8 +16,10 @@ import pytest
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine, Spec, StorageInstance, StorageInstanceTuple
+from backend.db_package.constants import PackageType
+from backend.db_package.models import DBVersion, Distribution, Package, VersionSeries
 from backend.db_services.redis.rollback.models import TbTendisRollbackTasks
-from backend.tests.mock_data.db_package.v2 import create_redis_package
+from backend.tests.mock_data.db_package.v2 import create_redis_package, ensure_v2_release_package
 from backend.tests.mock_data.ticket.redis_flow import (
     REDIS_CLUSTER_APPLY_DATA,
     REDIS_CLUSTER_CUTOFF_DATA,
@@ -64,6 +66,20 @@ def setup_redis_database(django_db_setup, django_db_blocker):
         StorageInstanceTuple.objects.create(**REDIS_STORAGE_INSTANCE_TUPLE)
         Spec.objects.bulk_create([Spec(**data) for data in REDIS_SPEC_DATA])
         TbTendisRollbackTasks.objects.create(**REDIS_TENDIS_ROLLBACK_TASK_DATA)
+        # 补齐建单资源申请阶段查询 OS 约束所需的 Redis 存储/Proxy V2 介质包
+        for pkg_type, series, name, full_version in (
+            (PackageType.Redis.value, "Redis-5", "redis-5.0.14.tar.gz", "5.0.14.0.0.0"),
+            (PackageType.Redis.value, "Redis-6", "redis-6.2.15.tar.gz", "6.2.15.0.0.0"),
+            (PackageType.Predixy.value, "Predixy-latest", "predixy-1.4.3.tar.gz", "1.4.3.0.0.0"),
+            (PackageType.Twemproxy.value, "Twemproxy-latest", "twemproxy-0.4.1.tar.gz", "0.4.1.0.0.0"),
+        ):
+            ensure_v2_release_package(
+                pkg_type=pkg_type,
+                db_type=DBType.Redis.value,
+                series=series,
+                full_version=full_version,
+                name=name,
+            )
         yield
         redis_cluster_types = ClusterType.db_type_to_cluster_types(DBType.Redis)
         Cluster.objects.filter(cluster_type__in=redis_cluster_types).delete()
@@ -72,6 +88,16 @@ def setup_redis_database(django_db_setup, django_db_blocker):
         StorageInstanceTuple.objects.all().delete()
         Spec.objects.filter(spec_cluster_type=DBType.Redis).delete()
         TbTendisRollbackTasks.objects.filter(temp_cluster_type__in=redis_cluster_types).delete()
+        Package.objects.filter(db_type=DBType.Redis.value).delete()
+        DBVersion.objects.filter(
+            version_series__distribution__db_type=DBType.Redis.value,
+            version_series__distribution__name__startswith="test-",
+        ).delete()
+        VersionSeries.objects.filter(
+            distribution__db_type=DBType.Redis.value,
+            distribution__name__startswith="test-",
+        ).delete()
+        Distribution.objects.filter(db_type=DBType.Redis.value, name__startswith="test-").delete()
 
 
 class TestRedisFlow(BaseTicketTest):

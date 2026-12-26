@@ -19,7 +19,11 @@ from backend.flow.engine.controller.hdfs import HdfsController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
 from backend.ticket.builders.common.base import DeployClusterTagsField
-from backend.ticket.builders.common.bigdata import BaseHdfsTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.bigdata import (
+    BaseHdfsTicketFlowBuilder,
+    BigDataApplyDetailsSerializer,
+    BigDataApplyResourceParamBuilder,
+)
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
 
@@ -131,7 +135,7 @@ class HdfsApplyFlowParamBuilder(builders.FlowParamBuilder):
         )
 
 
-class HdfsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+class HdfsApplyResourceParamBuilder(BigDataApplyResourceParamBuilder):
     def post_callback(self):
         """如果ZK_JN申请机器不够3台，则与NAMENODE共用机器"""
         next_flow = self.ticket.next_flow()
