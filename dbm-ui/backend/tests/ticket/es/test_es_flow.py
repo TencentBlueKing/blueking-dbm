@@ -15,6 +15,7 @@ import pytest
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine, Spec, StorageInstance
+from backend.db_package.models import Package
 from backend.tests.mock_data.ticket.es_flow import (
     ES_APPLY_DATA,
     ES_CLUSTER_DATA,
@@ -44,12 +45,26 @@ def setup_es_database(django_db_setup, django_db_blocker):
         )
         storage_instances[0].cluster.add(cluster)
         storage_instances[1].cluster.add(cluster)
+        for ver in ("7.2.0", "7.10.2"):
+            Package.objects.create(
+                name=f"es-{ver}.tar.gz",
+                version=ver,
+                pkg_type=DBType.Es.value,
+                db_type=DBType.Es.value,
+                path=f"/tmp/es-{ver}.tar.gz",
+                size=0,
+                md5="",
+                enable=True,
+                creator="admin",
+                updater="admin",
+            )
         yield
         es_cluster_types = ClusterType.db_type_to_cluster_types(DBType.Es)
         Cluster.objects.filter(cluster_type__in=es_cluster_types).delete()
         StorageInstance.objects.filter(cluster_type__in=es_cluster_types).delete()
         Machine.objects.filter(cluster_type__in=es_cluster_types).delete()
         Spec.objects.filter(spec_cluster_type=DBType.Es).delete()
+        Package.objects.filter(db_type=DBType.Es.value).delete()
 
 
 # mock_data中的单据信息不符合流程构建的参数。

@@ -13,7 +13,7 @@ from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum, DBPrivSecurityType
 from backend.configuration.handlers.password import DBPasswordHandler
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.flow.engine.controller.redis import RedisController
@@ -287,8 +287,12 @@ class RedisClusterApplyFlowParamBuilder(builders.FlowParamBuilder):
 
 class RedisApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
     def format(self):
+        resource_spec = self.ticket_data["resource_spec"]
         # 在跨机房亲和性要求下，接入层proxy的亲和性要求至少分布在2个机房
-        self.ticket_data["resource_spec"]["proxy"]["group_count"] = 2
+        if resource_spec.get("proxy"):
+            resource_spec["proxy"]["group_count"] = 2
+        self.patch_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
+        self.patch_package_os_params(role="proxy", access_layer=AccessLayer.PROXY)
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()

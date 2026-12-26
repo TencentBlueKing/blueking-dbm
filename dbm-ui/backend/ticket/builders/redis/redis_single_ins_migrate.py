@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -72,6 +72,7 @@ class RedisSingleInstanceApplyResourceParamBuilder(BaseOperateResourceParamBuild
     def format(self):
         # 资源申请的一些参数补充
         self.patch_info_common_affinity(role="backend_group", tolerance=0)
+        self.patch_info_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
 
     def fetch_cluster_map(self, ticket_data):
         cluster_ids = fetch_cluster_ids(ticket_data)

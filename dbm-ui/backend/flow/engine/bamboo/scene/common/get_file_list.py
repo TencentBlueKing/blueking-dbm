@@ -19,11 +19,14 @@ from backend.db_meta.enums import AccessLayer
 from backend.db_meta.enums.version_phase import PkgSeries
 from backend.db_package.exceptions import PackageNotExistException
 from backend.db_package.models import Package, VersionSeries
-from backend.db_services.redis.util import is_predixy_proxy_type
-from backend.db_services.version.constants import PredixyVersion, TwemproxyVersion
+from backend.db_services.version.constants import PredixyVersion
 from backend.flow.consts import CLOUD_SSL_PATH, MediumEnum, MysqlVersionToDBBackupForMap
-from backend.flow.utils.redis.redis_package_resolver import RedisUpgradePackageResolver, RedisUpgradeTarget
-from backend.flow.utils.redis.redis_util import get_latest_redis_package_by_version, get_redis_package_v2_release
+from backend.flow.utils.redis.redis_package_resolver import RedisUpgradeTarget
+from backend.flow.utils.redis.redis_util import (
+    get_latest_redis_package_by_version,
+    get_latest_redis_proxy_package,
+    get_redis_package_v2_release,
+)
 
 
 class GetFileList(object):
@@ -271,17 +274,7 @@ class GetFileList(object):
         """
         部署redis,所有节点需要的proxy pkg包
         """
-        version = TwemproxyVersion.TwemproxyLatest
-        pkg_type = MediumEnum.Twemproxy
-        if is_predixy_proxy_type(cluster_type):
-            version = PredixyVersion.PredixyLatest
-            pkg_type = MediumEnum.Predixy
-
-        if upgrade_target:
-            # 升级指定目标版本: 不限定版本阶段与 *-latest 系列
-            proxy_pkg = RedisUpgradePackageResolver([pkg_type]).package(upgrade_target)
-        else:
-            proxy_pkg = get_redis_package_v2_release(pkg_type=pkg_type, series=version.value)
+        proxy_pkg = get_latest_redis_proxy_package(cluster_type, upgrade_target=upgrade_target)
         bkdbmon_pkg = get_redis_package_v2_release(pkg_type=MediumEnum.DbMon)
         redis_tool_pkg = get_redis_package_v2_release(pkg_type=MediumEnum.RedisTools)
         return [

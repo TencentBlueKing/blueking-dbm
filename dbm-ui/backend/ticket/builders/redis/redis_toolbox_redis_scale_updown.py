@@ -12,7 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum
-from backend.db_meta.enums import ClusterType
+from backend.db_meta.enums import AccessLayer, ClusterType
 from backend.db_meta.models import Cluster, Machine
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.consts import RedisCapacityUpdateType
@@ -99,6 +99,7 @@ class RedisScaleUpDownResourceParamBuilder(BaseOperateResourceParamBuilder):
 
     def format(self):
         self.patch_info_common_affinity(role="backend_group", tolerance=0)
+        self.patch_info_package_os_params(role="backend_group", access_layer=AccessLayer.STORAGE)
 
     def post_callback(self):
         super().post_callback()

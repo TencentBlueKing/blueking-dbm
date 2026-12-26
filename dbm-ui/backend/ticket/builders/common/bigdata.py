@@ -22,7 +22,7 @@ from backend.db_meta.models.cluster import Cluster
 from backend.db_meta.models.instance import StorageInstance
 from backend.db_services.dbbase.constants import IpSource
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
-from backend.ticket.builders import BuilderFactory, TicketFlowBuilder
+from backend.ticket.builders import BuilderFactory, ResourceApplyParamBuilder, TicketFlowBuilder
 from backend.ticket.builders.common.base import (
     BaseOperateResourceParamBuilder,
     BigDataTicketFlowBuilderPatchMixin,
@@ -277,6 +277,12 @@ class BigDataRebootDetailSerializer(BigDataSingleClusterOpsDetailsSerializer):
         return attrs
 
 
+class BigDataApplyResourceParamBuilder(ResourceApplyParamBuilder):
+    def format(self):
+        super(BigDataApplyResourceParamBuilder, self).format()
+        self.patch_package_os_params()
+
+
 class BigDataScaleUpResourceParamBuilder(BaseOperateResourceParamBuilder):
     def format(self):
         super(BigDataScaleUpResourceParamBuilder, self).format()
@@ -284,6 +290,7 @@ class BigDataScaleUpResourceParamBuilder(BaseOperateResourceParamBuilder):
         cluster = Cluster.objects.get(id=self.ticket_data["cluster_id"])
         for group_key in self.ticket_data["resource_spec"]:
             self.patch_common_affinity(self.ticket_data, group_key, cluster, no_need_tolerance=True)
+        self.patch_package_os_params(db_version=cluster.major_version)
         # 补充云区域信息
         self.ticket_data["bk_cloud_id"] = cluster.bk_cloud_id
 
@@ -295,6 +302,7 @@ class BigDataReplaceResourceParamBuilder(BaseOperateResourceParamBuilder):
         cluster = Cluster.objects.get(id=self.ticket_data["cluster_id"])
         for group_key in self.ticket_data["resource_spec"]:
             self.patch_common_affinity(self.ticket_data, group_key, cluster, no_need_tolerance=True)
+        self.patch_package_os_params(db_version=cluster.major_version)
         # 补充云区域信息
         self.ticket_data["bk_cloud_id"] = cluster.bk_cloud_id
 
