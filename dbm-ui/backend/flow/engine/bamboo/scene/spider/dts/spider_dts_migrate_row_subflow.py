@@ -16,6 +16,10 @@ from backend.flow.engine.bamboo.scene.common.builder import SubBuilder
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_ensure_cluster_subflow import (
     mysql_dts_ensure_cluster_subflow,
 )
+from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_migrate_row_subflow import (
+    build_migrate_row_sub_name,
+    load_plan_cluster_domains,
+)
 from backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_task_clean_subflow import mysql_dts_task_clean_subflow
 from backend.flow.engine.bamboo.scene.spider.dts.spider_dts_grant_subflow import spider_dts_grant_subflow
 from backend.flow.engine.bamboo.scene.spider.dts.spider_dts_migrate_task_subflow import spider_dts_migrate_task_subflow
@@ -28,27 +32,6 @@ from backend.flow.utils.mysql.dts.migrate_helper import build_ticket_dts_clean_n
 from backend.flow.utils.mysql.dts.migrate_plan import DtsMigratePlan
 from backend.flow.utils.spider.dts.cutover_helper import resolve_spider_dts_deploy_path
 from backend.flow.utils.spider.dts.grant_helper import resolve_cluster_to_cluster_temp_account_for_pipeline
-
-
-def build_migrate_row_sub_name(plan) -> str:
-    """画布行节点名：{src_id} 迁移-> {dst_id}。"""
-    src_ids: list[int] = []
-    dst_ids: list[int] = []
-    seen_src: set[int] = set()
-    seen_dst: set[int] = set()
-    for spec in getattr(plan, "task_specs", None) or []:
-        for source in getattr(spec, "sources", None) or []:
-            cid = getattr(source, "cluster_id", None)
-            if cid and cid not in seen_src:
-                seen_src.add(cid)
-                src_ids.append(int(cid))
-        dst = getattr(spec, "target_cluster_id", None)
-        if dst and dst not in seen_dst:
-            seen_dst.add(dst)
-            dst_ids.append(int(dst))
-    src_label = ",".join(str(i) for i in src_ids) or "-"
-    dst_label = ",".join(str(i) for i in dst_ids) or "-"
-    return _("{} 迁移-> {}").format(src_label, dst_label)
 
 
 def _build_position_file_clean_kwargs(
@@ -195,6 +178,8 @@ def build_parallel_spider_migrate_row_pipelines(
     creator = data.get("created_by", "")
     bk_biz_id = int(data["bk_biz_id"])
     ticket_id = int(data.get("ticket_id", 0) or 0)
+    # 批量查询所有行涉及的集群域名，避免多行场景逐行查库
+    cluster_domains = load_plan_cluster_domains(migrate_plans)
     row_subs = []
     for idx, plan in enumerate(migrate_plans):
         row_subs.append(
@@ -204,7 +189,7 @@ def build_parallel_spider_migrate_row_pipelines(
                 ticket_id=ticket_id,
                 migrate_plan=plan,
                 creator=creator,
-                sub_name=build_migrate_row_sub_name(plan),
+                sub_name=build_migrate_row_sub_name(plan, cluster_domains=cluster_domains),
                 row_key=f"row-{idx}",
             )
         )
