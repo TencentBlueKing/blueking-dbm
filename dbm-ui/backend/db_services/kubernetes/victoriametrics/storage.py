@@ -319,10 +319,10 @@ def get_display_storage(bk_biz_id: int, cluster_id: int, phase=None, *, match_le
     cluster, detail = _query_cluster_and_detail(bk_biz_id, cluster_id)
     sources = get_bound_storage_sources(bk_biz_id, detail)
     target = detail["k8sClusterConfig"]["clusterName"]
-    if sources or (phase or cluster.phase) == ClusterPhase.OFFLINE or not detail.get("namespace"):
+    if (phase or cluster.phase) == ClusterPhase.OFFLINE or not detail.get("namespace"):
         return sources, []
 
-    # 仅在确认无绑定时读取历史配置，使用服务端校验过的集群身份。
+    # 在线集群始终读取实际配置，避免绑定记录掩盖仍在生效的历史地址。
     component = (
         KubernetesApi.component_config(
             {
@@ -337,6 +337,9 @@ def get_display_storage(bk_biz_id: int, cluster_id: int, phase=None, *, match_le
     )
     raw = (component.get("config") or {}).get("storageNode") or ""
     nodes = [node.strip() for node in raw.split(",") if node.strip()]
+    if sources:
+        bound_nodes = {node for source in sources for node in source.get("storage_nodes", [])}
+        return sources, [node for node in nodes if node not in bound_nodes]
     if match_legacy and nodes:
         return match_legacy_storage_nodes(bk_biz_id, target, nodes)
     return [], nodes

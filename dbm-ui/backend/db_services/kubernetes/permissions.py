@@ -22,8 +22,10 @@ from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.dataclass.resources import ResourceEnum
 from backend.iam_app.handlers.drf_perm.base import DBManagePermission, ResourceActionPermission
 from backend.iam_app.handlers.drf_perm.cluster import ClusterDetailPermission
+from backend.utils.basic import chunk_lists
 
 logger = logging.getLogger("root")
+CLUSTER_REFS_BATCH_SIZE = 100
 
 
 def matches_operate_cluster(cluster, params):
@@ -34,7 +36,10 @@ def matches_operate_cluster(cluster, params):
         logger.warning("查询 DBS 集群信息失败，cluster_id=%s", cluster.id, exc_info=True)
         return False
 
-    config = detail.get("k8sClusterConfig") if isinstance(detail, dict) else None
+    if not isinstance(detail, dict):
+        logger.warning("DBS 集群身份信息格式异常，cluster_id=%s", cluster.id)
+        return False
+    config = detail.get("k8sClusterConfig")
     target = config.get("clusterName") if isinstance(config, dict) else None
     if not target or not detail.get("namespace") or not detail.get("clusterName"):
         logger.warning("DBS 集群身份信息不完整，cluster_id=%s", cluster.id)
@@ -53,13 +58,44 @@ def matches_operate_cluster(cluster, params):
     return matches
 
 
+def _filter_operate_clusters_by_refs(clusters, params):
+    """先用 DBS 集群概要筛选 BCS 和 namespace，避免跨业务逐个查询详情。"""
+    clusters = list(clusters)
+    cluster_ids = [cluster.id for cluster in clusters]
+    refs = {}
+    for ids in chunk_lists(cluster_ids, CLUSTER_REFS_BATCH_SIZE):
+        try:
+            rows = KubernetesApi.batch_cluster_refs({"clusterIds": ids}, use_admin=True)
+        except AppBaseException:
+            logger.warning("批量查询 DBS 集群概要失败，cluster_ids=%s", ids, exc_info=True)
+            return clusters
+        if not isinstance(rows, list):
+            logger.warning("DBS 集群概要响应格式异常，cluster_ids=%s", ids)
+            return clusters
+        for row in rows:
+            if isinstance(row, dict) and row.get("dbmClusterId") in ids:
+                refs[row["dbmClusterId"]] = row
+
+    return [
+        cluster
+        for cluster in clusters
+        if (
+            refs.get(cluster.id, {}).get("k8sClusterName") == params["k8sClusterName"]
+            and refs.get(cluster.id, {}).get("namespace") == params["namespace"]
+        )
+    ]
+
+
 def resolve_operate_cluster(params, bk_biz_id=None):
     """仅使用路由提供的业务 ID 缩小候选范围，Toolbox 不能信任客户端传入的业务 ID。"""
     filters = {"name": params["clusterName"], "cluster_type__in": ClusterType.k8s_container_cluster_type_values()}
     if bk_biz_id is not None:
         filters["bk_biz_id"] = bk_biz_id
+    candidates = Cluster.objects.filter(**filters)
+    if bk_biz_id is None:
+        candidates = _filter_operate_clusters_by_refs(candidates, params)
     match = None
-    for cluster in Cluster.objects.filter(**filters):
+    for cluster in candidates:
         if not matches_operate_cluster(cluster, params):
             continue
         if match is not None:
