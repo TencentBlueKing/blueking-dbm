@@ -25,12 +25,17 @@
 package switchcore
 
 import (
+	"bytes"
+	"encoding/json"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// switchStepExtraMaxSize bounds the marshaled size of the extra info of one switch step.
+const switchStepExtraMaxSize = 16 << 10
 
 // switchStepName is the name type of a switch step.
 type switchStepName string
@@ -86,10 +91,12 @@ const (
 )
 
 // SwitchStepRecord records the start and finish time of one switch step.
+// Extra holds the extra info filled by the switch flow of the step, and its shape is up to that flow.
 type SwitchStepRecord struct {
-	Name         string `json:"name"`
-	StartTime    string `json:"start_time"`
-	FinishedTime string `json:"finished_time,omitempty"`
+	Name         string          `json:"name"`
+	StartTime    string          `json:"start_time"`
+	FinishedTime string          `json:"finished_time,omitempty"`
+	Extra        json.RawMessage `json:"extra,omitempty"`
 }
 
 // SwitchRecord records one switch call: a single instance, the instances on one host,
@@ -98,8 +105,9 @@ type SwitchStepRecord struct {
 type SwitchRecord struct {
 	BkCloudID int `json:"bk_cloud_id"`
 
-	InstIP   string `json:"inst_ip,omitempty"`
-	InstPort int    `json:"inst_port,omitempty"`
+	InstIP       string `json:"inst_ip,omitempty"`
+	InstPort     int    `json:"inst_port,omitempty"`
+	InstanceRole string `json:"instance_role,omitempty"`
 
 	HostIP    string `json:"host_ip,omitempty"`
 	HostPorts []int  `json:"host_ports,omitempty"`
@@ -124,6 +132,9 @@ func (r *SwitchRecord) Clone() SwitchRecord {
 	cloned.HostPorts = slices.Clone(r.HostPorts)
 	cloned.ClusterInsts = slices.Clone(r.ClusterInsts)
 	cloned.Steps = slices.Clone(r.Steps)
+	for i := range cloned.Steps {
+		cloned.Steps[i].Extra = bytes.Clone(r.Steps[i].Extra)
+	}
 	return cloned
 }
 
@@ -135,6 +146,16 @@ func formatSwitchInstAddr(ip string, port int) string {
 // switchRecordNow returns the current time in the switch record time format.
 func switchRecordNow() string {
 	return time.Now().Format(time.RFC3339Nano)
+}
+
+// switchRecordInstanceRole returns the role of the instance, or its machine type when the instance
+// has no role (the base implementation returns InstanceRoleNotAvailable), such as a proxy.
+func switchRecordInstanceRole(ins SwitchableInstance) string {
+	role := string(ins.GetInstanceRole())
+	if role == InstanceRoleNotAvailable {
+		return string(ins.GetMachineType())
+	}
+	return role
 }
 
 // isRollbackStep reports whether the step is a rollback step.
@@ -156,9 +177,10 @@ func beginInstanceSwitchRecord(record *SwitchRecord, ins SwitchableInstance) *sw
 	}
 
 	*record = SwitchRecord{
-		BkCloudID: ins.GetBkCloudID(),
-		InstIP:    ins.GetIP(),
-		InstPort:  ins.GetPort(),
+		BkCloudID:    ins.GetBkCloudID(),
+		InstIP:       ins.GetIP(),
+		InstPort:     ins.GetPort(),
+		InstanceRole: switchRecordInstanceRole(ins),
 	}
 	return startSwitchRecord(record)
 }
@@ -249,4 +271,37 @@ func (r *switchRecordRecorder) finish(success *bool) {
 	}
 	r.record.Success = (success != nil && *success)
 	r.record.FinishedTime = now
+}
+
+// fillStepExtra sets the extra info of the latest step with the given name, and does nothing
+// when no such step has been entered. The value is marshaled right away, so later changes to it
+// are not recorded. Filling the same step again overwrites its extra info.
+func (r *switchRecordRecorder) fillStepExtra(step switchStepName, value any) {
+	if r == nil || r.record == nil {
+		return
+	}
+
+	for i := len(r.record.Steps) - 1; i >= 0; i-- {
+		if r.record.Steps[i].Name == string(step) {
+			r.record.Steps[i].Extra = marshalSwitchStepExtra(value)
+			return
+		}
+	}
+}
+
+// marshalSwitchStepExtra marshals the extra info of a switch step. A null value is dropped,
+// a value that fails to marshal is kept as its error, and an oversized value as its size.
+func marshalSwitchStepExtra(value any) json.RawMessage {
+	body, err := json.Marshal(value)
+	if err != nil {
+		body, _ = json.Marshal(map[string]string{"error": err.Error()})
+		return body
+	}
+	if bytes.Equal(body, []byte("null")) {
+		return nil
+	}
+	if len(body) > switchStepExtraMaxSize {
+		body, _ = json.Marshal(map[string]any{"truncated": true, "size": len(body)})
+	}
+	return body
 }

@@ -104,7 +104,14 @@ type TenDBClusterSpiderSwitchInstance struct {
 
 // GetInstanceRole returns the role of this instance
 func (sw *TenDBClusterSpiderSwitchInstance) GetInstanceRole() haprobe.DbmMetadataInstanceRole {
-	return haprobe.DbmMetadataInstanceRole(sw.SpiderRole)
+	switch sw.SpiderRole {
+	case haprobe.TenDBClusterSpiderMaster:
+		return haprobe.TenDBClusterProxyMaster
+	case haprobe.TenDBClusterSpiderSlave:
+		return haprobe.TenDBClusterProxySlave
+	default:
+		return sw.TenDBClusterBaseSwitchInstance.GetInstanceRole()
+	}
 }
 
 // GetInstanceInfo returns instance information as string
@@ -392,6 +399,16 @@ func (sw *TenDBClusterRemoteSwitchInstance) DoSwitch() error {
 	}
 
 	return nil
+}
+
+// GetInstanceRole returns the role of this instance
+func (sw *TenDBClusterRemoteSwitchInstance) GetInstanceRole() haprobe.DbmMetadataInstanceRole {
+	switch sw.InstanceRole {
+	case haprobe.TenDBClusterStorageMaster, haprobe.TenDBClusterStorageSlave:
+		return sw.InstanceRole
+	default:
+		return sw.TenDBClusterBaseSwitchInstance.GetInstanceRole()
+	}
 }
 
 // GetInstanceInfo returns formatted instance information string

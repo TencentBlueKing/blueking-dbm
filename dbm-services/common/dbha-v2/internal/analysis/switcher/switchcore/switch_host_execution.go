@@ -171,8 +171,9 @@ func setMachineUnavailableForHostSwitch(ctx context.Context, ip string,
 // Instances are grouped by cluster so each cluster is locked only once (rather than once per instance);
 // clusters are processed in parallel, and instances within a cluster are checked in parallel under the
 // single cluster lock.
+// Each cluster is recorded as one group of trace, which may be nil.
 // It returns the set of instances that need no switch and the keys of instances whose check fails.
-func checkOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance) (
+func checkOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance, trace *hostSwitchTrace) (
 	switchNotRequiredInsts map[MetadataKey]struct{}, checkFailedInsts []MetadataKey) {
 	switchNotRequiredInsts = make(map[MetadataKey]struct{})
 	checkFailedInsts = make([]MetadataKey, 0)
@@ -190,13 +191,27 @@ func checkOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableIn
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
+	// create the trace of every cluster group up front; the map stays nil when trace is nil
+	var groupTraces map[ClusterKey]*hostSwitchGroupTrace
+	if trace != nil {
+		groupTraces = make(map[ClusterKey]*hostSwitchGroupTrace, len(clusterGroups))
+		for clusterKey, group := range clusterGroups {
+			groupTrace := &hostSwitchGroupTrace{key: string(clusterKey)}
+			for _, ins := range group {
+				groupTrace.ports = append(groupTrace.ports, ins.GetPort())
+			}
+			groupTraces[clusterKey] = groupTrace
+			trace.groups = append(trace.groups, groupTrace)
+		}
+	}
+
 	for clusterKey, group := range clusterGroups {
 		wg.Add(1)
 
 		go func(clusterKey ClusterKey, group map[MetadataKey]SwitchableInstance) {
 			defer wg.Done()
 
-			notRequired, failed := checkOnSameHostSameCluster(ctx, clusterKey, group)
+			notRequired, failed := checkOnSameHostSameCluster(ctx, clusterKey, group, groupTraces[clusterKey])
 
 			mu.Lock()
 			for instKey := range notRequired {
@@ -217,14 +232,16 @@ func checkOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableIn
 // instances are checked in parallel under that single cluster lock.
 // It returns the set of instances that need no switch and the keys of instances whose check fails.
 func checkOnSameHostSameCluster(ctx context.Context, clusterKey ClusterKey,
-	group map[MetadataKey]SwitchableInstance) (
+	group map[MetadataKey]SwitchableInstance, groupTrace *hostSwitchGroupTrace) (
 	switchNotRequiredInsts map[MetadataKey]struct{}, checkFailedInsts []MetadataKey) {
 	switchNotRequiredInsts = make(map[MetadataKey]struct{})
 	checkFailedInsts = make([]MetadataKey, 0)
 
 	// lock the cluster once for all of its instances on this host
 	lockLogFunc := newSharedClusterLockLogFunc("[shared by same-host-same-cluster instance(s)] ", group)
+	lockStart := groupTrace.now()
 	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
+	groupTrace.recordLock(lockStart)
 	if lockErr != nil {
 		for instKey := range group {
 			checkFailedInsts = append(checkFailedInsts, instKey)
@@ -250,7 +267,9 @@ func checkOnSameHostSameCluster(ctx context.Context, clusterKey ClusterKey,
 				return
 			}
 
+			checkStart := groupTrace.now()
 			checkRes, _ := checkBeforeSwitch(ins)
+			groupTrace.add(ins, hostTraceStepCheckBeforeSwitch, checkStart)
 			switch checkRes {
 			case SwitchRequired:
 				// instance requires switching, nothing to record
@@ -290,7 +309,8 @@ func hostSwitchGroupKey(instKey MetadataKey, ins SwitchableInstance) string {
 // processOnSameHost performs the actual switch for the given same-host instances.
 // Instances are split into groups (see hostSwitchGroupKey); each group acquires the cluster lock once
 // and switches its instances in parallel under that single lock, and groups run in parallel goroutines.
-func processOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance) (
+// Each switch group is recorded as one group of trace, which may be nil.
+func processOnSameHost(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance, trace *hostSwitchTrace) (
 	errMap map[MetadataKey]error) {
 	errMap = make(map[MetadataKey]error)
 
@@ -323,13 +343,27 @@ func processOnSameHost(ctx context.Context, swInstMap map[MetadataKey]Switchable
 	// shared across all switch groups (each group acquires a slot per instance before switching it).
 	instSem := make(chan struct{}, HostLevelSwitchMaxInstanceConcurrency())
 
+	// create the trace of every switch group up front; the map stays nil when trace is nil
+	var groupTraces map[string]*hostSwitchGroupTrace
+	if trace != nil {
+		groupTraces = make(map[string]*hostSwitchGroupTrace, len(groups))
+		for groupKey, group := range groups {
+			groupTrace := &hostSwitchGroupTrace{key: groupKey}
+			for _, ins := range group {
+				groupTrace.ports = append(groupTrace.ports, ins.GetPort())
+			}
+			groupTraces[groupKey] = groupTrace
+			trace.groups = append(trace.groups, groupTrace)
+		}
+	}
+
 	for groupKey, group := range groups {
 		wg.Add(1)
 
 		go func(clusterKey ClusterKey, group map[MetadataKey]SwitchableInstance, groupKey string) {
 			defer wg.Done()
 
-			groupErrMap := processOnSameHostGroup(ctx, clusterKey, group, groupKey, instSem)
+			groupErrMap := processOnSameHostGroup(ctx, clusterKey, group, groupKey, instSem, groupTraces[groupKey])
 
 			mu.Lock()
 			for instKey, err := range groupErrMap {
@@ -349,7 +383,8 @@ func processOnSameHost(ctx context.Context, swInstMap map[MetadataKey]Switchable
 // belongs to clusterKey. instSem is the host-wide semaphore bounding the number of instances being
 // switched concurrently across all groups; each instance acquires a slot before its switch.
 func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
-	group map[MetadataKey]SwitchableInstance, groupKey string, instSem chan struct{}) (errMap map[MetadataKey]error) {
+	group map[MetadataKey]SwitchableInstance, groupKey string, instSem chan struct{},
+	groupTrace *hostSwitchGroupTrace) (errMap map[MetadataKey]error) {
 	errMap = make(map[MetadataKey]error)
 	if len(group) == 0 {
 		return errMap
@@ -357,7 +392,9 @@ func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
 
 	// lock the cluster once for all instances in this switch group
 	lockLogFunc := newSharedClusterLockLogFunc(fmt.Sprintf("[shared by same host switch group(key=%s)] ", groupKey), group)
+	lockStart := groupTrace.now()
 	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
+	groupTrace.recordLock(lockStart)
 	if lockErr != nil {
 		for instKey := range group {
 			errMap[instKey] = lockErr
@@ -379,7 +416,7 @@ func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
 			defer wg.Done()
 			defer func() { <-instSem }()
 
-			if err := doSwitchForHostInstance(ctx, ins); err != nil {
+			if err := doSwitchForHostInstance(ctx, ins, groupTrace); err != nil {
 				mu.Lock()
 				errMap[instKey] = err
 				mu.Unlock()
@@ -394,12 +431,17 @@ func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
 
 // doSwitchForHostInstance runs the switch processing work for one instance on the same host.
 // The caller must already hold the instance's cluster lock.
-func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance) (processErr error) {
+// Each step that starts is recorded in groupTrace, including the failed one; groupTrace may be nil.
+func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance,
+	groupTrace *hostSwitchGroupTrace) (processErr error) {
 	if err := errIfCtxDoneInHostSwitch(ctx, ins); err != nil {
 		return err
 	}
 
-	if err := ins.DoSwitch(); err != nil {
+	start := groupTrace.now()
+	err := ins.DoSwitch()
+	groupTrace.add(ins, hostTraceStepDoSwitch, start)
+	if err != nil {
 		processErr = gerrors.Newf(gerrors.Failure, "failed to do switch: %s", err.Error())
 		ins.ReportLogf(switchlogger.SwitchError, "%s", processErr.Error())
 		return processErr
@@ -410,7 +452,10 @@ func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance) (proce
 		return err
 	}
 
-	if err := ins.UpdateMetaInfo(); err != nil {
+	start = groupTrace.now()
+	err = ins.UpdateMetaInfo()
+	groupTrace.add(ins, hostTraceStepUpdateMetaInfo, start)
+	if err != nil {
 		processErr = gerrors.Newf(gerrors.Failure, "failed to update meta info: %s", err.Error())
 		ins.ReportLogf(switchlogger.SwitchError, "%s", processErr.Error())
 		return processErr
@@ -421,7 +466,10 @@ func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance) (proce
 		return err
 	}
 
-	if err := ins.DoFinal(); err != nil {
+	start = groupTrace.now()
+	err = ins.DoFinal()
+	groupTrace.add(ins, hostTraceStepDoFinal, start)
+	if err != nil {
 		processErr = gerrors.Newf(gerrors.Failure, "failed to do final step: %s", err.Error())
 		ins.ReportLogf(switchlogger.SwitchError, "%s", processErr.Error())
 		return processErr
@@ -468,7 +516,9 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 
 	rec.enter(StepHostCheckBeforeSwitch)
 	// Step 3: check-before-switch in parallel, locking each cluster only once.
-	switchNotRequiredInsts, checkFailedInsts := checkOnSameHost(ctx, swInstMap)
+	checkTrace := newHostSwitchTrace(record != nil)
+	switchNotRequiredInsts, checkFailedInsts := checkOnSameHost(ctx, swInstMap, checkTrace)
+	rec.fillStepExtra(StepHostCheckBeforeSwitch, checkTrace.details())
 
 	// Once any instance fails the check, terminate the switch process of all instances on the same host
 	if len(checkFailedInsts) > 0 {
@@ -496,7 +546,9 @@ func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]Swit
 	}
 
 	// errMap is empty here: steps 1-3 return early on any failure.
-	errMap = processOnSameHost(ctx, instsToSwitch)
+	switchTrace := newHostSwitchTrace(record != nil)
+	errMap = processOnSameHost(ctx, instsToSwitch, switchTrace)
+	rec.fillStepExtra(StepHostDoSwitch, switchTrace.details())
 
 	if len(errMap) > 0 {
 		return false, errMap

@@ -57,6 +57,9 @@ type SwitchableInstance interface {
 	// GetInstanceInfo returns descriptive information about the instance
 	GetInstanceInfo() string
 
+	// GetInstanceRole returns the role of the instance
+	GetInstanceRole() haprobe.DbmMetadataInstanceRole
+
 	// GetBkCloudID returns the cloud ID of the instance
 	GetBkCloudID() int
 

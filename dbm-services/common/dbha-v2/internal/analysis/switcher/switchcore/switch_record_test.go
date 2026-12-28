@@ -27,13 +27,16 @@ package switchcore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"dbm-services/common/dbha-v2/internal/analysis/dbm"
 	"dbm-services/common/dbha-v2/internal/analysis/switcher/switchlogger"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
+	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
 )
 
 type noopDbSwitchLogger struct{}
@@ -53,10 +56,11 @@ func (s *recordStubInstance) DoSwitch() error { return nil }
 func newRecordStubInstance(ip string, port int, status dbm.DbmMetadataStatus) *recordStubInstance {
 	ins := &recordStubInstance{
 		BaseSwitchInstance: BaseSwitchInstance{
-			BkCloudID: 1,
-			IP:        ip,
-			Port:      port,
-			Status:    status,
+			BkCloudID:   1,
+			IP:          ip,
+			Port:        port,
+			Status:      status,
+			MachineType: haprobe.DbmMetadataMachineTypeProxy,
 		},
 	}
 	ins.SetSwitchLogger([]switchlogger.DbSwitchLogger{&noopDbSwitchLogger{}})
@@ -127,7 +131,51 @@ func TestBeginSwitchRecord_NilSkips(t *testing.T) {
 	success := true
 	for _, rec := range recorders {
 		rec.enter(StepInstCheckStatus)
+		rec.fillStepExtra(StepInstCheckStatus, []int{1})
 		rec.finish(&success)
+	}
+}
+
+func TestSwitchRecordRecorder_FillStepExtra(t *testing.T) {
+	record := &SwitchRecord{}
+	rec := startSwitchRecord(record)
+	rec.enter(StepHostCheckBeforeSwitch)
+	rec.enter(StepHostDoSwitch)
+
+	rec.fillStepExtra(StepHostCheckBeforeSwitch, []int{1})
+	rec.fillStepExtra(StepHostDoSwitch, map[string]int{"a": 1})
+	rec.fillStepExtra(StepHostDoSwitch, map[string]int{"b": 2})
+	rec.fillStepExtra(StepHostCheckStatus, []int{3})
+	rec.finish(nil)
+
+	if got := string(record.Steps[0].Extra); got != "[1]" {
+		t.Fatalf("expected extra of a finished step to be filled, got %s", got)
+	}
+	if got := string(record.Steps[1].Extra); got != `{"b":2}` {
+		t.Fatalf("expected the second fill to overwrite the extra, got %s", got)
+	}
+	if len(record.Steps) != 2 {
+		t.Fatalf("expected filling a step not entered to add nothing, got %+v", record.Steps)
+	}
+
+	rec.fillStepExtra(StepHostDoSwitch, nil)
+	if record.Steps[1].Extra != nil {
+		t.Fatalf("expected a null value to clear the extra, got %s", record.Steps[1].Extra)
+	}
+}
+
+func TestMarshalSwitchStepExtra_ErrorAndOversize(t *testing.T) {
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(marshalSwitchStepExtra(make(chan int)), &got); err != nil {
+		t.Fatalf("expected a marshal error to be kept as json: %v", err)
+	}
+	if _, ok := got["error"]; !ok {
+		t.Fatalf("expected the marshal error to be kept, got %v", got)
+	}
+
+	body := marshalSwitchStepExtra(strings.Repeat("x", switchStepExtraMaxSize))
+	if want := fmt.Sprintf(`{"size":%d,"truncated":true}`, switchStepExtraMaxSize+2); string(body) != want {
+		t.Fatalf("expected an oversized extra to be kept as its size %s, got %s", want, body)
 	}
 }
 
@@ -239,8 +287,8 @@ func TestSwitchRecord_JSONShape(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("failed to unmarshal record: %v", err)
 	}
-	for _, key := range []string{"bk_cloud_id", "inst_ip", "inst_port", "success", "start_time", "finished_time",
-		"terminate_step", "steps"} {
+	for _, key := range []string{"bk_cloud_id", "inst_ip", "inst_port", "instance_role", "success", "start_time",
+		"finished_time", "terminate_step", "steps"} {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("missing key %s in %s", key, body)
 		}
@@ -259,15 +307,16 @@ func TestSwitchRecord_CloneIsIndependent(t *testing.T) {
 	record := &SwitchRecord{
 		HostPorts:    []int{3306},
 		ClusterInsts: []string{"127.0.0.1:3306"},
-		Steps:        []SwitchStepRecord{{Name: string(StepHostDoSwitch)}},
+		Steps:        []SwitchStepRecord{{Name: string(StepHostDoSwitch), Extra: json.RawMessage("[1]")}},
 	}
 	cloned := record.Clone()
 	record.HostPorts[0] = 0
 	record.ClusterInsts[0] = ""
 	record.Steps[0].Name = ""
+	record.Steps[0].Extra[1] = '2'
 
 	if cloned.HostPorts[0] != 3306 || cloned.ClusterInsts[0] != "127.0.0.1:3306" ||
-		cloned.Steps[0].Name != string(StepHostDoSwitch) {
+		cloned.Steps[0].Name != string(StepHostDoSwitch) || string(cloned.Steps[0].Extra) != "[1]" {
 		t.Fatalf("clone shares slices with the source: %+v", cloned)
 	}
 }
@@ -285,6 +334,10 @@ func TestSwitchSingleInstance_FillsRecordOnFailure(t *testing.T) {
 	}
 	if record.BkCloudID != 1 || record.InstIP != "127.0.0.1" || record.InstPort != 3306 {
 		t.Fatalf("unexpected instance identity: %+v", record)
+	}
+	// the stub has no role, so the machine type is recorded instead
+	if record.InstanceRole != string(haprobe.DbmMetadataMachineTypeProxy) {
+		t.Fatalf("expected the machine type as the instance role, got %+v", record)
 	}
 	assertRecordSteps(t, record, false, StepInstCheckStatus, StepInstCheckStatus, StepInstRollback)
 }
