@@ -21,7 +21,7 @@ DBHA v2（Database High Availability v2）是蓝鲸 DBM 的数据库高可用监
 | --- | --- |
 | [文档索引](docs/README.md) | docs/ 总入口：架构、工作流程、探测设计 |
 | [部署脚本](scripts/README.md) | 配置渲染、启停、安装与升级 |
-| [开发指引](CODEBUDDY.md) | 目录结构、构建/测试约定、开发脚本 |
+| [开发指引](AGENTS.md) | 目录结构、构建/测试约定、开发脚本 |
 | [变更记录](CHANGELOG.md) | 版本与变更说明 |
 | [开源许可](docs/licenses/README.md) | 服务端、Probe 与 CLI 的第三方模块许可证清单 |
 
@@ -47,7 +47,7 @@ make cli
 make test
 ```
 
-发布包：`make package`（或 `package-server` / `package-probe`）。更多命令见 [CODEBUDDY.md](CODEBUDDY.md) 与 `Makefile`。
+发布包：`make package`（或 `package-server` / `package-probe`）。更多命令见 [开发指引](AGENTS.md) 与 `Makefile`。
 
 ## 配置与部署（简要）
 
