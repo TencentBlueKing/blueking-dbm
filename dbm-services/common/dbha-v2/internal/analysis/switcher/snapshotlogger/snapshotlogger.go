@@ -66,21 +66,26 @@ type StdSwitchingSnapshotData struct {
 	// StrategiesJSON holds all the strategies matched by the failure group before they are
 	// split into tasks.
 	StrategiesJSON json.RawMessage `json:"strategies,omitempty"`
-	// FailureInstancesJSON holds the failure instances handled by this snapshot, for example the
-	// instances bound to one strategy, with their events and detection times.
-	FailureInstancesJSON json.RawMessage `json:"failure_instances,omitempty"`
-	// MetadataSetJSON holds the DBM metadata of the instances in the switch request, which is the
-	// usable part of the raw DBM response after filtering.
-	MetadataSetJSON json.RawMessage `json:"metadata_set,omitempty"`
-	// InstancesJSON holds the per-instance switch results written after the switch, such as the
-	// new master and the instance status.
-	InstancesJSON json.RawMessage `json:"instances,omitempty"`
-	// OriginInstancesJSON holds all failure instances of the failure group before any filtering
-	// and strategy matching.
+
+	// Instance scopes along the workflow, from widest to narrowest. A failure group is queried
+	// from DBM once by host IP, then filtered, matched to strategies and split into tasks.
+	// *_instances come from detection events (failed instances only); *_metadata_set come from
+	// that DBM response (all instances on the hosts). origin_* are shared by the whole group.
+
+	// OriginInstancesJSON: all failure instances of the group, before filtering and matching.
 	OriginInstancesJSON json.RawMessage `json:"origin_instances,omitempty"`
-	// OriginMetadataSetJSON holds the raw DBM metadata response for the IPs of the failure group,
-	// including the instances with unavailable status.
+	// OriginMetadataSetJSON: the unfiltered DBM response, including unavailable instances.
 	OriginMetadataSetJSON json.RawMessage `json:"origin_metadata_set,omitempty"`
+	// FailureInstancesJSON: the failure instances handled by this task, a subset of origin_instances
+	// without the stale, unavailable and other-task ones. They only decide which hosts to switch.
+	FailureInstancesJSON json.RawMessage `json:"failure_instances,omitempty"`
+	// MetadataSetJSON: the InstData of the switch request, i.e. the available DBM metadata on the
+	// hosts of failure_instances that passes the whitelist, so it may include healthy instances on
+	// the same hosts; empty for a notify task.
+	MetadataSetJSON json.RawMessage `json:"metadata_set,omitempty"`
+	// InstancesJSON: the instances of this task with their switch results, post-switch only.
+	InstancesJSON json.RawMessage `json:"instances,omitempty"`
+
 	// SwitchDetailJSON holds the per-step switch details of each switch record.
 	SwitchDetailJSON json.RawMessage `json:"switch_detail,omitempty"`
 }
