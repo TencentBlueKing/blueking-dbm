@@ -370,7 +370,7 @@ def test_update_storage_ticket_operation_record(bk_admin, batch, scenario):
     snapshot = ticket.details["storage_binding_snapshot"]
     assert snapshot["select_id"] == 100
     assert [row[0] for row in snapshot["bindings"]] == ([previous.id] if bound else [])
-    assert config.call_count == (0 if bound else 1)
+    assert config.call_count == 1
     expected = [] if scenario == "unmatched" else [{"id": previous.id, "cluster_name": "previous"}]
     assert response.data["details"]["before_storage_clusters"] == expected
     assert response.data["details"]["after_storage_clusters"] == [{"id": source.id, "cluster_name": "standard"}]
