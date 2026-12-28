@@ -45,7 +45,11 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
   const searchValue = ref<Record<string, string>>({});
   const isSearching = computed(() => Object.keys(searchValue.value).length > 0);
 
-  const isClusterStateSupported = !Array.isArray(cluster_type) && clusterStateSupportedTypes.includes(cluster_type);
+  // 多集群类型列表取首个类型请求 schema；Redis 列表内各架构使用同一份字段定义
+  const clusterStateClusterType = Array.isArray(cluster_type) ? cluster_type[0] : cluster_type;
+  const isClusterStateSupported = (Array.isArray(cluster_type) ? cluster_type : [cluster_type]).every((item) =>
+    clusterStateSupportedTypes.includes(item),
+  );
   // 运行概况字段 key 与名称的映射，用于按字段拆分的标签名「运行概况 › 字段名」
   const clusterStateFieldNameMap = ref<Record<string, string>>({});
   // 标签取值（tag_ids#id、tag_keys#key）与标签键的映射，用于按标签键拆分的标签名「标签 › 标签键」；
@@ -55,7 +59,7 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
   const getClusterStateCascaderList = () =>
     getClusterStateSchema({
       bk_biz_id: window.PROJECT_CONFIG.BIZ_ID,
-      cluster_type: cluster_type as ClusterTypes,
+      cluster_type: clusterStateClusterType,
     }).then((schema) => {
       const fields = getClusterStateFilterFields(schema);
       clusterStateFieldNameMap.value = fields.reduce<Record<string, string>>(
@@ -225,7 +229,7 @@ export const useClusterQuickSearch = (cluster_type: ClusterTypes | ClusterTypes[
         id: 'cluster_state',
         name: t('运行概况'),
         props: {
-          clusterType: cluster_type,
+          clusterType: clusterStateClusterType,
         },
         // 面板自行取字段；这里的候选用于 URL 回显还原文案和顶部输入建议匹配
         remoteImmediate: true,

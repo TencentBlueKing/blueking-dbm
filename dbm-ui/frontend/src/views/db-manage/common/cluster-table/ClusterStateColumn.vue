@@ -62,7 +62,12 @@
 
   import type { ClusterTypeRelateClusterModel } from './types';
 
-  type IClusterType = ClusterTypes.TENDBCLUSTER | ClusterTypes.TENDBHA | ClusterTypes.TENDBSINGLE;
+  type IClusterType =
+    | ClusterTypes.REDIS
+    | ClusterTypes.REDIS_INSTANCE
+    | ClusterTypes.TENDBCLUSTER
+    | ClusterTypes.TENDBHA
+    | ClusterTypes.TENDBSINGLE;
 
   type IRowData = ClusterTypeRelateClusterModel[IClusterType];
 
@@ -81,6 +86,8 @@
 
   // 与集群主访问入口（MasterDomainCell）的查看权限保持一致
   const viewActionIdMap: Record<IClusterType, string> = {
+    [ClusterTypes.REDIS]: 'redis_view',
+    [ClusterTypes.REDIS_INSTANCE]: 'redis_view',
     [ClusterTypes.TENDBCLUSTER]: 'tendbcluster_view',
     [ClusterTypes.TENDBHA]: 'mysql_view',
     [ClusterTypes.TENDBSINGLE]: 'mysql_view',

@@ -50,7 +50,12 @@
   import InfoList, { InfoItem } from './components/Index.vue';
 
   interface Props {
-    clusterType: ClusterTypes.TENDBCLUSTER | ClusterTypes.TENDBHA | ClusterTypes.TENDBSINGLE;
+    clusterType:
+      | ClusterTypes.REDIS
+      | ClusterTypes.REDIS_INSTANCE
+      | ClusterTypes.TENDBCLUSTER
+      | ClusterTypes.TENDBHA
+      | ClusterTypes.TENDBSINGLE;
     data: {
       states: Record<string, ClusterStateValue>;
     };
