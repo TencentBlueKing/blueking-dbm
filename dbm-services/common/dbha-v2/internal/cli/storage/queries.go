@@ -44,7 +44,15 @@ const (
 
 	versionExpr = "COALESCE(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(probe, '$.version')), ''), 'null'), '" +
 		unknownVersion + "')"
-	instanceKeyExpr = "bk_cloud_id, db_ip, db_port"
+	instanceKeyExpr  = "bk_cloud_id, db_ip, db_port"
+	listCloudIDsExpr = "GROUP_CONCAT(DISTINCT bk_cloud_id ORDER BY bk_cloud_id SEPARATOR ',')"
+	listProbeIPsExpr = "COALESCE(SUBSTRING_INDEX(GROUP_CONCAT(" +
+		"NULLIF(NULLIF(CAST(ips AS CHAR), ''), 'null') ORDER BY report_timestamp DESC SEPARATOR '|'), '|', 1), '')"
+	listDbTypesExpr = "COALESCE(GROUP_CONCAT(DISTINCT NULLIF(db_type_name, '') " +
+		"ORDER BY db_type_name SEPARATOR ','), '')"
+	listUptimeExpr = "COALESCE(SUBSTRING_INDEX(GROUP_CONCAT(" +
+		"NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(probe, '$.uptime')), ''), 'null') " +
+		"ORDER BY report_timestamp DESC SEPARATOR '|'), '|', 1), '')"
 )
 
 // SwitchLogFilter selects switching log lines. Empty strings, zero ids and a nil cloud omit that predicate.
@@ -143,13 +151,17 @@ type ProbeVersionStat struct {
 	LastReport uint64 `gorm:"column:last_report" json:"last_report"`
 }
 
-// ProbeMachine is one probe (machine) with the version it reports.
+// ProbeMachine is one probe (machine) with its environment summary and reported version.
 type ProbeMachine struct {
-	MachineID  string `gorm:"column:machine_id"  json:"-"`
-	Version    string `gorm:"column:version"     json:"version"`
-	IPs        string `gorm:"column:ips"         json:"ips"`
-	Instances  int64  `gorm:"column:instances"   json:"instances"`
-	LastReport uint64 `gorm:"column:last_report" json:"last_report"`
+	MachineID  string `gorm:"column:machine_id"   json:"-"`
+	BkCloudIDs string `gorm:"column:bk_cloud_ids" json:"bk_cloud_id"`
+	ProbeIPs   string `gorm:"column:probe_ips"    json:"probe_ips"`
+	Version    string `gorm:"column:version"      json:"version"`
+	DbTypes    string `gorm:"column:db_types"     json:"db_types"`
+	IPs        string `gorm:"column:ips"          json:"ips"`
+	Instances  int64  `gorm:"column:instances"    json:"instances"`
+	Uptime     string `gorm:"column:uptime"       json:"uptime,omitempty"`
+	LastReport uint64 `gorm:"column:last_report"  json:"last_report"`
 }
 
 // ReportStat counts reporting instances of one db type.
@@ -502,6 +514,9 @@ func (s *Store) ProbeMachines(ctx context.Context, f ProbeVersionFilter, afterMa
 	err := s.query(ctx, func(tx *gorm.DB) error {
 		return ProbeMachinesQuery(tx, f, afterMachineID, limit).Find(&rows).Error
 	})
+	for i := range rows {
+		rows[i].ProbeIPs = formatProbeIPs(rows[i].ProbeIPs)
+	}
 
 	return rows, err
 }
@@ -509,9 +524,12 @@ func (s *Store) ProbeMachines(ctx context.Context, f ProbeVersionFilter, afterMa
 // ProbeMachinesQuery builds the keyset query grouped by machine_id.
 func ProbeMachinesQuery(tx *gorm.DB, f ProbeVersionFilter, afterMachineID string, limit int) *gorm.DB {
 	q := probeBase(tx, f).Select(
-		"machine_id, MAX(" + versionExpr + ") AS version, " +
+		"machine_id, " + listCloudIDsExpr + " AS bk_cloud_ids, " +
+			listProbeIPsExpr + " AS probe_ips, MAX(" + versionExpr + ") AS version, " +
+			listDbTypesExpr + " AS db_types, " +
 			"GROUP_CONCAT(DISTINCT db_ip ORDER BY db_ip SEPARATOR ',') AS ips, " +
-			"COUNT(DISTINCT " + instanceKeyExpr + ") AS instances, MAX(report_timestamp) AS last_report")
+			"COUNT(DISTINCT " + instanceKeyExpr + ") AS instances, " +
+			listUptimeExpr + " AS uptime, MAX(report_timestamp) AS last_report")
 
 	if afterMachineID != "" {
 		q = q.Where("machine_id > ?", afterMachineID)
@@ -523,6 +541,35 @@ func ProbeMachinesQuery(tx *gorm.DB, f ProbeVersionFilter, afterMachineID string
 	}
 
 	return applyLikeHaving(q, listHavingLike, f.Like, listLikeExprs...).Order("machine_id").Limit(limit + 1)
+}
+
+func formatProbeIPs(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+
+	var list []string
+	if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
+		return trimmed
+	}
+
+	seen := make(map[string]struct{}, len(list))
+	ips := make([]string, 0, len(list))
+	for _, item := range list {
+		ip := strings.TrimSpace(item)
+		if ip == "" {
+			continue
+		}
+		if _, ok := seen[ip]; ok {
+			continue
+		}
+		seen[ip] = struct{}{}
+		ips = append(ips, ip)
+	}
+	sort.Strings(ips)
+
+	return strings.Join(ips, ",")
 }
 
 func probeBase(tx *gorm.DB, f ProbeVersionFilter) *gorm.DB {

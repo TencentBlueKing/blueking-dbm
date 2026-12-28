@@ -72,7 +72,8 @@ var aggregateLikeExprs = []string{
 }
 
 var listLikeExprs = []string{
-	listVersionExpr, instanceCountExpr, listIPsExpr, maxReportDecimal, maxReportDisplay,
+	listCloudIDsExpr, listProbeIPsExpr, listVersionExpr, listDbTypesExpr, instanceCountExpr,
+	listIPsExpr, listUptimeExpr, maxReportDecimal, maxReportDisplay,
 }
 
 var (

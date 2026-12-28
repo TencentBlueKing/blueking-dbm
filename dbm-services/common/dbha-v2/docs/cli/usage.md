@@ -262,7 +262,7 @@ dbha-cli version
 | `status` 列表 | 云区域、IP、端口、采集类型、数据库类型、角色、当前时区的上报时间和库内更新时间。不匹配 JSON 或十进制上报秒数 |
 | `status` 单实例 | 除列表字段外，还匹配十进制上报秒数、`agent_id`、接入层、集群类型、机器类型、`probe`、`event` 和事件数。仅在 `--raw` 下匹配 `host` 和 `data` |
 | `probe-version` 汇总 | 版本（含 `(unknown)`）、机器数、实例数、最后上报时间的十进制秒数和当前时区展示文本。不匹配 `db_ip`，请用 `--ip` |
-| `probe-version --list` | 版本、实例数、拼接后的 IP 和最后上报时间的两种文本。不匹配 `machine_id` |
+| `probe-version --list` | 云区域、探针 IP、版本、数据库类型、实例数、运行时长、被采集 DB IP 和最后上报时间的两种文本。不匹配 `machine_id` |
 | `switch-log` | 日志行 JSON 中的业务列，包括 `content` 和表格未显示的 `bk_cloud_id`、`cluster_id`、`db_type_name` |
 | `switch-queue` | 表格列、确认时间、从库地址、确认结果、备注、机器类型、机房和云区域。不匹配 `switch_version` |
 | `servers` | 角色、ID、逗号拼接的 IP、启动时间、运行时长和 JSON 中的 `updated_at` |

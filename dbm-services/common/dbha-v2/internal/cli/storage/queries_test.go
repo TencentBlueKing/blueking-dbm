@@ -315,7 +315,8 @@ func TestProbeMachinesQueryKeyset(t *testing.T) {
 		Version: "1.2.3", Like: "127.0.0.1", Now: time.Now(),
 	}, "", 10))
 	listWhere, listHaving := sqlClauses(listed)
-	assertContains(t, listHaving, "version = ? AND (", "MAX("+versionExpr+")", "GROUP_CONCAT(DISTINCT db_ip")
+	assertContains(t, listHaving, "version = ? AND (", "MAX("+versionExpr+")", "GROUP_CONCAT(DISTINCT db_ip",
+		"GROUP_CONCAT(DISTINCT bk_cloud_id", "db_type_name", "$.uptime")
 	assertNotContains(t, listHaving, "LOWER(version)", " ips")
 	assertNotContains(t, listWhere, "LIKE")
 
@@ -325,6 +326,25 @@ func TestProbeMachinesQueryKeyset(t *testing.T) {
 
 	if last := vars[len(vars)-1]; last != 21 {
 		t.Errorf("limit var = %v, want 21", last)
+	}
+}
+
+func TestFormatProbeIPs(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		raw, want string
+	}{
+		{raw: "", want: ""},
+		{raw: "null", want: ""},
+		{raw: `[]`, want: ""},
+		{raw: `["127.0.0.1"]`, want: "127.0.0.1"},
+		{raw: `["::1", "127.0.0.1", "127.0.0.1", ""]`, want: "127.0.0.1,::1"},
+		{raw: "127.0.0.1", want: "127.0.0.1"},
+	} {
+		if got := formatProbeIPs(tc.raw); got != tc.want {
+			t.Errorf("formatProbeIPs(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
 	}
 }
 
@@ -432,7 +452,7 @@ func clauseBetween(sql, start, end string) string {
 	}
 
 	rest := sql[idx+len(start):]
-	if j := strings.Index(rest, end); j >= 0 {
+	if j := strings.LastIndex(rest, end); j >= 0 {
 		return rest[:j]
 	}
 

@@ -155,3 +155,78 @@ func TestTrim(t *testing.T) {
 		t.Fatalf("Trim exact = %v, %v", items, more)
 	}
 }
+
+func TestCompactCursorLengthAndVariants(t *testing.T) {
+	t.Parallel()
+
+	scope := Scope("status", "127.0.0.1", "3306")
+	hexMid := strings.Repeat("a1b2c3d4", 8)
+
+	cases := []struct {
+		name   string
+		cursor Cursor
+		maxLen int
+	}{
+		{
+			name:   "switch-log id",
+			cursor: Cursor{Command: "switch-log", Scope: scope, ID: 1020},
+			maxLen: 24,
+		},
+		{
+			name:   "switch-queue offset",
+			cursor: Cursor{Command: "switch-queue", Scope: scope, Offset: 30},
+			maxLen: 24,
+		},
+		{
+			name: "switch-queue resume ipv4",
+			cursor: Cursor{
+				Command: "switch-queue", Scope: scope, PageSize: 20, MarkUID: 99, MarkAt: 1,
+				MarkIP: "127.0.0.1", MarkPort: 3306,
+			},
+			maxLen: 40,
+		},
+		{
+			name: "switch-queue resume ipv6",
+			cursor: Cursor{
+				Command: "switch-queue", Scope: scope, PageSize: 20, MarkUID: 99, MarkAt: 0,
+				MarkIP: "::1", MarkPort: 3306,
+			},
+			maxLen: 56,
+		},
+		{
+			name:   "probe-version hex machine id",
+			cursor: Cursor{Command: "probe-version", Scope: scope, Key: hexMid},
+			maxLen: 72,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tok := Encode(tc.cursor)
+			if len(tok) > tc.maxLen {
+				t.Fatalf("token length = %d (%q), want <= %d", len(tok), tok, tc.maxLen)
+			}
+			got, err := Decode(tok, tc.cursor.Command, tc.cursor.Scope)
+			if err != nil || got != tc.cursor {
+				t.Fatalf("Decode(%q) = %+v, err: %v, want %+v", tok, got, err, tc.cursor)
+			}
+		})
+	}
+}
+
+func TestDecodeRejectsTruncatedAndTrailingBytes(t *testing.T) {
+	t.Parallel()
+
+	scope := Scope("status")
+	tok := Encode(Cursor{Command: "switch-log", Scope: scope, ID: 123})
+	for i := 1; i < len(tok); i++ {
+		if _, err := Decode(tok[:i], "switch-log", scope); err == nil {
+			t.Fatalf("accepted truncated cursor at len %d", i)
+		}
+	}
+	if _, err := Decode(tok+"AA", "switch-log", scope); err == nil {
+		t.Fatal("accepted cursor with trailing bytes")
+	}
+}

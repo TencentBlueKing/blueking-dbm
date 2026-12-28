@@ -26,8 +26,10 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -35,9 +37,20 @@ import (
 	"dbm-services/common/dbha-v2/internal/cli/storage"
 )
 
-const statusTimeLayout = time.RFC3339Nano
+const (
+	cmdStatus = "status"
 
-const cmdStatus = "status"
+	statusKeyVersion byte = 1
+
+	statusFlagNano    byte = 1 << 0
+	statusHarvestMask byte = 0x06
+	statusHarvestDef  byte = 1 << 1
+	statusHarvestHB   byte = 2 << 1
+	statusIPMask      byte = 0x18
+	statusIPV4        byte = 1 << 3
+	statusIPV6        byte = 2 << 3
+	statusFlagMidHex  byte = 1 << 5
+)
 
 // StatusLister pages t_dbha_status without the large JSON columns.
 type StatusLister interface {
@@ -55,15 +68,6 @@ type StatusListView struct {
 	Role        string `json:"role"`
 	ReportTime  string `json:"report_time"`
 	UpdatedAt   string `json:"updated_at"`
-}
-
-type statusCursorKey struct {
-	UpdatedAt   string `json:"u"`
-	MachineID   string `json:"m"`
-	BkCloudID   int    `json:"c"`
-	IP          string `json:"i"`
-	Port        int    `json:"p"`
-	HarvestType string `json:"h"`
 }
 
 var statusListTable = Table[StatusListView]{
@@ -139,15 +143,64 @@ func statusListViews(rows []storage.StatusListRow) []StatusListView {
 }
 
 func encodeStatusKey(r storage.StatusListRow) string {
-	data, err := json.Marshal(statusCursorKey{
-		UpdatedAt: r.UpdatedAt.Format(statusTimeLayout), MachineID: r.MachineID, BkCloudID: r.BkCloudID, IP: r.DbIp,
-		Port: r.DbPort, HarvestType: r.HarvestType,
-	})
-	if err != nil {
-		return ""
+	var flags byte
+	nano := r.UpdatedAt.Nanosecond()
+	if nano != 0 {
+		flags |= statusFlagNano
 	}
 
-	return string(data)
+	switch r.HarvestType {
+	case "default":
+		flags |= statusHarvestDef
+	case "heartbeat":
+		flags |= statusHarvestHB
+	}
+
+	var ipBytes []byte
+	addr, err := netip.ParseAddr(r.DbIp)
+	if err == nil && addr.Zone() == "" && addr.String() == r.DbIp {
+		if addr.Is4() {
+			b := addr.As4()
+			flags |= statusIPV4
+			ipBytes = b[:]
+		} else if addr.Is6() {
+			b := addr.As16()
+			flags |= statusIPV6
+			ipBytes = b[:]
+		}
+	}
+
+	midBytes := []byte(r.MachineID)
+	if raw, ok := decodeLowerHexString(r.MachineID); ok {
+		flags |= statusFlagMidHex
+		midBytes = raw
+	}
+
+	buf := make([]byte, 0, 48)
+	buf = append(buf, statusKeyVersion, flags)
+	buf = binary.AppendVarint(buf, r.UpdatedAt.Unix())
+	if nano != 0 {
+		buf = binary.AppendUvarint(buf, uint64(nano))
+	}
+	buf = binary.AppendVarint(buf, int64(r.BkCloudID))
+	buf = binary.AppendVarint(buf, int64(r.DbPort))
+
+	if ipBytes != nil {
+		buf = append(buf, ipBytes...)
+	} else {
+		buf = binary.AppendUvarint(buf, uint64(len(r.DbIp)))
+		buf = append(buf, r.DbIp...)
+	}
+
+	if flags&statusHarvestMask == 0 {
+		buf = binary.AppendUvarint(buf, uint64(len(r.HarvestType)))
+		buf = append(buf, r.HarvestType...)
+	}
+
+	buf = binary.AppendUvarint(buf, uint64(len(midBytes)))
+	buf = append(buf, midBytes...)
+
+	return string(buf)
 }
 
 func decodeStatusKey(raw string) (*storage.StatusListKey, error) {
@@ -155,18 +208,125 @@ func decodeStatusKey(raw string) (*storage.StatusListKey, error) {
 		return nil, nil
 	}
 
-	var key statusCursorKey
-	if err := json.Unmarshal([]byte(raw), &key); err != nil {
+	data := []byte(raw)
+	if len(data) < 2 || data[0] != statusKeyVersion {
 		return nil, fmt.Errorf("invalid cursor")
 	}
 
-	updatedAt, err := time.Parse(statusTimeLayout, key.UpdatedAt)
-	if err != nil {
+	flags := data[1]
+	if flags&^(statusFlagNano|statusHarvestMask|statusIPMask|statusFlagMidHex) != 0 {
 		return nil, fmt.Errorf("invalid cursor")
+	}
+
+	pos := 2
+	sec, n := binary.Varint(data[pos:])
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid cursor")
+	}
+	pos += n
+
+	var nano uint64
+	if flags&statusFlagNano != 0 {
+		nano, n = binary.Uvarint(data[pos:])
+		if n <= 0 || nano >= uint64(time.Second) {
+			return nil, fmt.Errorf("invalid cursor")
+		}
+		pos += n
+	}
+
+	cloud, n := binary.Varint(data[pos:])
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid cursor")
+	}
+	pos += n
+
+	port, n := binary.Varint(data[pos:])
+	if n <= 0 {
+		return nil, fmt.Errorf("invalid cursor")
+	}
+	pos += n
+
+	var ip string
+	switch flags & statusIPMask {
+	case statusIPV4:
+		if len(data)-pos < 4 {
+			return nil, fmt.Errorf("invalid cursor")
+		}
+		ip = netip.AddrFrom4([4]byte(data[pos : pos+4])).String()
+		pos += 4
+	case statusIPV6:
+		if len(data)-pos < 16 {
+			return nil, fmt.Errorf("invalid cursor")
+		}
+		ip = netip.AddrFrom16([16]byte(data[pos : pos+16])).String()
+		pos += 16
+	case 0:
+		ipLen, n := binary.Uvarint(data[pos:])
+		if n <= 0 || ipLen > uint64(len(data)-pos-n) {
+			return nil, fmt.Errorf("invalid cursor")
+		}
+		pos += n
+		ip = string(data[pos : pos+int(ipLen)])
+		pos += int(ipLen)
+	default:
+		return nil, fmt.Errorf("invalid cursor")
+	}
+
+	var harvestType string
+	switch flags & statusHarvestMask {
+	case statusHarvestDef:
+		harvestType = "default"
+	case statusHarvestHB:
+		harvestType = "heartbeat"
+	case 0:
+		hLen, n := binary.Uvarint(data[pos:])
+		if n <= 0 || hLen > uint64(len(data)-pos-n) {
+			return nil, fmt.Errorf("invalid cursor")
+		}
+		pos += n
+		harvestType = string(data[pos : pos+int(hLen)])
+		pos += int(hLen)
+	default:
+		return nil, fmt.Errorf("invalid cursor")
+	}
+
+	midLen, n := binary.Uvarint(data[pos:])
+	if n <= 0 || midLen > uint64(len(data)-pos-n) {
+		return nil, fmt.Errorf("invalid cursor")
+	}
+	pos += n
+	midRaw := data[pos : pos+int(midLen)]
+	pos += int(midLen)
+
+	if pos != len(data) {
+		return nil, fmt.Errorf("invalid cursor")
+	}
+
+	machineID := string(midRaw)
+	if flags&statusFlagMidHex != 0 {
+		machineID = hex.EncodeToString(midRaw)
 	}
 
 	return &storage.StatusListKey{
-		UpdatedAt: updatedAt, MachineID: key.MachineID, BkCloudID: key.BkCloudID, IP: key.IP, Port: key.Port,
-		HarvestType: key.HarvestType,
+		UpdatedAt: time.Unix(sec, int64(nano)).UTC(), MachineID: machineID, BkCloudID: int(cloud), IP: ip,
+		Port: int(port), HarvestType: harvestType,
 	}, nil
+}
+
+func decodeLowerHexString(s string) ([]byte, bool) {
+	if len(s) < 16 || len(s)%2 != 0 {
+		return nil, false
+	}
+	for i := range len(s) {
+		b := s[i]
+		if (b < '0' || b > '9') && (b < 'a' || b > 'f') {
+			return nil, false
+		}
+	}
+	raw, err := hex.DecodeString(s)
+	if err != nil {
+		return nil, false
+	}
+
+	return raw, true
 }

@@ -69,12 +69,21 @@ var probeVersionTable = Table[storage.ProbeVersionStat]{
 }
 
 var probeMachineTable = Table[storage.ProbeMachine]{
-	Header: []string{"VERSION", "INSTANCES", "IPS", "LAST_REPORT"},
+	Header: []string{"BK_CLOUD_ID", "PROBE_IP", "VERSION", "DB_TYPES", "INSTANCES", "UPTIME", "LAST_REPORT"},
 	Row: func(m storage.ProbeMachine) []string {
 		return []string{
-			m.Version, strconv.FormatInt(m.Instances, 10), Cell(m.IPs), FormatUnix(m.LastReport),
+			dashIfEmpty(m.BkCloudIDs), dashIfEmpty(m.ProbeIPs), m.Version, dashIfEmpty(m.DbTypes),
+			strconv.FormatInt(m.Instances, 10), dashIfEmpty(m.Uptime), FormatUnix(m.LastReport),
 		}
 	},
+}
+
+func dashIfEmpty(s string) string {
+	if s == "" {
+		return "-"
+	}
+
+	return Cell(s)
 }
 
 // Validate checks the probe-version options.

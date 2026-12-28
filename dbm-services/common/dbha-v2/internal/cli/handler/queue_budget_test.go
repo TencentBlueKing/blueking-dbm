@@ -27,7 +27,6 @@ package handler
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"slices"
@@ -485,13 +484,9 @@ func jsonNumber(v any) string {
 func decodeCursorToken(t *testing.T, token string) page.Cursor {
 	t.Helper()
 
-	raw, err := base64.RawURLEncoding.DecodeString(token)
+	cur, err := page.DecodeToken(token)
 	if err != nil {
 		t.Fatalf("decode cursor: %v", err)
-	}
-	var cur page.Cursor
-	if err := json.Unmarshal(raw, &cur); err != nil {
-		t.Fatalf("cursor json: %v", err)
 	}
 
 	return cur

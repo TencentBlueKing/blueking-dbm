@@ -237,7 +237,10 @@ func TestPrintedOutputOmitsMachineID(t *testing.T) {
 		MachineID: "m-1", HarvestType: "default", DbTypeName: "mysql", InstanceRole: "master", DbIp: "127.0.0.1",
 		DbPort: 3306,
 	})
-	probe := storage.ProbeMachine{MachineID: "m-1", Version: "1.2.3", IPs: "127.0.0.1", Instances: 1}
+	probe := storage.ProbeMachine{
+		MachineID: "m-1", BkCloudIDs: "0", ProbeIPs: "127.0.0.1", Version: "1.2.3", DbTypes: "mysql,redis",
+		IPs: "127.0.0.1", Instances: 2, Uptime: "2 days 1 hour",
+	}
 
 	for _, v := range []any{list, precise, probe} {
 		data, err := json.Marshal(v)
