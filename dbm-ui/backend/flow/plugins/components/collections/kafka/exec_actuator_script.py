@@ -26,6 +26,16 @@ from backend.utils.string import base64_encode
 
 logger = logging.getLogger("json")
 
+# 允许扩容、替换时在新 Broker 上独立生效的调优配置项，
+# 即使存量 Broker 未配置，也保留 DBConfig 下发的值（避免与 replica.fetch.max.bytes / socket.*buffer 等配套参数割裂）。
+KAFKA_BROKER_CONFIG_FILTER_EXEMPTIONS = frozenset(
+    {
+        "replica.fetch.response.max.bytes",
+        "replica.socket.receive.buffer.bytes",
+        "replica.lag.time.max.ms",
+    }
+)
+
 
 class ExecuteDBActuatorScriptService(BkJobService):
     """
@@ -74,6 +84,8 @@ class ExecuteDBActuatorScriptService(BkJobService):
                 missing = broker_configs.get("missing_configs", [])
                 kafka_configs = db_act_template.get("payload", {}).get("extend", {}).get("kafka_configs", {})
                 for key in missing:
+                    if key in KAFKA_BROKER_CONFIG_FILTER_EXEMPTIONS:
+                        continue
                     kafka_configs.pop(key, None)
         db_act_template["root_id"] = root_id
         db_act_template["node_id"] = node_id

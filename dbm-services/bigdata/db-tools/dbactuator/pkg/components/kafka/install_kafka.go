@@ -342,11 +342,10 @@ export CLASSPATH=".:$JAVA_HOME/lib:$JRE/lib:$CLASSPATH"
 		return err
 	}
 
-	// 1. 设置 vm.max_map_count 内核参数
+	// 1. 设置 Kafka 内核参数（内存映射上限 + 跨城/大流量 TCP 缓冲区与慢启动优化）
 	logger.Info("写入 /etc/sysctl.d/99-kafka.conf")
 	sysctlFile := "/etc/sysctl.d/99-kafka.conf"
-	sysctlContent := []byte("# Kafka kernel parameters\nvm.max_map_count = 262144\n")
-	if err := os.WriteFile(sysctlFile, sysctlContent, 0644); err != nil {
+	if err := os.WriteFile(sysctlFile, []byte(kafkaSysctlContent), 0644); err != nil {
 		logger.Error("write %s failed, %v", sysctlFile, err)
 		return err
 	}
@@ -806,10 +805,19 @@ func (i *InstallKafkaComp) InstallBroker() error {
 	}
 	zookeeperConnect := strings.Join(ipWithPorts, ",") + "/"
 
+	networkThreads, ioThreads, replicaFetchers := calcKafkaThreadCounts(processors)
+	instMem, err := esutil.GetInstMem()
+	if err != nil {
+		logger.Error("获取实例内存失败, err: %v", err)
+		return fmt.Errorf("获取实例内存失败, err: %w", err)
+	}
+	replicaFetchMaxBytes, replicaFetchResponseMaxBytes := calcKafkaReplicaFetchBytes(instMem)
+
 	// 兼容老的配置文件方式
 	if !strings.Contains(string(brokerConfig), "log.retention.hours") {
-		extraCmd = fmt.Sprintf(kafkaConfig, retentionHours, replicationNum, partitionNum, processors, factor, processors,
-			processors, kafkaDataDir, listeners, listeners, zookeeperIPList[0], zookeeperIPList[1], zookeeperIPList[2],
+		extraCmd = fmt.Sprintf(kafkaConfig, retentionHours, replicationNum, partitionNum, networkThreads, factor, replicationNum, ioThreads,
+			replicaFetchers, replicaFetchMaxBytes, replicaFetchResponseMaxBytes,
+			kafkaDataDir, listeners, listeners, zookeeperIPList[0], zookeeperIPList[1], zookeeperIPList[2],
 			kafkaLink+"/config/server.properties")
 		if _, err := osutil.ExecShellCommand(false, extraCmd); err != nil {
 			logger.Error("%s execute failed, %v", extraCmd, err)
@@ -817,12 +825,14 @@ func (i *InstallKafkaComp) InstallBroker() error {
 		}
 	} else {
 		templateData := kafkautil.TemplateData{
-			NumNetWorkThreads:                processors,
+			NumNetWorkThreads:                networkThreads,
 			LogRetentionHours:                retentionHours,
 			DefaultReplicationFactor:         replicationNum,
 			NumPartitions:                    partitionNum,
-			NumIOThreads:                     processors * 2,
-			NumReplicaFetchers:               processors,
+			NumIOThreads:                     ioThreads,
+			NumReplicaFetchers:               replicaFetchers,
+			ReplicaFetchMaxBytes:             replicaFetchMaxBytes,
+			ReplicaFetchResponseMaxBytes:     replicaFetchResponseMaxBytes,
 			LogDirs:                          kafkaDataDir,
 			Listeners:                        listeners,
 			ZookeeperConnect:                 zookeeperConnect,
@@ -1062,26 +1072,69 @@ func startKafka(kafkaEnvDir string, noSecurity int, role string) (err error) {
 	return nil
 }
 
+const (
+	kafkaSmallMemThresholdMB               uint64 = 16384
+	kafkaSmallReplicaFetchMaxBytes                = 16777216  // 16 MiB (<= 16G)
+	kafkaSmallReplicaFetchResponseMaxBytes        = 33554432  // 32 MiB (<= 16G)
+	kafkaLargeReplicaFetchMaxBytes                = 33554432  // 32 MiB (> 16G)
+	kafkaLargeReplicaFetchResponseMaxBytes        = 104857600 // 100 MiB (> 16G)
+)
+
+const kafkaSysctlContent = `# Kafka kernel parameters
+vm.max_map_count = 262144
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.ipv4.tcp_window_scaling = 1
+net.ipv4.tcp_rmem = 4096 87380 16777216
+net.ipv4.tcp_wmem = 4096 16384 16777216
+net.ipv4.tcp_slow_start_after_idle = 0
+`
+
+// calcKafkaThreadCounts 按宿主机 CPU 核数计算 Kafka 线程数（4C/8C/16C/24C/32C/64C 阶梯收敛）
+func calcKafkaThreadCounts(cpu int) (networkThreads, ioThreads, replicaFetchers int) {
+	if cpu < 1 {
+		cpu = 1
+	}
+	networkThreads = min(cpu, max(8, cpu/2))
+	ioThreads = max(cpu, min(16, cpu*2))
+	replicaFetchers = max(1, min(cpu/2, max(4, cpu/4)))
+	return networkThreads, ioThreads, replicaFetchers
+}
+
+// calcKafkaReplicaFetchBytes 按宿主机内存（MiB）分档计算副本拉取批次大小：
+// 小内存档（<=16G）：16MB / 32MB；大内存档（>16G）：32MB / 100MB。
+func calcKafkaReplicaFetchBytes(memMB uint64) (fetchMaxBytes, responseMaxBytes int) {
+	if memMB <= kafkaSmallMemThresholdMB {
+		return kafkaSmallReplicaFetchMaxBytes, kafkaSmallReplicaFetchResponseMaxBytes
+	}
+	return kafkaLargeReplicaFetchMaxBytes, kafkaLargeReplicaFetchResponseMaxBytes
+}
+
 const kafkaConfig = `echo "log.retention.hours=%d
 default.replication.factor=%d
 num.partitions=%d
 num.network.threads=%d
 num.recovery.threads.per.data.dir=2
 offsets.topic.replication.factor=%d
-transaction.state.log.replication.factor=3
-transaction.state.log.min.isr=3
+transaction.state.log.replication.factor=%d
+transaction.state.log.min.isr=1
 group.initial.rebalance.delay.ms=3000
 num.io.threads=%d
 num.replica.fetchers=%d
+replica.fetch.max.bytes=%d
+replica.fetch.response.max.bytes=%d
+replica.lag.time.max.ms=30000
 unclean.leader.election.enable=true
 delete.topic.enable=true
 auto.leader.rebalance.enable=true
 auto.create.topics.enable=true
-socket.send.buffer.bytes=102400
-socket.receive.buffer.bytes=102400
+replica.socket.receive.buffer.bytes=-1
+socket.send.buffer.bytes=-1
+socket.receive.buffer.bytes=-1
 socket.request.max.bytes=104857600
-log.flush.interval.messages=10000
-log.flush.interval.ms=1000
+message.max.bytes=104857600
+log.flush.interval.messages=9223372036854775807
+log.flush.interval.ms=9223372036854775807
 log.cleanup.policy=delete
 log.segment.bytes=1073741824
 log.retention.check.interval.ms=300000
