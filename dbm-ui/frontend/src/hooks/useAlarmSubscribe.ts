@@ -34,6 +34,9 @@ const subscribedDomainInfo = ref<{
   dataList: [],
   dataSet: new Set(),
 });
+const isMetricsLoaded = ref(false);
+const isMetricsLoading = ref(false);
+let metricsLoadingCount = 0;
 
 // 在途请求，settle 后释放
 let metricsMapRequest: Promise<void> | null = null;
@@ -45,24 +48,36 @@ export const useAlarmSubscribe = (clusterTypes: ClusterTypes[] = []) => {
   );
 
   const loadMetricsMap = async () => {
-    const clusterTypeNameMap = Object.values(clusterTypeInfos).reduce<Record<string, string>>(
-      (dataMap, item) =>
-        Object.assign(dataMap, {
-          [item.id]: item.name,
-        }),
-      {},
-    );
-    const dataMap = await getSubscribeMetrics();
-    metricsMap.value = Object.keys(clusterTypeNameMap).reduce<Record<string, { displayName: string; list: string[] }>>(
-      (nextMap, key) =>
-        Object.assign(nextMap, {
-          [key]: {
-            displayName: clusterTypeNameMap[key],
-            list: dataMap[key]?.map((item) => item.name) || [],
-          },
-        }),
-      {},
-    );
+    metricsLoadingCount += 1;
+    isMetricsLoading.value = true;
+    try {
+      const clusterTypeNameMap = Object.values(clusterTypeInfos).reduce<Record<string, string>>(
+        (dataMap, item) =>
+          Object.assign(dataMap, {
+            [item.id]: item.name,
+          }),
+        {},
+      );
+      const dataMap = await getSubscribeMetrics();
+      metricsMap.value = Object.keys(clusterTypeNameMap).reduce<
+        Record<string, { displayName: string; list: string[] }>
+      >(
+        (nextMap, key) =>
+          Object.assign(nextMap, {
+            [key]: {
+              displayName: clusterTypeNameMap[key],
+              list: dataMap[key]?.map((item) => item.name) || [],
+            },
+          }),
+        {},
+      );
+    } finally {
+      metricsLoadingCount -= 1;
+      isMetricsLoading.value = metricsLoadingCount > 0;
+      if (metricsLoadingCount === 0) {
+        isMetricsLoaded.value = true;
+      }
+    }
   };
 
   const initMetricsMap = () => loadMetricsMap();
@@ -108,6 +123,8 @@ export const useAlarmSubscribe = (clusterTypes: ClusterTypes[] = []) => {
     initMetricsMap,
     initSubscribedDomainInfo,
     isClusterTypeAlarmSupported,
+    isMetricsLoaded,
+    isMetricsLoading,
     metricsMap,
     subscribedDomainInfo,
   };

@@ -115,7 +115,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { useRouter } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
 
   import KubernetesOperationLogModel from '@services/model/kubernetes/kubernetes-operation-log';
   import SurrealdbHaModel from '@services/model/surrealdb/surrealdb-ha';
@@ -130,6 +130,8 @@
 
   import DbTable from '@components/db-table/IndexNew.vue';
   import TicketStatusTag from '@components/ticket-status-tag/Index.vue';
+
+  import { parseQueryMemo } from '@utils';
 
   import { ClusterTypes } from '@/common/const';
 
@@ -155,6 +157,7 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
+  const route = useRoute();
   const router = useRouter();
   const { getSearchParams } = useUrlSearch();
 
@@ -227,6 +230,21 @@
   // onMounted(() => {
   //   fetchData();
   // });
+  onMounted(() => {
+    // 表格时间范围存为 startTime/endTime，DbQuickSearch 的 URL 回显不识别，按 memo 补回
+    const savedParams = parseQueryMemo<{ endTime?: string; startTime?: string }>(
+      route.query[URL_K8S_OPERATION_MEMO_KEY],
+    );
+    const hasRouteTimeRange = Boolean(
+      route.query.createdAt || route.query.createdAt__gte || route.query.createdAt__lte,
+    );
+    if (!hasRouteTimeRange && savedParams.startTime && savedParams.endTime) {
+      quickSearchValue.value = {
+        ...quickSearchValue.value,
+        createdAt: `${savedParams.startTime},${savedParams.endTime}`,
+      };
+    }
+  });
 </script>
 
 <style lang="less">
