@@ -18,7 +18,6 @@ from backend.configuration.constants import AffinityEnum
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine
 from backend.db_services.dbbase.constants import IpSource
-from backend.db_services.ipchooser.constants import BkOsType
 from backend.flow.engine.controller.sqlserver import SqlserverController
 from backend.flow.utils.sqlserver.sqlserver_bk_config import get_module_infos
 from backend.iam_app.dataclass.actions import ActionEnum
@@ -28,6 +27,7 @@ from backend.ticket.builders.sqlserver.base import (
     BaseSQLServerHATicketFlowBuilder,
     SQLServerBaseOperateDetailSerializer,
     SQLServerBaseOperateResourceParamBuilder,
+    patch_sqlserver_cluster_os_constraint,
 )
 from backend.ticket.constants import TicketType
 from backend.ticket.exceptions import TicketParamsVerifyException
@@ -112,12 +112,16 @@ class SQLServerRestoreSlaveResourceParamBuilder(SQLServerBaseOperateResourcePara
             master_machine = id__machine[slave__master_host_map[old_slave_host["bk_host_id"]]]
             info.update(bk_cloud_id=master_machine.bk_cloud_id)
 
-            # 补充操作系统、亲和性和城市信息
+            # 按源集群版本包补充操作系统约束，不套模块指定范围
+            db_config = get_module_infos(
+                bk_biz_id=cluster.bk_biz_id, db_module_id=cluster.db_module_id, cluster_type=cluster.cluster_type
+            )
+            patch_sqlserver_cluster_os_constraint(info, cluster, db_config, info.get("system_version"))
+
+            # 补充亲和性和城市信息
             info["resource_spec"]["sqlserver_ha"].update(
                 affinity=cluster.disaster_tolerance_level,
                 location_spec={"city": master_machine.bk_city.logical_city.name, "sub_zone_ids": []},
-                os_type=BkOsType.WINDOWS.value,
-                os_names=info["system_version"],
             )
 
             # 根据亲和性补充园区信息

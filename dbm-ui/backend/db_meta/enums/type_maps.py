@@ -97,6 +97,8 @@ ClusterTypeModuleComponentDefine = {
     ClusterType.TenDBSingle: [MachineType.SINGLE],
     ClusterType.TenDBHA: [MachineType.BACKEND, MachineType.PROXY],
     ClusterType.TenDBCluster: [MachineType.REMOTE, MachineType.SPIDER],
+    ClusterType.SqlserverSingle: [MachineType.SQLSERVER_SINGLE],
+    ClusterType.SqlserverHA: [MachineType.SQLSERVER_HA],
 }
 
 ClusterMachineAccessTypeDefine = {
@@ -164,6 +166,12 @@ ClusterMachineAccessTypeDefine = {
     },
     ClusterType.Riak: {
         AccessLayer.STORAGE: MachineType.RIAK,
+    },
+    ClusterType.SqlserverSingle: {
+        AccessLayer.STORAGE: MachineType.SQLSERVER_SINGLE,
+    },
+    ClusterType.SqlserverHA: {
+        AccessLayer.STORAGE: MachineType.SQLSERVER_HA,
     },
 }
 

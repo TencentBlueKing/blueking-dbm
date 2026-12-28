@@ -27,6 +27,8 @@ MODULE_COMPONENT_PKG_TYPE: Dict[str, str] = {
     MachineType.REMOTE.value: MediumEnum.MySQL.value,
     MachineType.PROXY.value: MediumEnum.MySQLProxy.value,
     MachineType.SPIDER.value: MediumEnum.Spider.value,
+    MachineType.SQLSERVER_SINGLE.value: MediumEnum.Sqlserver.value,
+    MachineType.SQLSERVER_HA.value: MediumEnum.Sqlserver.value,
 }
 
 

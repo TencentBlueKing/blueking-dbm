@@ -196,6 +196,10 @@ class TestSqlServerApplyFlow(BaseTicketTest):
             "backend.ticket.builders.sqlserver.sqlserver_restore_slave.get_module_infos",
             return_value=DBCONFIG_DATA,
         )
+        mock_base_module_infos_patch = patch(
+            "backend.ticket.builders.sqlserver.base.get_module_infos",
+            return_value=DBCONFIG_DATA,
+        )
         mock_validate_sqlserver_table_selector_patch = patch(
             "backend.ticket.builders.common.base.CommonValidate.validate_sqlserver_table_selector",
             lambda *args, **kwargs: (True, ""),
@@ -207,6 +211,7 @@ class TestSqlServerApplyFlow(BaseTicketTest):
                 mock_clear_drs_api_patch,
                 mock_single_module_infos_patch,
                 mock_restore_slave_module_infos_patch,
+                mock_base_module_infos_patch,
                 mock_validate_sqlserver_table_selector_patch,
             ]
         )
