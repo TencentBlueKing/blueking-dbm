@@ -196,6 +196,7 @@
 
   import { clusterTypeInfos, ClusterTypes, DBTypes } from '@common/const';
 
+  import { getClusterDetailPanel, setClusterDetailPanel } from './cluster-detail-panel-store';
   import AlarmSubscription from './components/AlarmSubscription.vue';
   import BaseInfo from './components/BaseInfo.vue';
   import ClusterTopo from './components/cluster-topo/Index.vue';
@@ -267,8 +268,6 @@
     [ClusterTypes.TWEMPROXY_REDIS_INSTANCE]: RedisModel;
     [ClusterTypes.TWEMPROXY_TENDIS_SSD_INSTANCE]: RedisModel;
   }
-
-  const fixedTabList = ['topo', 'info', 'instance', 'host', 'paramConfig', 'record', 'alarmSubscription'];
 </script>
 <script setup lang="ts" generic="T extends keyof ClusterTypeRelateClusterModel">
   const props = defineProps<Props<T>>();
@@ -278,26 +277,19 @@
   const route = useRoute();
   const router = useRouter();
   const { removeSearchParam } = useUrlSearch();
-  const { metricsMap } = useAlarmSubscribe();
+  const { isMetricsLoaded, isMetricsLoading, metricsMap } = useAlarmSubscribe();
   const { ENABLE_EXTERNAL_PROXY } = useSystemEnviron().urls;
   const isParamConfigVisible = computed(() => !props.clusterType.includes('k8s') && ENABLE_EXTERNAL_PROXY !== true);
 
-  const isFixedTab = ref(false);
-
   const rootRef = useTemplateRef('root');
-  const activePanel = ref(String(route.query[URL_CLUSTER_DETAIL_MEMO_KEY]) || '');
+  const activePanel = ref('topo');
+  let pendingPanel = '';
   const visitedPanels = reactive(new Set<string>());
   const tabcontentheight = ref('0');
 
   const dbType = computed(() => clusterTypeInfos[props.clusterData.cluster_type].dbType);
   // 健康报告只有 MySQL、TenDBCluster 集群提供
   const isHealthReportSupported = computed(() => [DBTypes.MYSQL, DBTypes.TENDBCLUSTER].includes(dbType.value));
-  // URL 直接指定健康报告 Tab 时，需等接入状态返回才能判定 Tab 是否存在
-  const isLoading = computed(
-    () =>
-      (!isFixedTab.value && isPanelLoading.value) ||
-      (activePanel.value === 'healthReport' && isHealthReportProbeLoading.value),
-  );
   const isAbleSubscribe = computed(() => metricsMap.value[props.clusterData.cluster_type]?.list?.length > 0);
 
   type ExludeClusterTypes =
@@ -334,12 +326,6 @@
     run: fetchHealthReportProbe,
   } = useRequest(getClusterHealthReport, {
     manual: true,
-    onSuccess(data) {
-      // 未接入时 Tab 不渲染，停在健康报告的落到默认 Tab
-      if (data.report_status === 'not_connected' && activePanel.value === 'healthReport') {
-        handlePanelChange('');
-      }
-    },
   });
 
   const isHealthReportConnected = computed(
@@ -359,7 +345,70 @@
       : ['host', ...(isParamConfigVisible.value ? ['paramConfig'] : []), 'record']),
     ...(monitorPanelList.value?.urls.map((item) => item.id) || []),
     ...(isAbleSubscribe.value ? ['alarmSubscription'] : []),
+    ...(isHealthReportConnected.value ? ['healthReport'] : []),
   ]);
+
+  const staticPanelList = ['topo', 'info', 'instance', 'host', 'paramConfig', 'record', 'operation'];
+
+  const isCurrentCluster = computed(
+    () => !!props.clusterData.id && Number(route.params.clusterId) === props.clusterData.id,
+  );
+
+  const isPanelPending = (panel: string) => {
+    if (panel === 'healthReport') {
+      return isHealthReportSupported.value && isHealthReportProbeLoading.value;
+    }
+    if (panel === 'alarmSubscription') {
+      return isMetricsLoading.value || !isMetricsLoaded.value;
+    }
+    if (staticPanelList.includes(panel)) {
+      return false;
+    }
+    return isPanelLoading.value;
+  };
+
+  // 等待异步 Tab（监控、告警订阅、健康报告）就绪，避免恢复过程中提前回落到默认 Tab
+  const isLoading = computed(() => {
+    if (!isCurrentCluster.value) {
+      return true;
+    }
+    return isPanelPending(activePanel.value);
+  });
+
+  const getRoutePanel = () => {
+    const panel = route.query[URL_CLUSTER_DETAIL_MEMO_KEY];
+    return typeof panel === 'string' ? panel : '';
+  };
+
+  const resolveActivePanel = () => {
+    if (!isCurrentCluster.value) {
+      return;
+    }
+    const queryPanel = getRoutePanel();
+    const defaultPanel = renderedPanelList.value[0] || 'topo';
+    const desiredPanel =
+      pendingPanel || queryPanel || getClusterDetailPanel(route.name, props.clusterData.id) || defaultPanel;
+    let nextPanel = desiredPanel;
+    if (!renderedPanelList.value.includes(nextPanel) && !isPanelPending(nextPanel)) {
+      nextPanel = defaultPanel;
+    }
+    if (activePanel.value !== nextPanel) {
+      activePanel.value = nextPanel;
+    }
+    if (!renderedPanelList.value.includes(nextPanel)) {
+      return;
+    }
+    visitedPanels.add(nextPanel);
+    setClusterDetailPanel(route.name, props.clusterData.id, nextPanel);
+    if (queryPanel !== nextPanel && !pendingPanel) {
+      router.replace({
+        query: {
+          ...route.query,
+          [URL_CLUSTER_DETAIL_MEMO_KEY]: nextPanel,
+        },
+      });
+    }
+  };
 
   watch(
     () => props.clusterData.id,
@@ -394,38 +443,50 @@
   );
 
   watch(
-    route,
-    () => {
-      activePanel.value = String(route.query[URL_CLUSTER_DETAIL_MEMO_KEY] || '');
-      isFixedTab.value = fixedTabList.includes(activePanel.value);
-      if (activePanel.value) {
-        visitedPanels.add(activePanel.value);
-      }
-    },
+    [
+      () => route.name,
+      () => route.params.clusterId,
+      () => route.query[URL_CLUSTER_DETAIL_MEMO_KEY],
+      () => props.clusterData.id,
+      renderedPanelList,
+      isLoading,
+    ],
+    resolveActivePanel,
     {
       immediate: true,
     },
   );
 
   const handlePanelChange = (value: string) => {
-    router.replace({
-      query: {
-        ...removeSearchParam(
-          [
-            URL_HOST_MEMO_KEY,
-            URL_INSTANCE_MEMO_KEY,
-            URL_PARAM_CONF_TAB_KEY,
-            URL_RECORD_MEMO_KEY,
-            URL_K8S_OPERATION_MEMO_KEY,
-            URL_HEALTH_REPORT_DATE_KEY,
-          ],
-          false,
-        ),
-        [URL_CLUSTER_DETAIL_MEMO_KEY]: value,
-      },
-    });
+    if (!value || !renderedPanelList.value.includes(value)) {
+      return;
+    }
     activePanel.value = value;
     visitedPanels.add(value);
+    setClusterDetailPanel(route.name, props.clusterData.id, value);
+    pendingPanel = value;
+    router
+      .replace({
+        query: {
+          ...removeSearchParam(
+            [
+              URL_HOST_MEMO_KEY,
+              URL_INSTANCE_MEMO_KEY,
+              URL_PARAM_CONF_TAB_KEY,
+              URL_RECORD_MEMO_KEY,
+              URL_K8S_OPERATION_MEMO_KEY,
+              URL_HEALTH_REPORT_DATE_KEY,
+            ],
+            false,
+          ),
+          [URL_CLUSTER_DETAIL_MEMO_KEY]: value,
+        },
+      })
+      .finally(() => {
+        if (pendingPanel === value) {
+          pendingPanel = '';
+        }
+      });
   };
 
   const handleReportPanelChange = (value: string) => {
@@ -434,19 +495,6 @@
     }
   };
 
-  // 不支持健康报告的集群不渲染该 Tab，URL 指定了健康报告 Tab 时落到默认 Tab
-  watch(
-    [isHealthReportSupported, activePanel],
-    () => {
-      if (!isHealthReportSupported.value && activePanel.value === 'healthReport') {
-        handlePanelChange('');
-      }
-    },
-    {
-      immediate: true,
-    },
-  );
-
   onMounted(() => {
     calcTabContentHeight();
     window.addEventListener('resize', calcTabContentHeight);
@@ -454,15 +502,6 @@
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', calcTabContentHeight);
-    // 延后执行
-    setTimeout(() => {
-      router.replace({
-        query: {
-          ...removeSearchParam([URL_HOST_MEMO_KEY, URL_INSTANCE_MEMO_KEY, URL_HEALTH_REPORT_DATE_KEY], false),
-          [URL_CLUSTER_DETAIL_MEMO_KEY]: '',
-        },
-      });
-    });
   });
 </script>
 <style lang="less">
