@@ -17,6 +17,7 @@ import type {
   ClusterListNode,
   ClusterListOperation,
   ClusterListSpec,
+  ClusterStateValue,
   MachineSpec,
 } from '@services/types';
 
@@ -110,6 +111,8 @@ export default class Redis extends ClusterBase {
   redis_master: ({ seg_range: string } & ClusterListNode)[];
   redis_slave: ({ seg_range: string } & ClusterListNode)[];
   slave_domain: string;
+  // 集群状态框架字段取值，key 为字段 key
+  states: Record<string, ClusterStateValue>;
   status: string;
   update_at: string;
   updater: string;
@@ -152,6 +155,7 @@ export default class Redis extends ClusterBase {
     this.redis_master = payload.redis_master || [];
     this.redis_slave = payload.redis_slave || [];
     this.slave_domain = payload.slave_domain;
+    this.states = payload.states || {};
     this.status = payload.status;
     this.update_at = payload.update_at;
     this.updater = payload.updater;

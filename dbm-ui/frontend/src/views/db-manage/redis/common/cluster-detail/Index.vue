@@ -267,33 +267,37 @@
         :cluster-role-node-group="clusterRoleNodeGroup"
         :cluster-type="data.cluster_type">
         <template #infoContent>
-          <BaseInfo
-            :cluster-type="data.cluster_type"
-            :data="data"
-            @refresh="fetchDetailData">
-            <template #clbMaster>
-              <ClbInfo
-                :cluster-type="data.cluster_type"
-                :data="data" />
-            </template>
-            <template #polaris>
-              <PolarisInfo
-                :cluster-type="data.cluster_type"
-                :data="data" />
-            </template>
-            <template #load>
-              <ClusterLoad
-                :cluster-type="data.cluster_type"
-                :domain="data.master_domain"
-                type="text" />
-            </template>
-            <template #clusterTypeName>
-              {{ data.cluster_type_name || '--' }}
-            </template>
-            <template #moduleNames>
-              <TagBlock :data="data.module_names" />
-            </template>
-          </BaseInfo>
+          <ClusterStateInfo
+            :cluster-type="ClusterTypes.REDIS"
+            :data="data">
+            <BaseInfo
+              :cluster-type="data.cluster_type"
+              :data="data"
+              @refresh="fetchDetailData">
+              <template #clbMaster>
+                <ClbInfo
+                  :cluster-type="data.cluster_type"
+                  :data="data" />
+              </template>
+              <template #polaris>
+                <PolarisInfo
+                  :cluster-type="data.cluster_type"
+                  :data="data" />
+              </template>
+              <template #load>
+                <ClusterLoad
+                  :cluster-type="data.cluster_type"
+                  :domain="data.master_domain"
+                  type="text" />
+              </template>
+              <template #clusterTypeName>
+                {{ data.cluster_type_name || '--' }}
+              </template>
+              <template #moduleNames>
+                <TagBlock :data="data.module_names" />
+              </template>
+            </BaseInfo>
+          </ClusterStateInfo>
         </template>
       </ActionPanel>
     </template>
@@ -316,7 +320,13 @@
   import TagBlock from '@components/tag-block/Index.vue';
 
   import ClusterAlarmSubscribe from '@views/db-manage/common/cluster-alarm-subscribe/Index.vue';
-  import { ActionPanel, BaseInfo, BaseInfoField, DisplayBox } from '@views/db-manage/common/cluster-details';
+  import {
+    ActionPanel,
+    BaseInfo,
+    BaseInfoField,
+    ClusterStateInfo,
+    DisplayBox,
+  } from '@views/db-manage/common/cluster-details';
   import ClusterDomainDnsRelation from '@views/db-manage/common/cluster-domain-dns-relation/Index.vue';
   import ClusterLoad from '@views/db-manage/common/cluster-load/Index.vue';
   import {
