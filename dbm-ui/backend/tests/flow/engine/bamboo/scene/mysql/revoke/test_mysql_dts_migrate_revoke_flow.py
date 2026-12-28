@@ -220,9 +220,14 @@ def _details(rows, nodes):
     return {"bk_biz_id": 1, "infos": rows, "nodes": nodes}
 
 
-def _inner_flow(root_id="migrate-root"):
+def _inner_flow(root_id="migrate-root", *, status="TERMINATED"):
     """迁移单的内置流程，flow_obj_id 即流水线 root_id。"""
-    return SimpleNamespace(ticket_id=7, flow_type="INNER_FLOW", flow_obj_id=root_id)
+    return SimpleNamespace(ticket_id=7, flow_type="INNER_FLOW", flow_obj_id=root_id, status=status)
+
+
+def _precheck_flow(root_id="precheck-root", *, status="SUCCEEDED"):
+    """迁移单前置预检查内置流程（已成功执行，非终止目标）。"""
+    return _inner_flow(root_id=root_id, status=status)
 
 
 def _flow_node(status, started_at=None, root_id="migrate-root"):
@@ -541,7 +546,7 @@ class MysqlDtsMigrateRevokeFlowTest(SimpleTestCase):
                 "0_worker": [_host("127.0.0.3", 103)],
             },
         )
-        flow = SimpleNamespace(ticket_id=7, flow_type="INNER_FLOW", flow_obj_id="migrate-root")
+        flow = _inner_flow("migrate-root")
         result = self._run(
             details,
             machines=[
@@ -565,7 +570,7 @@ class MysqlDtsMigrateRevokeFlowTest(SimpleTestCase):
             [_deploy_row(engine="myloader", myloader_dir=myloader_dir)],
             {"0_worker": [_host("127.0.0.3", 103)]},
         )
-        flow = SimpleNamespace(ticket_id=7, flow_type="INNER_FLOW", flow_obj_id="migrate-root")
+        flow = _inner_flow("migrate-root")
         return self._run(
             details,
             machines=[_machine("127.0.0.3", "mysql_dts_worker", 103)],
@@ -689,6 +694,50 @@ class MysqlDtsMigrateRevokeFlowTest(SimpleTestCase):
                 result.stop.assert_not_called()
                 result.delete.assert_not_called()
                 result.monitor.assert_not_called()
+
+    def test_precheck_flow_is_ignored_when_migrate_pipeline_never_started(self):
+        """预检查 INNER_FLOW 已执行成功，但主迁移未启动（或无 root_id）时，不应误判为需要远程清理。"""
+        precheck_finished = _flow_node("FINISHED", started_at="2026-10-21 09:50:00", root_id="precheck-root")
+        for migrate_flow, flow_nodes in (
+            (_inner_flow("migrate-root"), (precheck_finished, _flow_node("CREATED", root_id="migrate-root"))),
+            (_inner_flow(""), (precheck_finished,)),
+        ):
+            with self.subTest(migrate_root=migrate_flow.flow_obj_id):
+                result = self._deploy_world(
+                    flows=(_precheck_flow("precheck-root"), migrate_flow),
+                    flow_nodes=flow_nodes,
+                    mysql_free=False,
+                )
+
+                self.assertTrue(result.ok)
+                self.assertEqual([host["bk_host_id"] for host in result.hosts], [102, 103])
+                result.guard.assert_not_called()
+                result.stop.assert_not_called()
+                result.delete.assert_not_called()
+                result.monitor.assert_not_called()
+                result.downloads.assert_not_called()
+
+    def test_precheck_flow_does_not_hijack_myloader_root_id(self):
+        """存在预检查 INNER_FLOW 时，myloader 备份目录清理和下载检查必须使用主迁移 root_id。"""
+        details = _details(
+            [_deploy_row(engine="myloader")],
+            {"0_master": [_host("127.0.0.2", 102)], "0_worker": [_host("127.0.0.3", 103)]},
+        )
+        result = self._run(
+            details,
+            flows=(_precheck_flow("precheck-root"), _inner_flow("migrate-root")),
+            flow_nodes=(
+                _flow_node("FINISHED", started_at="2026-10-21 09:50:00", root_id="precheck-root"),
+                _flow_node("FINISHED", started_at="2026-10-21 10:00:00", root_id="migrate-root"),
+            ),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual([host["bk_host_id"] for host in result.hosts], [102, 103])
+        result.downloads.assert_called_once_with("migrate-root")
+        deleted_paths = [path for call in result.delete.call_args_list for path in call.args[1]]
+        self.assertTrue(any("migrate-root" in path for path in deleted_paths))
+        self.assertFalse(any("precheck-root" in path for path in deleted_paths))
 
     def test_unstarted_pipeline_still_holds_occupied_or_mismatched_hosts(self):
         details = _details([_deploy_row()], {"0_master": [_host("127.0.0.2", 102)]})

@@ -54,7 +54,7 @@ from backend.flow.utils.mysql.dts.monitor_config import (
     MYSQL_MONITOR_INSTALL_PATH,
 )
 from backend.flow.utils.redis.redis_script_template import redis_fast_execute_script_common_kwargs
-from backend.ticket.constants import FlowType
+from backend.ticket.constants import FlowType, TicketFlowStatus
 from backend.ticket.models import Flow, Ticket
 from backend.utils.string import base64_encode
 
@@ -403,13 +403,16 @@ def load_parent_ticket(global_data: dict):
 
 
 def load_migrate_root_id(ticket_id: int) -> str:
-    """迁移单内置流程的 root_id，用来推 myloader 默认目录。没有内置流程时返回空串。"""
+    """取被终止的迁移内置流程的 root_id，没有时返回空串。
+
+    单据前面可能有已成功的预检查等内置流程，所以按 TERMINATED 状态只取被终止的那一条。
+    """
     try:
-        flow = (
-            Flow.objects.filter(ticket_id=ticket_id, flow_type=FlowType.INNER_FLOW.value)
-            .exclude(flow_obj_id="")
-            .first()
-        )
+        flow = Flow.objects.filter(
+            ticket_id=ticket_id,
+            flow_type=FlowType.INNER_FLOW.value,
+            status=TicketFlowStatus.TERMINATED.value,
+        ).first()
     except Error as exc:
         raise MetaQueryError(str(exc)) from exc
     if flow is None:
