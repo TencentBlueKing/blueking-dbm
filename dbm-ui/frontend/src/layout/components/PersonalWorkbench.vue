@@ -53,7 +53,7 @@
         route-name="ClusterDisableTodo">
         {{ t('集群下架待办') }}
         <template #append>
-          <span class="ticket-count">{{ clusterDisableTodoCount + clusterDisableToAssistCount }}</span>
+          <span class="ticket-count">{{ clusterDisableTodoCount }}</span>
         </template>
       </DbMenuItem>
       <DbMenuItem
@@ -139,7 +139,7 @@
 
   const userProfileStore = useUserProfile();
   const { data: ticketCount } = useTicketCount();
-  const { toAssistCount: clusterDisableToAssistCount, todoCount: clusterDisableTodoCount } = useClusterDisableCount();
+  const { todoCount: clusterDisableTodoCount } = useClusterDisableCount();
   const { totalCount: hostTodoCount } = useHostTodoCount();
   const { todoCount: alarmEventsTodoCount } = useAlarmEventsCount();
   const { todoCount: riskMemoTodoCount } = useRiskMemoCount();
