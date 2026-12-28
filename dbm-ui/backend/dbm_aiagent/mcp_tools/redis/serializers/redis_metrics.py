@@ -13,53 +13,24 @@ from rest_framework import serializers
 
 from backend.db_services.redis.metrics.enums import MetricsGroupBy, MetricType
 
-# Shown on metric_type where capacity is allowed, and on capacity-related response fields.
-_CAPACITY_METRIC_USER_GUIDANCE = _(
-    "For metric_type=capacity: total bytes are normally stable within a single query window; "
-    "when describing current state, lean on `latest` together with used/available. "
-    "If total (or its min/max over the window) differs from that steady baseline across the period, "
-    "it usually reflects scale-out, scale-in, or topology changes rather than continuous drift."
-)
 
-# Metric-specific breakdowns (per command, per latency bucket, capacity used/total/available) are applied
-# automatically by the service and are NOT user-selectable group_by options.
-_AUTOMATIC_BREAKDOWN_NOTE = _(
-    "Metric-specific breakdowns are applied automatically and are not group_by options: "
-    "command_latency is broken down per command; latency_distribution per latency bucket; "
-    "capacity into used/available/total."
-)
-
-
+# Shared start/end time window and meta toggle across all Redis metrics scopes.
 class RedisMetricsTimeWindowSerializer(serializers.Serializer):
-    """start/end window and datapoint cap — shared by all Redis metrics query scopes."""
-
     start_time = serializers.DateTimeField(
         required=False,
         help_text=_(
-            "Start of the query time range in ISO 8601 format (e.g. '2026-01-08T16:33:38+08:00'). "
-            "Default: 30 minutes ago."
+            "Query start in ISO 8601 with timezone (e.g. '2026-01-08T16:33:38+08:00'). Default: 30 minutes ago."
         ),
     )
     end_time = serializers.DateTimeField(
         required=False,
-        help_text=_(
-            "End of the query time range in ISO 8601 format (e.g. '2026-01-08T16:33:38+08:00'). " "Default: now."
-        ),
-    )
-    max_len_datapoints = serializers.IntegerField(
-        default=100,
-        help_text=_(
-            "Maximum number of data points returned per series. Default: 100. "
-            "Also controls the sampling interval: larger value = finer time granularity, "
-            "smaller value = coarser granularity with fewer points."
-        ),
+        help_text=_("Query end in ISO 8601 with timezone. Default: now. Cannot exceed server time + 300s."),
     )
     include_meta = serializers.BooleanField(
         default=False,
         help_text=_(
-            "When true, the response includes a 'meta' dict keyed by cluster_domain. "
-            "Each entry contains the cluster_type and an 'entities' list of "
-            "{key, instance_role} objects. Useful for cross-cluster or mixed-role queries."
+            "If true, include per-cluster_domain metadata ({cluster_type, entities}) in response. "
+            "Useful for multi-cluster or mixed-role queries."
         ),
     )
 
@@ -68,13 +39,10 @@ class RedisMetricsTimeWindowSerializer(serializers.Serializer):
 # Cluster scope: proxy vs backend (master/slave)
 # ---------------------------------------------------------------------------
 
-_GROUP_BY_HELP_CLUSTER = (
-    _(
-        "Dimensions to break results down by. Omit (or null) for a cluster-wide aggregate. "
-        "Choices: 'ip' (per host), 'instance' (per ip:port), "
-        "'cluster_domain' (per cluster; rarely needed at cluster scope). "
-    )
-    + _AUTOMATIC_BREAKDOWN_NOTE
+_GROUP_BY_HELP_CLUSTER = _(
+    "Grouping dimensions. Default: ['cluster_domain'] (one entry per cluster); "
+    "null/[] falls back to the same per-cluster breakdown (no cross-cluster aggregate). "
+    "Metric-specific breakdowns (command/bucket/capacity) are automatic."
 )
 
 
@@ -84,23 +52,18 @@ class ClusterDomainsFieldMixin(serializers.Serializer):
         min_length=1,
         max_length=50,
         required=True,
-        help_text=_("Redis cluster domain names list."),
+        help_text=_("Redis cluster domain names (1-50 domains)."),
     )
 
 
+# Cluster-level proxy queries: cluster_domains + proxy metric and group_by sets.
 class RedisMetricsClusterProxyInputSerializer(ClusterDomainsFieldMixin, RedisMetricsTimeWindowSerializer):
-    """Cluster-level proxy queries: cluster_domain + proxy metric and group_by sets."""
-
     metric_type = serializers.ChoiceField(
         choices=MetricType.get_proxy_cluster_api_choices(),
         help_text=_(
-            "Metric to query (proxy nodes; capacity is not available at proxy). "
-            "[Resource] cpu_usage (host multi-core), instance_cpu_usage (Twemproxy process CPU only; "
-            "Predixy has no process CPU — use cpu_usage), "
-            "memory_usage, io_usage, disk_usage. "
-            "[Throughput] connections, qps. "
-            "[Latency] host_latency, command_latency (broken down per command automatically), "
-            "latency_distribution (broken down per latency bucket automatically). "
+            "Proxy metric. cpu_usage is host multi-core; instance_cpu_usage is Twemproxy process CPU only "
+            "(unsupported on Predixy — use cpu_usage). command_latency and latency_distribution "
+            "auto-break down by command / latency bucket."
         ),
     )
     group_by = serializers.ListField(
@@ -112,20 +75,15 @@ class RedisMetricsClusterProxyInputSerializer(ClusterDomainsFieldMixin, RedisMet
     )
 
 
+# Cluster-level master/slave queries: cluster_domains + backend metric and group_by sets.
 class RedisMetricsClusterBackendInputSerializer(ClusterDomainsFieldMixin, RedisMetricsTimeWindowSerializer):
-    """Cluster-level master/slave queries: cluster_domain + backend metric and group_by sets."""
-
     metric_type = serializers.ChoiceField(
         choices=MetricType.get_backend_cluster_api_choices(),
         help_text=_(
-            "Metric to query (backend nodes; latency_distribution is proxy-only). "
-            "[Resource] cpu_usage (host multi-core), instance_cpu_usage (per Redis process), "
-            "memory_usage, io_usage, disk_usage. "
-            "[Throughput] connections, qps. "
-            "[Latency] host_latency, command_latency (broken down per command automatically). "
-            "[Capacity] capacity (used/available/total memory in bytes). "
-        )
-        + _CAPACITY_METRIC_USER_GUIDANCE,
+            "Backend metric. cpu_usage is host multi-core; instance_cpu_usage is per Redis process. "
+            "command_latency auto-breaks down by command; capacity into used/available/total bytes "
+            "(plus per mount point for disk clusters)."
+        ),
     )
     group_by = serializers.ListField(
         child=serializers.ChoiceField(choices=MetricsGroupBy.get_cluster_api_choices()),
@@ -141,29 +99,23 @@ class RedisMetricsClusterBackendInputSerializer(ClusterDomainsFieldMixin, RedisM
 # ---------------------------------------------------------------------------
 
 
+# Machine-level batch queries: ips (1-100) + full metric_type + machine group_by.
 class RedisMetricsMachineInputSerializer(RedisMetricsTimeWindowSerializer):
-    """Machine-level queries: ip + full metric_type + machine group_by."""
-
     ips = serializers.ListField(
         child=serializers.CharField(),
         min_length=1,
         max_length=100,
         required=True,
-        help_text=_("IP addresses of machines to query."),
+        help_text=_("Machine IP addresses to query (1-100 IPs; clusters and roles auto-resolved)."),
     )
     metric_type = serializers.ChoiceField(
         choices=MetricType.get_choices(),
         help_text=_(
-            "Metric to query. Role (proxy vs backend) is resolved from ip; "
-            "latency_distribution is proxy-only, capacity is backend-only. "
-            "[Resource] cpu_usage (host multi-core), instance_cpu_usage (Redis/Twemproxy process CPU; "
-            "Predixy proxy unsupported — use cpu_usage), "
-            "memory_usage, io_usage, disk_usage. "
-            "[Throughput] connections, qps. "
-            "[Latency] host_latency, command_latency (broken down per command automatically), latency_distribution. "
-            "[Capacity] capacity. "
-        )
-        + _CAPACITY_METRIC_USER_GUIDANCE,
+            "Metric to query (role auto-resolved per IP: latency_distribution is proxy-only; "
+            "capacity is backend-only). cpu_usage is host multi-core; "
+            "instance_cpu_usage is Redis/Twemproxy process CPU (Predixy unsupported). "
+            "command_latency, latency_distribution, and capacity auto-break down by command/bucket/subtype."
+        ),
     )
     group_by = serializers.ListField(
         child=serializers.ChoiceField(choices=MetricsGroupBy.get_machine_api_choices()),
@@ -171,11 +123,10 @@ class RedisMetricsMachineInputSerializer(RedisMetricsTimeWindowSerializer):
         allow_null=True,
         default=[MetricsGroupBy.IP.value],
         help_text=_(
-            "Dimensions to break results down by. Default: ['ip']. Pass null for aggregate on this host. "
-            "Choices: 'ip', 'instance' (ip:port on this machine). "
-            "'cluster_domain' is not listed here — scope is already a single resolved cluster. "
-        )
-        + _AUTOMATIC_BREAKDOWN_NOTE,
+            "Grouping dimensions. Default: ['ip'] (per host); use ['instance'] for per ip:port on those hosts. "
+            "null/[] falls back to the same per-IP breakdown (no cross-IP aggregate). "
+            "Metric-specific breakdowns are automatic."
+        ),
     )
 
 
@@ -184,28 +135,21 @@ class InstanceIdentifierSerializer(serializers.Serializer):
     port = serializers.IntegerField(help_text=_("Instance port"))
 
 
+# Instance-level batch queries: instances (1-100) + instance-safe metrics + instance group_by.
 class RedisMetricsInstanceInputSerializer(RedisMetricsTimeWindowSerializer):
-    """Instance-level queries: one or more ip:port + instance-safe metrics + instance group_by."""
-
     instances = InstanceIdentifierSerializer(
         many=True,
         required=True,
-        help_text=_("Instance list with {ip, port}."),
+        help_text=_("Instances to query as {ip, port} items (1-100 instances; clusters and roles auto-resolved)."),
     )
     metric_type = serializers.ChoiceField(
         choices=MetricType.get_instance_api_choices(),
         help_text=_(
-            "Metric to query for a single ip:port. "
-            "Host-level resource metrics (cpu_usage, memory_usage, io_usage, disk_usage) "
-            "are not available at instance scope; use instance_cpu_usage for Redis/Twemproxy "
-            "process CPU (Predixy proxy unsupported — use machine/cluster cpu_usage instead). "
-            "latency_distribution is proxy-only; capacity is backend-only. "
-            "[Resource] instance_cpu_usage. "
-            "[Throughput] connections, qps. "
-            "[Latency] host_latency, command_latency (broken down per command automatically), latency_distribution. "
-            "[Capacity] capacity. "
-        )
-        + _CAPACITY_METRIC_USER_GUIDANCE,
+            "Instance-level metric (role auto-resolved per ip:port: latency_distribution is proxy-only; "
+            "capacity is backend-only; host cpu/memory/io/disk unavailable). "
+            "instance_cpu_usage is Redis/Twemproxy process CPU (Predixy unsupported). "
+            "command_latency, latency_distribution, and capacity auto-break down automatically."
+        ),
     )
     group_by = serializers.ListField(
         child=serializers.ChoiceField(choices=MetricsGroupBy.get_instance_api_choices()),
@@ -213,11 +157,10 @@ class RedisMetricsInstanceInputSerializer(RedisMetricsTimeWindowSerializer):
         allow_null=True,
         default=[MetricsGroupBy.INSTANCE.value],
         help_text=_(
-            "Dimensions to break results down by. Default: ['instance']. Pass null for aggregate on this instance. "
-            "Choices: 'instance' (ip:port; same vocabulary as cluster APIs). "
-            "'cluster_domain' and 'ip' are omitted — scope already fixes cluster and host. "
-        )
-        + _AUTOMATIC_BREAKDOWN_NOTE,
+            "Grouping dimensions. Default: ['instance'] (per ip:port); "
+            "null/[] falls back to the same per-instance breakdown (no cross-instance aggregate). "
+            "Metric-specific breakdowns are automatic."
+        ),
     )
 
     def validate(self, attrs):
@@ -230,108 +173,108 @@ class RedisMetricsInstanceInputSerializer(RedisMetricsTimeWindowSerializer):
 
 
 # ---------------------------------------------------------------------------
-# Concrete input serializers (series vs stats share the same inputs)
+# Mode-specific max_len_datapoints mixins & concrete input serializers
 # ---------------------------------------------------------------------------
 
 
-class RedisClusterProxySeriesInputSerializer(RedisMetricsClusterProxyInputSerializer):
-    pass
-
-
-class RedisClusterProxyStatsInputSerializer(RedisMetricsClusterProxyInputSerializer):
-    pass
-
-
-class RedisClusterBackendSeriesInputSerializer(RedisMetricsClusterBackendInputSerializer):
-    pass
-
-
-class RedisClusterBackendStatsInputSerializer(RedisMetricsClusterBackendInputSerializer):
-    pass
-
-
-class RedisMachineSeriesInputSerializer(RedisMetricsMachineInputSerializer):
-    pass
-
-
-class RedisMachineStatsInputSerializer(RedisMetricsMachineInputSerializer):
-    pass
-
-
-class RedisInstanceSeriesInputSerializer(RedisMetricsInstanceInputSerializer):
-    pass
-
-
-class RedisInstanceStatsInputSerializer(RedisMetricsInstanceInputSerializer):
-    pass
-
-
-# ---------------------------------------------------------------------------
-# Output serializers (unchanged -- shared by all scopes)
-# ---------------------------------------------------------------------------
-
-
-class RedisMetricsSeriesOutputSerializer(serializers.Serializer):
-    """Output serializer for Redis metrics series queries"""
-
-    series = serializers.JSONField(
-        required=False,
+class _SeriesDatapointsMixin(serializers.Serializer):
+    max_len_datapoints = serializers.IntegerField(
+        default=100,
         help_text=_(
-            "Time series data as {key: [[value, unix_timestamp], ...]}. "
-            "The key depends on scope: "
-            "instance scope -> key is 'ip:port'; "
-            "machine scope -> one key per instance on that machine ('ip:port1', 'ip:port2', ...); "
-            "cluster scope -> key is cluster_domain, or group_by dimension values (ip, instance, and metric-specific fields). "
-            "Value units match the metric_type: % for usage metrics, count for connections, "
-            "ops/s for qps, μs for latency, bytes for capacity. "
-            "For capacity, separate series correspond to used, available, and total. "
-            "Disk-based capacity (e.g. Tendisplus/TendisSSD) is broken down per physical mount point. "
-            "At cluster scope (default group_by or group_by=['cluster_domain']), keys look like "
-            "'used@<mount_point>' with values summed across all hosts; at ip scope "
-            "(group_by=['ip']), keys look like 'used@<ip>@<mount_point>'. Sum across mount-point "
-            "series client-side for a host or cluster total. "
-        )
-        + _CAPACITY_METRIC_USER_GUIDANCE,
-    )
-    partial_errors = serializers.JSONField(
-        required=False,
-        help_text=_(
-            "Optional per-cluster_type batch errors when partial data is returned. "
-            "Business errors keep the original message. Internal query failures return "
-            "error='internal metrics query failed' and an error_id for log correlation."
+            "Max datapoints returned per series (hard limit: 500; default: 100). "
+            "Also controls step granularity; keep <=15 for LLM context."
         ),
     )
 
 
-class RedisMetricsStatsOutputSerializer(serializers.Serializer):
-    """Output serializer for Redis metrics stats queries"""
+class _StatsDatapointsMixin(serializers.Serializer):
+    max_len_datapoints = serializers.IntegerField(
+        default=100,
+        help_text=_(
+            "Internal sampling resolution for computing scalar statistics, not returned series length "
+            "(default: 100; no 500-point cap). Higher values improve statistical accuracy "
+            "without increasing response size."
+        ),
+    )
 
-    statistics = serializers.JSONField(
+
+class RedisClusterProxySeriesInputSerializer(RedisMetricsClusterProxyInputSerializer, _SeriesDatapointsMixin):
+    pass
+
+
+class RedisClusterProxyStatsInputSerializer(RedisMetricsClusterProxyInputSerializer, _StatsDatapointsMixin):
+    pass
+
+
+class RedisClusterBackendSeriesInputSerializer(RedisMetricsClusterBackendInputSerializer, _SeriesDatapointsMixin):
+    pass
+
+
+class RedisClusterBackendStatsInputSerializer(RedisMetricsClusterBackendInputSerializer, _StatsDatapointsMixin):
+    pass
+
+
+class RedisMachineSeriesInputSerializer(RedisMetricsMachineInputSerializer, _SeriesDatapointsMixin):
+    pass
+
+
+class RedisMachineStatsInputSerializer(RedisMetricsMachineInputSerializer, _StatsDatapointsMixin):
+    pass
+
+
+class RedisInstanceSeriesInputSerializer(RedisMetricsInstanceInputSerializer, _SeriesDatapointsMixin):
+    pass
+
+
+class RedisInstanceStatsInputSerializer(RedisMetricsInstanceInputSerializer, _StatsDatapointsMixin):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Output serializers (shared by all scopes)
+# ---------------------------------------------------------------------------
+
+
+# Output serializer for Redis metrics series queries.
+class RedisMetricsSeriesOutputSerializer(serializers.Serializer):
+    series = serializers.JSONField(
         required=False,
         help_text=_(
-            "Dict keyed by group/breakdown dimension (cluster_domain when no group_by, otherwise ip / instance, "
-            "plus automatic breakdowns: command for command_latency, latency bucket for latency_distribution). "
-            "Each value is a dict of timeline statistics computed over the query window: "
-            "min -- minimum observed value; "
-            "max -- maximum observed value; "
-            "avg -- arithmetic mean; "
-            "median -- 50th percentile; "
-            "p95 -- 95th percentile; "
-            "cv -- coefficient of variation in % (higher = more volatile over time); "
-            "trend -- slope per minute (positive = increasing, negative = decreasing); "
-            "trend_unit -- unit string for the trend value; "
-            "latest -- most recent data point value of the series. "
-            "For metric_type=capacity, keys distinguish used, available, and total; disk-based capacity "
-            "is further broken down per mount point. At cluster scope keys look like 'used@<mount_point>' "
-            "(summed across hosts); at ip scope 'used@<ip>@<mount_point>'. "
-        )
-        + _CAPACITY_METRIC_USER_GUIDANCE,
+            "Time series as {key: [[value, unix_timestamp], ...]}. "
+            "Keys reflect the active group_by dimension (cluster_domain at cluster scope, ip at machine scope, "
+            "ip:port at instance scope or when grouped by instance) plus automatic metric-specific breakdowns. "
+            "Units: % (usage), count (connections), ops/s (qps), μs (latency), bytes (capacity). "
+            "Capacity emits used/available/total series; disk clusters add mount points "
+            "('used@<mount_point>' at cluster scope, 'used@<ip>@<mount_point>' at ip scope)."
+        ),
     )
     partial_errors = serializers.JSONField(
         required=False,
         help_text=_(
-            "Optional per-cluster_type batch errors when partial data is returned. "
-            "Business errors keep the original message. Internal query failures return "
-            "error='internal metrics query failed' and an error_id for log correlation."
+            "Optional per-cluster_type errors when partial data is returned; "
+            "internal failures return error='internal metrics query failed' with error_id."
+        ),
+    )
+
+
+# Output serializer for Redis metrics stats queries.
+class RedisMetricsStatsOutputSerializer(serializers.Serializer):
+    statistics = serializers.JSONField(
+        required=False,
+        help_text=_(
+            "Dict keyed by active group_by dimension (cluster_domain/ip/instance) plus automatic "
+            "metric-specific breakdowns (command, latency bucket, capacity used/available/total, and "
+            "'@<mount_point>' for disk capacity: 'used@<mount_point>' at cluster scope, "
+            "'used@<ip>@<mount_point>' at ip scope). "
+            "Values contain window stats: min, max, avg, median, p95, cv (%), trend (slope/min), "
+            "trend_unit, latest. Units: % (usage), count (connections), ops/s (qps), μs (latency), "
+            "bytes (capacity)."
+        ),
+    )
+    partial_errors = serializers.JSONField(
+        required=False,
+        help_text=_(
+            "Optional per-cluster_type errors when partial data is returned; "
+            "internal failures return error='internal metrics query failed' with error_id."
         ),
     )
