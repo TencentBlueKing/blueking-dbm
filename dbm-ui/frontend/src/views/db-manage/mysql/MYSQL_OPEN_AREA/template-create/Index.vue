@@ -37,11 +37,6 @@
               v-model="formData.source_cluster_id"
               :is-invalid="isSourceDeleted"
               @change="handleChangeCluster" />
-            <div
-              v-if="isSourceDeleted"
-              class="source-cluster-error">
-              {{ t('源集群已被删除，请重新选择') }}
-            </div>
           </DbFormItem>
           <DbFormItem
             :label="t('克隆的规则')"
@@ -152,8 +147,8 @@
       isSourceDeleted.value = data.is_source_cluster_decommissioned;
 
       sourceClusterRef.value?.set({
-        domain: data.source_cluster.immute_domain,
-        type: data.cluster_type as ClusterTypes,
+        domain: data.source_cluster.immute_domain || data.source_cluster_snapshot.immute_domain,
+        type: (data.source_cluster.cluster_type || data.cluster_type) as ClusterTypes,
       });
 
       permissionRules.value = data.related_authorize;
@@ -249,11 +244,5 @@
     .bk-form-label {
       font-size: 12px;
     }
-  }
-
-  .source-cluster-error {
-    margin-top: 4px;
-    font-size: 12px;
-    color: #ea3636;
   }
 </style>

@@ -22,9 +22,16 @@
     v-if="clusterInfo.domain"
     class="openarea-source-cluster"
     :class="{ 'is-invalid': isInvalid }">
-    {{ clusterInfo.domain }}（{{ clusterInfo.type === 'tendbha' ? t('主从') : t('单节点') }}）
+    <span :class="{ 'is-deleted': isInvalid }">{{ clusterInfo.domain }}</span>
+    <span v-if="clusterInfo.type === ClusterTypes.TENDBHA && !isInvalid">（{{ t('主从') }}）</span>
+    <span v-else-if="!isInvalid">（{{ t('单节点') }}）</span>
+    <DbTag
+      v-if="isInvalid"
+      class="ml-8">
+      {{ t('已删除') }}
+    </DbTag>
     <DbIcon
-      class="delete-icon"
+      class="delete-icon ml-8"
       type="delete"
       @click="handleDelete" />
   </div>
@@ -132,6 +139,11 @@
     margin-top: 12px;
     font-size: 14px;
     align-items: center;
+
+    .is-deleted {
+      color: #c4c6cc;
+      text-decoration: line-through;
+    }
 
     .delete-icon {
       font-size: 13px;

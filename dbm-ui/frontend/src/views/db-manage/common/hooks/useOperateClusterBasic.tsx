@@ -280,7 +280,12 @@ export const useOperateClusterBasic = (clusterType: ClusterTypes, options: { onS
           (item) =>
             clusterIds.has(item.source_cluster_id) ||
             Boolean(item.source_cluster.id && clusterIds.has(item.source_cluster.id)) ||
-            Boolean(item.source_cluster.immute_domain && clusterDomains.has(item.source_cluster.immute_domain)),
+            Boolean(item.source_cluster_snapshot.id && clusterIds.has(item.source_cluster_snapshot.id)) ||
+            Boolean(item.source_cluster.immute_domain && clusterDomains.has(item.source_cluster.immute_domain)) ||
+            Boolean(
+              item.source_cluster_snapshot.immute_domain &&
+                clusterDomains.has(item.source_cluster_snapshot.immute_domain),
+            ),
         )
         .map((item) => item.config_name);
     } catch {
