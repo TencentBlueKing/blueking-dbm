@@ -20,9 +20,9 @@ from backend.db_services.redis.metrics.query_service import RedisMetricsQuerySer
 from backend.db_services.redis.metrics.utils import calculate_time_range_window
 
 _PROXY_ONLY_METRICS = {MetricType.LATENCY_DISTRIBUTION}
-# CAPACITY is backend-only. instance_cpu_usage works for Redis backend and Twemproxy proxy;
-# Predixy proxy has no process CPU metric and is rejected at metric-key resolve time.
-_BACKEND_ONLY_METRICS = {MetricType.CAPACITY}
+# CAPACITY and ROCKSDB_DATA_SIZE are backend-only. instance_cpu_usage works for Redis backend
+# and Twemproxy proxy; Predixy proxy has no process CPU metric and is rejected at metric-key resolve time.
+_BACKEND_ONLY_METRICS = {MetricType.CAPACITY, MetricType.ROCKSDB_DATA_SIZE}
 
 
 @dataclass

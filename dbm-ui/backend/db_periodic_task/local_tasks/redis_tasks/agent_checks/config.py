@@ -81,18 +81,6 @@ class RedisAgentCheckConfig(AITaskConfig):
 
 
 @dataclass
-class BackendDataSkewCheckConfig(RedisAgentCheckConfig):
-    task_key: ClassVar[str] = "redis.backend_data_skew"
-    idempotence_mode: IdempotenceMode = IdempotenceMode.DEDUPE
-
-
-@dataclass
-class BackendLoadSkewCheckConfig(RedisAgentCheckConfig):
-    task_key: ClassVar[str] = "redis.backend_load_skew"
-    idempotence_mode: IdempotenceMode = IdempotenceMode.DEDUPE
-
-
-@dataclass
 class ClusterCapacityGrowthCheckConfig(RedisAgentCheckConfig):
     task_key: ClassVar[str] = "redis.cluster_capacity_growth"
     idempotence_mode: IdempotenceMode = IdempotenceMode.DEDUPE

@@ -24,5 +24,8 @@ class RedisReportSubtype(StrStructuredEnum):
 
     # Agent check subtypes
     CLUSTER_CAPACITY_GROWTH_RISK = EnumField("cluster_capacity_growth_risk", "Cluster capacity growth risk")
+
+    # Skew check subtypes (deterministic; read-only in MCP reports)
     BACKEND_LOAD_SKEW = EnumField("backend_load_skew", "Backend load skew")
     BACKEND_DATA_SKEW = EnumField("backend_data_skew", "Backend data skew")
+    PROXY_LOAD_SKEW = EnumField("proxy_load_skew", "Proxy load skew")

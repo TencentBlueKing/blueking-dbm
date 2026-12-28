@@ -55,8 +55,6 @@ class DBMAgentCode(StrStructuredEnum):
     REDIS_TOOLS = EnumField("ai-redis-wb", _("Redis工具箱"))
     REDIS_METRICS = EnumField("ai-tendismetrics", _("Redis指标助手"))
     REDIS_CLUSTER_CAPACITY_GROWTH_CHECK = EnumField("ai-rds-capchk", _("Redis集群容量增长检查"))
-    REDIS_BACKEND_LOAD_SKEW_CHECK = EnumField("ai-rds-loadskew", _("Redis后端负载均衡检查"))
-    REDIS_BACKEND_DATA_SKEW_CHECK = EnumField("ai-rds-dataskew", _("Redis后端数据倾斜检查"))
     REDIS_EXERCISE_ANALYST = EnumField("ai-redis-exana", _("Redis演练分析"))
     KAFKA_TASK_GUARDIAN = EnumField("ai-kafka-taskgd", _("Kafka单据值守"))
     KAFKA_INSPECT = EnumField("ai-kafka-inspect", _("Kafka智能诊断"))

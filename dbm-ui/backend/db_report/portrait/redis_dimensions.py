@@ -89,9 +89,11 @@ _DESCRIPTIONS: Dict[RedisPortraitDimensionCode, StrOrPromise] = {
     RedisPortraitDimensionCode.LOAD_CAPACITY: _(
         "集群负载与容量水位。覆盖 CPU / 内存 / 连接数 / QPS / 磁盘 IO 等负载指标的水位与变化趋势，"
         "内存容量使用率与增长趋势（重点关注 noeviction 策略集群的内存增长风险），"
-        "以及分片间的负载倾斜与数据倾斜。"
-        "一期暂不写入本维度摘要（容量增长 / 负载倾斜 / 数据倾斜巡检源尚未挂载）；"
-        "时间窗内无摘要代表尚无负载与容量巡检数据，不代表已确认健康。"
+        "以及后端主分片数据倾斜、后端主分片负载倾斜与 Proxy 负载倾斜。"
+        "summary 以 [数据倾斜] / [负载倾斜] / [Proxy倾斜] 等前缀区分确定性倾斜巡检子项来源；"
+        "每个子检查每天注入一条，正常也上报（正常态摘要形如 '[数据倾斜] 正常'）；"
+        "容量增长风险巡检源待后续挂载；"
+        "时间窗内某子检查无摘要代表当天巡检未执行或未覆盖该集群，不代表已确认健康。"
         "本维度不由画像 agent 实时拉 metrics。"
     ),
     RedisPortraitDimensionCode.RELIABILITY: _(
