@@ -119,50 +119,6 @@ func (c *ClusterController) GetClusterInfoByClusterID(ctx *gin.Context) {
 	c.respondCluster(ctx, clusterInfo.ID)
 }
 
-// BatchGetClusterInfoByClusterIDs 按 DBM cluster ID 返回完整集群详情。
-func (c *ClusterController) BatchGetClusterInfoByClusterIDs(ctx *gin.Context) {
-	ctx.Set(commconst.APIName, commconst.APIMetaClusterBatchByClusterIDs)
-	var req request.BatchGetClusterRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		api.HandleValidationError(ctx, err, &req)
-		return
-	}
-	if len(req.CrdClusterIDs) > 0 && !req.VMStorageOnly {
-		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
-			fmt.Errorf("crdClusterIds requires vmStorageOnly")))
-		return
-	}
-	if len(req.ClusterIDs)+len(req.CrdClusterIDs) > request.MaxBatchClusterIDs {
-		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.ParameterInvalidError,
-			fmt.Errorf("clusterIds must contain at most %d IDs", request.MaxBatchClusterIDs)))
-		return
-	}
-	if req.VMStorageOnly {
-		summaries, err := c.clusterProvider.FindVMStorageSummaries(req.ClusterIDs, req.CrdClusterIDs)
-		if err != nil {
-			api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
-			return
-		}
-		api.SuccessResponse(ctx, summaries, commconst.Success)
-		return
-	}
-	clusters, err := c.clusterProvider.FindByDbmClusterIDs(req.ClusterIDs)
-	if err != nil {
-		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
-		return
-	}
-	data := make([]response.K8sCrdClusterResponse, 0, len(clusters))
-	if err := copier.Copy(&data, clusters); err != nil {
-		api.ErrorResponse(ctx, errors.NewK8sDbsError(errors.GetMetaDataError, err))
-		return
-	}
-	for idx := range data {
-		data[idx].BkBizTitle = fmt.Sprintf("[%d]%s", data[idx].BkBizID, data[idx].BkBizName)
-		data[idx].TopoNameAlias = getTopoNameAlias(data[idx].AddonInfo.AddonType, data[idx].TopoName)
-	}
-	api.SuccessResponse(ctx, data, commconst.Success)
-}
-
 // respondVMStorageSummaries 统一处理 VM 存储摘要查询。
 func (c *ClusterController) respondVMStorageSummaries(ctx *gin.Context, clusterIDs, crdClusterIDs []uint64) {
 	summaries, err := c.clusterProvider.FindVMStorageSummaries(clusterIDs, crdClusterIDs)

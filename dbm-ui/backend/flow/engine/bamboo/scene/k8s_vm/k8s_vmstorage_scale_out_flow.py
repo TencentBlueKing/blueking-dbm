@@ -46,7 +46,7 @@ class K8sVmStorageScaleOutFlow(K8sVmBaseFlow):
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "scale_out"},
             retryable=True,
-            skippable=True,
+            skippable=False,
         )
         if self.data.get("uid"):
             pipeline.add_act(
@@ -68,7 +68,7 @@ class K8sVmStorageScaleOutFlow(K8sVmBaseFlow):
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "expose"},
             retryable=True,
-            skippable=True,
+            skippable=False,
         )
         pipeline.add_act(
             act_name=_("开始重启 vmselect 组件实例"),
@@ -82,7 +82,7 @@ class K8sVmStorageScaleOutFlow(K8sVmBaseFlow):
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "restart_vmselect"},
             retryable=True,
-            skippable=True,
+            skippable=False,
         )
         pipeline.add_act(
             act_name=_("开始重启 vminsert 组件实例"),
@@ -96,6 +96,6 @@ class K8sVmStorageScaleOutFlow(K8sVmBaseFlow):
             act_component_code=WaitK8sVmStorageOpsComponent.code,
             kwargs={"stage": "restart_vminsert"},
             retryable=True,
-            skippable=True,
+            skippable=False,
         )
         pipeline.run_pipeline(init_trans_data_class=K8sVmStorageScaleOutContext())

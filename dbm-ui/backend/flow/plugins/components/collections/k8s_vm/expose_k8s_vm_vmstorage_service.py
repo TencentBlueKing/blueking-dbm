@@ -20,7 +20,6 @@ import backend.flow.utils.k8s_db.vm.k8s_vm_context_dataclass as flow_context
 from backend.components import KubernetesApi
 from backend.exceptions import ApiResultError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
-from backend.flow.plugins.components.collections.k8s_vm.k8s_vmstorage_scale_out import submit_once
 from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_scale_out import (
     cluster_params,
     storage_pod_names,
@@ -64,15 +63,26 @@ class ExposeK8sVmVmstorageServiceService(BaseService):
         if isinstance(trans_data, flow_context.K8sVmStorageScaleOutContext):
             if not trans_data.scale_out_verified:
                 raise ValueError(_("扩容及 Pod 就绪验证尚未完成，禁止暴露实例"))
-            if not trans_data.expose_submitted:
-                if storage_replicas(trans_data, username) != trans_data.target_replicas:
-                    raise ValueError(_("暴露前 vmstorage 规格发生变化，请检查并发操作"))
-                if storage_pod_names(trans_data, username, trans_data.target_replicas) != trans_data.target_pod_names:
-                    raise ValueError(_("暴露前 vmstorage Pod 集合发生变化"))
+            if storage_replicas(trans_data, username) != trans_data.target_replicas:
+                raise ValueError(_("暴露前 vmstorage 规格发生变化，请检查并发操作"))
+            if storage_pod_names(trans_data, username, trans_data.target_replicas) != trans_data.target_pod_names:
+                raise ValueError(_("暴露前 vmstorage Pod 集合发生变化"))
+            trans_data.expose_ops_request_name = None
+            trans_data.expose_succeeded = False
+            trans_data.expose_verified = False
+            trans_data.expose_submitted = True
+            data.outputs["trans_data"] = trans_data
+            data.outputs["stage"] = "expose"
             params["async_to_dbm"] = False
-            result = submit_once(self, data, trans_data, "expose", KubernetesApi.expose_instance, params)
+            response = KubernetesApi.expose_instance(params, use_admin=True)
+            name = (response or {}).get("opsRequestName")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(_("暴露响应缺少 opsRequestName"))
+            trans_data.expose_ops_request_name = name
+            data.outputs["ops_request_name"] = name
+            self.log_info(f"cluster_id={trans_data.cluster_id} stage=expose OpsRequest={name}")
             self.finish_schedule()
-            return result
+            return True
 
         params.update(k8sClusterName=global_data["k8s_cluster_name"], clusterName=global_data["cluster_name"])
         attempt = data.outputs["attempt"] + 1
