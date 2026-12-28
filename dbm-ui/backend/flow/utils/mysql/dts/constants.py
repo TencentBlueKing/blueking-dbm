@@ -44,6 +44,10 @@ DTS_COLLATION_COMPATIBLE_STRICT = "strict"
 DTS_CHECKPOINT_FLUSH_INTERVAL_DEFAULT = 5
 # builtin Dump 全局锁超时（32004）合计尝试次数（含首次）
 DTS_DUMP_GLOBAL_LOCK_MAX_ATTEMPTS = 3
+# MySQL 整库改名迁移（mysql_to_mysql / ha_to_cluster）默认挂载的 binlog_filter 规则名与忽略事件黑名单。
+# 避免增量期间危险 DDL 同步破坏目标端；后续需扩展忽略事件直接追加到此列表。
+DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME = "rename_ignore_dangerous_events"
+DTS_RENAME_DEFAULT_IGNORE_EVENTS: tuple[str, ...] = ("drop database",)
 
 # CC 标准化：Set 名 = get_monitor_set_name(MySQL, DTS_CC_MONITOR_PLUGIN_NAME) → db.mysql.dts
 DTS_CC_MONITOR_PLUGIN_NAME = "dts"
