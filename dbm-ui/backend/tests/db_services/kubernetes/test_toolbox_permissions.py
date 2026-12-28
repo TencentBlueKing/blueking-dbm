@@ -54,7 +54,14 @@ def manage():
 def clusters():
     with patch.object(permissions.Cluster.objects, "filter") as query, patch.object(
         permissions.KubernetesApi, "cluster_detail"
-    ) as detail:
+    ) as detail, patch.object(
+        permissions.KubernetesApi,
+        "batch_cluster_refs",
+        return_value=[
+            {"dbmClusterId": 7, "k8sClusterName": "bcs", "namespace": "ns"},
+            {"dbmClusterId": 8, "k8sClusterName": "bcs", "namespace": "ns"},
+        ],
+    ):
         query.return_value = [
             SimpleNamespace(id=7, name="db", bk_biz_id=10, cluster_type=ClusterType.K8sVictoriametricsCluster)
         ]
@@ -152,6 +159,18 @@ def test_instance_permission_uses_resolved_cluster(clusters):
         with pytest.raises(PermissionDenied):
             permissions.K8sInstancePermission().has_permission(None, view)
         check_detail.assert_called_once()
+
+
+def test_resolve_operate_cluster_prefilters_with_batch_refs(clusters):
+    query, detail = clusters
+    with patch.object(
+        permissions.KubernetesApi,
+        "batch_cluster_refs",
+        return_value=[{"dbmClusterId": 7, "k8sClusterName": "bcs", "namespace": "ns"}],
+    ) as refs:
+        assert permissions.resolve_operate_cluster(TARGET).id == 7
+    refs.assert_called_once_with({"clusterIds": [7]}, use_admin=True)
+    detail.assert_called_once_with({"cluster_id": 7}, use_admin=True)
 
 
 def test_vmstorage_reuses_authorized_cluster(clusters, manage):
