@@ -105,6 +105,9 @@ TREND_UNIT_BY_METRIC_KEY = {
     # Capacity metrics
     "capacity_memory": "bytes/min",
     "capacity_disk": "bytes/min",
+    # Instance-level RocksDB data size metrics (TendisSSD / TendisPlus)
+    "redis_rocksdb_data_size_ssd": "bytes/min",
+    "redis_rocksdb_data_size_tendisplus": "bytes/min",
 }
 
 # Unified Metric Registry
@@ -345,6 +348,36 @@ METRIC_REGISTRY = {
             "used": "bkmonitor:exporter_dbm_redis_exporter:redis_datadir_df_used_mb{{{filters}}} * 1024 * 1024",
             "total": "bkmonitor:exporter_dbm_redis_exporter:redis_datadir_df_total_mb{{{filters}}} * 1024 * 1024",
         },
+        "aggregation": {
+            "overall": AggFunction.SUM,
+            "stats": [AggFunction.MIN, AggFunction.MAX, AggFunction.AVG, AggFunction.STDDEV],
+        },
+        "supported_group_by": [MetricsGroupBy.CLUSTER_DOMAIN, MetricsGroupBy.IP, MetricsGroupBy.INSTANCE],
+        "required_dimensions": ["ip", "instance_port"],
+    },
+    # Instance-level RocksDB data size (bytes): TendisSSD reports bytes via redis_rocksdb_level_size_sum;
+    # TendisPlus reports KiB per db/rocksdb dir via redis_rocksdb_datadir_size_kb (converted to bytes).
+    "redis_rocksdb_data_size_ssd": {
+        "promql_template": (
+            "avg by ({group_by}) ("
+            "bkmonitor:exporter_dbm_redis_exporter:redis_rocksdb_level_size_sum{{"
+            "{filters}"
+            "}})"
+        ),
+        "aggregation": {
+            "overall": AggFunction.SUM,
+            "stats": [AggFunction.MIN, AggFunction.MAX, AggFunction.AVG, AggFunction.STDDEV],
+        },
+        "supported_group_by": [MetricsGroupBy.CLUSTER_DOMAIN, MetricsGroupBy.IP, MetricsGroupBy.INSTANCE],
+        "required_dimensions": ["ip", "instance_port"],
+    },
+    "redis_rocksdb_data_size_tendisplus": {
+        "promql_template": (
+            "sum by ({group_by}) ("
+            "bkmonitor:exporter_dbm_redis_exporter:redis_rocksdb_datadir_size_kb{{"
+            "{filters}"
+            "}}) * 1024"
+        ),
         "aggregation": {
             "overall": AggFunction.SUM,
             "stats": [AggFunction.MIN, AggFunction.MAX, AggFunction.AVG, AggFunction.STDDEV],

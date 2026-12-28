@@ -18,6 +18,7 @@ REPORT_SUBTYPE_MAP = {
     RedisReportSubtype.CLUSTER_CAPACITY_GROWTH_RISK: RedisCheckSubType.ClusterCapacityGrowthRisk,
     RedisReportSubtype.BACKEND_LOAD_SKEW: RedisCheckSubType.BackendLoadSkew,
     RedisReportSubtype.BACKEND_DATA_SKEW: RedisCheckSubType.BackendDataSkew,
+    RedisReportSubtype.PROXY_LOAD_SKEW: RedisCheckSubType.ProxyLoadSkew,
     RedisReportSubtype.CONFIG_INCONSISTENT: RedisCheckSubType.ConfigInconsistent,
     RedisReportSubtype.AFFINITY_VIOLATION: MetaCheckSubType.AffinityViolation,
     RedisReportSubtype.ISOLATED_INSTANCE: MetaCheckSubType.AloneInstance,
@@ -31,6 +32,7 @@ REPORT_MODEL_MAP = {
     RedisReportSubtype.CLUSTER_CAPACITY_GROWTH_RISK: RedisCheckReport,
     RedisReportSubtype.BACKEND_LOAD_SKEW: RedisCheckReport,
     RedisReportSubtype.BACKEND_DATA_SKEW: RedisCheckReport,
+    RedisReportSubtype.PROXY_LOAD_SKEW: RedisCheckReport,
     RedisReportSubtype.CONFIG_INCONSISTENT: RedisCheckReport,
     RedisReportSubtype.AFFINITY_VIOLATION: MetaCheckReport,
     RedisReportSubtype.ISOLATED_INSTANCE: MetaCheckReport,
@@ -42,8 +44,6 @@ REPORT_MODEL_MAP = {
 CREATABLE_REPORT_SUBTYPES = frozenset(
     {
         RedisReportSubtype.CLUSTER_CAPACITY_GROWTH_RISK,
-        RedisReportSubtype.BACKEND_LOAD_SKEW,
-        RedisReportSubtype.BACKEND_DATA_SKEW,
     }
 )
 

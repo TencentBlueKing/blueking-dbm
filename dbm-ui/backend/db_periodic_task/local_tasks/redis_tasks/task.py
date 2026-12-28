@@ -16,12 +16,6 @@ from celery.schedules import crontab
 
 from backend.db_periodic_task.dispatch.outcomes import DispatchOutcomeType
 from backend.db_periodic_task.dispatch.scheduling import at_front, spread
-from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.check_backend_data_skew import (
-    CheckBackendDataSkewTask,
-)
-from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.check_backend_load_skew import (
-    CheckBackendLoadSkewTask,
-)
 from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.check_cluster_capacity_growth import (
     CheckClusterCapacityGrowthTask,
 )
@@ -31,6 +25,10 @@ from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.config import
 from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.redis_adapter import RedisClusterSelector
 from backend.db_periodic_task.local_tasks.redis_tasks.check_conf import check_redis_conf
 from backend.db_periodic_task.local_tasks.redis_tasks.check_exporter import CheckRedisUpMetricTask
+from backend.db_periodic_task.local_tasks.redis_tasks.skew_check.task_impl import (
+    CheckRedisSkewTask,
+    produce_redis_skew_check,
+)
 from backend.db_periodic_task.local_tasks.register import register_periodic_task
 from backend.db_report.repo.task_record_repo import TaskRecordRepo
 from backend.utils.redis import RedisConn
@@ -339,14 +337,10 @@ def redis_cluster_capacity_growth_produce():
     return _produce_redis_agent_check(CheckClusterCapacityGrowthTask, filter_candidates=filter_produce_candidates)
 
 
-@register_periodic_task(run_every=crontab(minute="4-59/10"))
-def redis_backend_data_skew_produce():
-    return _produce_redis_agent_check(CheckBackendDataSkewTask)
-
-
-@register_periodic_task(run_every=crontab(minute="7-59/10"))
-def redis_backend_load_skew_produce():
-    return _produce_redis_agent_check(CheckBackendLoadSkewTask)
+@register_periodic_task(run_every=crontab(minute=15, hour=3))
+def redis_skew_check_produce():
+    """Daily deterministic Redis skew check producer (backend data/load + proxy load)."""
+    return produce_redis_skew_check(CheckRedisSkewTask)
 
 
 @register_periodic_task(run_every=crontab(minute=3, hour=2, day_of_week=1))

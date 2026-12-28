@@ -65,6 +65,18 @@ def resolve_metric_key(
             return None
         return metric_key
 
+    # Instance-level RocksDB data size is backend-only and engine-specific (TendisSSD vs TendisPlus)
+    if metric_type == MetricType.ROCKSDB_DATA_SIZE:
+        if instance_role == InstanceRole.PROXY:
+            logger.warning(f"rocksdb_data_size is not supported for proxy role (cluster_type={cluster_type})")
+            return None
+        if is_tendisssd_instance_type(cluster_type):
+            return "redis_rocksdb_data_size_ssd"
+        if is_tendisplus_instance_type(cluster_type):
+            return "redis_rocksdb_data_size_tendisplus"
+        logger.warning(f"rocksdb_data_size is not supported for cluster_type: {cluster_type}")
+        return None
+
     if instance_role == InstanceRole.PROXY:
         if is_twemproxy_proxy_type(cluster_type):
             component = "twemproxy"
@@ -100,6 +112,10 @@ def explain_missing_metric_key(
             "instance_cpu_usage is not available for Predixy proxy "
             "(no process-level CPU metric); use cpu_usage for host multi-core CPU instead"
         )
+    if metric_type == MetricType.ROCKSDB_DATA_SIZE:
+        if instance_role == InstanceRole.PROXY:
+            return "rocksdb_data_size is only available for backend storage instances, not proxies"
+        return "rocksdb_data_size is only available for TendisSSD and TendisPlus clusters"
     return "No metric mapping found"
 
 

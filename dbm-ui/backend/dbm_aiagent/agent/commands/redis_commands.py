@@ -57,18 +57,6 @@ class CheckRedisIpCommand(CommandHandler):
 
 
 @command
-class RedisBackendLoadSkewCheck(CommandHandler):
-    name = _("Redis后端负载倾斜检查")
-    command = "RedisBackendLoadSkewCheck"
-    agent_code = DBMAgentCode.REDIS_METRICS
-
-    def get_template(self) -> str:
-        return """
-        cluster_domains: [{{ cluster_domain }}]
-        """
-
-
-@command
 class RedisClusterMemoryGrowthAnalysis(CommandHandler):
     name = _("Redis集群内存增长分析")
     command = "RedisClusterMemoryGrowthAnalysis"

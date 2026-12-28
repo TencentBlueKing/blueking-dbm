@@ -34,12 +34,12 @@ def ai_task(
     Minimal shape:
 
         @ai_task(
-            agent_code=DBMAgentCode.REDIS_BACKEND_DATA_SKEW_CHECK,
-            config_cls=BackendDataSkewCheckConfig,
+            agent_code=DBMAgentCode.REDIS_CLUSTER_CAPACITY_GROWTH_CHECK,
+            config_cls=ClusterCapacityGrowthCheckConfig,
             db_type="redis",
         )
-        class CheckBackendDataSkewTask(RedisAgentCheckTask):
-            subtype = RedisCheckSubType.BackendDataSkew
+        class CheckClusterCapacityGrowthTask(RedisAgentCheckTask):
+            subtype = RedisCheckSubType.ClusterCapacityGrowthRisk
             prompt_template = "cluster_domains: [{cluster_domain}]"
 
     The registered metadata copies ``cls.prompt_template``, which is the one the

@@ -20,8 +20,11 @@ class RedisCheckSubType(StrStructuredEnum):
 
     # Agent check subtypes
     ClusterCapacityGrowthRisk = EnumField("cluster_capacity_growth_risk", _("Cluster capacity growth risk"))
-    BackendLoadSkew = EnumField("backend_load_skew", _("Backend load skew"))
+
+    # Skew check subtypes
     BackendDataSkew = EnumField("backend_data_skew", _("Backend data skew"))
+    BackendLoadSkew = EnumField("backend_load_skew", _("Backend load skew"))
+    ProxyLoadSkew = EnumField("proxy_load_skew", _("Proxy load skew"))
 
     @staticmethod
     def get_agent_check_subtypes():
@@ -29,6 +32,14 @@ class RedisCheckSubType(StrStructuredEnum):
 
         return [
             RedisCheckSubType.ClusterCapacityGrowthRisk,
-            RedisCheckSubType.BackendLoadSkew,
+        ]
+
+    @staticmethod
+    def get_skew_check_subtypes():
+        """Deterministic skew check subtypes"""
+
+        return [
             RedisCheckSubType.BackendDataSkew,
+            RedisCheckSubType.BackendLoadSkew,
+            RedisCheckSubType.ProxyLoadSkew,
         ]
