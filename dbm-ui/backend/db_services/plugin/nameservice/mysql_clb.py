@@ -142,32 +142,34 @@ def deregister_target_and_delete_lb(cluster_id: int, role: str) -> Dict[str, Any
 
 
 def add_clb_info_to_meta(output: Dict[str, Any], cluster_id: int, role: str, creator: str) -> Dict[str, Any]:
-    """clb信息写入meta"""
-    # 进行判断请求结果,请求结果正确，写入数据库
-    if output["code"] == 0:
-        clb_ip = output["data"]["loadbalancerip"]
-        try:
-            api.entry.clb.create_by_role(
-                [
-                    {
-                        "cluster_id": cluster_id,
-                        "clb_ip": clb_ip,
-                        "clb_id": output["data"]["loadbalancerid"],
-                        "clb_listener_id": output["data"]["listenerid"],
-                        "clb_port": output["clb_port"],
-                    }
-                ],
-                role,
-                creator,
-            )
-        except Exception as e:
-            message = "add clb info to meta fail, error:{}".format(str(e))
-            return response_fail(code=3, message=message)
+    """将创建 CLB 的返回结果写入元数据；上游返回非 0 时直接返回失败结果"""
+    if output["code"] != 0:
+        return response_fail(code=output["code"], message=output.get("message", "create clb failed"))
+    clb_ip = output["data"]["loadbalancerip"]
+    try:
+        api.entry.clb.create_by_role(
+            [
+                {
+                    "cluster_id": cluster_id,
+                    "clb_ip": clb_ip,
+                    "clb_id": output["data"]["loadbalancerid"],
+                    "clb_listener_id": output["data"]["listenerid"],
+                    "clb_port": output["clb_port"],
+                }
+            ],
+            role,
+            creator,
+        )
+    except Exception as e:
+        message = "add clb info to meta fail, error:{}".format(str(e))
+        return response_fail(code=3, message=message)
     return response_ok()
 
 
 def delete_clb_info_from_meta(output: Dict[str, Any], cluster_id: int, role: str) -> Dict[str, Any]:
-    """在meta中删除clb信息"""
+    """从元数据中删除 CLB 信息；上游返回非 0 时直接返回失败结果"""
+    if output["code"] != 0:
+        return response_fail(code=output["code"], message=output.get("message", "delete clb failed"))
 
     # 获取信息
     cluster = Cluster.objects.get(id=cluster_id)
@@ -176,14 +178,12 @@ def delete_clb_info_from_meta(output: Dict[str, Any], cluster_id: int, role: str
         cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role
     )
     clb_detail = CLBEntryDetail.objects.get(entry=cluster_entry)
-    # 进行判断请求结果，如果为0操作删除db数据
-    if output["code"] == 0:
-        loadbalancerid = clb_detail.clb_id
-        try:
-            cluster.clusterentry_set.filter(cluster_entry_type=ClusterEntryType.CLB, role=entry_role).delete()
-        except Exception as e:
-            message = "delete clb:{} info in db fail, error:{}".format(loadbalancerid, str(e))
-            return response_fail(code=1, message=message)
+    loadbalancerid = clb_detail.clb_id
+    try:
+        cluster.clusterentry_set.filter(cluster_entry_type=ClusterEntryType.CLB, role=entry_role).delete()
+    except Exception as e:
+        message = "delete clb:{} info in db fail, error:{}".format(loadbalancerid, str(e))
+        return response_fail(code=1, message=message)
     return response_ok()
 
 
@@ -238,7 +238,7 @@ def add_clb_domain_to_dns(cluster_id: int, role: str, creator: str) -> Dict[str,
 
 
 def delete_clb_domain_from_dns(cluster_id: int, role: str) -> Dict[str, Any]:
-    """从dns中删除clb域名"""
+    """从 DNS 与元数据中删除对应角色（master/slave）的 CLB 域名"""
 
     cluster = Cluster.objects.get(id=cluster_id)
     entry_role = get_cluster_entry_role(role=role)
@@ -248,7 +248,6 @@ def delete_clb_domain_from_dns(cluster_id: int, role: str) -> Dict[str, Any]:
     # 如果存在clb域名指向clb ip，则删除
     if dnsclb_entry:
         clb_detail = CLBEntryDetail.objects.get(entry=dnsclb_entry.forward_to)
-        immute_domain = cluster.immute_domain
         bk_cloud_id = cluster.bk_cloud_id
         bk_biz_id = cluster.bk_biz_id
         clb_ip = clb_detail.clb_ip
@@ -258,158 +257,168 @@ def delete_clb_domain_from_dns(cluster_id: int, role: str) -> Dict[str, Any]:
         dns_list = dns_manage.DnsManage(bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id).get_domain(
             domain_name=clb_domain
         )
-        if len(dns_list) > 1:
+        if len(dns_list) >= 1:
             result = dns_manage.DnsManage(bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id).remove_domain_ip(
-                domain="clb.{}".format(immute_domain), del_instance_list=["{}#{}".format(clb_ip, str(port))]
+                domain=clb_domain, del_instance_list=["{}#{}".format(clb_ip, str(port))]
             )
             if not result:
-                message = "delete clb.{} dns info fail".format(immute_domain)
+                message = "delete {} dns info fail".format(clb_domain)
                 return response_fail(code=1, message=message)
         # 删除元数据clbDns信息
         try:
             cluster.clusterentry_set.filter(cluster_entry_type=ClusterEntryType.CLBDNS, role=entry_role).delete()
         except Exception as e:
-            message = "delete clb domain of cluster:{} fail, error:{}".format(immute_domain, str(e))
+            message = "delete clb domain {} fail, error:{}".format(clb_domain, str(e))
             return response_fail(code=1, message=message)
     return response_ok()
 
 
 def immute_domain_clb_ip(cluster_id: int, creator: str, bind: bool, role: str) -> Dict[str, Any]:
-    """主域名指向clb ip或者解绑
+    """将集群对应角色的入口域名（主域名或 spider_slave 从域名）绑定或解绑 CLB IP
 
     Args:
-        cluster_id: 集群ID
+        cluster_id: 集群 ID
         creator: 操作人
-        bind: True表示绑定，False表示解绑
-        role: 角色(仅TenDBCluster类型集群需要)
+        bind: True 表示绑定，False 表示解绑
+        role: 接入层角色（TenDBCluster 可传入 spider_master/spider_slave，TenDBHA 为 None）
 
     Returns:
         操作结果字典
     """
     try:
-        # 获取集群信息
+        # 获取集群及目标角色对应的入口域名
         entry_role = get_cluster_entry_role(role=role)
         cluster = Cluster.objects.get(id=cluster_id)
+        target_domain = cluster.immute_domain
+        if role == TenDBClusterSpiderRole.SPIDER_SLAVE:
+            target_domain = get_slave_dns_entry(cluster_id=cluster_id)
+            if not target_domain:
+                return response_fail(
+                    code=3,
+                    message=_("集群[{}]不存在从库 DNS 入口，无法绑定或解绑 spider_slave CLB IP").format(cluster.immute_domain),
+                )
+
+        # 检查对应角色的 CLB 是否存在
+        if not ClusterEntry.objects.filter(
+            cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role
+        ).exists():
+            return response_fail(code=3, message=_("集群:{}的CLB不存在,无法绑定或解绑CLB IP").format(target_domain))
+
         clb_detail = get_clb_detail_by_cluster(cluster=cluster, entry_role=entry_role)
         # 提取公共参数
-        immute_domain = cluster.immute_domain
         bk_cloud_id = cluster.bk_cloud_id
         bk_biz_id = cluster.bk_biz_id
         clb_ip = clb_detail.clb_ip
         port = clb_detail.clb_port
         clb_ip_port = f"{clb_ip}#{port}"
 
-        # 检查集群类型并获取代理IP列表
+        # 检查集群类型并获取对应角色的代理 IP 列表
         if cluster.cluster_type == ClusterType.TenDBHA:
             proxies = ProxyInstance.objects.filter(cluster=cluster).all()
             proxy_ips = [proxy.machine.ip for proxy in proxies]
         elif cluster.cluster_type == ClusterType.TenDBCluster:
-            proxies = cluster.proxyinstance_set.filter(
-                tendbclusterspiderext__spider_role=TenDBClusterSpiderRole.SPIDER_MASTER.value
-            )
+            spider_role = role or TenDBClusterSpiderRole.SPIDER_MASTER.value
+            proxies = cluster.proxyinstance_set.filter(tendbclusterspiderext__spider_role=spider_role)
             proxy_ips = [proxy.machine.ip for proxy in proxies]
         else:
             return response_fail(code=4, message=_("不支持的集群类型"))
 
-        # 检查CLB是否存在
-        if not ClusterEntry.objects.filter(cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value).exists():
-            return response_fail(code=3, message=_("集群:{}的CLB不存在,无法绑定或解绑CLB IP".format(immute_domain)))
         if bind:
-            return _bind_clb_ip(cluster, immute_domain, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator)
+            return _bind_clb_ip(
+                cluster, target_domain, entry_role, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator
+            )
         else:
             return _unbind_clb_ip(
-                cluster, immute_domain, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator
+                cluster, target_domain, entry_role, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator
             )
 
     except Exception as e:
-        return response_fail(code=1, message=_("操作异常: {}".format(str(e))))
+        return response_fail(code=1, message=_("操作异常: {}").format(str(e)))
 
 
-def _bind_clb_ip(cluster, immute_domain, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator):
-    """绑定CLB IP"""
-    if domain_bind_clb_status(immute_domain=immute_domain, bk_cloud_id=bk_cloud_id):
-        return response_fail(code=3, message=_("主域名已绑定CLB IP"))
+def _bind_clb_ip(cluster, target_domain, entry_role, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator):
+    """将目标域名 DNS 与元数据绑定到对应角色的 CLB IP"""
+    if domain_bind_clb_status(cluster=cluster, domain=target_domain, entry_role=entry_role):
+        return response_fail(code=3, message=_("域名[{}]已绑定CLB IP").format(target_domain))
 
-    # 添加DNS：主域名指向CLB IP
+    # 添加 DNS：目标域名指向 CLB IP
     if not get_dns_status_by_ip(
-        bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id, domain=immute_domain, ip=clb_ip_port.split("#")[0]
+        bk_biz_id=bk_biz_id, bk_cloud_id=bk_cloud_id, domain=target_domain, ip=clb_ip_port.split("#")[0]
     ):
         if not dns_manage.DnsManage(bk_biz_id, bk_cloud_id).create_domain(
-            instance_list=[clb_ip_port], add_domain_name=immute_domain
+            instance_list=[clb_ip_port], add_domain_name=target_domain
         ):
-            return response_fail(code=3, message=_("添加主域名CLB IP到DNS失败"))
+            return response_fail(code=3, message=_("添加域名[{}]CLB IP到DNS失败").format(target_domain))
 
-    # 删除老的DNS：主域名指向proxy
+    # 删除老的 DNS：目标域名指向 proxy
     delete_dns_list = [
-        f"{ip}#{port}" for ip in proxy_ips if get_dns_status_by_ip(bk_biz_id, bk_cloud_id, immute_domain, ip)
+        f"{ip}#{port}" for ip in proxy_ips if get_dns_status_by_ip(bk_biz_id, bk_cloud_id, target_domain, ip)
     ]
 
     if delete_dns_list and not dns_manage.DnsManage(bk_biz_id, bk_cloud_id).remove_domain_ip(
-        domain=immute_domain, del_instance_list=delete_dns_list
+        domain=target_domain, del_instance_list=delete_dns_list
     ):
-        return response_fail(code=3, message=_("从DNS删除主域名代理IP失败"))
+        return response_fail(code=3, message=_("从DNS删除域名[{}]代理IP失败").format(target_domain))
 
     # 修改元数据
     try:
-        bind_clb_domain(immute_domain=immute_domain, bk_cloud_id=bk_cloud_id, created_by=creator)
+        bind_clb_domain(cluster=cluster, domain=target_domain, entry_role=entry_role, created_by=creator)
     except Exception as e:
-        return response_fail(code=3, message=_("修改主域名绑定CLB IP元数据失败: {}".format(str(e))))
+        return response_fail(code=3, message=_("修改域名[{}]绑定CLB IP元数据失败: {}").format(target_domain, str(e)))
 
     return response_ok()
 
 
-def _unbind_clb_ip(cluster, immute_domain, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator):
-    """解绑CLB IP"""
-    if not domain_bind_clb_status(immute_domain=immute_domain, bk_cloud_id=bk_cloud_id):
+def _unbind_clb_ip(cluster, target_domain, entry_role, bk_cloud_id, bk_biz_id, clb_ip_port, proxy_ips, port, creator):
+    """将目标域名 DNS 与元数据从对应角色的 CLB IP 解绑并恢复指向代理节点"""
+    if not domain_bind_clb_status(cluster=cluster, domain=target_domain, entry_role=entry_role):
         return response_ok()
 
-    # 添加DNS：主域名指向proxy
+    # 添加 DNS：目标域名指向 proxy
     add_dns_list = [
-        f"{ip}#{port}" for ip in proxy_ips if not get_dns_status_by_ip(bk_biz_id, bk_cloud_id, immute_domain, ip)
+        f"{ip}#{port}" for ip in proxy_ips if not get_dns_status_by_ip(bk_biz_id, bk_cloud_id, target_domain, ip)
     ]
 
     if add_dns_list and not dns_manage.DnsManage(bk_biz_id, bk_cloud_id).create_domain(
-        instance_list=add_dns_list, add_domain_name=immute_domain
+        instance_list=add_dns_list, add_domain_name=target_domain
     ):
-        return response_fail(code=3, message=_("添加主域名代理IP到DNS失败"))
+        return response_fail(code=3, message=_("添加域名[{}]代理IP到DNS失败").format(target_domain))
 
-    # 删除老的DNS：主域名指向CLB IP
-    if get_dns_status_by_ip(bk_biz_id, bk_cloud_id, immute_domain, clb_ip_port.split("#")[0]):
-        if not dns_manage.DnsManage(bk_biz_id, bk_cloud_id).remove_domain_ip(immute_domain, [clb_ip_port]):
-            return response_fail(code=3, message=_("从DNS删除主域名CLB IP失败"))
+    # 删除老的 DNS：目标域名指向 CLB IP
+    if get_dns_status_by_ip(bk_biz_id, bk_cloud_id, target_domain, clb_ip_port.split("#")[0]):
+        if not dns_manage.DnsManage(bk_biz_id, bk_cloud_id).remove_domain_ip(target_domain, [clb_ip_port]):
+            return response_fail(code=3, message=_("从DNS删除域名[{}]CLB IP失败").format(target_domain))
 
     # 修改元数据
     try:
-        unbind_clb_domain(immute_domain=immute_domain, bk_cloud_id=bk_cloud_id, created_by=creator)
+        unbind_clb_domain(cluster=cluster, domain=target_domain, entry_role=entry_role, created_by=creator)
     except Exception as e:
-        return response_fail(code=3, message=_("修改主域名解绑CLB IP元数据失败: {}".format(str(e))))
+        return response_fail(code=3, message=_("修改域名[{}]解绑CLB IP元数据失败: {}").format(target_domain, str(e)))
 
     return response_ok()
 
 
 @transaction.atomic
-def bind_clb_domain(immute_domain: str, bk_cloud_id: int, created_by: str):
-    """主域名直接指向CLB"""
-    cluster = Cluster.objects.get(bk_cloud_id=bk_cloud_id, immute_domain=immute_domain)
-    immute_entry = cluster.clusterentry_set.filter(
-        cluster_entry_type=ClusterEntryType.DNS.value, entry=cluster.immute_domain
-    ).first()
-    clb_entry = cluster.clusterentry_set.filter(cluster_entry_type=ClusterEntryType.CLB.value).first()
-    immute_entry.forward_to_id = clb_entry.id
-    immute_entry.creator = created_by
-    immute_entry.save(update_fields=["forward_to_id", "creator"])
+def bind_clb_domain(cluster: Cluster, domain: str, entry_role: ClusterEntryRole, created_by: str):
+    """将指定角色的 DNS 入口（主域名或从域名）直接指向对应角色的 CLB"""
+    dns_entry = cluster.clusterentry_set.get(
+        cluster_entry_type=ClusterEntryType.DNS.value, entry=domain, role=entry_role
+    )
+    clb_entry = cluster.clusterentry_set.get(cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role)
+    dns_entry.forward_to_id = clb_entry.id
+    dns_entry.creator = created_by
+    dns_entry.save(update_fields=["forward_to_id", "creator"])
 
 
 @transaction.atomic
-def unbind_clb_domain(immute_domain: str, bk_cloud_id: int, created_by: str):
-    """主域名解绑CLB"""
-    cluster = Cluster.objects.get(bk_cloud_id=bk_cloud_id, immute_domain=immute_domain)
-    immute_entry = cluster.clusterentry_set.filter(
-        cluster_entry_type=ClusterEntryType.DNS.value, entry=cluster.immute_domain
-    ).first()
-    immute_entry.forward_to_id = None
-    immute_entry.creator = created_by
-    immute_entry.save(update_fields=["forward_to_id", "creator"])
+def unbind_clb_domain(cluster: Cluster, domain: str, entry_role: ClusterEntryRole, created_by: str):
+    """将指定角色的 DNS 入口（主域名或从域名）解绑 CLB"""
+    dns_entry = cluster.clusterentry_set.get(
+        cluster_entry_type=ClusterEntryType.DNS.value, entry=domain, role=entry_role
+    )
+    dns_entry.forward_to_id = None
+    dns_entry.creator = created_by
+    dns_entry.save(update_fields=["forward_to_id", "creator"])
 
 
 def get_cluster_entry_role(role: str) -> ClusterEntryRole:
@@ -425,16 +434,17 @@ def get_cluster_entry_role(role: str) -> ClusterEntryRole:
 
 
 def get_clb_detail_by_cluster(cluster: Cluster, entry_role: ClusterEntryRole) -> CLBEntryDetail:
-    """根据集群获取CLB详情
+    """根据集群与入口角色获取 CLB 详情
 
     Args:
         cluster: 集群对象
+        entry_role: 集群入口角色（MASTER_ENTRY 或 SLAVE_ENTRY）
 
     Returns:
-        CLB详情对象
+        CLB 详情对象
 
     Raises:
-        DoesNotExist: 当CLB不存在时抛出
+        DoesNotExist: 当对应角色的 CLB 不存在时抛出
     """
     clb_entry = ClusterEntry.objects.get(
         cluster=cluster, cluster_entry_type=ClusterEntryType.CLB.value, role=entry_role
@@ -442,11 +452,9 @@ def get_clb_detail_by_cluster(cluster: Cluster, entry_role: ClusterEntryRole) ->
     return CLBEntryDetail.objects.get(entry=clb_entry)
 
 
-def domain_bind_clb_status(immute_domain: str, bk_cloud_id: int) -> bool:
-    """判断主域名是否绑定了clb ip"""
-
-    cluster = Cluster.objects.get(bk_cloud_id=bk_cloud_id, immute_domain=immute_domain)
-    immute_entry = cluster.clusterentry_set.filter(
-        cluster_entry_type=ClusterEntryType.DNS.value, entry=cluster.immute_domain
+def domain_bind_clb_status(cluster: Cluster, domain: str, entry_role: ClusterEntryRole) -> bool:
+    """判断指定角色的入口域名是否已绑定 CLB IP"""
+    dns_entry = cluster.clusterentry_set.filter(
+        cluster_entry_type=ClusterEntryType.DNS.value, entry=domain, role=entry_role
     ).first()
-    return immute_entry.forward_to_id is not None
+    return dns_entry is not None and dns_entry.forward_to_id is not None
