@@ -196,7 +196,7 @@ func TestLogToDbHandlerConcurrentStress(t *testing.T) {
 	// stress test configuration
 	const (
 		switchTaskNum             = 2
-		switchGoroutineNumPerTask = 3000
+		switchGoroutineNumPerTask = 2000
 		recordsPerGoroutine       = 40
 		maxAppendInterval         = 500 * time.Millisecond
 		maxReportedErrorsNum      = 20

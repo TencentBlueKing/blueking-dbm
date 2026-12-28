@@ -370,37 +370,43 @@ func (s *Synchronizer) syncMetadataFromDbm(ctx context.Context) error {
 	req.DbCloudToken = config.Cfg.Workflow.DbmApiMetadata.Token
 	req.Statuses = []string{string(dbm.Running), string(dbm.Available)}
 
+	// hashCnt is clamped when the config is loaded, so a non-positive value means a broken config
+	// and nothing is synced in this round.
+	if hashCnt <= 0 {
+		s.reportSyncedMetadata(start, true)
+		return gerrors.Newf(gerrors.InvalidConfiguration, "invalid dbm api metadata hash count: %d", hashCnt)
+	}
+
 	var hasError bool
-	if hashCnt > 0 {
-		resultCh := s.fetchMetadataResults(ctx, req, hashCnt)
-		for result := range resultCh {
-			if result.err != nil {
-				if errors.Is(result.err, dbm.ErrNoResponse) {
-					continue
-				}
-				if ctx.Err() != nil {
-					continue
-				}
 
-				logger.Warn(
-					"failed to request metadata from dbm, api: %s, hash_value: %d, errmsg: %s",
-					config.Cfg.Workflow.DbmApiMetadata.Api,
-					result.hashValue,
-					result.err,
-				)
-
-				hasError = true
+	resultCh := s.fetchMetadataResults(ctx, req, hashCnt)
+	for result := range resultCh {
+		if result.err != nil {
+			if errors.Is(result.err, dbm.ErrNoResponse) {
 				continue
 			}
-
 			if ctx.Err() != nil {
 				continue
 			}
 
-			if err := s.saveRespond(result.response); err != nil {
-				logger.Warn("failed to save metadata, rows: %d, errmsg: %s",
-					len(result.response.Data), err)
-			}
+			logger.Warn(
+				"failed to request metadata from dbm, api: %s, hash_value: %d, errmsg: %s",
+				config.Cfg.Workflow.DbmApiMetadata.Api,
+				result.hashValue,
+				result.err,
+			)
+
+			hasError = true
+			continue
+		}
+
+		if ctx.Err() != nil {
+			continue
+		}
+
+		if err := s.saveRespond(result.response); err != nil {
+			logger.Warn("failed to save metadata, rows: %d, errmsg: %s",
+				len(result.response.Data), err)
 		}
 	}
 
