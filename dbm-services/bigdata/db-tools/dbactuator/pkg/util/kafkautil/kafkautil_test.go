@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -354,5 +355,65 @@ Topic: new_topic	TopicId: id2	PartitionCount: 2	ReplicationFactor: 2	Configs:
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ParseResidualPartitionAssignments = %+v, want %+v", got, want)
+	}
+}
+
+func TestCreateServerPropertiesFile_ReplicaFetchPlaceholders(t *testing.T) {
+	jsonCfg := []byte(`{
+		"num.network.threads": "{{.NumNetWorkThreads}}",
+		"num.io.threads": "{{.NumIOThreads}}",
+		"num.replica.fetchers": "{{.NumReplicaFetchers}}",
+		"replica.fetch.max.bytes": "{{.ReplicaFetchMaxBytes}}",
+		"replica.fetch.response.max.bytes": "{{.ReplicaFetchResponseMaxBytes}}",
+		"replica.socket.receive.buffer.bytes": "-1",
+		"socket.send.buffer.bytes": "-1",
+		"socket.receive.buffer.bytes": "-1",
+		"replica.lag.time.max.ms": "30000"
+	}`)
+	outPath := filepath.Join(t.TempDir(), "server.properties")
+	data := TemplateData{
+		NumNetWorkThreads:            8,
+		NumIOThreads:                 16,
+		NumReplicaFetchers:           4,
+		ReplicaFetchMaxBytes:         33554432,
+		ReplicaFetchResponseMaxBytes: 104857600,
+	}
+	if err := CreateServerPropertiesFile(jsonCfg, data, outPath); err != nil {
+		t.Fatalf("CreateServerPropertiesFile failed: %v", err)
+	}
+	raw, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read rendered file: %v", err)
+	}
+	got := string(raw)
+	for _, want := range []string{
+		"num.network.threads=8\n",
+		"num.io.threads=16\n",
+		"num.replica.fetchers=4\n",
+		"replica.fetch.max.bytes=33554432\n",
+		"replica.fetch.response.max.bytes=104857600\n",
+		"replica.socket.receive.buffer.bytes=-1\n",
+		"socket.send.buffer.bytes=-1\n",
+		"socket.receive.buffer.bytes=-1\n",
+		"replica.lag.time.max.ms=30000\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered server.properties missing %q, got:\n%s", want, got)
+		}
+	}
+
+	// Explicit numeric override in dbconfig must be preserved verbatim
+	overrideCfg := []byte(`{"replica.fetch.max.bytes": "67108864", "replica.fetch.response.max.bytes": "134217728"}`)
+	overridePath := filepath.Join(t.TempDir(), "override.properties")
+	if err := CreateServerPropertiesFile(overrideCfg, data, overridePath); err != nil {
+		t.Fatalf("CreateServerPropertiesFile override failed: %v", err)
+	}
+	overrideRaw, err := os.ReadFile(overridePath)
+	if err != nil {
+		t.Fatalf("read override file: %v", err)
+	}
+	if !strings.Contains(string(overrideRaw), "replica.fetch.max.bytes=67108864\n") ||
+		!strings.Contains(string(overrideRaw), "replica.fetch.response.max.bytes=134217728\n") {
+		t.Fatalf("expected explicit override values preserved, got:\n%s", string(overrideRaw))
 	}
 }

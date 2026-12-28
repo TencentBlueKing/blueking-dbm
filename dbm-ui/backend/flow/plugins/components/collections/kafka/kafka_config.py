@@ -57,7 +57,6 @@ class KafkaConfigService(BaseService):
             "default.replication.factor": lambda gd: str(gd.get("replication_num", "")),
             "offsets.topic.replication.factor": lambda gd: str(gd.get("factor", "")),
             "transaction.state.log.replication.factor": lambda gd: str(gd.get("replication_num", "")),
-            "transaction.state.log.min.isr": lambda gd: str(gd.get("replication_num", "")),
             "log.retention.bytes": lambda gd: str(gd.get("retention_bytes", "")),
             "no_security": lambda gd: str(gd.get("no_security", "")),
             # kafka 4.0新增
