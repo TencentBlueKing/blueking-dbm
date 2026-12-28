@@ -16,7 +16,7 @@ from typing import Any
 from django.utils.translation import gettext as _
 
 from backend.db_meta.models import Cluster
-from backend.flow.utils.mysql.dts.constants import MYSQL_DTS_MASTER_PORT
+from backend.flow.utils.mysql.dts.constants import MYSQL_DTS_MASTER_PORT, merge_dts_ignore_dbs
 from backend.flow.utils.mysql.dts.migrate_helper import resolve_source_endpoint
 from backend.flow.utils.mysql.dts.migrate_plan import DtsMigratePlan, DtsTaskSpec, SyncScope
 
@@ -36,16 +36,23 @@ def resolve_master_addr_from_plan(plan: DtsMigratePlan) -> str:
     return ""
 
 
-def sync_scope_to_dict(scope: SyncScope) -> dict[str, Any]:
-    """将 SyncScope 转为 actuator 可消费的紧凑 dict（不含展开后的海量表名）。"""
+def sync_scope_to_dict(scope: SyncScope, *, meta_schema: str = "") -> dict[str, Any]:
+    """将 SyncScope 转为 actuator 可消费的紧凑 dict（不含展开后的海量表名）。
+
+    默认将 DTS 元数据库（infodba_dts）及任务自定义 meta_schema 并入 ignore_dbs，
+    使老版 dbactuator 也能立即过滤本地残留元库，同时透传 meta_schema 供新版 dbactuator 兜底。
+    """
     payload: dict[str, Any] = {
         "do_dbs": list(scope.do_dbs or []),
-        "ignore_dbs": list(scope.ignore_dbs or []),
+        "ignore_dbs": merge_dts_ignore_dbs(scope.ignore_dbs, meta_schema),
         "do_tables": list(scope.do_tables or []),
         "ignore_tables": list(scope.ignore_tables or []),
         "table_routes": [asdict(route) for route in (scope.table_routes or [])],
         "binlog_filters": list(scope.binlog_filters or []),
     }
+    extra_meta = (meta_schema or "").strip()
+    if extra_meta:
+        payload["meta_schema"] = extra_meta
     return payload
 
 
@@ -55,14 +62,19 @@ def merge_task_sync_scopes(task_spec: DtsTaskSpec) -> dict[str, Any]:
     主路径：多 source 时由 actuator 按 source_endpoints 分别展开；此处默认取第一个
     source 的 scope，若存在 sync_scope_merged 则优先使用单据合并结果。
     """
+    meta_schema = (task_spec.dts_task_config.meta_schema or "").strip() if task_spec.dts_task_config else ""
     if task_spec.sync_scope_merged:
         # sync_scope_merged 可能是 list[dict]（路由列表）或单 dict
         first = task_spec.sync_scope_merged[0]
         if isinstance(first, dict) and ("do_dbs" in first or "do_tables" in first or "table_routes" in first):
-            return dict(first)
+            merged = dict(first)
+            merged["ignore_dbs"] = merge_dts_ignore_dbs(merged.get("ignore_dbs"), meta_schema)
+            if meta_schema and not (merged.get("meta_schema") or "").strip():
+                merged["meta_schema"] = meta_schema
+            return merged
     if not task_spec.sources:
         raise ValueError(_("cutover 组装失败：task_spec 无 sources"))
-    return sync_scope_to_dict(task_spec.sources[0].sync_scope)
+    return sync_scope_to_dict(task_spec.sources[0].sync_scope, meta_schema=meta_schema)
 
 
 def _cutover_source_endpoint(
@@ -70,6 +82,7 @@ def _cutover_source_endpoint(
     cluster: Cluster,
     dts_user: str,
     dts_password: str,
+    meta_schema: str = "",
 ) -> dict[str, Any]:
     host, port = resolve_source_endpoint(source_spec, cluster)
     return {
@@ -78,7 +91,7 @@ def _cutover_source_endpoint(
         "user": dts_user,
         "password": dts_password,
         "source_name": source_spec.source_name,
-        "sync_scope": sync_scope_to_dict(source_spec.sync_scope),
+        "sync_scope": sync_scope_to_dict(source_spec.sync_scope, meta_schema=meta_schema),
     }
 
 
@@ -91,10 +104,11 @@ def build_source_endpoints_for_cutover(
     """为 cutover payload 组装源端连接信息（临时账号；连接发起方=dts-master）。"""
     if not dts_user or not dts_password:
         raise ValueError(_("cutover 组装失败：临时账号 dts_user/dts_password 为空"))
+    meta_schema = (task_spec.dts_task_config.meta_schema or "").strip() if task_spec.dts_task_config else ""
     endpoints: list[dict[str, Any]] = []
     for source_spec in task_spec.sources:
         cluster = Cluster.objects.get(id=source_spec.cluster_id)
-        endpoints.append(_cutover_source_endpoint(source_spec, cluster, dts_user, dts_password))
+        endpoints.append(_cutover_source_endpoint(source_spec, cluster, dts_user, dts_password, meta_schema))
     if not endpoints:
         raise ValueError(_("cutover 组装失败：source_endpoints 为空"))
     return endpoints

@@ -29,9 +29,10 @@ func ResolveTablesForPrecheck(db *sql.DB, scope *SyncScope, lockTables []TableIt
 	return tables, nil
 }
 
-// ResolveTablesList 解析待锁表清单。预检与 LockSourceTables 共用。
+// ResolveTablesList 解析待锁表清单。预检与 LockSourceTables 共用；自动剔除系统库与 DTS 元数据库表。
 func ResolveTablesList(db *sql.DB, scope *SyncScope, lockTables []TableItem) ([]LockedTable, error) {
 	if len(lockTables) > 0 {
+		extraMeta := scopeMetaSchema(scope)
 		tables := make([]LockedTable, 0, len(lockTables))
 		for _, it := range lockTables {
 			schema := it.Schema
@@ -41,7 +42,14 @@ func ResolveTablesList(db *sql.DB, scope *SyncScope, lockTables []TableItem) ([]
 			if it.Table == "" || it.Table == "*" {
 				return nil, fmt.Errorf("lock_tables 仅支持具体表名，禁止通配")
 			}
+			if isForbiddenSystemSchema(schema, extraMeta) {
+				logger.Warn("lock_tables 跳过系统/DTS元数据库表: %s.%s", schema, it.Table)
+				continue
+			}
 			tables = append(tables, LockedTable{Schema: schema, Table: it.Table})
+		}
+		if len(tables) == 0 {
+			return nil, fmt.Errorf("lock_tables 过滤系统/DTS元数据库后清单为空，拒绝空清单加锁")
 		}
 		logger.Info("lock_tables 待锁表数量 tables=%d", len(tables))
 		return tables, nil

@@ -35,7 +35,7 @@ def mysql_dts_task_clean_subflow(inp: MysqlDtsTaskCleanSubflowInput) -> SubBuild
       2. 删除迁移临时账号（mysql_dts_drop_user_subflow，沿用 inp.ignore_errors 尽力清理）
 
     为什么必须先清 task/source 再 DROP 账号：DM 删 task/source 时仍会用 task 内保存的临时账号
-    连下游清 checkpoint/dm_meta。两者并行会让账号先被 DROP，delete_task 必然 1045
+    连下游清 checkpoint/元数据库（meta_schema）。两者并行会让账号先被 DROP，delete_task 必然 1045
     Access denied。反过来若 delete 失败导致账号残留，可重试本节点或走终止路径 DROP，代价更小。
     """
     sub = SubBuilder(

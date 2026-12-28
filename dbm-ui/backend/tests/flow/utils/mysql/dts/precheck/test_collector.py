@@ -54,7 +54,12 @@ class InstanceCollectorTest(TestCase):
                 "cmd_results": [
                     {
                         "error_msg": "",
-                        "table_data": [{"Database": "mysql"}, {"Database": "app"}],
+                        "table_data": [
+                            {"Database": "mysql"},
+                            {"Database": "infodba_dts"},
+                            {"Database": "INFODBA_DTS"},
+                            {"Database": "app"},
+                        ],
                     }
                 ],
             }

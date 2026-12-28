@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from backend.flow.utils.mysql.dts.constants import merge_dts_ignore_dbs
 from backend.flow.utils.mysql.dts.migrate_plan import SyncScope
 
 
@@ -43,9 +44,9 @@ def _table_name(item) -> str:
     return "*"
 
 
-def scope_to_exist_query(scope: SyncScope) -> SourceExistQuery:
-    """抽出用户写的库表通配；table_routes 优先且只读源端。"""
-    ignore_dbs = _unique_keep_order(scope.ignore_dbs or [])
+def scope_to_exist_query(scope: SyncScope, *, meta_schema: str = "") -> SourceExistQuery:
+    """抽出用户写的库表通配；table_routes 优先且只读源端，默认排除 DTS 元数据库。"""
+    ignore_dbs = _unique_keep_order(merge_dts_ignore_dbs(scope.ignore_dbs, meta_schema))
     ignore_tables = _unique_keep_order(_table_name(item) for item in (scope.ignore_tables or []))
     if scope.table_routes:
         dbs = _unique_keep_order(route.source_schema() for route in scope.table_routes)

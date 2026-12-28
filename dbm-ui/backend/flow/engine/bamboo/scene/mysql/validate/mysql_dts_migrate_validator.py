@@ -17,9 +17,8 @@ from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
-from backend.flow.consts import SYSTEM_DBS
 from backend.flow.engine.validate.mysql_base_validate import MysqlBaseValidator, validator_log_format
-from backend.flow.utils.mysql.dts.constants import CollationCompatible, FullLoadEngine
+from backend.flow.utils.mysql.dts.constants import DTS_SYSTEM_DBS, CollationCompatible, FullLoadEngine
 from backend.flow.utils.mysql.dts.migrate_helper import (
     effective_backup_locale,
     resolve_cluster_master_endpoint,
@@ -48,8 +47,10 @@ def _sql_quoted_list(names: list[str]) -> str:
 
 
 def _schema_scope_sql(column: str, databases: list[str]) -> str:
-    return "{} IN {} AND {} NOT IN {}".format(
-        column, _sql_quoted_list(databases), column, _sql_quoted_list(list(SYSTEM_DBS))
+    """生成限定在目标库集合内且排除系统库与 DTS 元数据库（大小写不敏感）的 SQL 条件。"""
+    excluded = [db.lower() for db in DTS_SYSTEM_DBS]
+    return "{} IN {} AND LOWER({}) NOT IN {}".format(
+        column, _sql_quoted_list(databases), column, _sql_quoted_list(excluded)
     )
 
 
@@ -143,8 +144,11 @@ def rpc_cluster_sql(cluster_id: int, bk_biz_id: int, sql: str) -> list[dict]:
     return cmd_results[0].get("table_data") or []
 
 
-def expand_source_scope(cluster_id: int, sync_scope, bk_biz_id: int) -> tuple[list[str], list[str] | None]:
-    query = scope_to_exist_query(sync_scope)
+def expand_source_scope(
+    cluster_id: int, sync_scope, bk_biz_id: int, *, meta_schema: str = ""
+) -> tuple[list[str], list[str] | None]:
+    """按同步范围展开源集群业务库与可选表列表，并排除 DTS 元数据库。"""
+    query = scope_to_exist_query(sync_scope, meta_schema=meta_schema)
     remote_handler = RemoteServiceHandler(bk_biz_id)
     keep_test = ["test"] if "test" in query.dbs else []
     databases = remote_handler.show_database_with_pattern(
@@ -175,9 +179,9 @@ def _scope_entry_match(db: str, table: str, entries: list[tuple[str, str]]) -> b
     return False
 
 
-def expand_scope_tables(cluster_id: int, sync_scope, bk_biz_id: int) -> dict[str, list[str]]:
+def expand_scope_tables(cluster_id: int, sync_scope, bk_biz_id: int, *, meta_schema: str = "") -> dict[str, list[str]]:
     """把同步范围展开为 {db: [table, ...]}（源端现存基表，按四列通配过滤），供覆盖范围比对。"""
-    databases, _ = expand_source_scope(cluster_id, sync_scope, bk_biz_id)
+    databases, _ = expand_source_scope(cluster_id, sync_scope, bk_biz_id, meta_schema=meta_schema)
     if not databases:
         return {}
     sql = "SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_TYPE='BASE TABLE' AND {}".format(
@@ -274,8 +278,10 @@ def _parse_collation_rows(rows) -> list[tuple[str, str, str]]:
     return parsed
 
 
-def query_source_charset_collations(cluster_id: int, sync_scope, bk_biz_id: int) -> list[tuple[str, str, str]]:
-    databases, tables = expand_source_scope(cluster_id, sync_scope, bk_biz_id)
+def query_source_charset_collations(
+    cluster_id: int, sync_scope, bk_biz_id: int, *, meta_schema: str = ""
+) -> list[tuple[str, str, str]]:
+    databases, tables = expand_source_scope(cluster_id, sync_scope, bk_biz_id, meta_schema=meta_schema)
     if not databases:
         return []
     rows = rpc_cluster_sql(cluster_id, bk_biz_id, _source_collation_sql(databases, tables))
@@ -332,9 +338,11 @@ def _parse_non_table_rows(rows) -> list[tuple[str, str]]:
     return parsed
 
 
-def query_non_table_objects(cluster_id: int, sync_scope, bk_biz_id: int) -> list[tuple[str, str]]:
+def query_non_table_objects(
+    cluster_id: int, sync_scope, bk_biz_id: int, *, meta_schema: str = ""
+) -> list[tuple[str, str]]:
     # 单表迁移也要看到该库里的过程、函数、触发器和事件，所以只按库过滤。
-    databases = expand_source_scope(cluster_id, sync_scope, bk_biz_id)[0]
+    databases = expand_source_scope(cluster_id, sync_scope, bk_biz_id, meta_schema=meta_schema)[0]
     if not databases:
         return []
     return _parse_non_table_rows(rpc_cluster_sql(cluster_id, bk_biz_id, _non_table_sql(databases)))
@@ -502,9 +510,12 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
         target_cluster = clusters.get(spec.target_cluster_id)
         if source_cluster is None or target_cluster is None:
             return _missing_cluster_message(clusters, source.cluster_id, spec.target_cluster_id)
+        meta_schema = (
+            (spec.dts_task_config.meta_schema or "").strip() if getattr(spec, "dts_task_config", None) else ""
+        )
         try:
             source_rows = query_source_charset_collations(
-                source.cluster_id, source.sync_scope, source_cluster.bk_biz_id
+                source.cluster_id, source.sync_scope, source_cluster.bk_biz_id, meta_schema=meta_schema
             )
             if spec.target_cluster_id not in target_cache:
                 target_cache[spec.target_cluster_id] = query_target_collations(
@@ -536,18 +547,23 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
         errors = []
         for index, plan in enumerate(plans):
             for spec in plan.task_specs:
+                meta_schema = (
+                    (spec.dts_task_config.meta_schema or "").strip() if getattr(spec, "dts_task_config", None) else ""
+                )
                 for source in spec.sources:
-                    message = self._non_table_source_message(clusters, source)
+                    message = self._non_table_source_message(clusters, source, meta_schema=meta_schema)
                     if message:
                         errors.append(self._row_error(index, message))
         return errors
 
-    def _non_table_source_message(self, clusters, source) -> str:
+    def _non_table_source_message(self, clusters, source, *, meta_schema: str = "") -> str:
         source_cluster = clusters.get(source.cluster_id)
         if source_cluster is None:
             return _("集群 {} 不存在").format(source.cluster_id)
         try:
-            rows = query_non_table_objects(source.cluster_id, source.sync_scope, source_cluster.bk_biz_id)
+            rows = query_non_table_objects(
+                source.cluster_id, source.sync_scope, source_cluster.bk_biz_id, meta_schema=meta_schema
+            )
         except Exception as exc:
             logger.exception(_("查询集群 {} 的视图、存储过程、函数、触发器和事件失败").format(source.cluster_id))
             return _("查询集群 {} 的视图、存储过程、函数、触发器和事件失败: {}").format(source.cluster_id, exc)
@@ -627,10 +643,13 @@ class MysqlDtsMigrateFlowValidator(MysqlBaseValidator):
         except Exception as exc:
             logger.exception(_("解析表结构文件 {} 失败").format(schema_file_path))
             return [self._row_error(index, _("表结构文件 {} 读取或解析失败: {}").format(schema_file_path, exc))]
+        meta_schema = (config.meta_schema or "").strip() if config else ""
         try:
             expected_tables: dict[str, set[str]] = {}
             for source in spec.sources:
-                for db, tables in expand_scope_tables(source.cluster_id, source.sync_scope, bk_biz_id).items():
+                for db, tables in expand_scope_tables(
+                    source.cluster_id, source.sync_scope, bk_biz_id, meta_schema=meta_schema
+                ).items():
                     expected_tables.setdefault(db, set()).update(tables)
         except Exception as exc:
             logger.exception(_("展开集群同步范围失败"))
