@@ -45,6 +45,8 @@ from backend.db_meta.models.mysql_dts import MysqlDtsClusterStatus
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.flow.utils.mysql.dts.constants import (
     DTS_CHECKPOINT_FLUSH_INTERVAL_DEFAULT,
+    DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME,
+    DTS_RENAME_DEFAULT_IGNORE_EVENTS,
     FullLoadEngine,
     MigrateType,
     clean_collation_compatible,
@@ -345,25 +347,31 @@ def sync_scope_to_table_filter(sync_scope: SyncScope, *, meta_schema: str = "") 
 
 
 def _build_table_migrate_rules(
-    source_name: str, sync_scope: SyncScope, schema_route_empty_table: bool = False
+    source_name: str,
+    sync_scope: SyncScope,
+    default_binlog_filter_name: str = "",
 ) -> list[TableMigrateRule]:
     """仅由 table_routes 生成带 target 的改名规则；同名白名单不再写入 table_migrate_rule。
 
-    schema_route_empty_table=True（cluster_to_cluster 改名）时，库级路由的 source.table 下发空字符串
-    而不是 "*"：DTS 侧空表名才是库级规则（task_converters.go:637-651、regexpr_router.go:79-104），
-    "*" 会让库本身（建库/删库 DDL）匹配不到规则，目标端多出空的原名库。
+    整库改名（有 target_db、无 target_table、源表为空或 "*"）时 source.table 下发空字符串：
+    DTS 侧空表名才是库级规则（task_converters.go:637-651、regexpr_router.go:79-104），
+    "*" 会让建库/删库 DDL 匹配不到规则，目标端多出空的原名库。对所有 migrate_type 生效。
+    若传入 default_binlog_filter_name，则在整库改名规则上挂载该过滤器名。
     """
     rules: list[TableMigrateRule] = []
     for route in sync_scope.table_routes:
         source_table = route.source_table_name()
-        if (
-            schema_route_empty_table
-            and (route.target_db or "").strip()
+        is_schema_rename = (
+            bool((route.target_db or "").strip())
             and not (route.target_table or "").strip()
             and source_table in ("", "*")
-        ):
+        )
+        rule_binlog_filters: list[str] = []
+        if is_schema_rename:
             # 库级改名：source.table 必须是空串（字段 required），target 只给 schema
             source_table = ""
+            if default_binlog_filter_name:
+                rule_binlog_filters = [default_binlog_filter_name]
         rules.append(
             TableMigrateRule(
                 source=TableMigrateSource(
@@ -375,6 +383,7 @@ def _build_table_migrate_rules(
                     schema=route.target_db or None,
                     table=route.target_table or None,
                 ),
+                binlog_filter_rule=rule_binlog_filters,
             )
         )
     return rules
@@ -867,10 +876,21 @@ def build_dts_task_request(
     binlog_filters: dict[str, BinlogFilterRuleEntry] = {}
     table_filters: dict[str, TaskTableFilter] = {}
     cfg = task_spec.dts_task_config
-    # cluster_to_cluster 改名：库级路由 source.table 下发空串（02 第 2.2 节），其余单据输出不变
-    schema_route_empty_table = plan.migrate_type == MigrateType.CLUSTER_TO_CLUSTER.value
+    # 仅 MySQL 改名单（mysql_to_mysql / ha_to_cluster）为整库改名规则挂载默认危险事件黑名单
+    rename_filter_name = ""
+    if (
+        plan.migrate_type in (MigrateType.MYSQL_TO_MYSQL.value, MigrateType.HA_TO_CLUSTER.value)
+        and DTS_RENAME_DEFAULT_IGNORE_EVENTS
+    ):
+        rename_filter_name = DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME
     for src in task_spec.sources:
-        table_rules.extend(_build_table_migrate_rules(src.source_name, src.sync_scope, schema_route_empty_table))
+        rules = _build_table_migrate_rules(src.source_name, src.sync_scope, rename_filter_name)
+        table_rules.extend(rules)
+        if rename_filter_name and any(rename_filter_name in r.binlog_filter_rule for r in rules):
+            binlog_filters.setdefault(
+                rename_filter_name,
+                BinlogFilterRuleEntry(ignore_event=list(DTS_RENAME_DEFAULT_IGNORE_EVENTS)),
+            )
         binlog_filters.update(_build_binlog_filter_rules(src.sync_scope))
         table_filter = sync_scope_to_table_filter(src.sync_scope, meta_schema=cfg.meta_schema)
         if table_filter is not None:

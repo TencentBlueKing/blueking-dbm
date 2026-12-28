@@ -911,3 +911,182 @@ class CollectMigratePlansClusterIdsTest(SimpleTestCase):
     def test_empty_task_specs(self):
         plans = [SimpleNamespace(task_specs=[], dts_cluster_id=99)]
         self.assertEqual(collect_migrate_plans_cluster_ids(plans), set())
+
+
+class SchemaRenameRouteTest(SimpleTestCase):
+    """整库改名路由：所有 migrate_type 统一下发 source.table=\"\"；MySQL 改名单挂载默认黑名单。"""
+
+    def _make_plan(self, migrate_type: str):
+        from backend.flow.utils.mysql.dts.constants import DtsLifecycleMode, MigrateTopology
+        from backend.flow.utils.mysql.dts.migrate_plan import DtsMigratePlan, DtsTaskConfig
+
+        return DtsMigratePlan(
+            topology=MigrateTopology.ONE_TO_ONE.value,
+            migrate_type=migrate_type,
+            dts_cluster_id=None,
+            dts_lifecycle=DtsLifecycleMode.USE_EXISTING.value,
+            auto_deploy_dts=False,
+            deploy_subflow_inp=None,
+            cleanup_after_migrate=False,
+            recycle_dts_hosts=False,
+            dts_task_config=DtsTaskConfig(),
+            task_specs=[],
+            worker_count_required=1,
+        )
+
+    def test_schema_rename_route_empty_source_table(self):
+        for label, route in [
+            ("omitted", {"source_db": "db1", "target_db": "db2"}),
+            ("empty", {"source_db": "db1", "source_table": "", "target_db": "db2"}),
+            ("star", {"source_db": "db1", "source_table": "*", "target_db": "db2"}),
+        ]:
+            with self.subTest(label=label):
+                rules = _build_table_migrate_rules("src-1", SyncScope(table_routes=[route]))
+                self.assertEqual(len(rules), 1)
+                self.assertEqual(rules[0].source.table, "")
+                self.assertEqual(rules[0].target.schema, "db2")
+                self.assertIsNone(rules[0].target.table)
+                self.assertEqual(rules[0].binlog_filter_rule, [])
+
+        # 反例：表级改名、指定 target_table、纯空白 target_db、非空 source_table_pattern 保持原 source.table
+        negatives = [
+            ({"source_db": "db1", "source_table": "t1", "target_db": "db2"}, "t1"),
+            ({"source_db": "db1", "source_table": "*", "target_db": "db2", "target_table": "t2"}, "*"),
+            ({"source_db": "db1", "source_table": "*", "target_db": "   "}, "*"),
+            ({"source_db": "db1", "source_table_pattern": "t_*", "target_db": "db2"}, "t_*"),
+        ]
+        for route, expected_table in negatives:
+            with self.subTest(route=route):
+                rules = _build_table_migrate_rules("src-1", SyncScope(table_routes=[route]))
+                self.assertEqual(rules[0].source.table, expected_table)
+
+    def test_build_task_schema_rename_and_binlog_filter_by_migrate_type(self):
+        from backend.components.mysqldtsapi.types import TargetConfig
+        from backend.flow.utils.mysql.dts.constants import (
+            DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME,
+            DTS_RENAME_DEFAULT_IGNORE_EVENTS,
+            MigrateType,
+        )
+        from backend.flow.utils.mysql.dts.migrate_helper import build_dts_task_request
+        from backend.flow.utils.mysql.dts.migrate_plan import DtsTaskSpec, SourceSpec
+
+        for migrate_type, expect_filter in [
+            (MigrateType.MYSQL_TO_MYSQL.value, True),
+            (MigrateType.HA_TO_CLUSTER.value, True),
+            (MigrateType.CLUSTER_TO_CLUSTER.value, False),
+        ]:
+            with self.subTest(migrate_type=migrate_type):
+                spec = DtsTaskSpec(
+                    task_name="rename-task",
+                    target_cluster_id=0,
+                    sources=[
+                        SourceSpec(
+                            cluster_id=0,
+                            source_name="src-1",
+                            sync_scope=SyncScope(table_routes=[{"source_db": "db1", "target_db": "db2"}]),
+                        )
+                    ],
+                    target_config=TargetConfig(
+                        host="127.0.0.1", port=3306, user="u", password="p", cluster_type="mysql"
+                    ),
+                )
+                req = build_dts_task_request(
+                    self._make_plan(migrate_type), spec, user="u", password="p", cluster_name="dts-ut"
+                )
+                rule = req.task.table_migrate_rule[0]
+                self.assertEqual(rule.source.schema, "db1")
+                self.assertEqual(rule.source.table, "")
+                self.assertEqual(rule.target.schema, "db2")
+                self.assertIsNone(rule.target.table)
+
+                # table_filter 白名单保持不变
+                tf = req.task.source_config.source_conf[0].table_filter
+                self.assertEqual(tf.do_dbs, ["db1"])
+                self.assertEqual([(item.schema, item.table) for item in tf.do_tables], [("db1", "*")])
+
+                if expect_filter:
+                    self.assertEqual(rule.binlog_filter_rule, [DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME])
+                    self.assertEqual(
+                        req.task.binlog_filter_rule[DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME].ignore_event,
+                        list(DTS_RENAME_DEFAULT_IGNORE_EVENTS),
+                    )
+                else:
+                    self.assertEqual(rule.binlog_filter_rule, [])
+                    self.assertNotIn(DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME, req.task.binlog_filter_rule)
+
+    def test_build_task_rename_binlog_filter_edge_cases(self):
+        from backend.components.mysqldtsapi.types import TargetConfig
+        from backend.flow.utils.mysql.dts.constants import DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME, MigrateType
+        from backend.flow.utils.mysql.dts.migrate_helper import build_dts_task_request
+        from backend.flow.utils.mysql.dts.migrate_plan import DtsTaskSpec, SourceSpec
+
+        target_cfg = TargetConfig(host="127.0.0.1", port=3306, user="u", password="p", cluster_type="mysql")
+        plan = self._make_plan(MigrateType.MYSQL_TO_MYSQL.value)
+
+        # 1) many_to_one：src1 自定义同名规则不被 src2 默认规则覆盖
+        many_spec = DtsTaskSpec(
+            task_name="many-rename",
+            target_cluster_id=0,
+            sources=[
+                SourceSpec(
+                    cluster_id=0,
+                    source_name="src-1",
+                    sync_scope=SyncScope(
+                        table_routes=[{"source_db": "db1", "target_db": "db2"}],
+                        binlog_filters=[
+                            {"name": DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME, "ignore_events": ["drop table"]}
+                        ],
+                    ),
+                ),
+                SourceSpec(
+                    cluster_id=1,
+                    source_name="src-2",
+                    sync_scope=SyncScope(table_routes=[{"source_db": "db3", "target_db": "db4"}]),
+                ),
+            ],
+            target_config=target_cfg,
+        )
+        many_req = build_dts_task_request(plan, many_spec, user="u", password="p", cluster_name="dts-ut")
+        self.assertEqual(
+            many_req.task.binlog_filter_rule[DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME].ignore_event,
+            ["drop table"],
+        )
+
+        # 2) 无整库改名路由（仅同名或仅表级改名）不注入默认黑名单
+        for label, scope in [
+            ("same_name", SyncScope(do_dbs=["db1"], do_tables=[{"schema": "*", "table": "*"}])),
+            ("table_only", SyncScope(table_routes=[{"source_db": "db1", "source_table": "t1", "target_db": "db2"}])),
+        ]:
+            with self.subTest(label=label):
+                spec = DtsTaskSpec(
+                    task_name="no-schema-rename",
+                    target_cluster_id=0,
+                    sources=[SourceSpec(cluster_id=0, source_name="src-1", sync_scope=scope)],
+                    target_config=target_cfg,
+                )
+                req = build_dts_task_request(plan, spec, user="u", password="p", cluster_name="dts-ut")
+                self.assertNotIn(DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME, req.task.binlog_filter_rule)
+
+        # 3) 混合整库改名与表级改名路由：仅整库改名规则挂载默认黑名单
+        mixed_spec = DtsTaskSpec(
+            task_name="mixed-rename",
+            target_cluster_id=0,
+            sources=[
+                SourceSpec(
+                    cluster_id=0,
+                    source_name="src-1",
+                    sync_scope=SyncScope(
+                        table_routes=[
+                            {"source_db": "db1", "target_db": "db2"},
+                            {"source_db": "db3", "source_table": "t1", "target_db": "db4"},
+                        ]
+                    ),
+                )
+            ],
+            target_config=target_cfg,
+        )
+        mixed_req = build_dts_task_request(plan, mixed_spec, user="u", password="p", cluster_name="dts-ut")
+        self.assertEqual(
+            mixed_req.task.table_migrate_rule[0].binlog_filter_rule, [DTS_RENAME_DEFAULT_BINLOG_FILTER_NAME]
+        )
+        self.assertEqual(mixed_req.task.table_migrate_rule[1].binlog_filter_rule, [])
