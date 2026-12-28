@@ -21,8 +21,15 @@ class ScopeToChecksumPatternsTest(SimpleTestCase):
         db_patterns, ignore_dbs, table_patterns, ignore_tables = _scope_to_checksum_patterns(scope)
         self.assertEqual(db_patterns, ["bkapp-power--aqe"])
         self.assertEqual(table_patterns, ["*"])
-        self.assertEqual(ignore_dbs, [])
+        self.assertEqual(ignore_dbs, ["infodba_dts"])
         self.assertEqual(ignore_tables, [])
+
+    def test_custom_meta_schema_added_to_ignore_dbs(self):
+        scope = SyncScope(do_dbs=["app"], ignore_dbs=["tmp_db"], do_tables=[{"schema": "*", "table": "*"}])
+        _db_patterns, ignore_dbs, _table_patterns, _ignore_tables = _scope_to_checksum_patterns(
+            scope, meta_schema="custom_dts_meta"
+        )
+        self.assertEqual(ignore_dbs, ["tmp_db", "infodba_dts", "custom_dts_meta"])
 
     def test_table_routes_prefix_star_becomes_percent(self):
         scope = SyncScope(table_routes=[{"source_db": "bkapp-power--aqe", "source_table": "tb_*"}])

@@ -15,13 +15,71 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"dbm-services/common/go-pubpkg/logger"
-	"dbm-services/common/go-pubpkg/mysqlcomm"
 	"dbm-services/mysql/db-tools/dbactuator/pkg/native"
 )
+
+// dtsMetaSchemas DTS 引擎默认元数据库（infodba_dts），禁止纳入业务表加锁清单。
+var dtsMetaSchemas = []string{"infodba_dts"}
+
+func scopeMetaSchema(scope *SyncScope) string {
+	if scope == nil {
+		return ""
+	}
+	return strings.TrimSpace(scope.MetaSchema)
+}
+
+// isForbiddenSystemSchema 判断库名是否为不可迁移/不可加锁的系统库（不含 test）或 DTS 元数据库（大小写不敏感）。
+func isForbiddenSystemSchema(name, extraMetaSchema string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	for _, sysDB := range native.DBSys {
+		if strings.EqualFold(sysDB, native.TEST_DB) {
+			continue
+		}
+		if strings.EqualFold(trimmed, sysDB) {
+			return true
+		}
+	}
+	for _, metaDB := range dtsMetaSchemas {
+		if strings.EqualFold(trimmed, metaDB) {
+			return true
+		}
+	}
+	if extra := strings.TrimSpace(extraMetaSchema); extra != "" && strings.EqualFold(trimmed, extra) {
+		return true
+	}
+	return false
+}
+
+// excludedSchemasForScope 合并系统库与 DTS 元数据库（统一小写去重），用于 SCHEMATA 排除查询。
+func excludedSchemasForScope(extraMetaSchema string) []string {
+	seen := make(map[string]struct{}, len(native.DBSys)+len(dtsMetaSchemas)+1)
+	out := make([]string, 0, len(native.DBSys)+len(dtsMetaSchemas)+1)
+	appendLower := func(name string) {
+		low := strings.ToLower(strings.TrimSpace(name))
+		if low == "" {
+			return
+		}
+		if _, ok := seen[low]; ok {
+			return
+		}
+		seen[low] = struct{}{}
+		out = append(out, low)
+	}
+	for _, sysDB := range native.DBSys {
+		appendLower(sysDB)
+	}
+	for _, metaDB := range dtsMetaSchemas {
+		appendLower(metaDB)
+	}
+	appendLower(extraMetaSchema)
+	return out
+}
 
 // IsEmpty 是否无任何可展开规则。
 func (s *SyncScope) IsEmpty() bool {
@@ -107,9 +165,13 @@ func ExpandSyncScope(db *sql.DB, scope *SyncScope) ([]LockedTable, error) {
 
 	seen := make(map[string]struct{})
 	var tables []LockedTable
+	extraMeta := scopeMetaSchema(scope)
 
 	add := func(schema, table string) {
 		if schema == "" || table == "" || table == "*" {
+			return
+		}
+		if isForbiddenSystemSchema(schema, extraMeta) {
 			return
 		}
 		if matchAnyBackupGlob(schema, scope.IgnoreDBs) {
@@ -128,7 +190,7 @@ func ExpandSyncScope(db *sql.DB, scope *SyncScope) ([]LockedTable, error) {
 
 	if len(scope.TableRoutes) > 0 {
 		for _, route := range scope.TableRoutes {
-			if err := expandTableRoute(db, route, add); err != nil {
+			if err := expandTableRoute(db, route, extraMeta, add); err != nil {
 				return nil, err
 			}
 		}
@@ -147,7 +209,7 @@ func expandFourColumn(db *sql.DB, scope *SyncScope, add func(schema, table strin
 	if err := rejectRegexInFourColumn(scope); err != nil {
 		return err
 	}
-	schemas, err := resolveSchemasByBackupPatterns(db, scope.DoDBs)
+	schemas, err := resolveSchemasByBackupPatterns(db, scope.DoDBs, scopeMetaSchema(scope))
 	if err != nil {
 		return err
 	}
@@ -166,7 +228,7 @@ func expandFourColumn(db *sql.DB, scope *SyncScope, add func(schema, table strin
 	return nil
 }
 
-func resolveSchemasByBackupPatterns(db *sql.DB, patterns []string) ([]string, error) {
+func resolveSchemasByBackupPatterns(db *sql.DB, patterns []string, extraMetaSchema string) ([]string, error) {
 	seen := map[string]struct{}{}
 	var out []string
 	for _, pat := range patterns {
@@ -174,12 +236,12 @@ func resolveSchemasByBackupPatterns(db *sql.DB, patterns []string) ([]string, er
 		if pat == "" {
 			continue
 		}
-		names, err := expandBackupSchemaPattern(db, pat)
+		names, err := expandBackupSchemaPattern(db, pat, extraMetaSchema)
 		if err != nil {
 			return nil, err
 		}
 		for _, name := range names {
-			if !keepExpandedSchema(name, patterns) {
+			if !keepExpandedSchema(name, patterns, extraMetaSchema) {
 				continue
 			}
 			if _, ok := seen[name]; ok {
@@ -192,15 +254,15 @@ func resolveSchemasByBackupPatterns(db *sql.DB, patterns []string) ([]string, er
 	return out, nil
 }
 
-func expandBackupSchemaPattern(db *sql.DB, pat string) ([]string, error) {
+func expandBackupSchemaPattern(db *sql.DB, pat, extraMetaSchema string) ([]string, error) {
 	if isRegexPattern(pat) {
 		return nil, fmt.Errorf("sync_scope 四列暂不支持正则(~) do_dbs=%q，请改用 %%/?/* 通配", pat)
 	}
 	if pat == "*" {
-		return listSchemasLike(db, "%")
+		return listSchemasLike(db, "%", excludedSchemasForScope(extraMetaSchema))
 	}
 	if hasBackupGlob(pat) {
-		return listSchemasLike(db, backupGlobToSQLLike(pat))
+		return listSchemasLike(db, backupGlobToSQLLike(pat), excludedSchemasForScope(extraMetaSchema))
 	}
 	return []string{pat}, nil
 }
@@ -307,7 +369,7 @@ func matchBackupGlob(pat, name string) bool {
 }
 
 // expandTableRoute 将单条 table_route 展开为源端具体表；add 负责去重与 ignore。
-func expandTableRoute(db *sql.DB, route TableRoute, add func(schema, table string)) error {
+func expandTableRoute(db *sql.DB, route TableRoute, extraMetaSchema string, add func(schema, table string)) error {
 	schemaPat := route.SourceSchema()
 	tablePat := route.SourceTableName()
 	if schemaPat == "" {
@@ -323,11 +385,15 @@ func expandTableRoute(db *sql.DB, route TableRoute, add func(schema, table strin
 		return fmt.Errorf("table_routes 含 schema=* 且 table=*，拒绝全实例展开（禁止裸 FTWRL）")
 	}
 
-	schemas, err := resolveSchemaNames(db, schemaPat)
+	schemas, err := resolveSchemaNames(db, schemaPat, extraMetaSchema)
 	if err != nil {
 		return err
 	}
 	for _, schema := range schemas {
+		if isForbiddenSystemSchema(schema, extraMetaSchema) {
+			logger.Warn("table_routes 跳过系统/DTS元数据库: %s", schema)
+			continue
+		}
 		if tablePat == "*" {
 			expanded, err := listBaseTables(db, schema)
 			if err != nil {
@@ -357,17 +423,17 @@ func isRegexPattern(pat string) bool {
 	return strings.HasPrefix(strings.TrimSpace(pat), "~")
 }
 
-// keepExpandedSchema 丢掉展开命中的系统库（native.DBSys 与 backend.flow.consts.SYSTEM_DBS 同组），
+// keepExpandedSchema 丢掉展开命中的系统库与 DTS 元数据库（大小写不敏感）；
 // 仅当白名单精确写了 test 时保留 test。
-func keepExpandedSchema(name string, patterns []string) bool {
-	if !slices.Contains(native.DBSys, name) {
-		return true
-	}
-	if name != native.TEST_DB {
+func keepExpandedSchema(name string, patterns []string, extraMetaSchema string) bool {
+	if isForbiddenSystemSchema(name, extraMetaSchema) {
 		return false
 	}
+	if !strings.EqualFold(strings.TrimSpace(name), native.TEST_DB) {
+		return true
+	}
 	for _, p := range patterns {
-		if strings.TrimSpace(p) == native.TEST_DB {
+		if strings.EqualFold(strings.TrimSpace(p), native.TEST_DB) {
 			return true
 		}
 	}
@@ -426,27 +492,31 @@ func globToSQLLike(pat string) string {
 	return b.String()
 }
 
-func resolveSchemaNames(db *sql.DB, schemaPat string) ([]string, error) {
+func resolveSchemaNames(db *sql.DB, schemaPat, extraMetaSchema string) ([]string, error) {
 	if schemaPat == "*" {
 		return nil, fmt.Errorf("table_routes 不支持 schema=*，请指定库名或带 * 的库前缀模式")
 	}
 	if !hasGlobMeta(schemaPat) {
 		return []string{schemaPat}, nil
 	}
-	return listSchemasLike(db, globToSQLLike(schemaPat))
+	return listSchemasLike(db, globToSQLLike(schemaPat), excludedSchemasForScope(extraMetaSchema))
 }
 
-func listSchemasLike(db *sql.DB, likePat string) ([]string, error) {
-	sysDBs, err := mysqlcomm.UnsafeBuilderStringIn(native.DBSys, "'")
-	if err != nil {
-		return nil, fmt.Errorf("构造系统库排除列表失败: %w", err)
-	}
-	q := fmt.Sprintf(`
+func listSchemasLike(db *sql.DB, likePat string, excluded []string) ([]string, error) {
+	args := make([]any, 0, 1+len(excluded))
+	args = append(args, likePat)
+	q := `
 SELECT SCHEMA_NAME
 FROM information_schema.SCHEMATA
-WHERE SCHEMA_NAME LIKE ? ESCAPE '\\'
-  AND SCHEMA_NAME NOT IN (%s)`, sysDBs)
-	rows, err := db.Query(q, likePat)
+WHERE SCHEMA_NAME LIKE ? ESCAPE '\\'`
+	if len(excluded) > 0 {
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(excluded)), ",")
+		q += fmt.Sprintf("\n  AND LOWER(SCHEMA_NAME) NOT IN (%s)", placeholders)
+		for _, name := range excluded {
+			args = append(args, name)
+		}
+	}
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("查询 SCHEMATA LIKE %q 失败: %w", likePat, err)
 	}

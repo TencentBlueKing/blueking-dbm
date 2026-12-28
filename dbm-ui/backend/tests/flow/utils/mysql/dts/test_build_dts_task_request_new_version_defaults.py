@@ -77,6 +77,7 @@ def _spec(
 class BuildDtsTaskRequestNewVersionDefaultsTest(SimpleTestCase):
     def test_empty_options_force_strict_and_checkpoint_5(self):
         req = build_dts_task_request(_plan(), _spec(), user="u", password="p", cluster_name=CLUSTER_NAME)
+        self.assertEqual(req.task.meta_schema, "infodba_dts")
         self.assertEqual(req.task.collation_compatible, DTS_COLLATION_COMPATIBLE_STRICT)
         self.assertIsNotNone(req.task.source_config.incr_migrate_conf)
         self.assertEqual(

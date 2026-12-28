@@ -376,7 +376,7 @@ class Task(BaseModel):
     strict_optimistic_shard_mode: bool = Field(default=False, description=_("严格spider模式"))
     enhance_online_schema_change: bool = Field(default=True, description=_("启用 online-DDL"))
     on_duplicate: str = Field(default="error", description=_("冲突策略: replace | error | ignore"))
-    meta_schema: str = Field(default="dm_meta", description=_("元数据库名"))
+    meta_schema: str = Field(default="infodba_dts", description=_("DTS 任务元数据库名"))
     collation_compatible: str = Field(default="loose", description=_("排序集兼容: loose | strict"))
     ignore_checking_items: list[str] = Field(default_factory=list, description=_("忽略的检查项"))
     target_config: TargetConfig = Field(description=_("目标端配置"))
@@ -399,7 +399,7 @@ class UpdateTaskRequest(BaseModel):
 
 
 class StartTaskRequest(BaseModel):
-    remove_meta: bool = Field(default=False, description=_("是否删除下游 dm_meta"))
+    remove_meta: bool = Field(default=False, description=_("是否删除下游 DTS 任务元数据库（meta_schema）"))
     source_name_list: list[str] | None = Field(default=None, description=_("仅启动指定 source 的 subtask"))
     start_time: str | None = Field(default=None, description=_("指定启动时间"))
     safe_mode_time_duration: str | None = Field(default=None, description=_("safe-mode 持续时间"))

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from django.utils.translation import gettext as _
 
 from backend.components.db_remote_service.client import DRSApi
-from backend.flow.consts import SYSTEM_DBS
+from backend.flow.utils.mysql.dts.constants import is_dts_system_db
 from backend.flow.utils.mysql.mysql_version_parse import get_online_mysql_version
 
 
@@ -87,11 +87,12 @@ class InstanceCollector:
         return version
 
     def user_schemas(self) -> list[str]:
+        """采集实例上的业务库列表，排除系统库与 DTS 元数据库（大小写不敏感）。"""
         rows = _query(self.endpoint, "SHOW DATABASES")
         schemas = []
         for row in rows:
             schema = row.get("Database") or row.get("database")
-            if schema and schema not in SYSTEM_DBS:
+            if schema and not is_dts_system_db(schema):
                 schemas.append(schema)
         return schemas
 

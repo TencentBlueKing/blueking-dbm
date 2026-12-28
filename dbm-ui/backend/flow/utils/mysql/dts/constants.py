@@ -17,6 +17,8 @@ from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy as _lazy
 
+from backend.flow.consts import SYSTEM_DBS
+
 MYSQL_DTS_DEPLOY_BASE_PATH = "/data/dts"
 MYSQL_DTS_MASTER_PORT = 18301
 MYSQL_DTS_WORKER_PORT = 18501
@@ -45,6 +47,38 @@ DTS_DUMP_GLOBAL_LOCK_MAX_ATTEMPTS = 3
 
 # CC 标准化：Set 名 = get_monitor_set_name(MySQL, DTS_CC_MONITOR_PLUGIN_NAME) → db.mysql.dts
 DTS_CC_MONITOR_PLUGIN_NAME = "dts"
+
+# DTS 元数据库默认名（与 mysql-dts DefaultMetaSchema 及 Spider tdbctl_skip_ddl_convert_db 对齐）
+DTS_DEFAULT_META_SCHEMA = "infodba_dts"
+DTS_META_SCHEMAS = (DTS_DEFAULT_META_SCHEMA,)
+DTS_SYSTEM_DBS = tuple(dict.fromkeys([*SYSTEM_DBS, *DTS_META_SCHEMAS]))
+_DTS_SYSTEM_DBS_LOWER = frozenset(name.lower() for name in DTS_SYSTEM_DBS)
+
+
+def is_dts_system_db(schema: str) -> bool:
+    """判断库名是否属于 DTS 需排除的系统库或 DTS 元数据库（大小写不敏感）。"""
+    return (schema or "").strip().lower() in _DTS_SYSTEM_DBS_LOWER
+
+
+def merge_dts_ignore_dbs(ignore_dbs: list[str] | tuple[str, ...] | None, extra_meta_schema: str = "") -> list[str]:
+    """合并用户 ignore_dbs 与 DTS 固定排除的元数据库（去重保序，大小写不敏感）。"""
+    ordered: list[str] = []
+    seen_lower: set[str] = set()
+    candidates = [*(ignore_dbs or ()), *DTS_META_SCHEMAS]
+    extra = (extra_meta_schema or "").strip()
+    if extra:
+        candidates.append(extra)
+    for item in candidates:
+        text = (item or "").strip()
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        ordered.append(text)
+    return ordered
+
 
 # dbbackup 包解压后 myloader 默认相对路径（可通过 MyloaderSpec.myloader_path 覆盖）
 DEFAULT_MYLOADER_PATH = "/home/mysql/dbbackup/bin/myloader"

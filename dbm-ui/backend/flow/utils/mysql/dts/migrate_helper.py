@@ -49,6 +49,7 @@ from backend.flow.utils.mysql.dts.constants import (
     MigrateType,
     clean_collation_compatible,
     get_full_migrate_data_dir,
+    merge_dts_ignore_dbs,
 )
 from backend.flow.utils.mysql.dts.migrate_credentials import DtsGrantTarget
 from backend.flow.utils.mysql.dts.migrate_plan import (
@@ -287,13 +288,13 @@ def _table_item_name(item) -> str:
     return "*"
 
 
-def sync_scope_to_table_filter(sync_scope: SyncScope) -> TaskTableFilter | None:
+def sync_scope_to_table_filter(sync_scope: SyncScope, *, meta_schema: str = "") -> TaskTableFilter | None:
     """SyncScope（用户写的单据通配）→ source_conf.table_filter。
 
     同名四列直接映射为 do_dbs/do_tables。table_routes（库表映射）时 DTS 侧
     table_migrate_rule 只做改名映射、不限定同步范围，必须按「库表名转换」约定显式
     下发源端白名单 do_dbs（{schema, table} 对象），否则会整库同步。
-    库表映射场景不存在 ignore 入参，ignore 段留空。
+    两种模式均默认在 ignore_dbs 中排除 DTS 元数据库（infodba_dts 及自定义 meta_schema）。
     """
     if sync_scope.table_routes:
         # do_dbs 只能是字符串（DTS master OpenAPI 校验 value must be a string）；
@@ -316,12 +317,13 @@ def sync_scope_to_table_filter(sync_scope: SyncScope) -> TaskTableFilter | None:
             if key not in seen_tables:
                 seen_tables.add(key)
                 do_tables.append(TaskTableFilterTable(schema=schema, table=table))
-        return TaskTableFilter(do_dbs=do_dbs, do_tables=do_tables)
+        ignore_dbs = [to_dts_glob(item) for item in merge_dts_ignore_dbs(None, meta_schema)]
+        return TaskTableFilter(do_dbs=do_dbs, ignore_dbs=ignore_dbs, do_tables=do_tables)
     do_dbs = [to_dts_glob(item) for item in (sync_scope.do_dbs or []) if (item or "").strip()]
     do_tables = list(sync_scope.do_tables or [])
     if not do_dbs or not do_tables:
         return None
-    ignore_dbs = [to_dts_glob(item) for item in (sync_scope.ignore_dbs or []) if (item or "").strip()]
+    ignore_dbs = [to_dts_glob(item) for item in merge_dts_ignore_dbs(sync_scope.ignore_dbs, meta_schema)]
     return TaskTableFilter(
         do_dbs=list(do_dbs),
         ignore_dbs=ignore_dbs,
@@ -864,12 +866,13 @@ def build_dts_task_request(
     table_rules: list[TableMigrateRule] = []
     binlog_filters: dict[str, BinlogFilterRuleEntry] = {}
     table_filters: dict[str, TaskTableFilter] = {}
+    cfg = task_spec.dts_task_config
     # cluster_to_cluster 改名：库级路由 source.table 下发空串（02 第 2.2 节），其余单据输出不变
     schema_route_empty_table = plan.migrate_type == MigrateType.CLUSTER_TO_CLUSTER.value
     for src in task_spec.sources:
         table_rules.extend(_build_table_migrate_rules(src.source_name, src.sync_scope, schema_route_empty_table))
         binlog_filters.update(_build_binlog_filter_rules(src.sync_scope))
-        table_filter = sync_scope_to_table_filter(src.sync_scope)
+        table_filter = sync_scope_to_table_filter(src.sync_scope, meta_schema=cfg.meta_schema)
         if table_filter is not None:
             table_filters[src.source_name] = table_filter
 
@@ -889,7 +892,6 @@ def build_dts_task_request(
             target_spider=task_spec.target_spider,
         )
 
-    cfg = task_spec.dts_task_config
     use_myloader = cfg.full_load_engine == FullLoadEngine.MYLOADER.value
 
     if use_myloader:

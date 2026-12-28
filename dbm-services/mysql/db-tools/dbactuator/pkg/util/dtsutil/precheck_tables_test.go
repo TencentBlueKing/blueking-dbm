@@ -79,3 +79,41 @@ func TestResolveTablesForPrecheck(t *testing.T) {
 	require.Len(t, tables, 1)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestResolveTablesListFiltersDtsMetaSchemas(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	tables, err := ResolveTablesList(
+		db,
+		&SyncScope{MetaSchema: "custom_meta"},
+		[]TableItem{
+			{Schema: "infodba_dts", Table: "conflict_records_v2"},
+			{Schema: "INFODBA_DTS", Table: "syncer_checkpoint"},
+			{Schema: "CUSTOM_META", Table: "t_meta"},
+			{Schema: "test", Table: "t_test"},
+			{Schema: "app", Table: "t1"},
+		},
+	)
+	require.NoError(t, err)
+	require.Equal(t, []LockedTable{
+		{Schema: "test", Table: "t_test"},
+		{Schema: "app", Table: "t1"},
+	}, tables)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestResolveTablesListRejectsAllForbiddenLockTables(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = ResolveTablesList(db, nil, []TableItem{
+		{Schema: "infodba_dts", Table: "conflict_records_v2"},
+		{Schema: "INFODBA_DTS", Table: "checkpoint"},
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "清单为空")
+	require.NoError(t, mock.ExpectationsWereMet())
+}

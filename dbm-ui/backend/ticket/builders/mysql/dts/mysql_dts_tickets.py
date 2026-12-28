@@ -25,6 +25,7 @@ from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandl
 from backend.db_services.mysql.remote_service.serializers import DBTablePatternField
 from backend.flow.engine.controller.mysql import MySQLController
 from backend.flow.utils.mysql.dts.constants import (
+    DTS_DEFAULT_META_SCHEMA,
     CollationCompatible,
     DtsLifecycleMode,
     FullLoadEngine,
@@ -303,7 +304,7 @@ class TaskSpecSerializer(serializers.Serializer):
     enable_validator = serializers.BooleanField(required=False, default=False, help_text=_("是否开启数据校验"))
     shard_mode = serializers.CharField(required=False, allow_blank=True, default="", help_text=_("分片模式（可选）"))
     on_duplicate = serializers.CharField(required=False, default="error", help_text=_("冲突策略"))
-    meta_schema = serializers.CharField(required=False, default="dm_meta", help_text=_("元数据库名"))
+    meta_schema = serializers.CharField(required=False, default=DTS_DEFAULT_META_SCHEMA, help_text=_("DTS 任务元数据库名"))
     collation_compatible = serializers.ChoiceField(
         choices=CollationCompatible.get_choices(),
         required=False,
@@ -837,9 +838,10 @@ def _validate_src_ne_dst(plans, *, has_infos: bool) -> None:
 def _validate_source_objects_exist(plans, *, bk_biz_id: int, has_infos: bool) -> None:
     """通过 DRS 展开源端同步范围；库为空，或指定表后表为空，均拒单。"""
     remote_handler = RemoteServiceHandler(bk_biz_id)
-    for idx, _spec, source in _iter_plan_sources(plans):
+    for idx, spec, source in _iter_plan_sources(plans):
         label = _row_label(idx, has_infos)
-        query = scope_to_exist_query(source.sync_scope)
+        meta_schema = (spec.dts_task_config.meta_schema or "").strip() if spec.dts_task_config else ""
+        query = scope_to_exist_query(source.sync_scope, meta_schema=meta_schema)
         try:
             databases = remote_handler.show_database_with_pattern(
                 source.cluster_id,

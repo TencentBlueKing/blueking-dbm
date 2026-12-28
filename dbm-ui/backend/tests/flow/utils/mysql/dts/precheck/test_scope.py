@@ -41,8 +41,18 @@ class ResolveSchemasTest(TestCase):
             resolve_schemas(SyncScope(do_dbs=["missing"]), self.schemas)
 
     def test_system_schemas_are_always_excluded(self):
-        scope = SyncScope(do_dbs=["mysql", "app"])
-        self.assertEqual(resolve_schemas(scope, self.schemas), ["app"])
+        scope = SyncScope(do_dbs=["mysql", "infodba_dts", "INFODBA_DTS", "app"])
+        self.assertEqual(
+            resolve_schemas(scope, [*self.schemas, "infodba_dts", "INFODBA_DTS"]),
+            ["app"],
+        )
+
+    def test_source_tables_excludes_dts_meta_schemas(self):
+        scope = SyncScope(source_tables=[{"db": "*"}], ignore_dbs=["other"])
+        self.assertEqual(
+            resolve_migration_databases(scope, [*self.schemas, "infodba_dts", "INFODBA_DTS"]),
+            ["app"],
+        )
 
     def test_source_tables_still_honor_ignore_dbs(self):
         scope = SyncScope(source_tables=[{"db": "*"}], ignore_dbs=["other"])

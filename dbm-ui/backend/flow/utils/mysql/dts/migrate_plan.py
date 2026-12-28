@@ -19,6 +19,7 @@ from backend.bk_web.constants import LEN_NORMAL
 from backend.components.mysqldtsapi.types import TargetConfig
 from backend.db_meta.enums import ClusterType
 from backend.flow.utils.mysql.dts.constants import (
+    DTS_DEFAULT_META_SCHEMA,
     CollationCompatible,
     DtsLifecycleMode,
     FullLoadEngine,
@@ -155,7 +156,7 @@ class DtsTaskConfig:
     enable_validator: bool = False
     shard_mode: str = ""
     on_duplicate: str = "error"
-    meta_schema: str = "dm_meta"
+    meta_schema: str = DTS_DEFAULT_META_SCHEMA
     collation_compatible: str = CollationCompatible.STRICT.value
     ignore_checking_items: list[str] = field(default_factory=list)
     full_migrate: dict = field(default_factory=dict)
@@ -368,7 +369,7 @@ def _parse_dts_task_config(raw: dict | None) -> DtsTaskConfig:
         enable_validator=raw.get("enable_validator", False),
         shard_mode=raw.get("shard_mode", ""),
         on_duplicate=raw.get("on_duplicate", "error"),
-        meta_schema=raw.get("meta_schema", "dm_meta"),
+        meta_schema=raw.get("meta_schema", DTS_DEFAULT_META_SCHEMA),
         collation_compatible=clean_collation_compatible(raw.get("collation_compatible")),
         ignore_checking_items=raw.get("ignore_checking_items", []),
         full_migrate=raw.get("full_migrate", {}),
@@ -798,7 +799,7 @@ def normalize_migrate_ticket_details(
         "enable_validator": task.get("enable_validator", False),
         "shard_mode": task.get("shard_mode", ""),
         "on_duplicate": task.get("on_duplicate", "error"),
-        "meta_schema": task.get("meta_schema", "dm_meta"),
+        "meta_schema": task.get("meta_schema", DTS_DEFAULT_META_SCHEMA),
         "collation_compatible": clean_collation_compatible(task.get("collation_compatible")),
         "ignore_checking_items": task.get("ignore_checking_items", []),
         "full_migrate": engine_options.get("full_migrate", {}),
