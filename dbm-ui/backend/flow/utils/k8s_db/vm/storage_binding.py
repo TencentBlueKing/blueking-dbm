@@ -116,7 +116,7 @@ def _historical_nodes(nodes, summary, domain, bcs):
 
 
 def plan_storage_change(data, context, config, *, syncing=False):
-    """原有来源按绑定表反查；新增来源按 DBM ID 查询。仅替换能明确归属的历史地址。"""
+    """按目标绑定来源重建 storageNode，避免历史手填地址继续生效。"""
     biz = data["bk_biz_id"]
     targets = list(dict.fromkeys(data["storage_cluster_ids"]))
     bound = storage.get_bound_storages(biz, context.select_crd_id)
@@ -141,7 +141,7 @@ def plan_storage_change(data, context, config, *, syncing=False):
 
     context.target_bindings = {key: summaries[key]["id"] for key in targets}
     nodes = [node.strip() for node in config["storageNode"].split(",") if node.strip()]
-    managed, desired = set(), []
+    desired = []
     for key in dict.fromkeys([*targets, *bound]):
         row, cluster = summaries[key], clusters[key]
         if row.get("clusterName") != cluster.name or not row.get("k8sClusterName") or not row.get("namespace"):
@@ -149,7 +149,6 @@ def plan_storage_change(data, context, config, *, syncing=False):
         existing = set()
         if key in bound:
             existing = _historical_nodes(nodes, row, cluster.immute_domain, context.k8s_cluster_name)
-            managed.update(existing)
         if key not in context.target_bindings:
             continue
         if cluster.phase != ClusterPhase.ONLINE:
@@ -164,10 +163,8 @@ def plan_storage_change(data, context, config, *, syncing=False):
             raise ValueError(_("标准集群 {} 无可用的 vmstorage 地址").format(key))
         desired.extend(addresses)
 
-    stale = managed.difference(desired)
-    ordered = dict.fromkeys([node for node in nodes if node not in stale] + desired)
     context.original_config = config
-    context.target_config = {**config, "storageNode": ",".join(ordered)}
+    context.target_config = {**config, "storageNode": ",".join(dict.fromkeys(desired))}
 
 
 def bind_deployed_storage_sources(data, context):

@@ -168,18 +168,19 @@ def sync(vm):
 @pytest.mark.parametrize(
     "targets, expected, additions, removed",
     [
-        ([101, 102, 103], [OLD, MANUAL, LOCAL, NEW], [103], []),
-        ([102], [MANUAL, LOCAL], [], [101]),
-        ([102, 103, 103], [MANUAL, LOCAL, NEW], [103], [101]),
-        ([102, 101], [OLD, MANUAL, LOCAL], [], []),
+        ([101, 102, 103], [OLD, LOCAL, NEW], [103], []),
+        ([102], [LOCAL], [], [101]),
+        ([102, 103, 103], [LOCAL, NEW], [103], [101]),
+        ([102, 101], [LOCAL, OLD], [], []),
     ],
 )
 def test_complete_target_and_one_patch(vm, targets, expected, additions, removed):
     vm.params["storage_cluster_ids"] = targets
     context = prepare(vm)
     assert context.target_config == {**ARGS, "storageNode": ",".join(expected)}
+    should_patch = context.target_config != context.original_config
     modify(vm)
-    if additions or removed:
+    if should_patch:
         vm.api.patch.assert_called_once_with(
             {
                 "k8sClusterName": "A",
@@ -199,7 +200,7 @@ def test_complete_target_and_one_patch(vm, targets, expected, additions, removed
     vm.api.unbind_vm_cluster.assert_not_called()
     vm.current.update(context.target_config)
     modify(vm)
-    assert vm.api.patch.call_count == int(bool(additions or removed))
+    assert vm.api.patch.call_count == int(should_patch)
     sync(vm)
     sync(vm)
     assert set(vm.bound) == set(targets)
@@ -223,7 +224,7 @@ def test_historical_ordinals_closed_entry_and_manual_addresses(vm):
     vm.current[
         "storageNode"
     ] += f",old.example.com:8012,local.example.com:8000,{old_dns},{MANUAL},old.example.com:8481,other-{OLD}"
-    assert prepare(vm).target_config["storageNode"] == f"{MANUAL},{LOCAL},old.example.com:8481,other-{OLD},{NEW}"
+    assert prepare(vm).target_config["storageNode"] == f"{LOCAL},{NEW}"
 
 
 @pytest.mark.parametrize("ids", [[], None, True, [True], [0], [-1], [2**63], ["103"], [1.2], [QUERY], [999]])
@@ -364,16 +365,17 @@ def test_unexpected_binding_and_unconfirmed_delete_are_not_success(vm):
         sync(vm)
 
 
-def test_first_binding_uses_existing_address_without_patch(vm):
+def test_first_binding_removes_manual_address_and_patches_config(vm):
     vm.bound.clear()
     vm.params["storage_binding_snapshot"] = binding.get_storage_binding_snapshot(BIZ, QUERY)
     vm.params["storage_cluster_ids"] = [102]
     vm.current["storageNode"] = f"{MANUAL},{LOCAL}"
-    prepare(vm)
+    context = prepare(vm)
     modify(vm)
+    vm.current.update(context.target_config)
     sync(vm)
     assert set(vm.bound) == {102}
-    vm.api.patch.assert_not_called()
+    vm.api.patch.assert_called_once()
 
 
 def test_unconfirmed_create_does_not_delete_old_binding(vm):

@@ -104,6 +104,18 @@ class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
         return self.params_validate(self.get_serializer_class())
 
     def _get_custom_permissions(self):
+        if self.action == "list_storage_source_clusters":
+            permissions = super()._get_custom_permissions()
+            params = self.params_validate(self.get_serializer_class())
+            if "exclude_bound_of" in params:
+                permissions.append(
+                    ResourceActionPermission(
+                        [ActionEnum.K8S_VICTORIAMETRICS_VIEW],
+                        ResourceEnum.K8S_VICTORIAMETRICS,
+                        instance_ids_getter=lambda request, view: [params["exclude_bound_of"]],
+                    )
+                )
+            return permissions
         if self.action == "list_bound_storage_clusters":
             IntegerField(min_value=1, max_value=2**63 - 1).run_validation(self.kwargs["cluster_id"])
             return [ResourceActionPermission([ActionEnum.K8S_VICTORIAMETRICS_VIEW], ResourceEnum.K8S_VICTORIAMETRICS)]

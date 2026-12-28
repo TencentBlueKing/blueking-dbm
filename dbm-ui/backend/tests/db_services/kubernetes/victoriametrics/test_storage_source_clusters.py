@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 from django.urls import resolve
+from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from backend.components.kubernetes.client import KubernetesApi
@@ -29,6 +30,7 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricsselect.views 
 from backend.exceptions import AppBaseException
 from backend.flow.plugins.components.collections.k8s_vm.create_k8s_vm_cluster import CreateK8sVmClusterService
 from backend.flow.utils.k8s_db.vm.consts import QUERY_TOPO_NAME, STORAGE_ADDON_TYPE
+from backend.iam_app.dataclass import ActionEnum, ResourceEnum
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.constants import TicketType
 from backend.ticket.models import Ticket
@@ -230,6 +232,24 @@ def test_invalid_params(params):
     assert not ListStorageSourceClustersSerializer(data=params).is_valid()
 
 
+def test_exclude_bound_of_requires_query_cluster_view_permission():
+    view = VictoriaMetricsSelectResourceViewSet()
+    view.action = "list_storage_source_clusters"
+    view.detail = False
+    view.serializer_class = ListStorageSourceClustersSerializer
+    request = APIRequestFactory().get(URL, {"exclude_bound_of": "123"})
+    view.request = Request(request, parsers=view.get_parsers())
+    view.kwargs = {"bk_biz_id": 10}
+
+    permissions = view._get_custom_permissions()
+
+    assert len(permissions) == 2
+    resource_permission = permissions[1]
+    assert resource_permission.actions == [ActionEnum.K8S_VICTORIAMETRICS_VIEW]
+    assert resource_permission.resource_meta == ResourceEnum.K8S_VICTORIAMETRICS
+    assert resource_permission.get_instance_ids(view.request, view) == [123]
+
+
 def test_modify_ticket_checks_sources(batch):
     query = create_cluster("query", cluster_type=ClusterType.K8sVictoriametricsSelect)
     source = create_cluster("standard")
@@ -362,7 +382,7 @@ def test_update_storage_ticket_operation_record(bk_admin, batch, scenario):
     assert response.status_code in (200, 201), response.data
     ticket = Ticket.objects.get(id=response.data["id"])
     assert ticket.ticket_type == TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE
-    assert config.call_count == (0 if bound else 1)
+    assert config.call_count == 1
     expected = [] if scenario == "unmatched" else [{"id": previous.id, "cluster_name": "previous"}]
     assert response.data["details"]["before_storage_clusters"] == expected
     assert response.data["details"]["after_storage_clusters"] == [{"id": source.id, "cluster_name": "standard"}]
