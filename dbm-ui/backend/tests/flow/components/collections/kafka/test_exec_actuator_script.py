@@ -122,3 +122,69 @@ class TestFilterKafkaConfigByCheck:
             "broker.rack": "RACK1",
             "authorizer.class.name": "kafka.security.authorizer.AclAuthorizer",
         }
+
+    @patch.object(mod, "FlowNode")
+    @patch.object(mod, "JobApi")
+    def test_exempt_tuning_configs_preserved_when_missing_on_existing_broker(self, mock_job_api, mock_flow_node):
+        kafka_configs = {
+            "broker.rack": "RACK1",
+            "replica.fetch.response.max.bytes": "{{.ReplicaFetchResponseMaxBytes}}",
+            "replica.socket.receive.buffer.bytes": "-1",
+            "replica.lag.time.max.ms": "30000",
+        }
+        data = _make_data(
+            kafka_configs,
+            filter_kafka_config_by_check=True,
+            existing_broker_configs={
+                "missing_configs": [
+                    "replica.fetch.response.max.bytes",
+                    "replica.socket.receive.buffer.bytes",
+                    "replica.lag.time.max.ms",
+                ]
+            },
+        )
+
+        svc = _make_service()
+        assert svc._execute(data, None) is True
+
+        assert kafka_configs == {
+            "broker.rack": "RACK1",
+            "replica.fetch.response.max.bytes": "{{.ReplicaFetchResponseMaxBytes}}",
+            "replica.socket.receive.buffer.bytes": "-1",
+            "replica.lag.time.max.ms": "30000",
+        }
+
+    @patch.object(mod, "FlowNode")
+    @patch.object(mod, "JobApi")
+    def test_filters_acl_configs_while_preserving_exempt_and_explicit_values(self, mock_job_api, mock_flow_node):
+        kafka_configs = {
+            "broker.rack": "RACK1",
+            "authorizer.class.name": "kafka.security.authorizer.AclAuthorizer",
+            "super.users": "User:test_admin;User:kafka",
+            "replica.fetch.response.max.bytes": "67108864",
+            "replica.socket.receive.buffer.bytes": "-1",
+            "replica.lag.time.max.ms": "45000",
+        }
+        data = _make_data(
+            kafka_configs,
+            filter_kafka_config_by_check=True,
+            existing_broker_configs={
+                "missing_configs": [
+                    "authorizer.class.name",
+                    "super.users",
+                    "replica.fetch.response.max.bytes",
+                    "replica.socket.receive.buffer.bytes",
+                    "replica.lag.time.max.ms",
+                ]
+            },
+        )
+
+        svc = _make_service()
+        assert svc._execute(data, None) is True
+
+        assert kafka_configs == {
+            "broker.rack": "RACK1",
+            "replica.fetch.response.max.bytes": "67108864",
+            "replica.socket.receive.buffer.bytes": "-1",
+            "replica.lag.time.max.ms": "45000",
+        }

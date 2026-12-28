@@ -17,6 +17,8 @@ type TemplateData struct {
 	NumPartitions                    int
 	NumIOThreads                     int
 	NumReplicaFetchers               int
+	ReplicaFetchMaxBytes             int
+	ReplicaFetchResponseMaxBytes     int
 	LogDirs                          string
 	Listeners                        string
 	ZookeeperConnect                 string
@@ -39,6 +41,8 @@ func renderTemplate(value string, data TemplateData) (string, error) {
 		"{{.NumPartitions}}", strconv.Itoa(data.NumPartitions),
 		"{{.NumIOThreads}}", strconv.Itoa(data.NumIOThreads),
 		"{{.NumReplicaFetchers}}", strconv.Itoa(data.NumReplicaFetchers),
+		"{{.ReplicaFetchMaxBytes}}", strconv.Itoa(data.ReplicaFetchMaxBytes),
+		"{{.ReplicaFetchResponseMaxBytes}}", strconv.Itoa(data.ReplicaFetchResponseMaxBytes),
 		"{{.LogRetentionBytes}}", strconv.Itoa(data.LogRetentionBytes),
 		"{{.NodeId}}", strconv.Itoa(data.NodeId),
 		"{{.LogDirs}}", data.LogDirs,

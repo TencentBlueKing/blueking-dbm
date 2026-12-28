@@ -487,3 +487,72 @@ func TestKafkaUIClusterEnv_EmptyZookeeperConnect(t *testing.T) {
 		t.Errorf("empty zookeeper.connect must be skipped, got:\n%s", got)
 	}
 }
+
+func TestCalcKafkaThreadCounts(t *testing.T) {
+	tests := []struct {
+		cpu      int
+		wantNet  int
+		wantIO   int
+		wantFetc int
+	}{
+		{cpu: 0, wantNet: 1, wantIO: 2, wantFetc: 1},
+		{cpu: 1, wantNet: 1, wantIO: 2, wantFetc: 1},
+		{cpu: 2, wantNet: 2, wantIO: 4, wantFetc: 1},
+		{cpu: 4, wantNet: 4, wantIO: 8, wantFetc: 2},
+		{cpu: 8, wantNet: 8, wantIO: 16, wantFetc: 4},
+		{cpu: 16, wantNet: 8, wantIO: 16, wantFetc: 4},
+		{cpu: 24, wantNet: 12, wantIO: 24, wantFetc: 6},
+		{cpu: 32, wantNet: 16, wantIO: 32, wantFetc: 8},
+		{cpu: 64, wantNet: 32, wantIO: 64, wantFetc: 16},
+	}
+	for _, tt := range tests {
+		net, io, fetc := calcKafkaThreadCounts(tt.cpu)
+		if net != tt.wantNet || io != tt.wantIO || fetc != tt.wantFetc {
+			t.Errorf("calcKafkaThreadCounts(%d) = (%d, %d, %d), want (%d, %d, %d)",
+				tt.cpu, net, io, fetc, tt.wantNet, tt.wantIO, tt.wantFetc)
+		}
+	}
+}
+
+func TestCalcKafkaReplicaFetchBytes(t *testing.T) {
+	tests := []struct {
+		name     string
+		memMB    uint64
+		wantMax  int
+		wantResp int
+	}{
+		{name: "8G small tier", memMB: 7800, wantMax: 16777216, wantResp: 33554432},
+		{name: "16G real MemTotal small tier", memMB: 15800, wantMax: 16777216, wantResp: 33554432},
+		{name: "exact 16GiB boundary small tier", memMB: 16384, wantMax: 16777216, wantResp: 33554432},
+		{name: "above 16GiB large tier", memMB: 16385, wantMax: 33554432, wantResp: 104857600},
+		{name: "32G large tier", memMB: 31800, wantMax: 33554432, wantResp: 104857600},
+		{name: "64G large tier", memMB: 64000, wantMax: 33554432, wantResp: 104857600},
+		{name: "128G large tier", memMB: 128000, wantMax: 33554432, wantResp: 104857600},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotMax, gotResp := calcKafkaReplicaFetchBytes(tt.memMB)
+			if gotMax != tt.wantMax || gotResp != tt.wantResp {
+				t.Fatalf("calcKafkaReplicaFetchBytes(%d) = (%d, %d), want (%d, %d)",
+					tt.memMB, gotMax, gotResp, tt.wantMax, tt.wantResp)
+			}
+		})
+	}
+}
+
+func TestKafkaSysctlContent(t *testing.T) {
+	required := []string{
+		"vm.max_map_count = 262144",
+		"net.core.rmem_max = 16777216",
+		"net.core.wmem_max = 16777216",
+		"net.ipv4.tcp_window_scaling = 1",
+		"net.ipv4.tcp_rmem = 4096 87380 16777216",
+		"net.ipv4.tcp_wmem = 4096 16384 16777216",
+		"net.ipv4.tcp_slow_start_after_idle = 0",
+	}
+	for _, line := range required {
+		if !strings.Contains(kafkaSysctlContent, line+"\n") {
+			t.Errorf("kafkaSysctlContent missing required setting %q", line)
+		}
+	}
+}
