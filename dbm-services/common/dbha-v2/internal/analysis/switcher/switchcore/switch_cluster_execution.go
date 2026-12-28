@@ -171,7 +171,7 @@ func doFinalInClusterSwitch(ctx context.Context, swCluster SwitchableCluster) er
 func SwitchSameClusterInstances(ctx context.Context, swCluster SwitchableCluster,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginClusterSwitchRecord(record, swCluster)
-	defer rec.finish(&switchSuccess)
+	defer rec.finish(&switchSuccess, &retErr)
 
 	// rollback when error occurs
 	defer func() {

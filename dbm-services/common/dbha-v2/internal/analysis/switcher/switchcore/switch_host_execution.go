@@ -486,7 +486,7 @@ func doSwitchForHostInstance(ctx context.Context, ins SwitchableInstance,
 func SwitchSameHostInstances(ctx context.Context, swInstMap map[MetadataKey]SwitchableInstance,
 	record *SwitchRecord) (switchSuccess bool, errMap map[MetadataKey]error) {
 	rec := beginHostSwitchRecord(record, swInstMap)
-	defer rec.finish(&switchSuccess)
+	defer rec.finishHost(&switchSuccess, &errMap)
 	errMap = make(map[MetadataKey]error)
 
 	rec.enter(StepHostCheckStatus)

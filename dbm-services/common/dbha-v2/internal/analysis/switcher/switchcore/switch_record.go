@@ -37,6 +37,9 @@ import (
 // switchStepExtraMaxSize bounds the marshaled size of the extra info of one switch step.
 const switchStepExtraMaxSize = 16 << 10
 
+// switchRecordErrMaxLen bounds the length of one error message in the last error of a switch record.
+const switchRecordErrMaxLen = 512
+
 // switchStepName is the name type of a switch step.
 type switchStepName string
 
@@ -102,6 +105,9 @@ type SwitchStepRecord struct {
 // SwitchRecord records one switch call: a single instance, the instances on one host,
 // or the instances of one cluster. Only the identity fields of that switch level are set,
 // and Steps are kept in execution order.
+// LastError is always set once the switch finishes: the final switch error as a string for an
+// instance or cluster switch ("" on success), or an object of instance key to its switch error
+// for a host switch ({} on success).
 type SwitchRecord struct {
 	BkCloudID int `json:"bk_cloud_id"`
 
@@ -119,6 +125,7 @@ type SwitchRecord struct {
 	StartTime     string             `json:"start_time"`
 	FinishedTime  string             `json:"finished_time"`
 	TerminateStep string             `json:"terminate_step,omitempty"`
+	LastError     json.RawMessage    `json:"last_error"`
 	Steps         []SwitchStepRecord `json:"steps,omitempty"`
 }
 
@@ -131,6 +138,7 @@ func (r *SwitchRecord) Clone() SwitchRecord {
 	cloned := *r
 	cloned.HostPorts = slices.Clone(r.HostPorts)
 	cloned.ClusterInsts = slices.Clone(r.ClusterInsts)
+	cloned.LastError = bytes.Clone(r.LastError)
 	cloned.Steps = slices.Clone(r.Steps)
 	for i := range cloned.Steps {
 		cloned.Steps[i].Extra = bytes.Clone(r.Steps[i].Extra)
@@ -256,13 +264,43 @@ func (r *switchRecordRecorder) enter(step switchStepName) {
 	}
 }
 
-// finish finishes the current step and records the terminate step, the switch result and
-// the switch finish time. success points to the named switch result so that a deferred call
-// reads its final value; a nil success records a failure.
-func (r *switchRecordRecorder) finish(success *bool) {
+// finish finishes the current step and records the terminate step, the switch result, the last
+// error and the switch finish time of an instance or cluster switch. success and err point to the
+// named switch results so that a deferred call reads their final values; a nil success records a
+// failure, and a nil err records an empty last error.
+func (r *switchRecordRecorder) finish(success *bool, err *error) {
 	if r == nil || r.record == nil {
 		return
 	}
+
+	lastErr := ""
+	if err != nil && *err != nil {
+		lastErr = summarizeSwitchRecordErr(*err)
+	}
+	r.finishWithLastError(success, lastErr)
+}
+
+// finishHost is finish for a host switch, recording the errors of errMap as the last error,
+// keyed by instance. errMap points to the named error map result; nil records an empty object.
+func (r *switchRecordRecorder) finishHost(success *bool, errMap *map[MetadataKey]error) {
+	if r == nil || r.record == nil {
+		return
+	}
+
+	lastErr := make(map[string]string)
+	if errMap != nil {
+		for instKey, err := range *errMap {
+			if err != nil {
+				lastErr[string(instKey)] = summarizeSwitchRecordErr(err)
+			}
+		}
+	}
+	r.finishWithLastError(success, lastErr)
+}
+
+// finishWithLastError finishes the record with the given last error.
+func (r *switchRecordRecorder) finishWithLastError(success *bool, lastErr any) {
+	r.record.LastError, _ = json.Marshal(lastErr)
 
 	now := switchRecordNow()
 	r.finishCurrentStep(now)
@@ -287,6 +325,16 @@ func (r *switchRecordRecorder) fillStepExtra(step switchStepName, value any) {
 			return
 		}
 	}
+}
+
+// summarizeSwitchRecordErr returns the error message cut to switchRecordErrMaxLen bytes, dropping
+// the rune broken by the cut. The full message stays in the switch log.
+func summarizeSwitchRecordErr(err error) string {
+	msg := err.Error()
+	if len(msg) <= switchRecordErrMaxLen {
+		return msg
+	}
+	return strings.ToValidUTF8(msg[:switchRecordErrMaxLen], "") + "..."
 }
 
 // marshalSwitchStepExtra marshals the extra info of a switch step. A null value is dropped,

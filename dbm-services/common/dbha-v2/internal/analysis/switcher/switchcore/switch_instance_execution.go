@@ -179,7 +179,7 @@ func doFinalInInstanceSwitch(ctx context.Context, ins SwitchableInstance) error 
 func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginInstanceSwitchRecord(record, ins)
-	defer rec.finish(&switchSuccess)
+	defer rec.finish(&switchSuccess, &retErr)
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "start to switch single instance: %s", ins.GetInstanceInfo())
 
