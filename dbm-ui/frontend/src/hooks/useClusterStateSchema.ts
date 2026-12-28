@@ -17,7 +17,7 @@ import { useRequest } from 'vue-request';
 import { getClusterStateSchema } from '@services/source/clusterState';
 import type { ClusterStateField, ClusterStateSchema, ClusterStateValue } from '@services/types';
 
-import { ClusterTypes } from '@common/const';
+import { clusterRedisTypeList, ClusterTypes } from '@common/const';
 
 export interface ClusterStateFilterField {
   // 取值统一为字符串，便于搜索栏逗号拼接
@@ -36,6 +36,14 @@ export const clusterStateSupportedTypes: ClusterTypes[] = [
   ClusterTypes.TENDBHA,
   ClusterTypes.TENDBSINGLE,
   ClusterTypes.TENDBCLUSTER,
+  ClusterTypes.REDIS,
+  ClusterTypes.REDIS_INSTANCE,
+  ...clusterRedisTypeList,
+  ClusterTypes.REDIS_CLUSTER,
+  ClusterTypes.TENDIS_PLUS_CLUSTER,
+  ClusterTypes.TENDIS_PLUS_INSTANCE,
+  ClusterTypes.TENDIS_SSD_INSTANCE,
+  ClusterTypes.TWEMPROXY_TENDISPLUS_INSTANCE,
 ];
 
 /**

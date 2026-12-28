@@ -212,25 +212,29 @@
         :cluster-role-node-group="clusterRoleNodeGroup"
         :cluster-type="ClusterTypes.REDIS_INSTANCE">
         <template #infoContent>
-          <BaseInfo
+          <ClusterStateInfo
             :cluster-type="ClusterTypes.REDIS_INSTANCE"
-            :data="data"
-            @refresh="fetchDetailData">
-            <template #slaveDomain>
-              <SlaveDomain
-                :cluster-type="ClusterTypes.REDIS_INSTANCE"
-                :data="data.slaveEntryList" />
-            </template>
-            <template #load>
-              <ClusterLoad
-                :cluster-type="ClusterTypes.REDIS_INSTANCE"
-                :domain="data.master_domain"
-                type="text" />
-            </template>
-            <template #moduleNames>
-              <TagBlock :data="data.module_names" />
-            </template>
-          </BaseInfo>
+            :data="data">
+            <BaseInfo
+              :cluster-type="ClusterTypes.REDIS_INSTANCE"
+              :data="data"
+              @refresh="fetchDetailData">
+              <template #slaveDomain>
+                <SlaveDomain
+                  :cluster-type="ClusterTypes.REDIS_INSTANCE"
+                  :data="data.slaveEntryList" />
+              </template>
+              <template #load>
+                <ClusterLoad
+                  :cluster-type="ClusterTypes.REDIS_INSTANCE"
+                  :domain="data.master_domain"
+                  type="text" />
+              </template>
+              <template #moduleNames>
+                <TagBlock :data="data.module_names" />
+              </template>
+            </BaseInfo>
+          </ClusterStateInfo>
         </template>
       </ActionPanel>
     </template>
@@ -255,7 +259,13 @@
   import TagBlock from '@components/tag-block/Index.vue';
 
   import ClusterAlarmSubscribe from '@views/db-manage/common/cluster-alarm-subscribe/Index.vue';
-  import { ActionPanel, BaseInfo, DisplayBox, SlaveDomain } from '@views/db-manage/common/cluster-details';
+  import {
+    ActionPanel,
+    BaseInfo,
+    ClusterStateInfo,
+    DisplayBox,
+    SlaveDomain,
+  } from '@views/db-manage/common/cluster-details';
   import ClusterDomainDnsRelation from '@views/db-manage/common/cluster-domain-dns-relation/Index.vue';
   import ClusterLoad from '@views/db-manage/common/cluster-load/Index.vue';
   import { useOperateClusterBasic, useRedisClusterListToToolbox } from '@views/db-manage/common/hooks';
