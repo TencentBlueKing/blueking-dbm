@@ -65,6 +65,7 @@
           params: {
             clusterId: props.data.id,
           },
+          query: newWindowQuery,
         }">
         <DbIcon
           class="mr-4"
@@ -98,6 +99,18 @@
 
   import { execCopy, getSelfDomain } from '@utils';
 
+  import { getClusterDetailPanel } from './cluster-detail-panel-store';
+  import {
+    URL_CLUSTER_DETAIL_MEMO_KEY,
+    URL_CLUSTER_TOPO_VIEW_TYPE_KEY,
+    URL_HEALTH_REPORT_DATE_KEY,
+    URL_HOST_MEMO_KEY,
+    URL_INSTANCE_MEMO_KEY,
+    URL_K8S_OPERATION_MEMO_KEY,
+    URL_PARAM_CONF_TAB_KEY,
+    URL_RECORD_MEMO_KEY,
+  } from './constants';
+
   interface Props {
     clusterDetailRouterName: string;
     data: {
@@ -124,6 +137,54 @@
   const router = useRouter();
 
   const isDetailRouterPage = props.clusterDetailRouterName === (route.name as string);
+
+  // 各页签自己的筛选参数；实例列表与操作记录还通过 DbTable 同步分页、排序与表格筛选
+  const panelFilterKeyMap: Record<string, string[]> = {
+    healthReport: [URL_HEALTH_REPORT_DATE_KEY],
+    host: [URL_HOST_MEMO_KEY],
+    instance: [URL_INSTANCE_MEMO_KEY],
+    operation: [URL_K8S_OPERATION_MEMO_KEY],
+    paramConfig: [URL_PARAM_CONF_TAB_KEY],
+    record: [URL_RECORD_MEMO_KEY],
+    topo: [URL_CLUSTER_TOPO_VIEW_TYPE_KEY],
+  };
+
+  const getPanelFilterQuery = (panel: string, sourceQuery: Record<string, unknown>) => {
+    const targetQuery: Record<string, string | string[]> = {
+      [URL_CLUSTER_DETAIL_MEMO_KEY]: panel,
+    };
+    const copyQueryValue = (key: string) => {
+      const value = sourceQuery[key];
+      if (typeof value === 'string') {
+        targetQuery[key] = value;
+      } else if (Array.isArray(value)) {
+        targetQuery[key] = value.filter((item): item is string => typeof item === 'string');
+      }
+    };
+    (panelFilterKeyMap[panel] || []).forEach(copyQueryValue);
+    if (['instance', 'operation'].includes(panel)) {
+      Object.keys(sourceQuery).forEach((key) => {
+        if (!key.startsWith('__')) {
+          copyQueryValue(key);
+        }
+      });
+    }
+    return targetQuery;
+  };
+
+  const newWindowQuery = computed(() => {
+    const isCurrentCluster = Number(route.params.clusterId) === props.data.id;
+    const routePanel = isCurrentCluster ? route.query[URL_CLUSTER_DETAIL_MEMO_KEY] : undefined;
+    const queryPanel = typeof routePanel === 'string' ? routePanel : '';
+    const panel = queryPanel || getClusterDetailPanel(route.name, props.data.id);
+    if (!panel) {
+      return undefined;
+    }
+    if (isCurrentCluster) {
+      return getPanelFilterQuery(panel, route.query);
+    }
+    return { [URL_CLUSTER_DETAIL_MEMO_KEY]: panel };
+  });
 
   const handleCopyClusterMasterDomainAndLink = () => {
     const { href } = router.resolve({

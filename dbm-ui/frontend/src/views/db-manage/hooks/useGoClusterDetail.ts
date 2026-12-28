@@ -4,17 +4,34 @@ import { useUrlSearch } from '@hooks';
 
 import { useUserProfile } from '@stores';
 
+import { getClusterDetailPanel } from '@views/db-manage/common/cluster-details/cluster-detail-panel-store';
 import {
   URL_CLUSTER_DETAIL_ANCHOR_KEY,
   URL_CLUSTER_DETAIL_MEMO_KEY,
+  URL_CLUSTER_TOPO_VIEW_TYPE_KEY,
+  URL_HEALTH_REPORT_DATE_KEY,
+  URL_HOST_MEMO_KEY,
+  URL_INSTANCE_MEMO_KEY,
+  URL_K8S_OPERATION_MEMO_KEY,
+  URL_PARAM_CONF_TAB_KEY,
+  URL_RECORD_MEMO_KEY,
 } from '@views/db-manage/common/cluster-details/constants';
 
 const TABLE_VIEW_MODE_SETTING_KEY = 'CLUSTER_TABLE_VIEW_MODE';
+const DETAIL_PANEL_FILTER_KEYS = [
+  URL_HOST_MEMO_KEY,
+  URL_INSTANCE_MEMO_KEY,
+  URL_PARAM_CONF_TAB_KEY,
+  URL_RECORD_MEMO_KEY,
+  URL_K8S_OPERATION_MEMO_KEY,
+  URL_HEALTH_REPORT_DATE_KEY,
+  URL_CLUSTER_TOPO_VIEW_TYPE_KEY,
+];
 
 export default function (clusterDetailRouteName: string) {
   const route = useRoute();
   const router = useRouter();
-  const { getSearchParams } = useUrlSearch();
+  const { getSearchParams, removeSearchParam } = useUrlSearch();
   const userProfileStore = useUserProfile();
 
   const clusterId = ref(0);
@@ -25,27 +42,35 @@ export default function (clusterDetailRouteName: string) {
    * @param anchor 打开后滚动定位的分组（URL_CLUSTER_DETAIL_ANCHOR_KEY 的值）
    */
   const goClusterDetail = (id: number, event: MouseEvent, detailPanel?: string, anchor?: string) => {
+    const targetPanel = detailPanel || getClusterDetailPanel(route.name, id);
     if (event.ctrlKey || event.metaKey || userProfileStore.profile[TABLE_VIEW_MODE_SETTING_KEY] === 'jump') {
+      const query: Record<string, string> = {};
+      if (targetPanel) {
+        query[URL_CLUSTER_DETAIL_MEMO_KEY] = targetPanel;
+      }
+      if (anchor) {
+        query[URL_CLUSTER_DETAIL_ANCHOR_KEY] = anchor;
+      }
       const { href } = router.resolve({
         name: clusterDetailRouteName,
         params: {
           clusterId: id,
         },
-        // 只在需要定位时带上 Tab 与锚点，其他入口保持原有新窗口行为
-        query: anchor
-          ? {
-              [URL_CLUSTER_DETAIL_ANCHOR_KEY]: anchor,
-              [URL_CLUSTER_DETAIL_MEMO_KEY]: detailPanel || '',
-            }
-          : undefined,
+        query: Object.keys(query).length > 0 ? query : undefined,
       });
       window.open(href);
       return true;
     }
 
     const query = getSearchParams();
-    if (detailPanel) {
-      query[URL_CLUSTER_DETAIL_MEMO_KEY] = detailPanel;
+    DETAIL_PANEL_FILTER_KEYS.forEach((key) => {
+      delete query[key];
+    });
+    if (targetPanel) {
+      query[URL_CLUSTER_DETAIL_MEMO_KEY] = targetPanel;
+    } else {
+      // 未指定入口页签时清掉上一个集群的页签，由详情页从该集群的记忆或默认页签恢复
+      delete query[URL_CLUSTER_DETAIL_MEMO_KEY];
     }
     if (anchor) {
       query[URL_CLUSTER_DETAIL_ANCHOR_KEY] = anchor;
@@ -66,8 +91,10 @@ export default function (clusterDetailRouteName: string) {
   const clusterDetailClose = () => {
     clusterId.value = 0;
     isShowDetail.value = false;
-    const query = getSearchParams();
-    delete query[URL_CLUSTER_DETAIL_ANCHOR_KEY];
+    const query = removeSearchParam(
+      [URL_CLUSTER_DETAIL_MEMO_KEY, URL_CLUSTER_DETAIL_ANCHOR_KEY, ...DETAIL_PANEL_FILTER_KEYS],
+      false,
+    );
     router.replace({
       params: {
         clusterId: 0,
