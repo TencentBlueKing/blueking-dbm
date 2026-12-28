@@ -11,6 +11,7 @@
 package dtsutil
 
 import (
+	"database/sql/driver"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -18,6 +19,16 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 )
+
+func schemataArgs(likePat, extraMeta string) []driver.Value {
+	excluded := excludedSchemasForScope(extraMeta)
+	args := make([]driver.Value, 0, 1+len(excluded))
+	args = append(args, likePat)
+	for _, name := range excluded {
+		args = append(args, name)
+	}
+	return args
+}
 
 func TestBuildFlushTablesReadLockSQL(t *testing.T) {
 	sql, err := BuildFlushTablesReadLockSQL([]LockedTable{
@@ -163,7 +174,7 @@ func TestExpandSyncScopeFourColumnDbTableFilter(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery(`FROM information_schema\.SCHEMATA`).
-		WithArgs("db%").
+		WithArgs(schemataArgs("db%", "")...).
 		WillReturnRows(sqlmock.NewRows([]string{"SCHEMA_NAME"}).
 			AddRow("db1").AddRow("db2").AddRow("db3"))
 	mock.ExpectQuery(`FROM information_schema\.TABLES`).
@@ -196,7 +207,7 @@ func TestExpandSyncScopeFourColumnBackupPercent(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery(`FROM information_schema\.SCHEMATA`).
-		WithArgs("db%").
+		WithArgs(schemataArgs("db%", "")...).
 		WillReturnRows(sqlmock.NewRows([]string{"SCHEMA_NAME"}).AddRow("db1"))
 	mock.ExpectQuery(`FROM information_schema\.TABLES`).
 		WithArgs("db1", "tb%").
@@ -231,7 +242,7 @@ func TestExpandSyncScopeFourColumnFiltersSystemDBs(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery(`FROM information_schema\.SCHEMATA`).
-		WithArgs("%").
+		WithArgs(schemataArgs("%", "")...).
 		WillReturnRows(sqlmock.NewRows([]string{"SCHEMA_NAME"}).
 			AddRow("app").AddRow("db_infobase").AddRow("test"))
 	mock.ExpectQuery(`FROM information_schema\.TABLES`).
@@ -262,5 +273,89 @@ func TestExpandSyncScopeFourColumnKeepsExactTest(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []LockedTable{{Schema: "test", Table: "t1"}}, tables)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestExpandSyncScopeFiltersDtsMetaSchemasCaseInsensitive(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	// 验证 SQL 使用参数化 LOWER(SCHEMA_NAME) NOT IN (?,...) 且包含 call 等关键字的自定义元库名也能正常传参
+	mock.ExpectQuery(`LOWER\(SCHEMA_NAME\) NOT IN \(\?(?:,\?)+\)`).
+		WithArgs(schemataArgs("%", "dts_callback_meta")...).
+		WillReturnRows(sqlmock.NewRows([]string{"SCHEMA_NAME"}).
+			AddRow("app").
+			AddRow("infodba_dts").
+			AddRow("INFODBA_DTS").
+			AddRow("DTS_CALLBACK_META").
+			AddRow("MYSQL").
+			AddRow("TEST"))
+	mock.ExpectQuery(`FROM information_schema\.TABLES`).
+		WithArgs("app").
+		WillReturnRows(sqlmock.NewRows([]string{"TABLE_SCHEMA", "TABLE_NAME"}).AddRow("app", "t1"))
+
+	tables, err := ExpandSyncScope(db, &SyncScope{
+		DoDBs:      []string{"*"},
+		DoTables:   []TableItem{{Schema: "*", Table: "*"}},
+		MetaSchema: "dts_callback_meta",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []LockedTable{{Schema: "app", Table: "t1"}}, tables)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestExpandSyncScopeRejectsOnlyForbiddenDtsMetaSchema(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	_, err = ExpandSyncScope(db, &SyncScope{
+		DoDBs:    []string{"infodba_dts", "INFODBA_DTS"},
+		DoTables: []TableItem{{Schema: "*", Table: "*"}},
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "展开结果为空")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestExpandSyncScopeTableRoutesSkipsForbiddenSchemas(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	tables, err := ExpandSyncScope(db, &SyncScope{
+		TableRoutes: []TableRoute{
+			{SourceDB: "infodba_dts", SourceTable: "conflict_records_v2"},
+			{SourceDB: "INFODBA_DTS", SourceTable: "syncer_checkpoint"},
+			{SourceDB: "custom_meta", SourceTable: "t1"},
+			{SourceDB: "test", SourceTable: "t_keep"},
+			{SourceDB: "app", SourceTable: "t1"},
+		},
+		MetaSchema: "custom_meta",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []LockedTable{
+		{Schema: "test", Table: "t_keep"},
+		{Schema: "app", Table: "t1"},
+	}, tables)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestExpandSyncScopeFourColumnKeepsExactTestCaseInsensitive(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	mock.ExpectQuery(`FROM information_schema\.TABLES`).
+		WithArgs("TEST").
+		WillReturnRows(sqlmock.NewRows([]string{"TABLE_SCHEMA", "TABLE_NAME"}).AddRow("TEST", "t1"))
+
+	tables, err := ExpandSyncScope(db, &SyncScope{
+		DoDBs:    []string{"TEST"},
+		DoTables: []TableItem{{Schema: "*", Table: "*"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []LockedTable{{Schema: "TEST", Table: "t1"}}, tables)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

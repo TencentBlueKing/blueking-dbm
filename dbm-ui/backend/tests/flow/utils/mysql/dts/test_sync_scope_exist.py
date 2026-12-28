@@ -16,7 +16,7 @@ class ScopeToExistQueryTest(SimpleTestCase):
             )
         )
         self.assertEqual(query.dbs, ["db%", "db_a"])
-        self.assertEqual(query.ignore_dbs, ["db_tmp"])
+        self.assertEqual(query.ignore_dbs, ["db_tmp", "infodba_dts"])
         self.assertEqual(query.tables, ["tb?"])
         self.assertEqual(query.ignore_tables, ["tb_old"])
         self.assertTrue(query.need_check_tables)

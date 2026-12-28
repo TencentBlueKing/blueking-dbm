@@ -494,7 +494,7 @@ class DtsMigrateE2EOpenApiTest(unittest.TestCase):
             "dts_ut_src",
             "dts_ut_dst",
             "dts_ut_empty_scope",
-            "dm_meta",
+            "infodba_dts",
         }
         self._cleanup_dst_dbs(sorted(related_dbs))
 
@@ -582,7 +582,7 @@ class DtsMigrateE2EOpenApiTest(unittest.TestCase):
                 name=task_name,
                 task_mode="full",
                 on_duplicate="replace",
-                meta_schema="dm_meta",
+                meta_schema="infodba_dts",
                 target_config=TargetConfig(
                     host=self.dst_host,
                     port=self.dst_port,
@@ -669,7 +669,7 @@ class DtsMigrateE2EOpenApiTest(unittest.TestCase):
                 self._cleanup_dst_dbs(sorted(related_dbs))
                 with _conn(SRC_DSN) as src:
                     for db in sorted(related_dbs):
-                        if db != "dm_meta":
+                        if db != "infodba_dts":
                             _drop_db(src, db)
                 _log(sid, "CLEAN", "dropped ut databases on src/dst")
             except Exception as clean_exc:  # pylint: disable=broad-except

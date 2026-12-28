@@ -14,7 +14,7 @@ from fnmatch import fnmatchcase
 
 from django.utils.translation import gettext as _
 
-from backend.flow.consts import SYSTEM_DBS
+from backend.flow.utils.mysql.dts.constants import is_dts_system_db
 from backend.flow.utils.mysql.dts.precheck.collector import PrecheckCollectError
 
 
@@ -37,7 +37,8 @@ def _expand(patterns: list[str], schemas: list[str]) -> set[str]:
 
 
 def resolve_schemas(scope: SyncScope, all_user_schemas: list[str]) -> list[str]:
-    user_schemas = sorted(set(all_user_schemas) - set(SYSTEM_DBS))
+    """按同步范围解析待预检的业务库列表，始终排除系统库与 DTS 元数据库（大小写不敏感）。"""
+    user_schemas = sorted(schema for schema in set(all_user_schemas) if not is_dts_system_db(schema))
 
     if scope.table_routes:
         source_patterns = [
@@ -55,7 +56,7 @@ def resolve_schemas(scope: SyncScope, all_user_schemas: list[str]) -> list[str]:
         ignore_patterns.extend(db for db in (_table_db(item) for item in scope.ignore_tables) if db)
         selected -= _expand(ignore_patterns, user_schemas)
 
-    selected -= set(SYSTEM_DBS)
+    selected = {schema for schema in selected if not is_dts_system_db(schema)}
     if not selected:
         raise PrecheckCollectError(_("同步范围解析后没有可检查的用户库"))
     return sorted(selected)
@@ -83,8 +84,8 @@ def _table_patterns(item: dict) -> list[str]:
 
 
 def resolve_migration_databases(scope: SyncScope, all_user_schemas: list[str]) -> list[str]:
-    """优先按 source_tables 的库通配解析；否则走 sync_scope / 全部用户库。"""
-    user_schemas = sorted(set(all_user_schemas) - set(SYSTEM_DBS))
+    """优先按 source_tables 的库通配解析；否则走 sync_scope / 全部用户库，始终排除系统库与 DTS 元数据库。"""
+    user_schemas = sorted(schema for schema in set(all_user_schemas) if not is_dts_system_db(schema))
     if not scope.source_tables:
         return resolve_schemas(scope, user_schemas)
 
@@ -95,7 +96,7 @@ def resolve_migration_databases(scope: SyncScope, all_user_schemas: list[str]) -
             continue
         selected.update(_match_names(user_schemas, database))
     selected -= _expand([pattern for pattern in scope.ignore_dbs if pattern], user_schemas)
-    selected -= set(SYSTEM_DBS)
+    selected = {schema for schema in selected if not is_dts_system_db(schema)}
     if not selected:
         raise PrecheckCollectError(_("source_tables 未匹配到源端用户库"))
     return sorted(selected)

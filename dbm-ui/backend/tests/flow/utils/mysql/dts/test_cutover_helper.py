@@ -28,8 +28,38 @@ class CutoverHelperTest(SimpleTestCase):
         scope = SyncScope(do_dbs=["db1"], do_tables=[{"schema": "*", "table": "*"}])
         d = sync_scope_to_dict(scope)
         self.assertEqual(d["do_dbs"], ["db1"])
+        self.assertEqual(d["ignore_dbs"], ["infodba_dts"])
         self.assertEqual(d["do_tables"], [{"schema": "*", "table": "*"}])
         self.assertNotIn("lock_tables", d)
+
+    def test_sync_scope_to_dict_dedups_and_passes_custom_meta_schema(self):
+        scope = SyncScope(
+            do_dbs=["*"],
+            ignore_dbs=["tmp_db", "INFODBA_DTS"],
+            do_tables=[{"schema": "*", "table": "*"}],
+        )
+        d = sync_scope_to_dict(scope, meta_schema="custom_dts_meta")
+        self.assertEqual(d["ignore_dbs"], ["tmp_db", "INFODBA_DTS", "custom_dts_meta"])
+        self.assertEqual(d["meta_schema"], "custom_dts_meta")
+
+    def test_merge_task_sync_scopes_injects_dts_meta_into_merged_scope(self):
+        task = DtsTaskSpec(
+            task_name="task-merged",
+            target_cluster_id=2,
+            sources=[],
+            sync_scope_merged=[
+                {
+                    "do_dbs": ["*"],
+                    "ignore_dbs": ["skip_db"],
+                    "do_tables": [{"schema": "*", "table": "*"}],
+                    "meta_schema": "",
+                }
+            ],
+            dts_task_config=DtsTaskConfig(meta_schema="custom_meta"),
+        )
+        merged = merge_task_sync_scopes(task)
+        self.assertEqual(merged["ignore_dbs"], ["skip_db", "infodba_dts", "custom_meta"])
+        self.assertEqual(merged["meta_schema"], "custom_meta")
 
     def test_merge_task_sync_scopes_from_first_source(self):
         task = DtsTaskSpec(

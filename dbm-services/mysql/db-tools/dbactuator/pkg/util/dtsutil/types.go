@@ -144,7 +144,8 @@ type SyncScope struct {
 	DoTables      []TableItem  `json:"do_tables"`
 	IgnoreTables  []TableItem  `json:"ignore_tables"`
 	TableRoutes   []TableRoute `json:"table_routes"`
-	BinlogFilters []any        `json:"binlog_filters"` // 加锁不消费；保留透传
+	BinlogFilters []any        `json:"binlog_filters"`        // 加锁不消费；保留透传
+	MetaSchema    string       `json:"meta_schema,omitempty"` // 可选：自定义 DTS 元数据库名
 }
 
 // TableRoute 对应 Flow sync_scope.table_routes / DTS routes（库表映射）。

@@ -16,6 +16,7 @@ from django.utils.translation import gettext as _
 
 from backend.db_meta.enums import ClusterType, InstanceInnerRole
 from backend.db_meta.models import Cluster, ProxyInstance, StorageInstance
+from backend.flow.utils.mysql.dts.constants import merge_dts_ignore_dbs
 from backend.flow.utils.mysql.dts.migrate_helper import (
     _resolve_non_cluster_target_write_instance,
     resolve_cluster_master_endpoint,
@@ -55,12 +56,15 @@ def _ignore_table_names(scope: SyncScope) -> list[str]:
     return [name for name in names if name]
 
 
-def _scope_to_checksum_patterns(scope: SyncScope) -> tuple[list[str], list[str], list[str], list[str]]:
+def _scope_to_checksum_patterns(
+    scope: SyncScope, *, meta_schema: str = ""
+) -> tuple[list[str], list[str], list[str], list[str]]:
     """将迁移 sync_scope 映射为 checksum db/table patterns。
 
-    table_routes 优先取源端。同名四列保留用户写的单据通配；残留 DTS * 转为 checksum 的 %。
+    table_routes 优先取源端。同名四列保留用户写的单据通配；残留 DTS * 转为 checksum 的 %，
+    并默认排除 DTS 元数据库（infodba_dts 及自定义 meta_schema）。
     """
-    ignore_dbs = [_to_checksum_glob(item) for item in (scope.ignore_dbs or [])]
+    ignore_dbs = [_to_checksum_glob(item) for item in merge_dts_ignore_dbs(scope.ignore_dbs, meta_schema)]
     ignore_tables = [_to_checksum_glob(item) for item in _ignore_table_names(scope)]
     if scope.table_routes:
         db_patterns = _unique_keep_order(
@@ -119,7 +123,10 @@ def build_dts_checksum_ticket_info(*, task_spec: DtsTaskSpec, bk_biz_id: int) ->
         slave_ins = _resolve_proxy_by_endpoint(dst_cluster, spider_host, spider_port)
     else:
         slave_ins = _resolve_non_cluster_target_write_instance(dst_cluster)
-    db_patterns, ignore_dbs, table_patterns, ignore_tables = _scope_to_checksum_patterns(source_spec.sync_scope)
+    meta_schema = (task_spec.dts_task_config.meta_schema or "").strip() if task_spec.dts_task_config else ""
+    db_patterns, ignore_dbs, table_patterns, ignore_tables = _scope_to_checksum_patterns(
+        source_spec.sync_scope, meta_schema=meta_schema
+    )
 
     return {
         "bk_biz_id": bk_biz_id,

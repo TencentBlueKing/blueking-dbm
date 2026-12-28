@@ -364,7 +364,8 @@ class MysqlDtsTicketSerializerTest(SimpleTestCase):
         self.mock_show_databases.return_value = ["test"]
         slz = MysqlMigrateBaseDetailSerializer(data=details)
         self.assertTrue(slz.is_valid(), slz.errors)
-        self.mock_show_databases.assert_called_once_with(100, ["test"], [], keep_system_dbs=["test"])
+        self.mock_show_databases.assert_called_once_with(100, ["test"], ["infodba_dts"], keep_system_dbs=["test"])
+        self.assertEqual(slz.validated_data["task"]["meta_schema"], "infodba_dts")
 
     def test_source_object_drs_failure_rejected(self):
         self.mock_show_databases.side_effect = RemoteServiceBaseException()
@@ -2988,13 +2989,13 @@ class MysqlDtsMigrateStructurePrecheckTest(SimpleTestCase):
     def _config(self, domain_name, db_version, module_id, namespace, bk_biz_id):
         return {"mysqld": {"default_storage_engine": self.engines[domain_name]}}
 
-    def _source_collations(self, cluster_id, sync_scope, bk_biz_id):
+    def _source_collations(self, cluster_id, sync_scope, bk_biz_id, *, meta_schema=""):
         return list(self.source_collations)
 
     def _target_collations(self, cluster_id, bk_biz_id):
         return list(self.target_collations)
 
-    def _non_table(self, cluster_id, sync_scope, bk_biz_id):
+    def _non_table(self, cluster_id, sync_scope, bk_biz_id, *, meta_schema=""):
         return list(self.non_table_objects)
 
     def _serializer(self, details):
