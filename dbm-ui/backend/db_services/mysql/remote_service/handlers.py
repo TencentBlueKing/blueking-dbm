@@ -17,6 +17,7 @@ from django.utils.translation import gettext as _
 
 from backend.components import DRSApi
 from backend.db_meta.api.cluster.base.handler import ClusterHandler
+from backend.db_meta.exceptions import ClusterNotExistException
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.cluster.handlers import ClusterServiceHandler
 from backend.db_services.mysql.constants import QUERY_SCHEMA_DBS_SQL, QUERY_SCHEMA_TABLES_SQL, QUERY_TABLES_FROM_DB_SQL
@@ -103,11 +104,17 @@ class RemoteServiceHandler:
         cloud_addresses = defaultdict(list)
         cluster_databases = []
         address_cluster_id_map = defaultdict(dict)
+        missing_cluster_ids = []
         cluster_ids = list(set(cluster_ids))
 
         # 查询各个集群可执行的实例地址
         for cluster_id in cluster_ids:
-            cluster_handler, address = self._get_cluster_address(cluster_id__role_map, cluster_id)
+            try:
+                cluster_handler, address = self._get_cluster_address(cluster_id__role_map, cluster_id)
+            except ClusterNotExistException:
+                # 集群已下架（如开区模板的源集群）时不再报错，返回空库列表
+                missing_cluster_ids.append(cluster_id)
+                continue
             bk_cloud_id = cluster_handler.cluster.bk_cloud_id
             cloud_addresses[bk_cloud_id].append(address)
             address_cluster_id_map[bk_cloud_id][address] = cluster_id
@@ -134,6 +141,8 @@ class RemoteServiceHandler:
                         "system_databases": SYSTEM_DBS,
                     }
                 )
+        for cluster_id in missing_cluster_ids:
+            cluster_databases.append({"cluster_id": cluster_id, "databases": [], "system_databases": SYSTEM_DBS})
         return cluster_databases
 
     def show_tables(
