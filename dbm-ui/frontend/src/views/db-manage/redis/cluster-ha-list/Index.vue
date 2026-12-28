@@ -280,6 +280,11 @@
           :selected-list="selectedList"
           @go-detail="handleToDetails" />
       </template>
+      <template #status>
+        <ClusterStateColumn
+          :cluster-type="ClusterTypes.REDIS_INSTANCE"
+          @go-detail="handleToDetails" />
+      </template>
       <template #moduleNames>
         <TableColumn
           col-key="module_names"
@@ -326,6 +331,7 @@
   import ClusterIpCopy from '@views/db-manage/common/cluster-ip-copy/Index.vue';
   import ClusterLoad from '@views/db-manage/common/cluster-load/Index.vue';
   import ClusterTable, {
+    ClusterStateColumn,
     MasterDomainColumn,
     OperationColumn,
     RoleColumn,
@@ -348,7 +354,7 @@
   const route = useRoute();
   const router = useRouter();
   const globalBizsStore = useGlobalBizs();
-  const { isSearching, quickSearchData, searchValue } = useClusterQuickSearch(ClusterTypes.REDIS);
+  const { isSearching, quickSearchData, searchValue } = useClusterQuickSearch(ClusterTypes.REDIS_INSTANCE);
   const { handleDeleteCluster, handleDisableCluster, handleEnableCluster } = useOperateClusterBasic(
     ClusterTypes.REDIS_INSTANCE,
     {
@@ -392,7 +398,12 @@
   });
 
   const { settings, updateTableSettings } = useTableSettings(UserPersonalSettings.REDIS_HA_TABLE_SETTINGS, {
+    appendColumns: ['cluster_state'],
     disabled: ['master_domain'],
+    // 已保存过列顺序的用户，运行概况放在容量使用率前面
+    insertColumnsBefore: {
+      cluster_state: 'cluster_stats',
+    },
   });
 
   const fetchData = () => {
