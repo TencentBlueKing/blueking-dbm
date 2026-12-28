@@ -18,6 +18,7 @@ import { ClusterTypes } from '@common/const';
 const DomainPlaceholders = {
   clusterName: '{集群标识}',
   dbAppAbbr: '{业务代号}',
+  domainSuffix: 'db', // 默认后缀为 db，避免为空导致域名不完整
   moduleName: '{模块名}',
 } as const;
 
@@ -265,7 +266,7 @@ function buildContext(params: Record<string, unknown>): StrategyContext {
   return {
     clusterName: (params.clusterName as string) || DomainPlaceholders.clusterName,
     dbAppAbbr: (params.dbAppAbbr as string) || DomainPlaceholders.dbAppAbbr,
-    domainSuffix: useSystemEnviron().urls.CLUSTER_DOMAIN_SUFFIX,
+    domainSuffix: useSystemEnviron().urls.CLUSTER_DOMAIN_SUFFIX || DomainPlaceholders.domainSuffix,
     moduleName: (params.moduleName as string) || DomainPlaceholders.moduleName,
   };
 }
