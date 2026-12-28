@@ -121,7 +121,7 @@ class TestK8sVmStorageScaleOutDag(TestCase):
             ],
         )
         for act in acts:
-            self.assertEqual(act["skippable"], act["act_component_code"] == "wait_k8s_vmstorage_ops")
+            self.assertFalse(act["skippable"], act["act_name"])
         context = builder.return_value.run_pipeline.call_args.kwargs["init_trans_data_class"]
         self.assertIsInstance(context, flow.K8sVmStorageScaleOutContext)
         self.assertNotIn("uid", builder.call_args.kwargs["data"])
