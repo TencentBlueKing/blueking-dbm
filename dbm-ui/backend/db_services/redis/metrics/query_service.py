@@ -955,6 +955,7 @@ class RedisMetricsQueryService:
         ip_filters: Optional[List[str]] = None,
         instance_filters: Optional[List[InstanceFilter]] = None,
         group_by: Optional[List[MetricsGroupBy]] = None,
+        slimit: Optional[int] = None,
     ) -> Tuple[Optional[Dict[str, MetricSeries]], Optional[dict]]:
         if not clusters:
             logger.error("No clusters provided for metrics query")
@@ -1035,11 +1036,18 @@ class RedisMetricsQueryService:
             query_configs, expression = self._build_queries(query_params)
         params = self._build_query_params(query_configs, time_range, expression)
         entity_count = max(len(clusters), len(ip_filters or []), len(instance_filters or []), 1)
-        params["slimit"] = min(max(params.get("slimit", 500), entity_count * 200), 2000)
+        if slimit is not None:
+            params["slimit"] = min(max(int(slimit), 1), 5000)
+        else:
+            default_floor = params.get("slimit", 500)
+            if aggregation_level == AggregationLevel.CLUSTER and MetricsGroupBy.INSTANCE in group_by:
+                default_floor = max(default_floor, 2000)
+            params["slimit"] = min(max(default_floor, entity_count * 200), 2000)
 
         logger.info(
             f"Querying {metric_type} metrics for clusters {[c.immute_domain for c in clusters]} "
-            f"(role={instance_role}, ip_filters={ip_filters}, instance_filters={instance_filters}, group_by={group_by}) "
+            f"(role={instance_role}, ip_filters={ip_filters}, instance_filters={instance_filters}, "
+            f"group_by={group_by}, slimit={params['slimit']}) "
             f"with {len(query_configs)} query configs"
         )
         t0 = time.perf_counter()
@@ -1063,6 +1071,18 @@ class RedisMetricsQueryService:
             }
         elapsed = time.perf_counter() - t0
         logger.info(f"BKMonitor unify_query completed in {elapsed:.3f}s for metric_key={metric_key}")
+
+        series_list = response.get("series") or []
+        if len(series_list) >= params["slimit"]:
+            logger.warning(
+                "BKMonitor unify_query returned %d series reaching slimit=%d (results may be truncated) "
+                "metric_key=%s clusters=%s group_by=%s",
+                len(series_list),
+                params["slimit"],
+                metric_key,
+                query_params.cluster_domains,
+                [g.value for g in group_by],
+            )
 
         empty_series_error = {
             "error": "empty_series",
@@ -1099,6 +1119,7 @@ class RedisMetricsQueryService:
         ip_filters: Optional[List[str]] = None,
         instance_filters: Optional[List[InstanceFilter]] = None,
         group_by: Optional[List[MetricsGroupBy]] = None,
+        slimit: Optional[int] = None,
     ) -> Tuple[Dict[str, MetricSeries], List[dict]]:
         """
         Query metrics for one or more clusters, with optional filtering by machine/instance.
@@ -1116,6 +1137,7 @@ class RedisMetricsQueryService:
             ip_filters: Optional IP filters
             instance_filters: Optional ip:port pair filters
             group_by: Optional structural grouping dimensions (e.g. [cluster_domain, ip], [instance]).
+            slimit: Optional BKMonitor unify_query series limit override (bounded to [1, 5000]).
 
         Returns:
             Tuple of (merged MetricSeries dict, partial errors)
@@ -1150,6 +1172,7 @@ class RedisMetricsQueryService:
                     ip_filters=ip_filters,
                     instance_filters=instance_filters,
                     group_by=group_by,
+                    slimit=slimit,
                 )
                 if batch_result is not None:
                     break

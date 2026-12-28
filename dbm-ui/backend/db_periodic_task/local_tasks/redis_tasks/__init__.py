@@ -8,9 +8,6 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from .agent_checks import (  # noqa: F401 — registers @ai_task producers
-    CheckBackendDataSkewTask,
-    CheckBackendLoadSkewTask,
-    CheckClusterCapacityGrowthTask,
-)
-from .task import redis_conf_check_task, redis_exporter_check_task  # noqa: F401
+from .agent_checks import CheckClusterCapacityGrowthTask  # noqa: F401 — registers @ai_task producers
+from .skew_check import CheckRedisSkewTask  # noqa: F401 — registers @register_dispatch_task consumer
+from .task import redis_conf_check_task, redis_exporter_check_task, redis_skew_check_produce  # noqa: F401

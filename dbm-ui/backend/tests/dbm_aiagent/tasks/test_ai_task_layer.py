@@ -502,12 +502,12 @@ class TestRegistry:
     def test_redis_checks_registered(self, django_db_blocker):
         with django_db_blocker.unblock():
             from backend.db_periodic_task.dispatch.registry import DISPATCH_REGISTRY
-            from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.check_backend_data_skew import (
-                CheckBackendDataSkewTask,
+            from backend.db_periodic_task.local_tasks.redis_tasks.agent_checks.check_cluster_capacity_growth import (
+                CheckClusterCapacityGrowthTask,
             )
 
-        assert CheckBackendDataSkewTask.task_key in DISPATCH_REGISTRY
-        assert DISPATCH_REGISTRY[CheckBackendDataSkewTask.task_key] is CheckBackendDataSkewTask
+        assert CheckClusterCapacityGrowthTask.task_key in DISPATCH_REGISTRY
+        assert DISPATCH_REGISTRY[CheckClusterCapacityGrowthTask.task_key] is CheckClusterCapacityGrowthTask
 
 
 class TestDispatchTaskSubmit:

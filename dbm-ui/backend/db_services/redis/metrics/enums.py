@@ -33,16 +33,18 @@ class MetricType(StrStructuredEnum):
     COMMAND_LATENCY = EnumField("command_latency", "Command latency")
     LATENCY_DISTRIBUTION = EnumField("latency_distribution", "Latency distribution (proxy only)")
     CAPACITY = EnumField("capacity", "Capacity (used/available/total)")
+    ROCKSDB_DATA_SIZE = EnumField("rocksdb_data_size", "RocksDB data size (TendisSSD/TendisPlus backend only)")
 
     @classmethod
     def get_proxy_cluster_api_choices(cls) -> List[Tuple]:
-        """Choices for cluster-level proxy MCP APIs (capacity is backend-only).
+        """Choices for cluster-level proxy MCP APIs (capacity and rocksdb_data_size are backend-only).
 
         instance_cpu_usage remains listed for Twemproxy process CPU; Predixy rejects it
         at query time (no process-level exporter metric) — use cpu_usage instead.
         """
 
-        return [c for c in cls.get_choices() if c[0] != cls.CAPACITY.value]
+        backend_only = {cls.CAPACITY.value, cls.ROCKSDB_DATA_SIZE.value}
+        return [c for c in cls.get_choices() if c[0] not in backend_only]
 
     @classmethod
     def get_backend_cluster_api_choices(cls) -> List[Tuple]:

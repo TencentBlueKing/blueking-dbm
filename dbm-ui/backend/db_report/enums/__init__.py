@@ -62,6 +62,7 @@ class ReportType(StrStructuredEnum):
     REDIS_DBMON_HEARTBEAT_CHECK = EnumField("dbmon_heartbeat_check", _("dbmon心跳超时检查"))
 
     EXPORTER_CHECK = EnumField("exporter_check", _("exporter监控上报检查"))
+    SKEW_CHECK = EnumField("skew_check", _("倾斜检查"))
     AGENT_UNIVERSAL_CHECK = EnumField("agent_universal_check", _("Agent通用检查"))
 
     # SQLSERVER
