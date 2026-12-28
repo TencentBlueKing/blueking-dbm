@@ -74,6 +74,8 @@
   （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），或写「`appendChild`
   → 读宽度/高度 → `removeChild`」测文本尺寸，或改到 `src/utils/calcTextWidth.ts` /
   `src/components/text-overflow-layout/Index.vue`
+- [BkPopover 的 default 插槽必须有单一根容器节点](doc/popover-default-slot-single-root.md) —— 写 `<BkPopover>` /
+  `<bk-popover>` 的 default 插槽含多个顶层元素 / 顶层裸文本 / 裸 `<slot />` 透传，或 JSX `default: () =>` 返回多根节点
 
 ## B 类：只报告，改法未定
 

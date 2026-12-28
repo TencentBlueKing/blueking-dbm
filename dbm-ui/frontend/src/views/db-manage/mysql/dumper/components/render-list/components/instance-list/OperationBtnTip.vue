@@ -17,7 +17,9 @@
     placement="top"
     :popover-delay="[200, 100]"
     theme="light">
-    <slot />
+    <span>
+      <slot />
+    </span>
     <template #content>
       <I18nT
         keypath="xx_跳转_单据_查看进度"

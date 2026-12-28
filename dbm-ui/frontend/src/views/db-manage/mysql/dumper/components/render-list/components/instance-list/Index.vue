@@ -223,54 +223,48 @@
           <OperationBtnTip
             :data="row"
             :disabled="!row.isOperating">
-            <span>
-              <AuthButton
-                action-id="tbinlogdumper_enable_disable"
-                class="mr-8"
-                :disabled="row.isOperating"
-                :permission="row.permission.tbinlogdumper_enable_disable"
-                :resource="row.cluster_id"
-                text
-                theme="primary"
-                @click="() => handleOpenOrCloseInstance(row)">
-                {{ row.isOnline ? t('禁用') : t('启用') }}
-              </AuthButton>
-            </span>
+            <AuthButton
+              action-id="tbinlogdumper_enable_disable"
+              class="mr-8"
+              :disabled="row.isOperating"
+              :permission="row.permission.tbinlogdumper_enable_disable"
+              :resource="row.cluster_id"
+              text
+              theme="primary"
+              @click="() => handleOpenOrCloseInstance(row)">
+              {{ row.isOnline ? t('禁用') : t('启用') }}
+            </AuthButton>
           </OperationBtnTip>
           <OperationBtnTip
             v-if="!row.isOnline"
             :data="row"
             :disabled="!row.isOperating">
-            <span>
-              <AuthButton
-                action-id="tbinlogdumper_reduce_nodes"
-                class="mr-8"
-                :disabled="row.isOperating"
-                :permission="row.permission.tbinlogdumper_reduce_nodes"
-                :resource="row.cluster_id"
-                text
-                theme="primary"
-                @click="() => handleDeleteInstance(row)">
-                {{ t('删除') }}
-              </AuthButton>
-            </span>
+            <AuthButton
+              action-id="tbinlogdumper_reduce_nodes"
+              class="mr-8"
+              :disabled="row.isOperating"
+              :permission="row.permission.tbinlogdumper_reduce_nodes"
+              :resource="row.cluster_id"
+              text
+              theme="primary"
+              @click="() => handleDeleteInstance(row)">
+              {{ t('删除') }}
+            </AuthButton>
           </OperationBtnTip>
           <OperationBtnTip
             v-if="row.need_transfer && row.source_cluster"
             :data="row"
             :disabled="!row.isOperating">
-            <span>
-              <AuthButton
-                action-id="tbinlogdumper_switch_nodes"
-                :disabled="row.isOperating"
-                :permission="row.permission.tbinlogdumper_switch_nodes"
-                :resource="row.cluster_id"
-                text
-                theme="primary"
-                @click="() => handleOpenManualMigration(row)">
-                {{ t('手动迁移') }}
-              </AuthButton>
-            </span>
+            <AuthButton
+              action-id="tbinlogdumper_switch_nodes"
+              :disabled="row.isOperating"
+              :permission="row.permission.tbinlogdumper_switch_nodes"
+              :resource="row.cluster_id"
+              text
+              theme="primary"
+              @click="() => handleOpenManualMigration(row)">
+              {{ t('手动迁移') }}
+            </AuthButton>
           </OperationBtnTip>
         </template>
       </TableColumn>

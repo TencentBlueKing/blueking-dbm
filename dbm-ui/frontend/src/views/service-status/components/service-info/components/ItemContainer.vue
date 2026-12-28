@@ -5,11 +5,13 @@
     :title="title">
     <template #desc>
       <BkPopover theme="light">
-        (
-        <span class="normal-count">{{ normalCount }}</span>
-        /
-        <span class="abnormal-count">{{ abnormalCount }}</span>
-        )
+        <span>
+          (
+          <span class="normal-count">{{ normalCount }}</span>
+          /
+          <span class="abnormal-count">{{ abnormalCount }}</span>
+          )
+        </span>
         <template #content>
           <span>{{ t('正常') }}: </span>
           <span>{{ normalCount }}</span>
