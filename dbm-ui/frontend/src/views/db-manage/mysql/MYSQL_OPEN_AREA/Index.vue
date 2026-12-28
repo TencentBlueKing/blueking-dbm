@@ -51,7 +51,9 @@
         <span
           v-bk-tooltips="{ content: t('源集群已被删除'), disabled: !isSourceDeleted(data) }"
           class="source-cluster-cell">
-          <span :class="{ 'is-deleted': isSourceDeleted(data) }">{{ data.source_cluster.immute_domain || '--' }}</span>
+          <span :class="{ 'is-deleted': isSourceDeleted(data) }">
+            {{ data.source_cluster.immute_domain || data.source_cluster_snapshot.immute_domain || '--' }}
+          </span>
           <DbTag
             v-if="isSourceDeleted(data)"
             class="ml-8">
