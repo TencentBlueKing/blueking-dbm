@@ -327,7 +327,7 @@ class TestVmSubmissions(TestCase):
             service(expose.ExposeK8sVmVmstorageServiceService)._schedule(FakeData(context()), None)
         api.expose_instance.assert_not_called()
 
-    def test_expose_once_always_enables_and_survives_fresh_schedule_outputs(self):
+    def test_expose_can_resubmit_and_survives_fresh_schedule_outputs(self):
         ctx = context(scale_out_verified=True, target_pod_names=pod_names())
         data = FakeData(ctx)
         node = service(expose.ExposeK8sVmVmstorageServiceService)
@@ -335,15 +335,51 @@ class TestVmSubmissions(TestCase):
             expose, "storage_pod_names", return_value=pod_names()
         ), patch.object(expose, "KubernetesApi") as api:
             api.expose_instance = create_autospec(KubernetesApi.expose_instance.__call__)
-            api.expose_instance.return_value = {"opsRequestName": "ops-expose"}
+            api.expose_instance.side_effect = [{"opsRequestName": "ops-first"}, {"opsRequestName": "ops-next"}]
             self.assertTrue(node._execute(data, None))
             api.expose_instance.assert_not_called()
             data.outputs = {}
             self.assertTrue(node._schedule(data, None))
+            ctx.expose_succeeded = True
+            ctx.expose_verified = True
             self.assertTrue(node._schedule(data, None))
-        api.expose_instance.assert_called_once()
-        self.assertTrue(api.expose_instance.call_args.args[0]["enable"])
-        self.assertEqual(data.outputs["trans_data"].expose_ops_request_name, "ops-expose")
+        params = {
+            **prepare.cluster_params(ctx, "admin"),
+            "dbmClusterId": ctx.cluster_id,
+            "enable": True,
+            "loadBalancerId": ctx.clb_id,
+            "async_to_dbm": False,
+        }
+        self.assertEqual(api.expose_instance.call_args_list, [call(params, use_admin=True)] * 2)
+        self.assertEqual(data.outputs["trans_data"].expose_ops_request_name, "ops-next")
+        self.assertEqual(data.outputs["ops_request_name"], "ops-next")
+        self.assertFalse(ctx.expose_succeeded)
+        self.assertFalse(ctx.expose_verified)
+
+    def test_expose_uncertain_submission_can_be_retried(self):
+        for response in (None, {}, {"opsRequestName": " "}, expose.ApiResultError(), TimeoutError("response lost")):
+            with self.subTest(response=response), patch.object(
+                expose, "storage_replicas", return_value=5
+            ), patch.object(expose, "storage_pod_names", return_value=pod_names()), patch.object(
+                expose, "KubernetesApi"
+            ) as api:
+                ctx = context(scale_out_verified=True, target_pod_names=pod_names())
+                data = FakeData(ctx)
+                node = service(expose.ExposeK8sVmVmstorageServiceService)
+                api.expose_instance.side_effect = [response, {"opsRequestName": "ops-expose"}]
+                self.assertTrue(node._execute(data, None))
+                error_type = type(response) if isinstance(response, Exception) else ValueError
+                with self.assertRaises(error_type):
+                    node._schedule(data, None)
+                self.assertTrue(ctx.expose_submitted)
+                self.assertIsNone(ctx.expose_ops_request_name)
+                self.assertFalse(ctx.expose_verified)
+                node.finish_schedule.assert_not_called()
+                self.assertTrue(node._execute(data, None))
+                self.assertTrue(node._schedule(data, None))
+                self.assertEqual(api.expose_instance.call_count, 2)
+                self.assertEqual(data.outputs["trans_data"].expose_ops_request_name, "ops-expose")
+                node.finish_schedule.assert_called_once()
 
     def test_creation_component_keeps_original_mode(self):
         ctx = K8sVmApplyContext(cluster_id=3, namespace="ns", clb_id="lb-1")

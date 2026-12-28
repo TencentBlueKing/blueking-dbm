@@ -24,14 +24,6 @@ import commtypes "k8s-dbs/common/types"
 // MaxBatchClusterIDs 批量查询集群时允许传入的最大 ID 数量
 const MaxBatchClusterIDs = 100
 
-// BatchGetClusterRequest 批量查询完整集群详情
-type BatchGetClusterRequest struct {
-	ClusterIDs []uint64 `json:"clusterIds" binding:"required_without=CrdClusterIDs,omitempty,min=1,dive,gt=0"`
-	// 绑定关系使用 DBS 主键，仅在查询 VM 存储摘要时支持，与 DBM ID 互斥。
-	CrdClusterIDs []uint64 `json:"crdClusterIds" binding:"excluded_with=ClusterIDs,omitempty,min=1,dive,gt=0"`
-	VMStorageOnly bool     `json:"vmStorageOnly"`
-}
-
 // BatchGetVMStorageRequest 批量查询 VM 存储摘要。
 // clusterIds 使用 DBM 集群 ID，crdClusterIds 使用 DBS 元数据主键，两者互斥。
 type BatchGetVMStorageRequest struct {
