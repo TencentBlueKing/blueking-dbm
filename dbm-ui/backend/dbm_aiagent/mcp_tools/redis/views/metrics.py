@@ -110,12 +110,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query time-series metrics for Redis cluster PROXY nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage (Twemproxy only; Predixy use cpu_usage), "
-            "memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, latency_distribution (not capacity). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic). "
-            "Keep max_len_datapoints<=15 to avoid context length issues."
+            "Query raw time-series datapoints for Redis cluster PROXY nodes across up to 50 domains. "
+            "Use *_stats for overview; keep max_len_datapoints<=15 to limit context size."
         ),
         request_slz=RedisClusterProxySeriesInputSerializer,
         response_slz=RedisMetricsSeriesOutputSerializer,
@@ -140,11 +136,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query scalar statistics (min/max/avg/p95/cv/trend) for Redis cluster PROXY nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage (Twemproxy only; Predixy use cpu_usage), "
-            "memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, latency_distribution (not capacity). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic)."
+            "Query scalar timeline statistics (min/max/avg/median/p95/cv/trend/latest) for Redis cluster PROXY nodes "
+            "across up to 50 domains. Preferred over *_series for overview and node comparison."
         ),
         request_slz=RedisClusterProxyStatsInputSerializer,
         response_slz=RedisMetricsStatsOutputSerializer,
@@ -174,11 +167,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query time-series metrics for Redis cluster MASTER nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage, memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, capacity (not latency_distribution). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic). "
-            "Keep max_len_datapoints<=15 to avoid context length issues."
+            "Query raw time-series datapoints for Redis cluster MASTER nodes across up to 50 domains. "
+            "Use *_stats for overview; keep max_len_datapoints<=15 to limit context size."
         ),
         request_slz=RedisClusterBackendSeriesInputSerializer,
         response_slz=RedisMetricsSeriesOutputSerializer,
@@ -203,10 +193,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query scalar statistics (min/max/avg/p95/cv/trend) for Redis cluster MASTER nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage, memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, capacity (not latency_distribution). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic)."
+            "Query scalar timeline statistics (min/max/avg/median/p95/cv/trend/latest) for Redis cluster MASTER nodes "
+            "across up to 50 domains. Preferred over *_series for overview and node comparison."
         ),
         request_slz=RedisClusterBackendStatsInputSerializer,
         response_slz=RedisMetricsStatsOutputSerializer,
@@ -236,11 +224,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query time-series metrics for Redis cluster SLAVE nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage, memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, capacity (not latency_distribution). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic). "
-            "Keep max_len_datapoints<=15 to avoid context length issues."
+            "Query raw time-series datapoints for Redis cluster SLAVE nodes across up to 50 domains. "
+            "Use *_stats for overview; keep max_len_datapoints<=15 to limit context size."
         ),
         request_slz=RedisClusterBackendSeriesInputSerializer,
         response_slz=RedisMetricsSeriesOutputSerializer,
@@ -265,10 +250,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query scalar statistics (min/max/avg/p95/cv/trend) for Redis cluster SLAVE nodes. "
-            "Applicable metrics: cpu_usage, instance_cpu_usage, memory_usage, io_usage, disk_usage, "
-            "connections, qps, host_latency, command_latency, capacity (not latency_distribution). "
-            "group_by: ip, instance, cluster_domain (per-command/bucket/capacity breakdowns are automatic)."
+            "Query scalar timeline statistics (min/max/avg/median/p95/cv/trend/latest) for Redis cluster SLAVE nodes "
+            "across up to 50 domains. Preferred over *_series for overview and node comparison."
         ),
         request_slz=RedisClusterBackendStatsInputSerializer,
         response_slz=RedisMetricsStatsOutputSerializer,
@@ -298,11 +281,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query time-series metrics for a specific machine (by IP). "
-            "Cluster and instance role are auto-resolved. "
-            "All metric types are accepted; latency_distribution is proxy-only, capacity is backend-only. "
-            "group_by: ip, instance (not cluster_domain; per-command/bucket/capacity breakdowns are automatic). "
-            "Keep max_len_datapoints<=15 to avoid context length issues."
+            "Query raw time-series datapoints for up to 100 machines by IP (clusters and roles auto-resolved). "
+            "Use *_stats for overview; keep max_len_datapoints<=15 to limit context size."
         ),
         request_slz=RedisMachineSeriesInputSerializer,
         response_slz=RedisMetricsSeriesOutputSerializer,
@@ -328,10 +308,8 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query scalar statistics (min/max/avg/p95/cv/trend) for a specific machine (by IP). "
-            "Cluster and instance role are auto-resolved. "
-            "All metric types are accepted; latency_distribution is proxy-only, capacity is backend-only. "
-            "group_by: ip, instance (not cluster_domain; per-command/bucket/capacity breakdowns are automatic)."
+            "Query scalar timeline statistics (min/max/avg/median/p95/cv/trend/latest) for up to 100 machines by IP "
+            "(clusters and roles auto-resolved). Preferred over *_series for overview and node comparison."
         ),
         request_slz=RedisMachineStatsInputSerializer,
         response_slz=RedisMetricsStatsOutputSerializer,
@@ -362,13 +340,9 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query time-series metrics for a specific instance (by IP + port). "
-            "Cluster and instance role are auto-resolved. "
-            "Metrics: instance_cpu_usage (Redis/Twemproxy; Predixy proxy unsupported), "
-            "connections, qps, host_latency, command_latency, "
-            "latency_distribution (proxy), capacity (backend); not host resource metrics (cpu/memory/io/disk). "
-            "group_by: instance (not cluster_domain or ip; per-command/bucket/capacity breakdowns are automatic). "
-            "Keep max_len_datapoints<=15 to avoid context length issues."
+            "Query raw time-series datapoints for up to 100 instances by IP+port "
+            "(clusters and roles auto-resolved; host-level metrics unavailable). "
+            "Use *_stats for overview; keep max_len_datapoints<=15 to limit context size."
         ),
         request_slz=RedisInstanceSeriesInputSerializer,
         response_slz=RedisMetricsSeriesOutputSerializer,
@@ -394,12 +368,9 @@ class RedisMetricsMcpToolsViewSet(McpToolsViewSet):
 
     @mcp_tools_api_decorator(
         description=_(
-            "Query scalar statistics (min/max/avg/p95/cv/trend) for a specific instance (by IP + port). "
-            "Cluster and instance role are auto-resolved. "
-            "Metrics: instance_cpu_usage (Redis/Twemproxy; Predixy proxy unsupported), "
-            "connections, qps, host_latency, command_latency, "
-            "latency_distribution (proxy), capacity (backend); not host resource metrics (cpu/memory/io/disk). "
-            "group_by: instance (not cluster_domain or ip; per-command/bucket/capacity breakdowns are automatic)."
+            "Query scalar timeline statistics (min/max/avg/median/p95/cv/trend/latest) for up to 100 instances by "
+            "IP+port (clusters and roles auto-resolved; host-level metrics unavailable). "
+            "Preferred over *_series for overview and node comparison."
         ),
         request_slz=RedisInstanceStatsInputSerializer,
         response_slz=RedisMetricsStatsOutputSerializer,
