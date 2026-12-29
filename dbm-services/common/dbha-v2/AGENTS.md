@@ -5,6 +5,12 @@ DBHA v2 是数据库高可用系统，负责监控实例状态、判定故障和
 
 ## 工作边界
 
+从仓库根目录接到本模块任务时，先读 `dbm-services/common/dbha-v2/AGENTS.md`。从模块目录开始时直接读本文件。
+所有任务都须遵守本节和[任务边界](dbm-services/common/dbha-v2/docs/agents/development.md#任务边界)。
+专项文档按任务补充要求，不能放宽通用限制。要求冲突且无法兼顾时，先说明冲突并等待确认。
+
+「必须」和「禁止」是强制要求。「应当」表示默认做法，偏离时说明原因。「建议」表示可选做法。
+
 默认在模块目录启动构建、测试和脚本，使用仓库的 Go 工作区。Git 和 PreCI 命令从仓库根目录执行。
 切换目录不扩大写入权限。
 
@@ -15,7 +21,9 @@ DBHA v2 是数据库高可用系统，负责监控实例状态、判定故障和
 - 不泄露敏感信息。测试、模拟数据和文档样例只用环回地址。验证不连接生产服务。
   临时产物放在仓库外的独立目录，沙盒使用约定的隔离目录。只清理本次创建的资源。
 - 安装依赖、启停进程、写库、迁移、部署或修改外部资源前，先确认操作已获授权。命令示例不代表授权。
-- 修改变更记录、提交和推送分别需要明确授权。提交前必须通过 PreCI；工具不可用或结果不明确时停止。
+- 修改 `CHANGELOG.md` 等变更记录、提交和推送分别需要明确授权。
+  提交前按[交付规范](dbm-services/common/dbha-v2/docs/agents/git.md#提交与推送)检测 `preci`。
+  找到命令时必须扫描通过。找不到时输出一行英文警告，跳过扫描并继续其他提交检查。
 
 ## 架构与定位
 
@@ -71,11 +79,14 @@ go test -race ./pkg/discovery/...
 本文和 `docs/agents/` 下的链接以仓库根目录为基准。从模块目录读取时去掉 `dbm-services/common/dbha-v2/` 前缀。
 若无法跳转，直接读取 `#` 前的文件路径，再定位对应章节。仍无法读取时报告缺失路径，不跳过必要规则。
 
-按任务选择规范。涉及多类任务时合并阅读相关章节，无需通读所有文档。
+先根据任务和文件类型选择以下章节。涉及多类任务时合并阅读，完成后按基本工作流核对交付结果。
 
-- 开发、修复、重构和评审：[复用与兼容性](dbm-services/common/dbha-v2/docs/agents/development.md#复用与兼容性)、[编码规范](dbm-services/common/dbha-v2/docs/agents/coding.md)、[测试与回归](dbm-services/common/dbha-v2/docs/agents/testing.md)。
-- 只读诊断和评审：[开发与协作规范](dbm-services/common/dbha-v2/docs/agents/development.md)、[代码评审](dbm-services/common/dbha-v2/docs/agents/development.md#代码评审)。
-- 修改 Go 实现：[源码与日志](dbm-services/common/dbha-v2/docs/agents/coding.md#源码与日志)、[Go 代码规范](dbm-services/common/dbha-v2/docs/agents/coding.md#go-代码规范)、[服务命令与 CLI](dbm-services/common/dbha-v2/docs/agents/coding.md#服务命令与-cli)。
+- 问答、诊断与方案设计：按[开发与协作规范](dbm-services/common/dbha-v2/docs/agents/development.md)核对现状和调用方，默认只读。
+- 开发、修复、重构和代码评审：[复用与兼容性](dbm-services/common/dbha-v2/docs/agents/development.md#复用与兼容性)、[编码规范](dbm-services/common/dbha-v2/docs/agents/coding.md)、[测试与回归](dbm-services/common/dbha-v2/docs/agents/testing.md)。
+  评审另读[代码评审](dbm-services/common/dbha-v2/docs/agents/development.md#代码评审)，报告问题不代表获准修复。
+- 新建、修改或评审源码：按[源码与日志](dbm-services/common/dbha-v2/docs/agents/coding.md#源码与日志)检查许可头和日志。
+  Go 文件另读 [Go 代码规范](dbm-services/common/dbha-v2/docs/agents/coding.md#go-代码规范)，命令变更另读[服务命令与 CLI](dbm-services/common/dbha-v2/docs/agents/coding.md#服务命令与-cli)。
+- 测试、模拟数据和配置示例：先读[测试环境与用例](dbm-services/common/dbha-v2/docs/agents/testing.md#测试环境与用例)，再按[回归验证](dbm-services/common/dbha-v2/docs/agents/testing.md#回归验证)选择检查范围。
 - 修改依赖、数据库扩展或协议：[依赖变更](dbm-services/common/dbha-v2/docs/agents/coding.md#依赖变更)、[生成文件](dbm-services/common/dbha-v2/docs/agents/coding.md#生成文件)、[Protobuf 兼容性](dbm-services/common/dbha-v2/docs/agents/coding.md#protobuf-兼容性)。
 - 验证切换逻辑：[故障判定与切换](dbm-services/common/dbha-v2/docs/agents/testing.md#故障判定与切换)。
 - 验证 Admin 或 Probe 链路：先读[测试前提](dbm-services/common/dbha-v2/docs/agents/testing.md#测试环境与用例)和[沙盒执行前检查](dbm-services/common/dbha-v2/docs/agents/sandbox.md#执行前检查)，再选对应脚本。

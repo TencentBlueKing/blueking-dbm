@@ -1,7 +1,8 @@
 # DBHA v2 上游核验与 Git 交付规范
 
 所有命令从仓库根目录执行。Git 检查禁用分页器。
-批准实施不授权提交，批准提交不授权推送。未经单独许可不得破坏性恢复或强推。
+提交和推送分别需要用户明确授权。即使计划列出了这些步骤，批准实施也不授权提交或推送。
+批准提交不授权推送。未经单独许可不得破坏性恢复或强推，包括使用 `--force-with-lease`。
 
 ## 同步核验
 
@@ -25,7 +26,12 @@ git --no-pager log --oneline "$base..$UPSTREAM_REF" -- "$module"
 
 ## 提交与推送
 
-仅在要求扫描或提交时运行 PreCI 静态检查。
+仅在用户要求扫描或提交时检测 PreCI。获准提交后只暂存已确认的内容，重新核对完整暂存区。
+存在无关暂存项时暂停确认，不自行撤销。
+
+用 `command -v preci` 检测命令。找到时执行下面的范围核对和扫描。
+找不到时只输出一行英文警告，跳过扫描相关步骤，继续[提交前核对](dbm-services/common/dbha-v2/docs/agents/git.md#提交前核对)。
+跳过不代表扫描通过，也不代表获得提交授权。
 
 ### 确定范围
 
@@ -38,7 +44,6 @@ git --no-pager diff --cached --name-only --diff-filter=ACMR
 git --no-pager diff --cached --name-status
 ```
 
-获准提交后只暂存已确认的内容，重新核对完整暂存区。存在无关暂存项时暂停确认，不自行撤销。
 以暂存区的新增、复制、修改和重命名文件为最终扫描范围。删除项只核对，不扫描。
 若仅有删除项且没有可扫描文件，停止提交并说明原因，等待用户确认处理方式。
 空范围不视为通过，不擅自扩大范围或绕过 PreCI。
@@ -46,18 +51,24 @@ git --no-pager diff --cached --name-status
 扫描前逐个核对待扫文件的工作区内容与暂存版本。若同一文件还有未暂存改动，暂停提交并确认扫描对象。
 不得擅自暂存剩余改动，也不得覆盖或撤销用户修改。确认扫描内容与拟提交版本一致后再继续。
 
-### 扫描和提交
+### 执行扫描
 
-确认 PreCI 命令可用，将待扫文件的仓库相对路径用英文逗号连接为 `SCAN_PATHS`。
+以下命令包含检测和警告。找到 `preci` 时，须先将核对过的仓库相对路径用英文逗号连接为 `SCAN_PATHS`。
 
 ```bash
-preci scan --path "${SCAN_PATHS:?}"
-preci scan result
+if command -v preci >/dev/null 2>&1; then
+    preci scan --path "${SCAN_PATHS:?}" && preci scan result
+else
+    printf '%s\n' 'Warning: PreCI is not installed. Skipping static analysis.' >&2
+fi
 ```
 
-核实结果属于本次任务。工具不可用、执行失败、结果冲突、不完整或有缺陷时均停止提交。
+执行扫描后，核实结果属于本次任务。命令失败、结果不明确、不完整或有缺陷时均停止提交。
 修复后复扫原范围，文件变化时重新核对并覆盖新范围。仅在明确无缺陷且回归验证通过后继续。
 
+### 提交前核对
+
+提交前核对受影响的关键流程、兼容性及验证记录。对照历史标题时用 `git --no-pager log -8 --format='%s'`。
 从当前分支提取工单号，缺失或关联不一致时先确认。提交信息用英文，标题格式为
 `type(dbha-v2): English description. issue: #<issue>`。
 按改动选择 `fix`、`feat` 或 `chore` 等类型。保留英文句号，整行最多 100 字符。
