@@ -43,9 +43,7 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
     )
 
     def validate(self, attrs):
-        attrs = super().validate(attrs)
-        # 建单时固化 slave，与 master 一起写入 ticket.details
-        self._fill_apply_domains(attrs, roles=("slave",))
+        super().validate(attrs)
 
         # 验证输入的机器数量是否预期
         if attrs["ip_source"] == IpSource.RESOURCE_POOL:
@@ -69,18 +67,12 @@ class MysqlHAApplyDetailSerializer(MysqlSingleApplyDetailSerializer):
         db_module_name = self.get_db_module_name(instance)
         bk_biz_id = self.context["ticket_ctx"].db_module_id__biz_id_map.get(instance["db_module_id"])
         db_app_abbr = self.context["ticket_ctx"].app_abbr_map.get(bk_biz_id, f"biz-{bk_biz_id}")
-        templates = {}
+        templates = {role: ClusterType.get_mysql_domain_template(role) for role in ("master", "slave")}
         for index, domain in enumerate(domains):
-            # 历史单据优先展示 details 中已生成的域名，避免后缀变更后展示被覆盖
-            for role in ("master", "slave"):
-                if not domain.get(role):
-                    if role not in templates:
-                        templates[role] = ClusterType.get_mysql_domain_template(role)
-                    domains[index][role] = (
-                        templates[role]
-                        .format(db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"])
-                        .replace("_", "-")
-                    )
+            for role, template in templates.items():
+                domains[index][role] = template.format(
+                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
+                ).replace("_", "-")
         return domains
 
 
@@ -91,16 +83,14 @@ class MysqlHAApplyFlowParamBuilder(MysqlSingleApplyFlowParamBuilder):
         db_module_name = DBModule.objects.get(db_module_id=self.ticket_data["db_module_id"]).alias_name
         db_app_abbr = AppCache.get_app_attr(self.ticket_data["bk_biz_id"])
         templates = {role: ClusterType.get_mysql_domain_template(role) for role in ("master", "slave")}
-        # 优先使用建单时固化的域名，缺失(历史单据/非表单入口)时按当前模板兜底
         clusters = []
         for domain in self.ticket_data["domains"]:
             cluster = {"name": domain["key"]}
-            for role in ("master", "slave"):
-                value = domain.get(role) or templates[role].format(
-                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
-                )
+            for role, template in templates.items():
                 # 域名不允许出现 下划线"_" ，使用 连字符"-" 替换
-                cluster[role] = value.replace("_", "-")
+                cluster[role] = template.format(
+                    db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain["key"]
+                ).replace("_", "-")
             clusters.append(cluster)
         return clusters
 

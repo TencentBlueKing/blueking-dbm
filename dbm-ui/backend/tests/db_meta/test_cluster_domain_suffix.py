@@ -15,7 +15,6 @@ import pytest
 from rest_framework.exceptions import ValidationError
 
 from backend import env
-from backend.configuration.models import FunctionController
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache, DBModule
 from backend.ticket.builders.common.base import CommonValidate
@@ -107,36 +106,7 @@ class TestClusterDomainSuffix:
         with pytest.raises(ValidationError):
             CommonValidate.validate_cluster_domain_suffix(env.CLUSTER_DOMAIN_SUFFIX)
 
-    def test_single_apply_persists_master_domain_on_validate(self, monkeypatch):
-        _enable_community(monkeypatch)
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        attrs = {"db_module_id": 1, "domains": [{"key": "c1"}]}
-
-        serializer._fill_apply_domains(attrs, roles=("master",))
-
-        assert attrs["domains"][0]["master"] == "dbmdb.c1.dba.db.example.com"
-
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.other.com")
-        serializer._format_domains(attrs["domains"], {"db_module_id": 1})
-        assert attrs["domains"][0]["master"] == "dbmdb.c1.dba.db.example.com"
-
-    def test_ha_apply_persists_slave_domain_on_validate(self, monkeypatch):
-        _enable_community(monkeypatch)
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        attrs = {"db_module_id": 1, "domains": [{"key": "c1", "master": "dbmdb.c1.dba.db.example.com"}]}
-
-        serializer._fill_apply_domains(attrs, roles=("slave",))
-
-        assert attrs["domains"][0]["slave"] == "dbmdr.c1.dba.db.example.com"
-
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.other.com")
-        serializer._format_domains(attrs["domains"], {"db_module_id": 1})
-        assert attrs["domains"][0]["master"] == "dbmdb.c1.dba.db.example.com"
-        assert attrs["domains"][0]["slave"] == "dbmdr.c1.dba.db.example.com"
-
-    def test_single_apply_keeps_historical_master_domain(self, monkeypatch):
+    def test_single_apply_format_domains_uses_current_suffix(self, monkeypatch):
         _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
@@ -144,19 +114,9 @@ class TestClusterDomainSuffix:
 
         serializer._format_domains(domains, {"db_module_id": 1})
 
-        assert domains[0]["master"] == "dbmdb.c1.dba.db"
-
-    def test_single_apply_formats_missing_master_domain(self, monkeypatch):
-        _enable_community(monkeypatch)
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        domains = [{"key": "c1"}]
-
-        serializer._format_domains(domains, {"db_module_id": 1})
-
         assert domains[0]["master"] == "dbmdb.c1.dba.db.example.com"
 
-    def test_ha_apply_keeps_historical_master_slave_domains(self, monkeypatch):
+    def test_ha_apply_format_domains_uses_current_suffix(self, monkeypatch):
         _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
@@ -164,76 +124,43 @@ class TestClusterDomainSuffix:
 
         serializer._format_domains(domains, {"db_module_id": 1})
 
-        assert domains[0]["master"] == "dbmdb.c1.dba.db"
-        assert domains[0]["slave"] == "dbmdr.c1.dba.db"
-
-    def test_ha_apply_formats_missing_slave_domain(self, monkeypatch):
-        _enable_community(monkeypatch)
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        domains = [{"key": "c1", "master": "dbmdb.c1.dba.db"}]
-
-        serializer._format_domains(domains, {"db_module_id": 1})
-
-        assert domains[0]["master"] == "dbmdb.c1.dba.db"
+        assert domains[0]["master"] == "dbmdb.c1.dba.db.example.com"
         assert domains[0]["slave"] == "dbmdr.c1.dba.db.example.com"
 
-    def test_single_apply_flow_uses_persisted_domain_after_suffix_change(self, monkeypatch):
-        """后缀变更后部署域名沿用建单固化的 master，模板只取一次"""
+    def test_single_apply_flow_uses_current_suffix(self, monkeypatch):
+        """部署域名按当前后缀生成，不沿用 details 中的旧域名"""
         _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        attrs = {"db_module_id": 1, "domains": [{"key": "c1"}, {"key": "c2"}, {"key": "c3"}]}
-
-        with patch.object(
-            FunctionController, "is_community_enabled", wraps=FunctionController.is_community_enabled
-        ) as mocked:
-            serializer._fill_apply_domains(attrs, roles=("master",))
-            assert mocked.call_count == 1
-        persisted = [domain["master"] for domain in attrs["domains"]]
-        assert persisted[0] == "dbmdb.c1.dba.db.example.com"
-
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.other.com")
-        details = {"db_module_id": 1, "bk_biz_id": 2, "domains": attrs["domains"]}
+        details = {
+            "db_module_id": 1,
+            "bk_biz_id": 2,
+            "domains": [{"key": "c1", "master": "dbmdb.c1.dba.db"}],
+        }
         with patch.object(DBModule.objects, "get", return_value=SimpleNamespace(alias_name="dbm")), patch.object(
             AppCache, "get_app_attr", return_value="dba"
-        ), patch.object(
-            FunctionController, "is_community_enabled", wraps=FunctionController.is_community_enabled
-        ) as mocked:
+        ):
             clusters = MysqlSingleApplyFlowParamBuilder(SimpleNamespace(details=details)).format_cluster_domains()
-            assert mocked.call_count == 1
+        assert [cluster["master"] for cluster in clusters] == ["dbmdb.c1.dba.db.example.com"]
 
-        assert [cluster["master"] for cluster in clusters] == persisted
-
-    def test_ha_apply_flow_uses_persisted_domains_after_suffix_change(self, monkeypatch):
-        """后缀变更后 HA 部署域名沿用建单固化的 master/slave，模板按 role 各取一次"""
+    def test_ha_apply_flow_uses_current_suffix(self, monkeypatch):
+        """HA 部署域名按当前后缀生成，不沿用 details 中的旧域名"""
         _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
-        attrs = {"db_module_id": 1, "domains": [{"key": "c1"}, {"key": "c2"}, {"key": "c3"}]}
-
-        with patch.object(
-            FunctionController, "is_community_enabled", wraps=FunctionController.is_community_enabled
-        ) as mocked:
-            serializer._fill_apply_domains(attrs, roles=("master", "slave"))
-            assert mocked.call_count == 2
-        persisted = [(domain["master"], domain["slave"]) for domain in attrs["domains"]]
-        assert persisted[0] == ("dbmdb.c1.dba.db.example.com", "dbmdr.c1.dba.db.example.com")
-
-        monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.other.com")
-        details = {"db_module_id": 1, "bk_biz_id": 2, "domains": attrs["domains"]}
+        details = {
+            "db_module_id": 1,
+            "bk_biz_id": 2,
+            "domains": [{"key": "c1", "master": "dbmdb.c1.dba.db", "slave": "dbmdr.c1.dba.db"}],
+        }
         with patch.object(DBModule.objects, "get", return_value=SimpleNamespace(alias_name="dbm")), patch.object(
             AppCache, "get_app_attr", return_value="dba"
-        ), patch.object(
-            FunctionController, "is_community_enabled", wraps=FunctionController.is_community_enabled
-        ) as mocked:
+        ):
             clusters = MysqlHAApplyFlowParamBuilder(SimpleNamespace(details=details)).format_cluster_domains()
-            assert mocked.call_count == 2
-
-        assert [(cluster["master"], cluster["slave"]) for cluster in clusters] == persisted
+        assert [(cluster["master"], cluster["slave"]) for cluster in clusters] == [
+            ("dbmdb.c1.dba.db.example.com", "dbmdr.c1.dba.db.example.com")
+        ]
 
     def test_format_domains_replaces_underscore(self, monkeypatch):
-        """历史单据兜底生成域名时同样替换下划线"""
+        """生成域名时替换下划线"""
         _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         ctx = SimpleNamespace(db_module_map={1: "db_m"}, db_module_id__biz_id_map={1: 2}, app_abbr_map={2: "d_ba"})
