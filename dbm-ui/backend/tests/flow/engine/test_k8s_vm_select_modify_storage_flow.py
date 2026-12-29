@@ -19,9 +19,41 @@ from backend.db_services.kubernetes.victoriametrics import storage
 from backend.exceptions import AppBaseException
 from backend.flow.engine.bamboo.scene.k8s_vm import k8s_vm_select_modify_storage_flow as scene
 from backend.flow.engine.controller.k8s_vm import K8sVmController
+from backend.flow.utils.k8s_db.vm import storage_binding
 from backend.ticket.builders import BuilderFactory
+from backend.ticket.builders.victoriametrics import k8s_victoriametrics_select_modify_storage as modify_storage
 from backend.ticket.constants import TicketType
 from backend.ticket.serializers import TicketSerializer
+
+
+@pytest.mark.parametrize("bound", [{}, {101: ({"id": 301}, "2026-03-14T19:00:00")}])
+def test_ticket_freezes_storage_binding_baseline(bound):
+    ticket = SimpleNamespace(
+        id=12,
+        bk_biz_id=10,
+        creator="operator",
+        ticket_type=TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE,
+        details={"cluster_id": 2001, "storage_cluster_ids": [102], "storage_binding_snapshot": None},
+    )
+    builder = BuilderFactory.registry[ticket.ticket_type](ticket)
+    with (
+        patch.object(storage, "get_query_cluster_detail", return_value={"id": 100}),
+        patch.object(storage, "get_bound_storages", return_value=bound) as bindings,
+        patch.object(modify_storage, "get_display_storage", return_value=([], [])),
+        patch.object(modify_storage, "storage_cluster_names", return_value=[]),
+        patch.object(modify_storage.BaseK8sVmTicketFlowBuilder, "patch_ticket_detail"),
+    ):
+        builder.patch_ticket_detail()
+    bindings.assert_called_once_with(10, 100)
+    data = builder.inner_flow_builder(ticket).get_params()["ticket_data"]
+    expected = [[101, 301, "2026-03-14T19:00:00"]] if bound else []
+    assert data["storage_binding_snapshot"] == {"select_id": 100, "bindings": expected}
+    context = SimpleNamespace(select_crd_id=100, original_bindings={})
+    if bound:
+        with pytest.raises(ValueError, match="提单后"):
+            storage_binding._check_ticket_baseline(data, context)
+    else:
+        storage_binding._check_ticket_baseline(data, context)
 
 
 def test_controller_uses_flat_ticket_details():

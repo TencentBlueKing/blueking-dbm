@@ -19,12 +19,14 @@ from backend.db_services.kubernetes.victoriametrics.storage import (
     resolve_storage_sources,
 )
 from backend.flow.engine.controller.k8s_vm import K8sVmController
+from backend.flow.utils.k8s_db.vm.storage_binding import get_storage_binding_snapshot
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
 from backend.ticket.builders.common.base import TicketBaseValidateSerializerMixin
 from backend.ticket.builders.victoriametrics.base import (
     BaseK8sVmTicketFlowBuilder,
     StorageClusterIdsField,
+    check_storage_view_permission,
     storage_cluster_names,
 )
 from backend.ticket.builders.victoriametrics.enums import VictoriaMetricsOperationType
@@ -49,6 +51,7 @@ class K8sVmSelectModifyStorageDetailSerializer(TicketBaseValidateSerializerMixin
         return data
 
     def validate(self, attrs):
+        check_storage_view_permission(self.context, attrs["storage_cluster_ids"])
         attrs = super().validate(attrs)
         biz = int(self.context["bk_biz_id"])
         detail = get_query_cluster_detail(biz, attrs["cluster_id"])
@@ -62,6 +65,9 @@ class K8sVmSelectModifyStorageFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_ticket_data(self):
         keys = ("uid", "ticket_type", "created_by", "bk_biz_id", "cluster_id", "storage_cluster_ids")
+        # 旧单缺少快照，保留字段缺失状态以触发执行层的兼容检查。
+        if "storage_binding_snapshot" in self.ticket_data:
+            keys += ("storage_binding_snapshot",)
         self.ticket_data = {key: self.ticket_data[key] for key in keys}
 
 
@@ -81,6 +87,7 @@ class K8sVmSelectModifyStorageFlowBuilder(BaseK8sVmTicketFlowBuilder):
         # 在流程执行前保存来源快照，避免后续解绑、重命名或删除影响历史单据展示。
         details = self.ticket.details
         biz = self.ticket.bk_biz_id
+        details["storage_binding_snapshot"] = get_storage_binding_snapshot(biz, details["cluster_id"])
         sources, _unmatched = get_display_storage(biz, details["cluster_id"])
         details["before_storage_clusters"] = [
             {"id": source["id"], "cluster_name": source["cluster_name"]} for source in sources
