@@ -65,6 +65,7 @@
     TicketModel.STATUS_APPROVE,
     TicketModel.STATUS_CONFIRM_PENDING,
     TicketModel.STATUS_RESOURCE_REPLENISH,
+    TicketModel.STATUS_TODO,
   ];
 
   // 详情未返回版本表示还没改过单，按版本 0 比较

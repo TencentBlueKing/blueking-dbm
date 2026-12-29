@@ -22,6 +22,7 @@
 
   import StatusFailed from './StatusFailed.vue';
   import StatusRunning from './StatusRunning.vue';
+  import StatusSkipped from './StatusSkipped.vue';
   import StatusSucceeded from './StatusSucceeded.vue';
   import StatusTerminated from './StatusTerminated.vue';
 
@@ -41,6 +42,7 @@
   const statusModule = Object.assign({}, FlowTypeCommon, {
     [FlowMode.STATUS_FAILED]: StatusFailed,
     [FlowMode.STATUS_RUNNING]: StatusRunning,
+    [FlowMode.STATUS_SKIPPED]: StatusSkipped,
     [FlowMode.STATUS_SUCCEEDED]: StatusSucceeded,
     [FlowMode.STATUS_TERMINATED]: StatusTerminated,
   });

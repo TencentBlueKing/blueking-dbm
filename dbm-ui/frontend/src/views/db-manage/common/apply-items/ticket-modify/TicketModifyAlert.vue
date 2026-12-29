@@ -57,6 +57,12 @@
         v-if="modifyState.mode !== TicketModifyRecordModel.MODE_RE_EDIT"
         :content="modifyState.modifyRemark.value" />
       <DiffTable :data="modifyState.confirmState.diffList" />
+      <!-- 待执行下重新编辑：提交前拿不到该次修改命中的审批策略，统一提示按修改后的内容判断、执行前仍需确认 -->
+      <div
+        v-if="isExecutingReEdit"
+        class="ticket-modify-confirm-hint">
+        {{ t('重新提交后，系统将按修改后的内容判断是否需要审批；执行前仍需您确认。') }}
+      </div>
       <template #footer>
         <BkButton
           class="w-88"
@@ -101,6 +107,7 @@
   import { useI18n } from 'vue-i18n';
 
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
+  import TicketModel from '@services/model/ticket/ticket';
 
   import { useTicketModifyState } from '@hooks';
 
@@ -129,8 +136,23 @@
     return getBusinessHref(href, ticketData.bk_biz_id);
   });
 
+  // 从待执行进入的重新编辑：提交后按修改后的内容重新判断是否需审批，执行前仍需确认
+  const isExecutingReEdit = computed(
+    () =>
+      modifyState?.mode === TicketModifyRecordModel.MODE_RE_EDIT &&
+      modifyState?.ticketData.value?.status === TicketModel.STATUS_TODO,
+  );
+
   const alertConfig = computed(() => {
     if (modifyState?.mode === TicketModifyRecordModel.MODE_RE_EDIT) {
+      if (isExecutingReEdit.value) {
+        return {
+          keypath: '您正在重新编辑单据n_重新提交后按修改后的内容判断是否需要审批_执行前仍需您确认',
+          modeText: t('重新编辑：'),
+          theme: 'info' as const,
+          withCreator: false,
+        };
+      }
       return {
         keypath: '您正在重新编辑单据n_重新提交后需重新审批',
         modeText: t('重新编辑：'),
@@ -226,6 +248,12 @@
 
   .ticket-modify-confirm-tip {
     margin-bottom: 16px;
+    font-size: 12px;
+    color: #63656e;
+  }
+
+  .ticket-modify-confirm-hint {
+    margin-top: 16px;
     font-size: 12px;
     color: #63656e;
   }

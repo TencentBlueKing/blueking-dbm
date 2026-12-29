@@ -202,7 +202,7 @@ export const useTicketModify = () => {
       },
       [TicketModifyRecordModel.MODE_RE_EDIT]: {
         hasPermission: data.creator === username,
-        status: [TicketModel.STATUS_APPROVE, TicketModel.STATUS_CONFIRM_PENDING],
+        status: [TicketModel.STATUS_APPROVE, TicketModel.STATUS_CONFIRM_PENDING, TicketModel.STATUS_TODO],
       },
     };
     const rule = ruleMap[mode as TicketModifyMode];
