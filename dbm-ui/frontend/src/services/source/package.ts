@@ -74,6 +74,28 @@ export function deletePackage(params: { id: number }) {
 }
 
 /**
+ * 替换版本文件
+ */
+export function replacePackage(params: {
+  allow_biz_ids?: number[];
+  db_version?: number;
+  enable?: boolean;
+  id: number;
+  md5: string;
+  mode?: string;
+  name: string;
+  path: string;
+  permit_os?: string[];
+  permit_os_type?: string;
+  priority?: number;
+  size: number;
+  version?: string;
+}) {
+  const { id, ...data } = params;
+  return http.post(`${path}/${id}/replace/`, data);
+}
+
+/**
  * 更新版本文件属性
  */
 export function updatePackage(params: {
@@ -146,9 +168,3 @@ export function batchCreatePackages(params: {
   return http.post<{ id: number }[]>(`${path}/bulk_create/`, params);
 }
 
-/**
- * 批量删除版本
- */
-export function batchDeletePackages(params: { package_ids: number[] }) {
-  return http.delete<null>(`${path}/bulk_destroy/`, params);
-}
