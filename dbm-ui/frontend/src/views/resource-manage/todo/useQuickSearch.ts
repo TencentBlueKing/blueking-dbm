@@ -4,12 +4,12 @@ import { useI18n } from 'vue-i18n';
 
 import { queryDirtyMachineAttrs } from '@services/source/dbbase';
 
-import { specialOptionLabelMap, SpecialOptions } from '@common/const';
+import { getCloudRegionNameDisplay, getCloudZoneName, specialOptionLabelMap, SpecialOptions } from '@common/const';
 import { ipPort, ipv4, isValidIpOrIpPortSearchValue } from '@common/regex';
 
 import { type Props as QuickSearchProps } from '@components/db-quick-search/bk-quick-search/Index.vue';
 
-const dirtyMachineAttrs = ['city', 'sub_zone', 'os_name', 'device_class'] as const;
+const dirtyMachineAttrs = ['bk_cloud_zone', 'city', 'os_name', 'sub_zone', 'device_class', 'bk_cloud_region'] as const;
 
 export const useQuickSearch = (
   pool: ComputedRef<NonNullable<ServiceParameters<typeof queryDirtyMachineAttrs>['pool']>>,
@@ -31,8 +31,19 @@ export const useQuickSearch = (
       pool: currentPool,
     }).then((data) => {
       // 待办主机为空时后端不返回该属性键，兜底空数组
+      const getLabel = (item: { text: string; value: string }) => {
+        if (attr === 'bk_cloud_region') {
+          return getCloudRegionNameDisplay(item.value) || item.text;
+        }
+        if (attr === 'bk_cloud_zone') {
+          return getCloudZoneName(item.value) || item.text;
+        }
+
+        return item.text;
+      };
+
       const formatList = (data[attr] || []).map((item) => ({
-        label: item.text,
+        label: getLabel(item),
         value: item.value,
       }));
 
@@ -65,7 +76,19 @@ export const useQuickSearch = (
         id: 'city',
         name: t('地域'),
         remoteImmediate: true,
+        remoteMethod: () => getDirtyMachineAttrs('bk_cloud_region'),
+        type: 'multiple',
+      },
+      {
+        id: 'city',
+        name: t('城市'),
         remoteMethod: () => getDirtyMachineAttrs('city', currentPool),
+        type: 'multiple',
+      },
+      {
+        id: 'bk_cloud_zone',
+        name: t('可用区'),
+        remoteMethod: () => getDirtyMachineAttrs('bk_cloud_zone'),
         type: 'multiple',
       },
       {

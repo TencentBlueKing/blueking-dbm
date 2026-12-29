@@ -17,12 +17,17 @@ import { useI18n } from 'vue-i18n';
 import { useRequest } from 'vue-request';
 
 import DbResourceModel from '@services/model/db-resource/DbResource';
-import { listLogicCities } from '@services/source/infras';
 import { listTag } from '@services/source/tag';
 
 import { useGlobalBizs } from '@stores';
 
-import { readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
+import {
+  getCloudRegionNameDisplay,
+  getCloudZoneName,
+  readResourceDbTypes,
+  specialOptionLabelMap,
+  SpecialOptions,
+} from '@common/const';
 
 import MultipleInput from '@components/db-table/components/MultipleInput.vue';
 import MultipleSelect from '@components/db-table/components/MultipleSelect.vue';
@@ -41,9 +46,10 @@ type HeaderContext = ReturnType<InstanceType<typeof SearchBox>['getHeaderContext
 const columnFields = {
   agent_status: 'agent_status',
   bk_cloud_name: 'bk_cloud_ids',
+  bk_cloud_region: 'bk_cloud_region',
+  bk_cloud_zone: 'bk_cloud_zone',
   bk_cpu: 'cpu',
   bkMemText: 'mem',
-  city: 'city',
   device_class: 'device_class',
   ip: 'hosts',
   os_name: 'os_names',
@@ -60,7 +66,6 @@ export const useColumnFilter = (params: {
 }) => {
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
-  const { data: logicCities } = useRequest(listLogicCities);
   const { data: tags } = useRequest(listTag, {
     defaultParams: [{ limit: -1, offset: 0, type: 'resource' }],
   });
@@ -70,9 +75,6 @@ export const useColumnFilter = (params: {
       : ['resource_type', 'label_names'];
   const context = computed(params.getContext);
   const inventory = computed(() => context.value?.inventory ?? []);
-  const logicalCityNameMap = computed(
-    () => new Map((logicCities.value ?? []).map((item) => [item.bk_idc_city_id, item.logical_city_name])),
-  );
   const optionList = computed<Record<string, Option[]>>(() => {
     const options: Record<string, Option[]> = {
       agent_status: [
@@ -83,9 +85,17 @@ export const useColumnFilter = (params: {
         label: `${host.bk_cloud_name || host.bk_cloud_id}[${host.bk_cloud_id}]`,
         value: String(host.bk_cloud_id),
       })),
-      city: [...(context.value?.cities?.common ?? []), ...(context.value?.cities?.internal ?? [])]
-        .filter((item) => item.city_code !== 'default')
-        .map((item) => ({ label: item.city_name, value: item.city_code })),
+      bk_cloud_region: (context.value?.regions ?? []).map((item) => ({
+        label: getCloudRegionNameDisplay(item.bk_cloud_region),
+        value: item.bk_cloud_region,
+      })),
+      bk_cloud_zone: (context.value?.cloudZones ?? [])
+        .filter(
+          (item) =>
+            !params.searchParams.value.bk_cloud_region ||
+            item.bk_cloud_region === params.searchParams.value.bk_cloud_region,
+        )
+        .map((item) => ({ label: getCloudZoneName(item.bk_cloud_zone), value: item.bk_cloud_zone })),
       device_class: inventory.value.map((host) => ({
         label: host.device_class || specialOptionLabelMap[SpecialOptions.EMPTY],
         value: host.device_class || SpecialOptions.EMPTY,
@@ -112,15 +122,17 @@ export const useColumnFilter = (params: {
       subzone_ids: (context.value?.subzones ?? [])
         .filter(
           (item) =>
-            !params.searchParams.value.city ||
-            (logicalCityNameMap.value.get(item.bk_city) ?? item.bk_city_code) === params.searchParams.value.city,
+            (!params.searchParams.value.bk_cloud_region ||
+              item.bk_cloud_region === params.searchParams.value.bk_cloud_region) &&
+            (!params.searchParams.value.bk_cloud_zone ||
+              item.bk_cloud_zone === params.searchParams.value.bk_cloud_zone),
         )
         .map((item) => ({ label: item.bk_sub_zone, value: String(item.bk_sub_zone_id) })),
     };
     return Object.fromEntries(
       Object.entries(options).map(([field, items]) => {
         const result = new Map(items.map((item) => [item.value, item]));
-        if (['city', 'subzone_ids'].includes(field)) {
+        if (field === 'subzone_ids') {
           result.set(SpecialOptions.EMPTY, {
             label: specialOptionLabelMap[SpecialOptions.EMPTY],
             value: SpecialOptions.EMPTY,
@@ -174,7 +186,9 @@ export const useColumnFilter = (params: {
           {
             ...baseFilter,
             component: markRaw(
-              ['agent_status', 'city', 'device_class', 'os_names'].includes(field) ? SingleSelect : MultipleSelect,
+              ['agent_status', 'bk_cloud_region', 'bk_cloud_zone', 'device_class', 'os_names'].includes(field)
+                ? SingleSelect
+                : MultipleSelect,
             ),
             props: { list: optionList.value[field] },
           },
@@ -219,7 +233,11 @@ export const useColumnFilter = (params: {
         delete nextParams[field];
       }
     });
-    if (nextParams.city !== params.searchParams.value.city) {
+    if (nextParams.bk_cloud_region !== params.searchParams.value.bk_cloud_region) {
+      delete nextParams.bk_cloud_zone;
+      delete nextParams.subzone_ids;
+    }
+    if (nextParams.bk_cloud_zone !== params.searchParams.value.bk_cloud_zone) {
       delete nextParams.subzone_ids;
     }
     if (nextParams.resource_type !== params.searchParams.value.resource_type) {

@@ -16,7 +16,9 @@ import { t } from '@locales/index';
 export default {
   agent_status: t('Agent 状态'),
   bk_cloud_ids: t('管控区域'),
-  city: t('地域'),
+  bk_cloud_region: t('地域'),
+  bk_cloud_zone: t('可用区'),
+  city: t('城市'),
   cpu: t('CPU（核）'),
   device_class: t('机型'),
   disk: t('数据盘（G）'),

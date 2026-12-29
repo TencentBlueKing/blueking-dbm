@@ -38,19 +38,19 @@
       <template #default="{ row: data }: { row: RowData }"> {{ data.spec?.spec_name || '--' }} </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
-      col-key="city"
+      col-key="bk_cloud_region"
       :min-width="120"
       :title="t('地域')">
       <template #default="{ row: data }: { row: RowData }">
-        {{ data.city || '--' }}
+        {{ getCloudRegionNameDisplay(data.bk_cloud_region) || '--' }}
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
-      col-key="subzone"
+      col-key="bk_cloud_zone"
       :min-width="120"
-      :title="t('园区')">
+      :title="t('可用区')">
       <template #default="{ row: data }: { row: RowData }">
-        {{ data.subzone || '--' }}
+        {{ getCloudZoneName(data.bk_cloud_zone) || '--' }}
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
@@ -76,7 +76,7 @@
 
   import TicketModel, { type ResourcePool } from '@services/model/ticket/ticket';
 
-  import { DBTypeInfos, TicketTypes } from '@common/const';
+  import { DBTypeInfos, getCloudRegionNameDisplay, getCloudZoneName, TicketTypes } from '@common/const';
 
   interface Props {
     ticketDetails: TicketModel<ResourcePool.ResourcePoolReplenish>;

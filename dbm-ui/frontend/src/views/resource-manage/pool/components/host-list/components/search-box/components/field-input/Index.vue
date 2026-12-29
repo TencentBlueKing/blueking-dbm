@@ -89,7 +89,7 @@
             v-else
             clearable
             collapse-tags
-            :disabled="field === 'subzone_ids' && !modelValue.city"
+            :disabled="isFieldDisabled(field)"
             filterable
             :model-value="
               multipleFields.includes(field) ? (modelValue[field]?.split(',') ?? []) : (modelValue[field] ?? '')
@@ -153,8 +153,10 @@
           clearable
           collapse-tags
           filterable
-          :model-value="field === 'bk_cloud_ids' ? (modelValue[field]?.split(',') ?? []) : (modelValue[field] ?? '')"
-          :multiple="field === 'bk_cloud_ids'"
+          :model-value="
+            multipleFields.includes(field) ? (modelValue[field]?.split(',') ?? []) : (modelValue[field] ?? '')
+          "
+          :multiple="multipleFields.includes(field)"
           multiple-mode="tag"
           @change="(value: unknown) => handleChange(field, value)">
           <DbOption
@@ -174,7 +176,12 @@
   import type ResourceSpecModel from '@services/model/resource-spec/resourceSpec';
   import { getBizs } from '@services/source/cmdb';
   import { getResourceSpec, getResourceSpecList } from '@services/source/dbresourceSpec';
-  import type { getCommonCities, getInfrasSubzonesByCity } from '@services/source/infras';
+  import type {
+    getCommonCities,
+    getInfrasCloudRegions,
+    getInfrasCloudZones,
+    getInfrasSubzonesByCity,
+  } from '@services/source/infras';
 
   import { useGlobalBizs } from '@stores';
 
@@ -182,6 +189,8 @@
     type ClusterTypes,
     DBTypeInfos,
     DBTypes,
+    getCloudRegionNameDisplay,
+    getCloudZoneName,
     readResourceDbTypes,
     specialOptionLabelMap,
     SpecialOptions,
@@ -196,10 +205,12 @@
 
   interface Props {
     cities?: ServiceReturnType<typeof getCommonCities>;
+    cloudZones: ServiceReturnType<typeof getInfrasCloudZones>;
     enableSpec: boolean;
     inventory: DbResourceModel[];
     isBusiness: boolean;
     modelValue: SearchParams;
+    regions: ServiceReturnType<typeof getInfrasCloudRegions>;
     subzones: ServiceReturnType<typeof getInfrasSubzonesByCity>;
   }
 
@@ -214,18 +225,28 @@
   const rootRef = useTemplateRef('rootRef');
 
   const rangeFields = ['cpu', 'mem', 'disk'];
-  const multipleFields = ['status', 'subzone_ids', 'label_names'];
+  const multipleFields = ['status', 'subzone_ids', 'label_names', 'bk_cloud_ids'];
   const basicFields = computed(() => [
     ...(!props.isBusiness ? ['for_biz'] : []),
     'resource_type',
     'spec_id',
     'status',
     'idle_days',
-    'city',
+    'bk_cloud_region',
+    'bk_cloud_zone',
     'subzone_ids',
     'device_class',
-    'label_names',
   ]);
+  // 地域 → 可用区 → 园区 逐级递进，前一级未选时后一级禁用
+  const isFieldDisabled = (field: string) => {
+    if (field === 'bk_cloud_zone') {
+      return !props.modelValue.bk_cloud_region;
+    }
+    if (field === 'subzone_ids') {
+      return !props.modelValue.bk_cloud_zone;
+    }
+    return false;
+  };
   const isShowMore = ref(moreFields.some((key) => props.modelValue[key] !== undefined));
   const specDetail = shallowRef<ResourceSpecModel>();
   const inferredDbType = ref('');
@@ -292,12 +313,25 @@
         { label: t('正常'), value: '1' },
         { label: t('异常'), value: '0' },
       ],
+      bk_cloud_region: (props.regions ?? []).map((item) => ({
+        label: getCloudRegionNameDisplay(item.bk_cloud_region),
+        value: item.bk_cloud_region,
+      })),
+      bk_cloud_zone: (props.cloudZones ?? [])
+        .filter(
+          (item) => !props.modelValue.bk_cloud_region || item.bk_cloud_region === props.modelValue.bk_cloud_region,
+        )
+        .map((item) => ({ label: getCloudZoneName(item.bk_cloud_zone), value: item.bk_cloud_zone })),
       city: [...(props.cities?.common ?? []), ...(props.cities?.internal ?? [])]
         .filter((item) => item.city_code !== 'default')
         .map((item) => ({ label: item.city_name, value: item.city_code })),
       status: Object.entries(DbResourceModel.ResourceStatusDisplayMap).map(([value, label]) => ({ label, value })),
       subzone_ids: props.subzones
-        .filter((item) => !props.modelValue.city || item.bk_city_code === props.modelValue.city)
+        .filter(
+          (item) =>
+            (!props.modelValue.bk_cloud_region || item.bk_cloud_region === props.modelValue.bk_cloud_region) &&
+            (!props.modelValue.bk_cloud_zone || item.bk_cloud_zone === props.modelValue.bk_cloud_zone),
+        )
         .map((item) => ({ label: item.bk_sub_zone, value: String(item.bk_sub_zone_id) })),
     };
     return Object.fromEntries(
@@ -348,7 +382,10 @@
       delete result.disk;
     } else if (field === 'spec_machine_type') {
       delete result.spec_id;
-    } else if (field === 'city') {
+    } else if (field === 'bk_cloud_region') {
+      delete result.bk_cloud_zone;
+      delete result.subzone_ids;
+    } else if (field === 'bk_cloud_zone') {
       delete result.subzone_ids;
     }
     emits('update:modelValue', result);
@@ -444,7 +481,9 @@
       select.click();
       return;
     }
-    const input = target.querySelector<HTMLInputElement | HTMLTextAreaElement>('input:not(:disabled), textarea:not(:disabled)');
+    const input = target.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not(:disabled), textarea:not(:disabled)',
+    );
     (input ?? target).focus({ preventScroll: true });
     if (input && (input instanceof HTMLTextAreaElement || input.type === 'text')) {
       input.setSelectionRange(input.value.length, input.value.length);

@@ -36,9 +36,8 @@
         v-model:tag-list="modelValue.labels"
         :biz-id="bizId"
         :params="{
-          city: cityName,
-          subzones: subzoneNames.join('，'),
-          subzone_ids: subzoneIds.join(','),
+          bk_cloud_region: region,
+          subzone_ids: zoneList.join(','),
           for_bizs: bizId ? [bizId, 0] : [0],
           resource_types: [DBTypes.REDIS, 'PUBLIC'],
           spec_id: Number(modelValue.spec_id),
@@ -81,13 +80,12 @@
       ref="customSchemaRef"
       v-model="modelValue"
       :biz-id="bizId"
-      :city-code="cityCode"
-      :city-name="cityName"
       :cloud-id="cloudId"
       :cluster-type="clusterType"
+      :disaster-tolerance-level="disasterToleranceLevel"
       :machine-type="machineType"
-      :subzone-ids="subzoneIds"
-      :subzone-names="subzoneNames" />
+      :region="region"
+      :zone-list="zoneList" />
   </div>
 </template>
 
@@ -102,7 +100,7 @@
 
   import { useTicketModifyState } from '@hooks';
 
-  import { ClusterTypes, DBTypes } from '@common/const';
+  import { Affinity, ClusterTypes, DBTypes } from '@common/const';
 
   import ResourcePreview from '@views/db-manage/common/apply-items/ResourcePreview.vue';
   import ApplySchema, { APPLY_SCHEME } from '@views/db-manage/common/apply-schema/Index.vue';
@@ -122,13 +120,14 @@
 
   interface Props {
     bizId: number | '';
-    cityCode: string;
-    cityName: string;
     cloudId: number | string;
     clusterType: string;
+    disasterToleranceLevel: string;
     machineType: string;
-    subzoneIds: number[];
-    subzoneNames: string[];
+    /** 地域标识 */
+    region: string;
+    /** 可用区名列表 */
+    zoneList: number[] | string[];
   }
 
   const props = defineProps<Props>();
@@ -207,15 +206,15 @@
   );
 
   watch(
-    () => [props.bizId, props.cloudId, props.cityCode, props.subzoneIds, specs.value],
+    () => [props.bizId, props.cloudId, props.region, props.zoneList, specs.value],
     () => {
       if (
         typeof props.bizId === 'number' &&
         props.bizId > 0 &&
         typeof props.cloudId === 'number' &&
         specs.value.length > 0 &&
-        props.cityCode &&
-        props.subzoneIds.length > 0
+        props.region &&
+        props.zoneList.length > 0
       ) {
         fetchSpecResourceCount();
       }
@@ -301,14 +300,22 @@
   };
 
   const fetchSpecResourceCount = _.debounce(() => {
-    getSpecResourceCount({
+    const zoneNames = props.zoneList.map((item) => `${item}`);
+    const params: ServiceParameters<typeof getSpecResourceCount> = {
       bk_biz_id: Number(props.bizId),
       bk_cloud_id: Number(props.cloudId),
-      city: props.cityCode,
+      bk_cloud_region: props.region,
       spec_ids: specs.value.map((item) => item.spec_id),
-      sub_zone_ids: props.subzoneIds.map((item) => `${item}`),
-    }).then((data) => {
-      countMap.value = data;
+    };
+    if (zoneNames.length) {
+      params.bk_cloud_zone_list = zoneNames;
+      // 指定可用区为单选：按单可用区查询；跨可用区为多选：按多可用区查询并按可用区分组
+      if (props.disasterToleranceLevel !== Affinity.SAME_SUBZONE_CROSS_SWTICH) {
+        params.group_by_cloud_zone = true;
+      }
+    }
+    getSpecResourceCount(params).then((data) => {
+      countMap.value = 'total' in data ? data.total : data;
     });
   }, 100);
 
