@@ -162,6 +162,8 @@ func (r *RestoreDRComp) BuildChangeMaster() *mysql.BuildMSRelationComp {
 			MasterPort:  cm.MasterPort,
 			BinFile:     cm.MasterLogFile,
 			BinPosition: cm.MasterLogPos,
+			// 有 gtid 时 change-master 优先使用 gtid_purged + auto_position
+			ExecutedGtidSet: cm.ExecutedGtidSet,
 		},
 	}
 	comp.GeneralParam.RuntimeAccountParam.AdminPwd = r.Params.TgtInstance.Pwd

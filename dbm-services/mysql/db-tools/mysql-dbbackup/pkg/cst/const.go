@@ -57,11 +57,16 @@ const (
 // Public.SlaveConsistencyMethod 的取值
 // slave 上备份获取一致性位点的处理方式，物理备份、逻辑备份共用，每种备份方式只应用自己支持的取值
 const (
-	// SlaveConsistencySingleSqlThread 备份期间临时改成单线程复制(备份开始到备份结束全程)
-	SlaveConsistencySingleSqlThread = "single_sql_thread"
-	// SlaveConsistencyStopSqlThread xtrabackup 加 --safe-slave-backup，
+	// SlaveConsistencySingleSqlThread 备份期间临时改成单线程复制(备份开始到备份结束全程)，xtrabackup、mydumper 都支持
+	// 仅在 slave 多线程复制时生效，不区分是否开启 gtid
+	SlaveConsistencySingleSqlThread = "single_sql_thread_on_mts"
+	// SlaveConsistencySingleSqlThreadOnDemand 默认值。和 single_sql_thread_on_mts 一样备份期间临时改成单线程复制，xtrabackup、mydumper 都支持
+	// 但仅在 slave 多线程复制且未开启 gtid 时生效(即 xtrabackup --slave-info 会报错的场景)。
+	// 开启 gtid 时不改复制模式，备份里的 gtid set 准确，file/pos 可能不准，恢复时需要用 gtid 建立复制
+	SlaveConsistencySingleSqlThreadOnDemand = "single_sql_thread_on_demand"
+	// SlaveConsistencyStopSqlThread 仅在 slave 多线程复制时生效，不区分是否开启 gtid。xtrabackup 加 --safe-slave-backup，
 	// copy 完物理文件后，获取一致性位点时短时间 stop sql_thread (8.0好像有变化?)
-	SlaveConsistencyStopSqlThread = "stop_sql_thread"
+	SlaveConsistencyStopSqlThread = "stop_sql_thread_on_mts"
 	// SlaveConsistencyStopSqlThreadFromBeginning 备份开始前 stop sql_thread(整个备份期间保持停止)，备份结束后启动
 	// 配合 xtrabackup --no-lock，在不加任何锁的情况下完成一致性备份
 	// sql_thread 停止后备份在任何复制模式下都是一致的，所以不要求是多线程复制

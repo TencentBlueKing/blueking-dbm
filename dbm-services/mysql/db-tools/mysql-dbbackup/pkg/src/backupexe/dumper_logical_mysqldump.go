@@ -59,10 +59,13 @@ func (l *LogicalDumperMysqldump) initConfig(serverVersion string, logBinDisabled
 		return errors.New("logical dumper[mysqldump] params is nil")
 	}
 	// mysqldump 没有 --no-locks 这类参数，无法做到不加锁，slave 上配置了也不生效，直接报错避免被忽略
-	// single_sql_thread / stop_sql_thread 只对物理备份有意义，这里直接忽略；非 slave 角色和 xtrabackup、mydumper 一样忽略该配置
+	// single_sql_thread_* / stop_sql_thread_on_mts 这里直接忽略(mysqldump --dump-slave 自己会 stop sql_thread)；非 slave 角色和 xtrabackup、mydumper 一样忽略该配置
+	method, err := l.cnf.Public.GetSlaveConsistencyMethod()
+	if err != nil {
+		return err
+	}
 	if strings.ToLower(l.cnf.Public.MysqlRole) == cst.RoleSlave &&
-		strings.EqualFold(strings.TrimSpace(l.cnf.Public.SlaveConsistencyMethod),
-			cst.SlaveConsistencyStopSqlThreadFromBeginning) {
+		method == cst.SlaveConsistencyStopSqlThreadFromBeginning {
 		return errors.Errorf("Public.SlaveConsistencyMethod=%s only works for xtrabackup and mydumper, "+
 			"set LogicalBackup.UseMysqldump=no or change it", cst.SlaveConsistencyStopSqlThreadFromBeginning)
 	}

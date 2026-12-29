@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"dbm-services/mysql/db-tools/dbactuator/pkg/util"
 
@@ -21,10 +22,13 @@ type ChangeMaster struct {
 
 	MasterAutoPosition int    `json:"master_auto_position"`
 	Channel            string `json:"channel"`
-	IsGtid             bool   `json:"is_gtid"` // 是否启动GTID auto_position 方式进行建立主从
-	ExecutedGtidSet    string `json:"executed_gtid_set"`
-	MaxTolerateDelay   int    `json:"max_tolerate_delay"` // 最大容忍延迟,即主从延迟小于该值,认为建立主从关系成功
-	Force              bool   `json:"force"`              // 如果当前实例存在主从关系是否直接reset slave后,强制change master
+	// IsGtid 是否启动GTID auto_position 方式进行建立主从
+	// 恢复输出时：备份里有 gtid set 就为 true，表示优先用 gtid_purged + auto_position，主从是否都开启 gtid 由 change-master 判断
+	IsGtid bool `json:"is_gtid"`
+	// ExecutedGtidSet 备份一致性位点对应的 gtid set，用于 SET GLOBAL gtid_purged
+	ExecutedGtidSet  string `json:"executed_gtid_set"`
+	MaxTolerateDelay int    `json:"max_tolerate_delay"` // 最大容忍延迟,即主从延迟小于该值,认为建立主从关系成功
+	Force            bool   `json:"force"`              // 如果当前实例存在主从关系是否直接reset slave后,强制change master
 
 	ChangeSQL string `json:"change_sql"`
 }
@@ -60,11 +64,20 @@ MASTER_LOG_POS=%d`,
 			c.MasterLogFile, c.MasterLogPos,
 		)
 	}
-	if c.ExecutedGtidSet != "" {
+	if c.IsGtid && c.ExecutedGtidSet != "" {
+		// gtid 方式需要先 SET GLOBAL gtid_purged，file/pos 作为参考信息保留在注释里
+		sql = fmt.Sprintf("SET GLOBAL gtid_purged='%s'; %s /* %s:%d */",
+			c.ExecutedGtidSet, sql, c.MasterLogFile, c.MasterLogPos)
+	} else if c.ExecutedGtidSet != "" {
 		sql += fmt.Sprintf(" /* %s */", c.ExecutedGtidSet)
 	}
 	c.ChangeSQL = sql
 	return sql
+}
+
+// NormalizeGtidSet 去掉 gtid set 里的空白和换行(show master status / mydumper metadata 里多个 uuid 之间可能有换行)
+func NormalizeGtidSet(gtidSet string) string {
+	return strings.Join(strings.Fields(gtidSet), "")
 }
 
 // ParseChangeSQL 根据 change_sql 字段拆解成各个字段
