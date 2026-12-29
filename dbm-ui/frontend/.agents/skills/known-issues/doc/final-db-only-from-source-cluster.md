@@ -1,0 +1,8 @@
+# showDatabasesWithPatterns 获取最终 DB 时只传源集群，不能合并源/目标集群结果
+
+- **命中**：`src/views/db-manage/mysql/MYSQL_DATA_MIGRATE/components/assessment/Index.vue`、`src/views/db-manage/mysql/merge-disk-space/components/assessment/Index.vue` 等评估页里调用 `showDatabasesWithPatterns`，且 `infos` 里除 `item.source_cluster.id` 外还 push 了 `item.target_clusters` 的 `cluster_id`；或 `onSuccess` 按分组把源集群与目标集群的 `databases` 合并成 `db_list`。rg：`rg -n 'showDatabasesWithPatterns|target_clusters\.forEach' src/views/db-manage/mysql/MYSQL_DATA_MIGRATE src/views/db-manage/mysql/merge-disk-space`
+- **为什么**：单据参数 `db_list`（页面「最终 DB」）语义是从源集群获取的待迁移 DB；把目标集群的库也合并进去，会把目标集群上同名或匹配的 DB 算进 `db_list`，导致评估结果、最终 DB 预览和提单参数都错误。
+- **改成**：`infos` 每行只 push 一条 `{ cluster_id: item.source_cluster.id, dbs: item.clone_db_list, ignore_dbs: item.ignore_db_list }`；`onSuccess(dataList)` 下 `dataList` 与 `tableData` 按行一一对应，db 克隆单据回填 `tableData.db_list = dataList[index]?.databases || []`（提单要用），合并空间评估直接把 `dataList[rowIndex]?.databases || []` 传给 `mergeDiskSpace` 的 `migrations[].db_list`。
+- **不要**：不要按 `target_clusters.length + 1` 或两两分组切片合并源/目标集群的 `databases`；目标集群磁盘使用情况由 `mergeDiskSpace`（`factor: 1` 克隆 / `factor: 2` 合并）结合 `target_clusters` 自行评估，不需要前端预先查目标集群的 DB。
+- **存量**：`rg -n 'showDatabasesWithPatterns' src`；除上述两处外，还有 `src/views/db-manage/mysql/MYSQL_FIXPOINT_EXIST_CLUSTER/components/conflict-db-column/{Index.vue,PriviewConflictDbs.vue}` 与 `src/views/db-manage/tendb-cluster/TENDBCLUSTER_FIXPOINT_EXIST/components/conflict-db-column/{Index.vue,PriviewConflictDbs.vue}` 为冲突 DB 校验场景，需按各自语义核对，不属于本条「最终 DB」契约。
+- **核实**：2026-12-29，已逐行复核两处 assessment 组件及 `src/services/source/remoteService.ts`、`src/services/source/mysqlToolbox.ts` 的契约。
