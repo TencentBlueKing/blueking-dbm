@@ -362,10 +362,8 @@
     </div>
   );
 
-  const getDomainDisplay = (domain: string) => {
-    const { prefix, suffix } = getMasterDomainSegment();
-    return `${prefix}${domain || '{' + t('集群标识') + '}'}${suffix}`;
-  };
+  const getDomainDisplay = (domain: string) =>
+    generateDomian(domain || '{' + t('集群标识') + '}');
 </script>
 
 <style lang="less">
