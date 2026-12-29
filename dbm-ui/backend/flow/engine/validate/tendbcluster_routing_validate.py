@@ -24,7 +24,7 @@ TenDBCluster 路由一致性组合式校验器(独立实现, 与巡检侧 _clust
 - check_ctl_nodes_routing:           中控路由比对(ctl 地址 vs TDBCTL 条目)
 - check_duplicate_endpoint_routing:  路由质量比对(同一实例被多条路由重复指向)
 - check_spider_local_routing:        节点本地路由比对(按角色消费子集 vs ctl primary 权威集)
-- check_node_routing_for_target_instances: 目标实例在 spider 节点本地路由的合法性排查(ctl primary 定位 + 角色架构两条规则)
+- check_target_instances_absent_on_nodes: 目标实例不应出现在指定角色 spider 节点的本地路由中(不做 ctl primary 前置定位)
 - check_routing_nodes_connectivity:  路由节点连通性探活(经 ctl primary 转发执行 select 1)
 
 与上下游的边界:
@@ -667,63 +667,18 @@ class TenDBClusterRoutingValidator:
         TenDBClusterSpiderRole.SPIDER_MNT.value,
     ]
 
-    def check_node_routing_for_target_instances(
-        self, target_instances: List[str], node_roles: Optional[List[str]] = None
-    ) -> List[RoutingIssue]:
-        """提单校验场景: 目标实例在 spider 节点本地路由中的合法性排查(按角色架构两条规则判定)。
+    def _query_nodes_local_entries(
+        self, spiders: List[ProxyInstance], issues: List[RoutingIssue]
+    ) -> Dict[str, List[RoutingEntry]]:
+        """查询各 spider 节点的本地 mysql.servers, 每个节点只查一次并按 "ip:port" 缓存。
 
-        功能说明 / 怎么做:
-            - 先在 ctl primary 权威路由中定位每个目标实例: 应有且只有一条记录(缺失/重复直接报错,
-              不再往下执行), 同时拿到该实例的 server_name / Wrapper 等路由信息
-            - 遍历指定角色的 spider 节点, 每个节点只查询一次本地 mysql.servers 并缓存,
-              多个目标实例共享查询结果(控制 DRS 请求数量)
-            - 按 ip:port 精确过滤出指向目标实例的本地条目, 判定依据目标实例在 ctl primary 的权威登记类别
-              (ctl_entry.wrapper, 不看本地条目的 Wrapper——本地登记值可能本身就错了):
-              规则1: 目标实例权威登记为 mysql_slave -> master 类节点(SPIDER_MASTER/SPIDER_MNT)上
-                     存在任何指向该实例的记录, 非法(slave 实例路由不应出现在 master 类节点)
-              规则2: 目标实例权威登记为 mysql -> spider_slave 节点上存在任何指向该实例的记录,
-                     非法(master 实例路由不应出现在 slave 节点)
-              其余情况均视为正常
-
-        :param target_instances: 目标实例列表(ip:port)
-        :param node_roles: 参与排查的 spider 节点角色列表(TenDBClusterSpiderRole 值),
-                           不传则 master/mnt/slave 全部节点参与
-        :return: 问题列表, 空列表表示目标实例相关的节点本地路由均合法
+        :param spiders: 待查询的 spider 实例列表
+        :param issues: 问题列表(原地追加), 单节点查询失败时记入一条问题并跳过该节点
+        :return: {节点 "ip:port": 本地路由条目列表}; 查询失败的节点不在结果中
 
         边界 / 异常:
-            - target_instances 为空 -> 直接返回空列表
-            - 目标实例在 ctl primary 中记录数 != 1 -> 报错并终止排查
-            - 单节点查询失败 -> 记为一条问题并跳过, 不打断其余节点
+            - 不抛异常, 单节点查询失败 -> 记为一条问题并跳过, 不打断其余节点
         """
-        if not target_instances:
-            return []
-
-        issues: List[RoutingIssue] = []
-        # ctl primary 定位: 每个目标实例应有且只有一条路由记录
-        target_set = set(target_instances)
-        endpoint__entries: Dict[str, List[RoutingEntry]] = {}
-        for entry in self.fetch_ctl_routing():
-            if entry.endpoint in target_set:
-                endpoint__entries.setdefault(entry.endpoint, []).append(entry)
-
-        for target in target_instances:
-            entries = endpoint__entries.get(target, [])
-            if len(entries) != 1:
-                issues.append(
-                    RoutingIssue(
-                        RoutingCheckType.NODE_TARGET_ROUTING,
-                        _("目标实例 {} 在 ctl primary 路由表中应有且只有一条记录, 实际 {} 条, " "请检查中控路由表".format(target, len(entries))),
-                    )
-                )
-        # 目标实例在权威路由中缺失/重复, 立即返回, 不再往下执行
-        if issues:
-            return issues
-
-        endpoint__ctl_entry = {endpoint: entries[0] for endpoint, entries in endpoint__entries.items()}
-
-        # 遍历节点: 每个节点只查询一次本地路由并缓存, 多个目标实例共享查询结果
-        check_roles = node_roles or (self._MASTER_LIKE_ROLES + [TenDBClusterSpiderRole.SPIDER_SLAVE.value])
-        spiders = self._online_spiders(check_roles)
         node__local_entries: Dict[str, List[RoutingEntry]] = {}
         for spider in spiders:
             node = self._endpoint(spider)
@@ -736,59 +691,61 @@ class TenDBClusterRoutingValidator:
                         _("节点 {} 本地路由查询失败, 跳过该节点: {}".format(node, e.message)),
                     )
                 )
+        return node__local_entries
 
-        # 判定: 按 ip:port 精确过滤指向目标实例的本地条目——
-        # 目标实例的类别以 ctl primary 权威登记为准(ctl_entry.wrapper), 不看本地条目的 Wrapper
-        # (本地登记值可能本身就错了); 权威登记为 mysql_slave 的实例, master 类节点上存在
-        # 任何指向它的记录即非法; 权威登记为 mysql 的实例, spider_slave 节点上存在任何指向它的记录即非法
+    def check_target_instances_absent_on_nodes(
+        self, target_instances: List[str], node_roles: Optional[List[str]] = None
+    ) -> List[RoutingIssue]:
+        """提单校验场景: 目标实例不应出现在指定角色 spider 节点的本地路由中(不做 ctl primary 前置定位)。
+
+        功能说明 / 怎么做:
+            - 不依赖 ctl primary 路由表对目标实例的登记(调用方不关心目标实例在中控是否存在/如何登记)
+            - 遍历指定角色的 spider 节点, 每个节点只查询一次本地 mysql.servers 并缓存
+            - 按 ip:port 精确匹配, 节点本地路由中存在任何指向目标实例的记录即报非法
+              (典型场景: slave 原地重建——remote slave 实例的路由只能存在于 spider slave 节点,
+              出现在 spider master/mnt 节点上会导致核心访问走到待重建的 slave)
+
+        :param target_instances: 目标实例列表(ip:port)
+        :param node_roles: 参与排查的 spider 节点角色列表(TenDBClusterSpiderRole 值),
+                           不传则 master/mnt/slave 全部节点参与
+        :return: 问题列表, 空列表表示指定角色节点的本地路由均未指向目标实例
+
+        边界 / 异常:
+            - target_instances 为空 -> 直接返回空列表
+            - 单节点查询失败 -> 记为一条问题并跳过, 不打断其余节点
+        """
+        if not target_instances:
+            return []
+
+        issues: List[RoutingIssue] = []
+        target_set = set(target_instances)
+        check_roles = node_roles or (self._MASTER_LIKE_ROLES + [TenDBClusterSpiderRole.SPIDER_SLAVE.value])
+        spiders = self._online_spiders(check_roles)
+        node__local_entries = self._query_nodes_local_entries(spiders, issues)
+
         for spider in spiders:
             spider_role = spider.tendbclusterspiderext.spider_role
             node = self._endpoint(spider)
             for entry in node__local_entries.get(node, []):
                 if entry.endpoint not in target_set:
                     continue
-
-                ctl_entry = endpoint__ctl_entry[entry.endpoint]
-                if spider_role in self._MASTER_LIKE_ROLES and ctl_entry.wrapper == "mysql_slave":
-                    issues.append(
-                        RoutingIssue(
-                            RoutingCheckType.NODE_TARGET_ROUTING,
-                            _(
-                                "spider 角色[{}] 实例[{}] 存在非法路由, 请检查: slave 实例路由条目 "
-                                "{}({} {}) 不应出现在该节点上(中控登记为 {}({})), "
-                                "紧急修复命令: {}".format(
-                                    spider_role,
-                                    node,
-                                    entry.server_name,
-                                    entry.wrapper,
-                                    entry.endpoint,
-                                    ctl_entry.server_name,
-                                    ctl_entry.wrapper,
-                                    _ILLEGAL_ROUTING_FIX_CMD,
-                                )
-                            ),
-                        )
+                issues.append(
+                    RoutingIssue(
+                        RoutingCheckType.NODE_TARGET_ROUTING,
+                        _(
+                            "spider 角色[{}] 实例[{}] 存在非法路由, 请检查: 指向 slave 实例的路由条目 "
+                            "{}({} {}) 不应出现在该节点上(slave 实例路由只能存在于 spider slave 节点), "
+                            "紧急修复命令: {}".format(
+                                spider_role,
+                                node,
+                                entry.server_name,
+                                entry.wrapper,
+                                entry.endpoint,
+                                _ILLEGAL_ROUTING_FIX_CMD,
+                            )
+                        ),
                     )
-                elif spider_role == TenDBClusterSpiderRole.SPIDER_SLAVE.value and ctl_entry.wrapper == "mysql":
-                    issues.append(
-                        RoutingIssue(
-                            RoutingCheckType.NODE_TARGET_ROUTING,
-                            _(
-                                "spider 角色[{}] 实例[{}] 存在非法路由, 请检查: master 实例路由条目 "
-                                "{}({} {}) 不应出现在该节点上(中控登记为 {}({})), "
-                                "紧急修复命令: {}".format(
-                                    spider_role,
-                                    node,
-                                    entry.server_name,
-                                    entry.wrapper,
-                                    entry.endpoint,
-                                    ctl_entry.server_name,
-                                    ctl_entry.wrapper,
-                                    _ILLEGAL_ROUTING_FIX_CMD,
-                                )
-                            ),
-                        )
-                    )
+                )
         return issues
 
     def check_routing_nodes_connectivity(
