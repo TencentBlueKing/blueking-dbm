@@ -1,15 +1,16 @@
 # DBHA-v2 Change Log
 
 ## v2.1.0-beta.7
-- 【新增】切换快照文件新增 origin_metadata_set 字段，记录 DBM 接口返回的未经过滤的原始元数据。
+- 【新增】切换快照文件中的 origin_metadata_set 字段记录 DBM 接口返回的未过滤元数据。
 - 【新增】切换快照日志新增 switch_detail 字段，记录切换详情；migrate 新增步骤 226、227，为 t_db_switching_snapshot_log 表添加 switch_detail 列并统一字段定义。
 - 【新增】切换日志写入支持配置 openCheckTimeout、batchSize、flushInterval、queueSize、closeTimeout，队列默认容量由 4096 调整为 64000。
+- 【新增】staleMetadataSyncTimeout 用于设置过时元数据缓存清理与最新元数据同步的总超时时间，默认 3s。
 - 【优化】readDbMetricOffsetDuration 支持按 DB 类型配置状态回溯窗口，common 默认为 -30s，redis 默认为 -15s，配置为非负值时回退至默认值；状态数据保留期不得短于最长回溯窗口。
 - 【优化】Redis 探针采集间隔由 20s 缩短至 5s，采集超时时间由 5s 缩短至 3s，以便更快发现 Redis 实例状态未上报的情况。
 - 【优化】业务状态查询按回溯窗口分组，并采用分片并发查询，每片最多 1000 个实例，最大并发数为 4，避免单条 SQL 的 IN 条件过长；新增 read_db_status_per_batch 指标，统计分片查询耗时及错误。
 - 【优化】DBM 元数据全量同步改为按 hash 分片并发请求，默认并发数为 4，可通过 dbmApiMetadataConcurrency 配置，本地元数据缓存仍串行写入数据库。
-- 【修复】元数据漂移导致整组故障实例无法参与策略匹配的问题。analysis 在策略匹配前排除过时实例所在的主机，对元数据不可用的实例跳过本轮策略匹配，其他主机正常参与策略匹配与切换。
-- 【修复】analysis 检测到过时实例时，在同一事务内删除对应的本地元数据缓存并写入整组最新元数据，发送一次 dbha_workflow_alarm 告警并提前释放 inflight，下一轮基于最新元数据重新探测。
+- 【修复】元数据漂移时，analysis 不再排除整组故障实例，而是区分可匹配实例和过时实例，前者照常参与策略匹配与切换。
+- 【修复】analysis 在后台分批清理本地缓存中的过时元数据并同步最新元数据，每批最多 200 个实例。期间发送一次 dbha_workflow_alarm 告警，完成后提前释放过时实例的 inflight key，以便下一轮按最新元数据重新探测。
 - 【修复】切换日志 Close 超时后仍可能被正在执行的 SQL 阻塞的问题。达到 closeTimeout 后，取消正在执行的数据库写入操作并立即返回。
 - 【修复】切换相关的 DBM API 支持独立配置超时时间，默认 30s。
 
