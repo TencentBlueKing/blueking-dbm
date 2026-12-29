@@ -55,7 +55,7 @@
             check-not-exist
             :cluster-id="item.source_cluster?.id"
             field="clone_db_list"
-            :label="t('克隆 DB 名')"
+            :label="t('源 DB')"
             required
             @batch-edit="handleBatchEdit" />
           <DbNameColumn
@@ -125,7 +125,7 @@
     {
       case: 'db1,db2,db3',
       key: 'clone_db_list',
-      label: t('克隆 DB 名'),
+      label: t('源 DB'),
     },
     {
       case: 'ignore_db1,ignore_db2',

@@ -69,6 +69,8 @@
   `DbTable` / `PrimaryTable` 传 `max-height` / `:max-height`，且取值是 `'auto'` 这类非数字
 - [内容区里的 sticky 元素要抵消 `.db-navigation-content-wrapper` 的上内边距](doc/sticky-offset-content-padding.md)
   —— 在页面 / 组件里写 `position: sticky; top: 0`，且该元素位于 `.db-navigation-content-wrapper` 内
+- [最终 DB（db_list）只取源集群，不能合并目标集群结果](doc/final-db-only-from-source-cluster.md) —— 评估页调用
+  `showDatabasesWithPatterns` 时 `infos` 传了目标集群，或把源/目标集群 `databases` 合并成 `db_list`
 - [不要插入临时 DOM + 读几何属性来测文本宽度，溢出判断走 Range 矩形](doc/text-measure-without-reflow.md)
   ——在 ResizeObserver / `useResizeObserver` 回调里调用 `getBoundingClientRect()` **且用于测文本尺寸或判断溢出**
   （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），或写「`appendChild`

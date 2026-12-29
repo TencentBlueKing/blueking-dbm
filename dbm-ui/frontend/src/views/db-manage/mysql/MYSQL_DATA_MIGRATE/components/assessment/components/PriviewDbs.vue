@@ -19,7 +19,7 @@
     :width="900"
     @close="handleClose">
     <template #header>
-      <span>{{ t('最终DB') }}</span>
+      <span>{{ t('源 DB') }}</span>
       <DbTag class="ml-10">{{ t('源集群：') }}{{ data.source }}</DbTag>
     </template>
     <div class="merge-disk-space-priview-dbs">
@@ -30,7 +30,7 @@
         <TableColumn
           col-key="clone_db_list"
           :min-width="200"
-          :title="t('克隆 DB 名')">
+          :title="t('源 DB')">
           <template #default="{ row }: { row: MysqlMergeDiskSpaceModel }">
             <DbTag
               v-for="dbname in row.clone_db_list"

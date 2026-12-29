@@ -35,7 +35,7 @@
     <TicketInfoTableColumn
       col-key="clone_db_list"
       :min-width="180"
-      :title="t('克隆 DB 名')">
+      :title="t('源 DB')">
       <template #default="{ row }: { row: RowData }">
         <DbTag
           v-for="item in row.clone_db_list"
