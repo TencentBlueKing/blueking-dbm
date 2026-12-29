@@ -63,7 +63,7 @@
         </TableColumn>
         <TableColumn
           col-key="db_list"
-          :title="t('最终 DB')"
+          :title="t('源 DB')"
           :width="100">
           <template #default="{ row }: { row: MysqlMergeDiskSpaceModel }">
             <BkButton
@@ -260,30 +260,9 @@
       isLoading.value = false;
     },
     onSuccess(dataList) {
-      let rowIndex = 0;
-      let dataIndex = 0;
-      const clusterDbsMap: Record<string, string[]> = {};
-
-      // 按照 groupSizes 分组处理 dataList
-      groupSizes.forEach((groupSize) => {
-        const groupData = dataList.slice(dataIndex, dataIndex + groupSize);
-        let mergedDatabases: string[] = [];
-
-        // 合并当前组内所有集群的数据库列表
-        groupData.forEach((item) => {
-          mergedDatabases = mergedDatabases.concat(item.databases);
-        });
-
-        // 将合并后的数据库列表分配给当前行（去重处理）
-        clusterDbsMap[rowIndex] = [...new Set(mergedDatabases)];
-
-        dataIndex += groupSize;
-        rowIndex += 1;
-      });
-
       tableData.value.forEach((item, index) => {
         Object.assign(item, {
-          db_list: clusterDbsMap[index], // 回填tableData，提单参数需要
+          db_list: dataList[index]?.databases || [], // 回填tableData，提单参数需要
         });
       });
 
@@ -324,7 +303,6 @@
     }
   });
 
-  let groupSizes: number[];
   defineExpose({
     reset() {
       isShowResults.value = false;
@@ -337,7 +315,6 @@
       if (tableData.value.length) {
         // 渲染结果页
         isShowResults.value = true;
-        groupSizes = [];
         const infos = tableData.value.reduce<ServiceParameters<typeof showDatabasesWithPatterns>['infos']>(
           (acc, item) => {
             acc.push({
@@ -345,14 +322,6 @@
               dbs: item.clone_db_list,
               ignore_dbs: item.ignore_db_list,
             });
-            item.target_clusters.forEach((cluster) => {
-              acc.push({
-                cluster_id: cluster.id,
-                dbs: item.clone_db_list,
-                ignore_dbs: item.ignore_db_list,
-              });
-            });
-            groupSizes.push(item.target_clusters.length + 1);
             return acc;
           },
           [],
