@@ -92,7 +92,7 @@ class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
     )
     @action(methods=["GET"], detail=False, serializer_class=ListStorageSourceClustersSerializer)
     def list_storage_source_clusters(self, request, bk_biz_id: int):
-        params = self.params_validate(self.get_serializer_class())
+        params = self._storage_source_params
         self.paginator.default_limit = params["limit"]
         results = self.paginator.paginate_list(
             request, bk_biz_id, self.query_class.list_storage_source_clusters, params
@@ -100,10 +100,26 @@ class VictoriaMetricsSelectResourceViewSet(BaseVictoriaMetricsResourceViewSet):
         return Response({"count": self.paginator.count, "results": results})
 
     @cached_property
+    def _storage_source_params(self):
+        return self.params_validate(self.get_serializer_class())
+
+    @cached_property
     def _storage_nodes_params(self):
         return self.params_validate(self.get_serializer_class())
 
     def _get_custom_permissions(self):
+        if self.action == "list_storage_source_clusters":
+            permissions = super()._get_custom_permissions()
+            query_id = self._storage_source_params.get("exclude_bound_of")
+            if query_id is not None:
+                permissions.append(
+                    ResourceActionPermission(
+                        [ActionEnum.K8S_VICTORIAMETRICS_VIEW],
+                        ResourceEnum.K8S_VICTORIAMETRICS,
+                        instance_ids_getter=lambda request, view: [query_id],
+                    )
+                )
+            return permissions
         if self.action == "list_bound_storage_clusters":
             IntegerField(min_value=1, max_value=2**63 - 1).run_validation(self.kwargs["cluster_id"])
             return [ResourceActionPermission([ActionEnum.K8S_VICTORIAMETRICS_VIEW], ResourceEnum.K8S_VICTORIAMETRICS)]

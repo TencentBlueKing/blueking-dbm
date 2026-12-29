@@ -247,12 +247,17 @@ def test_modify_ticket_checks_sources(batch):
     def validate(ids):
         serializer = BuilderFactory.registry[ticket_type].serializer(
             data={"cluster_id": query.id, "storage_cluster_ids": ids},
-            context={"ticket_type": ticket_type, "bk_biz_id": 10},
+            context={"ticket_type": ticket_type, "bk_biz_id": 10, "request": MagicMock(), "view": TicketViewSet()},
         )
         serializer.is_valid(raise_exception=True)
         return serializer.validated_data
 
-    with patch.object(KubernetesApi, "cluster_detail", return_value=detail):
+    with (
+        patch.object(KubernetesApi, "cluster_detail", return_value=detail),
+        patch(
+            "backend.ticket.builders.victoriametrics.base.ResourceActionPermission.has_permission", return_value=True
+        ),
+    ):
         batch.return_value = [summary(source, enabled=True)]
         assert validate([source.id]) == {"cluster_id": query.id, "storage_cluster_ids": [source.id]}
         for ids in ([source.id, source.id], [other.id], [query.id]):
@@ -362,6 +367,9 @@ def test_update_storage_ticket_operation_record(bk_admin, batch, scenario):
     assert response.status_code in (200, 201), response.data
     ticket = Ticket.objects.get(id=response.data["id"])
     assert ticket.ticket_type == TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE
+    snapshot = ticket.details["storage_binding_snapshot"]
+    assert snapshot["select_id"] == 100
+    assert [row[0] for row in snapshot["bindings"]] == ([previous.id] if bound else [])
     assert config.call_count == (0 if bound else 1)
     expected = [] if scenario == "unmatched" else [{"id": previous.id, "cluster_name": "previous"}]
     assert response.data["details"]["before_storage_clusters"] == expected
