@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import re
 from dataclasses import dataclass
 
 from django.utils.translation import gettext as _
@@ -16,6 +17,8 @@ from django.utils.translation import gettext as _
 from backend.components.db_remote_service.client import DRSApi
 from backend.flow.utils.mysql.dts.constants import is_dts_system_db
 from backend.flow.utils.mysql.mysql_version_parse import get_online_mysql_version
+
+_SAFE_VARIABLE_NAME_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
 
 @dataclass
@@ -64,6 +67,31 @@ def _query(endpoint: Endpoint, sql: str) -> list[dict]:
         ) from exc
 
 
+def _row_get(row, *keys):
+    if isinstance(row, dict):
+        lowered = {str(key).lower(): value for key, value in row.items()}
+        for key in keys:
+            if key.lower() in lowered:
+                return lowered[key.lower()]
+        return None
+    if isinstance(row, (list, tuple)) and len(row) >= 2:
+        if keys and keys[0].lower() in {"variable_name", "variable"}:
+            return row[0]
+        return row[1]
+    return None
+
+
+def _parse_variable_rows(rows: list) -> dict[str, str]:
+    result = {}
+    for row in rows or []:
+        name = _row_get(row, "Variable_name", "variable_name")
+        if name is None or str(name).strip() == "":
+            continue
+        value = _row_get(row, "Value", "value")
+        result[str(name).strip().lower()] = "" if value is None else str(value)
+    return result
+
+
 class InstanceCollector:
     def __init__(self, endpoint: Endpoint) -> None:
         self.endpoint = endpoint
@@ -105,17 +133,20 @@ class InstanceCollector:
             key = str(name).strip().lower()
             if not key or key in seen:
                 continue
+            if not _SAFE_VARIABLE_NAME_RE.match(key):
+                raise PrecheckCollectError(_("非法的 MySQL 变量名: {}").format(name))
             seen.add(key)
             unique.append(key)
         sql = "SHOW GLOBAL VARIABLES WHERE Variable_name IN ({})".format(", ".join(f"'{name}'" for name in unique))
-        rows = _query(self.endpoint, sql)
-        result = {}
-        for row in rows:
-            name = row.get("Variable_name") or row.get("variable_name")
-            value = row.get("Value")
-            if value is None:
-                value = row.get("value")
-            if name is None:
+        result = _parse_variable_rows(_query(self.endpoint, sql))
+        # IN 查询偶发漏行时，按变量名再取一次。空字符串是合法值，不能当成没查到。
+        for name in unique:
+            if name in result:
                 continue
-            result[str(name).lower()] = "" if value is None else str(value)
-        return result
+            fallback = _parse_variable_rows(
+                _query(self.endpoint, "SHOW GLOBAL VARIABLES WHERE Variable_name = '{}'".format(name))
+            )
+            if name in fallback:
+                result[name] = fallback[name]
+        # 重查仍未返回的变量保留为缺失，不能和 sql_mode 等合法空值混在一起。
+        return {name: result[name] for name in unique if name in result}

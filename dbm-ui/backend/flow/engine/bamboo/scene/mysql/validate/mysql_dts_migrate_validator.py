@@ -18,6 +18,7 @@ from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IP_PORT_DIVIDER
 from backend.db_services.mysql.remote_service.handlers import RemoteServiceHandler
 from backend.flow.engine.validate.mysql_base_validate import MysqlBaseValidator, validator_log_format
+from backend.flow.utils.mysql.cluster_variables.diff import normalize_charset_collation
 from backend.flow.utils.mysql.dts.constants import DTS_SYSTEM_DBS, CollationCompatible, FullLoadEngine
 from backend.flow.utils.mysql.dts.migrate_helper import (
     effective_backup_locale,
@@ -77,7 +78,7 @@ def _normalize_pair(charset, collation) -> tuple[str, str] | None:
 
 
 def _pair_key(charset: str, collation: str) -> tuple[str, str]:
-    return charset.lower(), collation.lower()
+    return normalize_charset_collation(charset), normalize_charset_collation(collation)
 
 
 def missing_charset_collation_pairs(source_rows, target_rows) -> list[tuple[str, str, str]]:

@@ -15,6 +15,7 @@ class _Collector:
         self.processlist = processlist or []
 
     def global_variables(self, names):
+        self.requested = names
         return {name: self.variables.get(name, "") for name in names}
 
     def user_schemas(self):
@@ -75,3 +76,5 @@ class InstanceVarsTest(TestCase):
         )
         results = instance_vars.run(CheckContext(source=source, target=target, scope=SyncScope()))
         self.assertTrue(all(result.ok for result in results))
+        self.assertCountEqual(source.requested, ["lower_case_table_names", "connect_timeout"])
+        self.assertEqual(target.requested, ["lower_case_table_names"])

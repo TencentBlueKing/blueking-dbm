@@ -65,3 +65,62 @@ class InstanceCollectorTest(TestCase):
             }
         ]
         self.assertEqual(self.collector.user_schemas(), ["app"])
+
+    @patch("backend.flow.utils.mysql.dts.precheck.collector.DRSApi.short_rpc")
+    def test_global_variables_keeps_empty_values(self, short_rpc):
+        short_rpc.return_value = [
+            {
+                "error_msg": "",
+                "cmd_results": [
+                    {
+                        "error_msg": "",
+                        "table_data": [
+                            {"Variable_name": "sql_mode", "Value": ""},
+                            {"Variable_name": "character_set_server", "Value": "utf8"},
+                        ],
+                    }
+                ],
+            }
+        ]
+        self.assertEqual(
+            self.collector.global_variables(["sql_mode", "character_set_server"]),
+            {"sql_mode": "", "character_set_server": "utf8"},
+        )
+        self.assertEqual(short_rpc.call_count, 1)
+
+    @patch("backend.flow.utils.mysql.dts.precheck.collector.DRSApi.short_rpc")
+    def test_global_variables_retries_missing_name_and_keeps_empty(self, short_rpc):
+        short_rpc.side_effect = [
+            [
+                {
+                    "error_msg": "",
+                    "cmd_results": [
+                        {
+                            "error_msg": "",
+                            "table_data": [{"Variable_name": "character_set_server", "Value": "utf8mb4"}],
+                        }
+                    ],
+                }
+            ],
+            [
+                {
+                    "error_msg": "",
+                    "cmd_results": [
+                        {"error_msg": "", "table_data": [{"Variable_name": "sql_mode", "Value": ""}]},
+                    ],
+                }
+            ],
+        ]
+        self.assertEqual(
+            self.collector.global_variables(["sql_mode", "character_set_server"]),
+            {"sql_mode": "", "character_set_server": "utf8mb4"},
+        )
+        self.assertEqual(short_rpc.call_count, 2)
+        retry_sql = short_rpc.call_args_list[1].args[0]["cmds"][0]
+        self.assertEqual(retry_sql, "SHOW GLOBAL VARIABLES WHERE Variable_name = 'sql_mode'")
+
+    @patch("backend.flow.utils.mysql.dts.precheck.collector.DRSApi.short_rpc")
+    def test_missing_variable_after_retry_is_not_filled_with_empty_string(self, short_rpc):
+        short_rpc.return_value = [{"cmd_results": [{"table_data": []}]}]
+        self.assertEqual(self.collector.global_variables(["sql_mode"]), {})
+        self.assertEqual(short_rpc.call_count, 2)

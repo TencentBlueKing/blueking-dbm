@@ -11,7 +11,13 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.translation import gettext_lazy as _
 
-from backend.flow.utils.mysql.dts.precheck.base import CheckContext, CheckLevel, CheckResult, register
+from backend.flow.utils.mysql.dts.precheck.base import (
+    CheckContext,
+    CheckLevel,
+    CheckResult,
+    log_collected_variables,
+    register,
+)
 from backend.flow.utils.mysql.dts.precheck.collector import PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.constants import (
     DTS_PRECHECK_CONNECT_TIMEOUT_MIN,
@@ -21,8 +27,6 @@ from backend.flow.utils.mysql.dts.precheck.constants import (
 )
 from backend.flow.utils.mysql.dts.precheck.scope import filter_tables_for_database, resolve_migration_databases
 from backend.flow.utils.mysql.dts.precheck.sqlutil import quote_str_list
-
-_VAR_NAMES = ("lower_case_table_names", "max_allowed_packet", "connect_timeout")
 
 
 def _as_int(value: str, default: int = 0) -> int:
@@ -62,7 +66,7 @@ def _check_row_format(ctx: CheckContext) -> CheckResult:
     return CheckResult(
         ok=ok,
         code="instance_vars.row_format",
-        message=_("源端待迁移表 row_format 均不是 FIXED") if ok else _("源端存在 {} 张 row_format=FIXED 的表").format(total),
+        message=(_("源端待迁移表 row_format 均不是 FIXED") if ok else _("源端存在 {} 张 row_format=FIXED 的表").format(total)),
         level=CheckLevel.FAIL,
         details={
             "total": total,
@@ -153,8 +157,15 @@ def _check_long_sql(ctx: CheckContext) -> CheckResult:
 def run(ctx: CheckContext) -> list[CheckResult]:
     results = []
     try:
-        source_vars = ctx.source.global_variables(list(_VAR_NAMES))
-        target_vars = ctx.target.global_variables(list(_VAR_NAMES))
+        source_names = ["lower_case_table_names", "connect_timeout"]
+        target_names = ["lower_case_table_names"]
+        source_vars = ctx.source.global_variables(source_names)
+        target_vars = ctx.target.global_variables(target_names)
+        log_collected_variables(
+            ctx,
+            _("部分实例参数检查采集参数:"),
+            [(_("源端"), source_names, source_vars), (_("目标端"), target_names, target_vars)],
+        )
         results.append(_check_row_format(ctx))
         results.append(_check_lower_case(source_vars, target_vars))
         # results.append(_check_target_packet(target_vars))  # 暂缓

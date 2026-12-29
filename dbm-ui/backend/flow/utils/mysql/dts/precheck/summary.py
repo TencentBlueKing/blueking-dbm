@@ -168,7 +168,7 @@ def _write_matrix(output, item, results, source_cluster, target_cluster, enabled
         _TASK_KEY: key,
         "source_cluster": source_cluster,
         "target_cluster": target_cluster,
-        item.code: item_status(results),
+        item.code: force_str(item_status(results)),
     }
     if scope_label:
         payload["scope_label"] = scope_label
@@ -203,8 +203,8 @@ def _write_detail(output, item, results, source_cluster, target_cluster, pair_ke
         "source_cluster": source_cluster,
         "target_cluster": target_cluster,
         "item_name": force_str(item.name),
-        "status": item_status(results),
-        "message": "；".join(result.message for result in failed if result.message),
+        "status": force_str(item_status(results)),
+        "message": "；".join(force_str(result.message) for result in failed if result.message),
     }
     if scope_label:
         payload["scope_label"] = scope_label
