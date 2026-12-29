@@ -957,7 +957,16 @@ class TruncateDataTypeEnum(StrStructuredEnum):
 
 
 INFODBA_SCHEMA = "infodba_schema"
-SYSTEM_DBS = ["mysql", "test", "db_infobase", "information_schema", "performance_schema", "sys", INFODBA_SCHEMA]
+SYSTEM_DBS = [
+    "mysql",
+    "test",
+    "db_infobase",
+    "information_schema",
+    "performance_schema",
+    "sys",
+    INFODBA_SCHEMA,
+    "__cdb_recycle_bin__",
+]
 STAGE_DB_HEADER = "stage_truncate"
 ROLLBACK_DB_TAIL = "rollback"
 
