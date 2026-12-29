@@ -113,7 +113,10 @@ type RedisVersionUpdate struct {
 	// settledPorts port -> 本次已经钉过复制状态并恢复过 failover 资格.
 	// 重启循环里做完就记上, 末尾的兜底循环据此跳过, 否则同一个端口会被收尾两遍.
 	settledPorts map[int]bool
-	AddrMapCli   map[string]*myredis.RedisClient `json:"addr_map_cli"`
+	// resumedStoppedPorts port -> 重试时端口已停机且无活跃进程, 并命中本节点 stop marker.
+	// 已从 marker 恢复停机前复制快照, 跳过入口连接/在线角色预检/停机, 直接走重建配置/拉起/收尾.
+	resumedStoppedPorts map[int]bool
+	AddrMapCli          map[string]*myredis.RedisClient `json:"addr_map_cli"`
 }
 
 // 无实际作用,仅确保实现了 jobruntime.JobRunner 接口
@@ -162,6 +165,7 @@ func (job *RedisVersionUpdate) Init(m *jobruntime.JobGenericRuntime) error {
 	job.replSnapshots = make(map[int]replSnapshot, len(job.params.Ports))
 	job.discardPorts = make(map[int]bool, len(job.params.Ports))
 	job.settledPorts = make(map[int]bool, len(job.params.Ports))
+	job.resumedStoppedPorts = make(map[int]bool, len(job.params.Ports))
 	return nil
 }
 
@@ -243,7 +247,14 @@ func (job *RedisVersionUpdate) Run() (err error) {
 		defer util.StartBkDbmon()
 	}
 	for _, port := range restartPorts {
+		if job.resumedStoppedPorts[port] {
+			job.runtime.Logger.Info("port(%d) already stopped by current node,skip stop phase", port)
+			continue
+		}
 		job.enterPhase(port, phaseStop)
+		if err = job.writeStopMarker(port); err != nil {
+			return job.phaseErr(port, err)
+		}
 		if err = job.beforeStopRedis(port); err != nil {
 			return job.phaseErr(port, err)
 		}
@@ -303,7 +314,16 @@ func (job *RedisVersionUpdate) portsNeedRestart() ([]int, error) {
 	}
 	ports := make([]int, 0, len(job.params.Ports))
 	for _, port := range job.params.Ports {
+		if job.resumedStoppedPorts[port] {
+			job.runtime.Logger.Info(
+				"port(%d) was stopped by current node and not running,schedule start on target version", port)
+			ports = append(ports, port)
+			continue
+		}
 		cli := job.AddrMapCli[net.JoinHostPort(job.params.IP, strconv.Itoa(port))]
+		if cli == nil {
+			return nil, fmt.Errorf("redis(%s:%d) not connected,cannot check runtime version", job.params.IP, port)
+		}
 		ok, err := job.isRedisRuntimeVersionOK(cli)
 		if err != nil {
 			return nil, err
@@ -404,6 +424,13 @@ func (job *RedisVersionUpdate) beforeStopRedis(port int) error {
 func (job *RedisVersionUpdate) captureAllReplSnapshots() error {
 	for _, port := range job.params.Ports {
 		addr := net.JoinHostPort(job.params.IP, strconv.Itoa(port))
+		if job.resumedStoppedPorts[port] {
+			snap := job.replSnapshots[port]
+			job.runtime.Logger.Info(
+				"redis(%s) already stopped by current node,use restored repl snapshot:role=%s,master=%q,node_id=%q",
+				addr, snap.Role, snap.MasterAddr(), snap.NodeID)
+			continue
+		}
 		cli := job.AddrMapCli[addr]
 		if cli == nil {
 			err := fmt.Errorf("redis(%s) not connected,cannot capture repl snapshot before restart", addr)
@@ -775,16 +802,35 @@ func (job *RedisVersionUpdate) checkRedisLocalPkgAndTargetPkgSameType() (err err
 	return nil
 }
 
-// allInstsAbleToConnect 检查所有实例可连接
+// allInstsAbleToConnect 检查所有实例可连接; 对未监听的端口先做端口+进程探测,
+// 仅在 redis_slave 且命中本节点 stop marker 且进程已完全退出时允许断点恢复, 其余场景立即失败.
 func (job *RedisVersionUpdate) allInstsAbleToConnect() (err error) {
 	var addr string
 	instsAddrs := make([]string, 0, len(job.params.Ports))
 	job.AddrMapCli = make(map[string]*myredis.RedisClient, len(job.params.Ports))
+	job.resumedStoppedPorts = make(map[int]bool, len(job.params.Ports))
+	if job.replSnapshots == nil {
+		job.replSnapshots = make(map[int]replSnapshot, len(job.params.Ports))
+	}
 	for _, port := range job.params.Ports {
 		addr = fmt.Sprintf("%s:%d", job.params.IP, port)
+		inUse, probeErr := checkPortInUseFn(job.params.IP, port)
+		if probeErr != nil {
+			job.allInstDisconnect()
+			job.runtime.Logger.Error("check redis(%s) port in use failed,err:%v", addr, probeErr)
+			return probeErr
+		}
+		if !inUse {
+			if resumeErr := job.tryResumeStoppedPort(port, addr); resumeErr != nil {
+				job.allInstDisconnect()
+				return resumeErr
+			}
+			continue
+		}
 		instsAddrs = append(instsAddrs, addr)
-		cli, err := connectLocalRedis(addr, port, 5*time.Second)
+		cli, err := connectLocalRedisFn(addr, port, 5*time.Second)
 		if err != nil {
+			job.allInstDisconnect()
 			return err
 		}
 		// 把运行态配置刷回文件, 重启后才不会用一份陈旧配置起来.
@@ -795,14 +841,56 @@ func (job *RedisVersionUpdate) allInstsAbleToConnect() (err error) {
 		}
 		job.AddrMapCli[addr] = cli
 	}
-	job.runtime.Logger.Info("all redis instances able to connect,(%+v)", instsAddrs)
+	job.runtime.Logger.Info("all redis instances checked: connected=%+v resumed_stopped=%+v",
+		instsAddrs, job.resumedStoppedPorts)
+	return nil
+}
+
+func (job *RedisVersionUpdate) tryResumeStoppedPort(port int, addr string) error {
+	procAlive, procErr := checkRedisProcAliveFn(job.params.IP, port)
+	if procErr != nil {
+		job.runtime.Logger.Error("check redis(%s) process alive failed,err:%v", addr, procErr)
+		return procErr
+	}
+	if procAlive {
+		err := fmt.Errorf("port(%d) is not listening but instance process is still running, refuse to resume", port)
+		job.runtime.Logger.Error("%s", err)
+		return err
+	}
+	if job.params.Role != consts.MetaRoleRedisSlave {
+		err := fmt.Errorf("redis(%s) is not running and role=%s does not allow resuming a stopped instance",
+			addr, job.params.Role)
+		job.runtime.Logger.Error("%s", err)
+		return err
+	}
+	marker, ok, markerErr := job.loadMatchingStopMarker(port)
+	if markerErr != nil {
+		job.runtime.Logger.Error("redis(%s) is not running and stop marker check failed,err:%v", addr, markerErr)
+		return markerErr
+	}
+	if !ok {
+		err := fmt.Errorf(
+			"redis(%s) is not running and no matching stop marker for root_id=%q node_id=%q, refuse to resume",
+			addr, job.runtime.RootID, job.runtime.NodeID)
+		job.runtime.Logger.Error("%s", err)
+		return err
+	}
+	job.resumedStoppedPorts[port] = true
+	job.replSnapshots[port] = marker.ReplSnapshot
+	job.runtime.Logger.Info(
+		"redis(%s) port closed and process exited with matching stop marker(root_id=%s,node_id=%s,stopped_at=%s), "+
+			"resume upgrade with restored repl snapshot: role=%s,master=%q,node_id=%q",
+		addr, marker.RootID, marker.NodeID, marker.StoppedAt,
+		marker.ReplSnapshot.Role, marker.ReplSnapshot.MasterAddr(), marker.ReplSnapshot.NodeID)
 	return nil
 }
 
 // allInstDisconnect 所有实例断开连接
 func (job *RedisVersionUpdate) allInstDisconnect() {
 	for _, cli := range job.AddrMapCli {
-		cli.Close()
+		if cli != nil {
+			cli.Close()
+		}
 	}
 }
 
@@ -882,16 +970,24 @@ func (job *RedisVersionUpdate) isAllInstanceSlave(ports []int) (err error) {
 	return nil
 }
 
-// precheckInstanceRoles 只对还要重启的端口做升级前角色/同步健康检查.
+// precheckInstanceRoles 只对还要重启的在线端口做升级前角色/同步健康检查.
 func (job *RedisVersionUpdate) precheckInstanceRoles(ports []int) error {
-	if len(ports) == 0 {
+	livePorts := make([]int, 0, len(ports))
+	for _, port := range ports {
+		if job.resumedStoppedPorts[port] {
+			job.runtime.Logger.Info("port(%d) already stopped by current node,skip live role precheck", port)
+			continue
+		}
+		livePorts = append(livePorts, port)
+	}
+	if len(livePorts) == 0 {
 		return nil
 	}
 	switch job.params.Role {
 	case consts.MetaRoleRedisMaster:
-		return job.isAllInstanceMaster(ports)
+		return job.isAllInstanceMaster(livePorts)
 	case consts.MetaRoleRedisSlave:
-		return job.isAllInstanceSlave(ports)
+		return job.isAllInstanceSlave(livePorts)
 	default:
 		err := fmt.Errorf("role:%s not support", job.params.Role)
 		job.runtime.Logger.Error("%s", err)
@@ -1133,7 +1229,7 @@ func buildFlushAllCmd(clusterType string, cli *myredis.RedisClient) ([]string, e
 }
 
 func (job *RedisVersionUpdate) stopRedis(port int) (err error) {
-	return stopRedisViaScript(job.params.IP, port, job.runtime.Logger)
+	return stopRedisViaScript(job.params.IP, port, upgradeStopWaitTimeout, job.runtime.Logger)
 }
 
 // tendisplusAttachRetryPause TendisPlus standalone SLAVEOF 命中 "store not empty" 后的重试间隔
@@ -1308,12 +1404,13 @@ func (job *RedisVersionUpdate) phaseErr(port int, err error) error {
 	return fmt.Errorf("port(%d) %s phase: %w", port, phase, err)
 }
 
-// markSettled 记下该端口已经收过尾, 末尾的兜底循环据此跳过
+// markSettled 记下该端口已经收过尾, 末尾的兜底循环据此跳过, 并清理本端口的 stop marker.
 func (job *RedisVersionUpdate) markSettled(port int) {
 	if job.settledPorts == nil {
 		job.settledPorts = make(map[int]bool)
 	}
 	job.settledPorts[port] = true
+	job.removeStopMarker(port)
 }
 
 // settleUnsettledPorts 给还没收过尾的端口钉复制状态并恢复 failover 资格.
