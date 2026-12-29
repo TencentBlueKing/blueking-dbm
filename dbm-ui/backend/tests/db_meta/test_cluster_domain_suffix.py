@@ -29,8 +29,8 @@ from backend.ticket.handler import CheckDomainRepeatHandler
 pytestmark = pytest.mark.django_db
 
 
-def _enable_community():
-    FunctionController.objects.update_or_create(name="community", defaults={"is_enabled": True})
+def _enable_community(monkeypatch):
+    monkeypatch.setattr(env, "IS_COMMUNITY_ENABLE", True)
 
 
 def _ticket_ctx():
@@ -59,7 +59,7 @@ class TestClusterDomainSuffix:
         assert ClusterType.is_domain_suffix_valid(suffix) is expected
 
     def test_mysql_template_reads_suffix_dynamically(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
 
         assert ClusterType.get_domain_suffix(ClusterType.TenDBHA) == "db.example.com"
@@ -70,26 +70,23 @@ class TestClusterDomainSuffix:
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db")
         assert ClusterType.get_mysql_domain_template("master").endswith(".db")
 
-    def test_domain_suffix_follows_function_controller_not_env(self, monkeypatch):
+    def test_domain_suffix_follows_env(self, monkeypatch):
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
-        monkeypatch.setattr(env, "IS_COMMUNITY_ENABLE", True)
-        FunctionController.objects.update_or_create(name="community", defaults={"is_enabled": False})
-
+        monkeypatch.setattr(env, "IS_COMMUNITY_ENABLE", False)
         assert ClusterType.get_domain_suffix(ClusterType.TenDBHA) == "db"
 
-        _enable_community()
-        monkeypatch.setattr(env, "IS_COMMUNITY_ENABLE", False)
+        monkeypatch.setattr(env, "IS_COMMUNITY_ENABLE", True)
         assert ClusterType.get_domain_suffix(ClusterType.TenDBHA) == "db.example.com"
         assert ClusterType.get_domain_suffix(ClusterType.Es) == "db.example.com"
 
     def test_validate_generate_domain_rejects_invalid_suffix(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "bad_suffix")
         with pytest.raises(ValidationError):
             CommonValidate.validate_generate_domain(ClusterType.Es, "es", "cluster", "dba")
 
     def test_validate_generate_domain_uses_cluster_type_not_prefix(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         captured = []
         monkeypatch.setattr(
@@ -107,7 +104,7 @@ class TestClusterDomainSuffix:
             CommonValidate.validate_cluster_domain_suffix(env.CLUSTER_DOMAIN_SUFFIX)
 
     def test_single_apply_persists_master_domain_on_validate(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         attrs = {"db_module_id": 1, "domains": [{"key": "c1"}]}
@@ -121,7 +118,7 @@ class TestClusterDomainSuffix:
         assert attrs["domains"][0]["master"] == "dbmdb.c1.dba.db.example.com"
 
     def test_ha_apply_persists_slave_domain_on_validate(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         attrs = {"db_module_id": 1, "domains": [{"key": "c1", "master": "dbmdb.c1.dba.db.example.com"}]}
@@ -136,7 +133,7 @@ class TestClusterDomainSuffix:
         assert attrs["domains"][0]["slave"] == "dbmdr.c1.dba.db.example.com"
 
     def test_single_apply_keeps_historical_master_domain(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         domains = [{"key": "c1", "master": "dbmdb.c1.dba.db"}]
@@ -146,7 +143,7 @@ class TestClusterDomainSuffix:
         assert domains[0]["master"] == "dbmdb.c1.dba.db"
 
     def test_single_apply_formats_missing_master_domain(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         domains = [{"key": "c1"}]
@@ -156,7 +153,7 @@ class TestClusterDomainSuffix:
         assert domains[0]["master"] == "dbmdb.c1.dba.db.example.com"
 
     def test_ha_apply_keeps_historical_master_slave_domains(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         domains = [{"key": "c1", "master": "dbmdb.c1.dba.db", "slave": "dbmdr.c1.dba.db"}]
@@ -167,7 +164,7 @@ class TestClusterDomainSuffix:
         assert domains[0]["slave"] == "dbmdr.c1.dba.db"
 
     def test_ha_apply_formats_missing_slave_domain(self, monkeypatch):
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         domains = [{"key": "c1", "master": "dbmdb.c1.dba.db"}]
@@ -179,7 +176,7 @@ class TestClusterDomainSuffix:
 
     def test_single_apply_flow_uses_persisted_domain_after_suffix_change(self, monkeypatch):
         """后缀变更后部署域名沿用建单固化的 master，模板只取一次"""
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlSingleApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         attrs = {"db_module_id": 1, "domains": [{"key": "c1"}, {"key": "c2"}, {"key": "c3"}]}
@@ -206,7 +203,7 @@ class TestClusterDomainSuffix:
 
     def test_ha_apply_flow_uses_persisted_domains_after_suffix_change(self, monkeypatch):
         """后缀变更后 HA 部署域名沿用建单固化的 master/slave，模板按 role 各取一次"""
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         serializer = MysqlHAApplyDetailSerializer(context={"ticket_ctx": _ticket_ctx()})
         attrs = {"db_module_id": 1, "domains": [{"key": "c1"}, {"key": "c2"}, {"key": "c3"}]}
@@ -233,16 +230,16 @@ class TestClusterDomainSuffix:
 
     def test_format_domains_replaces_underscore(self, monkeypatch):
         """历史单据兜底生成域名时同样替换下划线"""
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "db.example.com")
         ctx = SimpleNamespace(db_module_map={1: "db_m"}, db_module_id__biz_id_map={1: 2}, app_abbr_map={2: "d_ba"})
         domains = [{"key": "c1"}]
         MysqlSingleApplyDetailSerializer(context={"ticket_ctx": ctx})._format_domains(domains, {"db_module_id": 1})
         assert domains[0]["master"] == "db-mdb.c1.d-ba.db.example.com"
 
-    def test_check_domain_repeat_handler_queries_template_once(self):
+    def test_check_domain_repeat_handler_queries_template_once(self, monkeypatch):
         """域名重复校验批量查询时域名模板只取一次"""
-        _enable_community()
+        _enable_community(monkeypatch)
         handler = CheckDomainRepeatHandler(ClusterType.TenDBHA.value)
         with patch.object(ClusterType, "get_domain_template_map", wraps=ClusterType.get_domain_template_map) as mocked:
             result = handler.get_has_model_domain(1, ["c1", "c2", "c3"], "dba")
@@ -251,7 +248,7 @@ class TestClusterDomainSuffix:
 
     def test_get_domain_suffix_validates_configured_suffix(self, monkeypatch):
         """非法后缀在取值处即报错，无需等到下游 DNS/元数据阶段"""
-        _enable_community()
+        _enable_community(monkeypatch)
         monkeypatch.setattr(env, "CLUSTER_DOMAIN_SUFFIX", "bad_suffix")
         with pytest.raises(ValidationError):
             ClusterType.get_domain_suffix(ClusterType.TenDBHA)

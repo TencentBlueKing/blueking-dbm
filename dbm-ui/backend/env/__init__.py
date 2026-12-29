@@ -28,7 +28,7 @@ DEFAULT_USERNAME = get_type_env(key="DEFAULT_USERNAME", default="admin", _type=s
 CORS_ALLOWED_ORIGINS = get_type_env(key="CORS_ALLOWED_ORIGINS", default=[], _type=list)
 
 RUN_VER = get_type_env(key="RUN_VER", default="open", _type=str)
-# 是否社区版。默认关闭；该变量只作为 FunctionController.community 的首次初始化默认值，运行时以功能开关为准
+# 是否社区版。默认关闭；社区版判定暂时直接以此环境变量为准
 IS_COMMUNITY_ENABLE = get_type_env(key="IS_COMMUNITY_ENABLE", _type=bool, default=False)
 RIO_TOKEN = get_type_env(key="RIO_TOKEN", default="", _type=str)
 
@@ -46,7 +46,7 @@ def get_redis_url_env(key: str, db: int) -> str:
 
 
 # 社区版新建 MySQL、Redis、ES、Kafka 集群的域名后缀，例如 db.example.com。
-# 启动阶段只读取并规范化；是否按社区版使用该后缀，运行时以 FunctionController.community 为准。
+# 启动阶段只读取并规范化；是否按社区版使用该后缀，运行时以 IS_COMMUNITY_ENABLE 为准。
 # 格式与长度在域名生成 / Serializer 校验阶段检查，避免配置笔误导致进程起不来。
 CLUSTER_DOMAIN_SUFFIX = "db"
 _suffix = get_type_env(key="CLUSTER_DOMAIN_SUFFIX", default="", _type=str).strip().lower()
