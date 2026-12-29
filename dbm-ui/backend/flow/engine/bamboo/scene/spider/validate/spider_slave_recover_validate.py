@@ -25,7 +25,7 @@ from backend.db_meta.models import Cluster
 from backend.flow.engine.bamboo.scene.spider.common.exceptions import NormalSpiderFlowException
 from backend.flow.engine.validate.exceptions import TicketDataException
 from backend.flow.engine.validate.mysql_base_validate import MysqlBaseValidator
-from backend.flow.engine.validate.tendbcluster_routing_validate import TenDBClusterRoutingValidator
+from backend.flow.engine.validate.tendbcluster_routing_validate import RoutingIssue, TenDBClusterRoutingValidator
 
 logger = logging.getLogger("flow")
 
@@ -39,10 +39,15 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
         检验1：传入集群合法性
         检验2：重建 slave 实例信息必填且可提取(缺失/为空即单据形态异常, 拦截提单)
     集合校验(按集群去重)：
-        检验1：集群ctl primary路由表访问与路由节点连通性探活, 异常则拦截提单
-        检验2：重建slave实例在ctl primary路由表应登记为slave路由(实例级精准过滤, 缺失/残留/被错误登记均拦截)
-        检验3：master类节点(spider master/mnt)不应存储重建slave实例的mysql_slave路由条目(存在即非法,
-              先经ctl primary确认目标实例路由有且只有一条; 其他spider节点本地路由不影响单据执行, 不排查)
+        检验1：集群ctl primary路由表访问与中控/spider节点连通性探活, 异常则拦截提单;
+              只探活 TDBCTL/SPIDER/SPIDER_SLAVE 条目, 不探活 SPT/SPT_SLAVE 存储层条目——
+              slave 重建的典型场景就是待重建 slave 故障不可达, 且重建流程的路由操作
+              (ALTER NODE + FLUSH ROUTING)只依赖 ctl primary 与 spider 节点, 不访问待重建 slave
+        检验2：spider master/mnt 节点的本地路由不应存在指向重建slave实例的条目(存在即非法)——
+              remote slave 实例的路由只能存在于 spider slave 节点, 出现在 master 类节点会让核心访问
+              走到待重建的 slave, 重建单据执行会受影响
+    不校验(不影响单据执行): ctl primary路由表与元数据是否一致、
+        重建slave实例在ctl primary路由表中是否存在/如何登记
     """
 
     def run_check_for_info(self, info: dict, index: int) -> list:
@@ -118,11 +123,22 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
 
         return list(dict.fromkeys(instances))
 
+    # 存活探活的路由条目 Wrapper 白名单: 只探活中控(TDBCTL)与 spider 节点(SPIDER/SPIDER_SLAVE),
+    # 与 mysql.servers 中 Wrapper 取值一致(见 add_spider_routing);
+    # 不含存储层 mysql/mysql_slave(SPT/SPT_SLAVE): 待重建 slave 可能已故障, 且重建流程不依赖它
+    PROBE_WRAPPERS: List[str] = ["TDBCTL", "SPIDER", "SPIDER_SLAVE"]
+
+    # 需要排查本地路由的 spider 节点角色: master 类节点(spider master/mnt)承载核心访问,
+    # remote slave 实例的路由不应出现在这些节点上
+    MASTER_LIKE_ROLES: List[str] = [
+        TenDBClusterSpiderRole.SPIDER_MASTER.value,
+        TenDBClusterSpiderRole.SPIDER_MNT.value,
+    ]
+
     def check_ctl_primary_routing_for_clusters(self) -> list:
         """
         集群级别的路由排查: 遍历单据 infos 按 cluster_id 去重聚合目标实例(ip:port), 逐集群执行
-        检验1(探活) -> 检验2(重建 slave 实例的分片路由登记 vs ctl primary 权威表, 实例级精准过滤)
-        -> 检验3(重建 slave 实例的 mysql_slave 路由条目不应出现在 master 类节点上)
+        检验1(探活: 仅中控与 spider 节点) -> 检验2(spider master/mnt 节点本地路由不应指向重建 slave 实例)
         (slave 重建单据同一集群可能多行——多个 slave 各一行, 去重避免对同一集群重复发起 DRS 探活;
         探活方法对不存在的集群静默返回空串, 已由行级存在性检查兜底报错)
         @return: 错误信息列表, 空列表表示全部通过
@@ -134,8 +150,8 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
             cluster__target_instances[int(info["cluster_id"])].extend(self.extract_target_instances(info))
 
         for cluster_id, target_instances in cluster__target_instances.items():
-            # 检验1: ctl primary 路由表访问与路由节点连通性探活
-            err = self.pre_check_ctl_primary_routing_accessible(cluster_id)
+            # 检验1: ctl primary 路由表访问与中控/spider 节点连通性探活(不探活存储层条目)
+            err = self.pre_check_ctl_primary_routing_accessible(cluster_id, wrappers=self.PROBE_WRAPPERS)
             if err:
                 error_msgs.append(err)
                 # ctl primary 不可访问时, 后续路由比对无法执行, 直接跳过该集群
@@ -151,19 +167,9 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
             target_instances = list(dict.fromkeys(target_instances))
 
             try:
-                routing_validator = TenDBClusterRoutingValidator(cluster)
-                # 检验2: 重建 slave 实例应登记为 slave 路由, 不应缺失/残留/被错误登记(实例级精准过滤)
-                issues = routing_validator.check_storage_shard_routing(instances=target_instances)
-                # 检验3: 只排查 master 类节点(spider master/mnt, 其他节点本地路由不影响单据执行)——
-                # 重建 slave 实例的 mysql_slave 路由条目不应出现在 master 类节点上, 存在即非法
-                issues += routing_validator.check_node_routing_for_target_instances(
-                    target_instances=target_instances,
-                    node_roles=[
-                        TenDBClusterSpiderRole.SPIDER_MASTER.value,
-                        TenDBClusterSpiderRole.SPIDER_MNT.value,
-                    ],
-                )
-            except (DBMetaException, NormalSpiderFlowException) as e:
+                issues = self.check_cluster_routing(cluster, target_instances)
+            except (DBMetaException, NormalSpiderFlowException, TicketDataException) as e:
+                # TicketDataException: 集群类型非 TenDBCluster 等, 同样收敛为校验错误, 避免异常逃逸
                 message = _("集群【{}】slave重建有可能失败\n 因为路由表访问异常: {}, \n请先处理路由表异常后再提交单据\n").format(
                     cluster.immute_domain, str(e)
                 )
@@ -179,6 +185,24 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
                 error_msgs.append(message)
 
         return error_msgs
+
+    def check_cluster_routing(self, cluster: Cluster, target_instances: List[str]) -> List[RoutingIssue]:
+        """
+        单集群的路由排查(探活通过后执行): 只检查 spider master/mnt 节点的本地路由是否指向重建 slave 实例
+        remote slave 实例的路由只能存在于 spider slave 节点, 出现在 master 类节点会让核心访问
+        走到待重建的 slave, 重建单据执行会受影响, 存在即非法
+        不校验(不影响单据执行): ctl primary 路由表与元数据是否一致、
+        重建 slave 实例在 ctl primary 路由表中是否存在/如何登记
+        @param cluster: 集群元数据对象(TenDBCluster)
+        @param target_instances: 该集群下所有行聚合去重后的目标实例列表(ip:port), 非空
+        @return: 路由问题列表(RoutingIssue), 空列表表示通过
+        @raise DBMetaException / NormalSpiderFlowException / TicketDataException 路由表访问等基础异常, 由调用方收敛
+        """
+        routing_validator = TenDBClusterRoutingValidator(cluster)
+        return routing_validator.check_target_instances_absent_on_nodes(
+            target_instances=target_instances,
+            node_roles=self.MASTER_LIKE_ROLES,
+        )
 
     def __call__(self):
         """
@@ -203,16 +227,9 @@ class TendbClusterSlaveRecoverFlowValidator(MysqlBaseValidator):
 class TendbClusterSlaveLocalRecoverFlowValidator(TendbClusterSlaveRecoverFlowValidator):
     """
     TenDBRemoteSlaveLocalRecoverFlow类对应的validate类(slave 原地重建)
-    校验逻辑与新机重建一致(探活 + 重建 slave 实例的路由合理性排查), 仅目标实例提取不同:
+    校验逻辑与新机重建一致(探活 + spider master/mnt 节点本地路由排查), 仅目标实例提取不同:
     原地重建的 infos 行为单据原始形态 {cluster_id, slave: 宿主信息(含 ip/port)},
     重建涉及的目标实例即该行重建 slave 实例的 ip:port(原地重建天然是实例级重建)
-    每行入参校验:
-        检验1：传入集群合法性
-        检验2：重建 slave 实例信息必填且可提取(缺失/为空即单据形态异常, 拦截提单)
-    集合校验(按集群去重):
-        检验1：集群ctl primary路由表访问与路由节点连通性探活(异常则拦截提单)
-        检验2：重建slave实例在ctl primary路由表应登记为slave路由(实例级精准过滤)
-        检验3：master类节点不应存储重建slave实例的mysql_slave路由条目(存在即非法)
     """
 
     def extract_target_instances(self, info: dict) -> List[str]:
