@@ -195,19 +195,15 @@ class ClusterType(StrStructuredEnum):
         return cluster_type in cls.db_type_cluster_types_map()[DBType.Redis.value]
 
     @classmethod
-    def is_domain_suffix_valid(cls, suffix: str) -> bool:
-        """校验集群域名后缀：1~5 段合法 DNS label，且总长度不超过 255。"""
-        if not suffix or len(suffix) > DOMAIN_SUFFIX_MAX_LEN:
-            return False
-        labels = suffix.split(".")
-        if not 1 <= len(labels) <= DOMAIN_SUFFIX_MAX_LABELS:
-            return False
-        return all(_DOMAIN_SUFFIX_LABEL_PATTERN.fullmatch(label) for label in labels)
-
-    @classmethod
     def validate_domain_suffix(cls, suffix: str) -> str:
-        """校验集群域名后缀格式与总长度。"""
-        if not cls.is_domain_suffix_valid(suffix):
+        """校验集群域名后缀：1~5 段合法 DNS label，且总长度不超过 255。"""
+        labels = suffix.split(".") if suffix else []
+        if (
+            not suffix
+            or len(suffix) > DOMAIN_SUFFIX_MAX_LEN
+            or not 1 <= len(labels) <= DOMAIN_SUFFIX_MAX_LABELS
+            or not all(_DOMAIN_SUFFIX_LABEL_PATTERN.fullmatch(label) for label in labels)
+        ):
             raise serializers.ValidationError(
                 _("集群域名后缀[{}]不合法，需为1到{}段合法域名且总长度不超过{}").format(suffix, DOMAIN_SUFFIX_MAX_LABELS, DOMAIN_SUFFIX_MAX_LEN)
             )

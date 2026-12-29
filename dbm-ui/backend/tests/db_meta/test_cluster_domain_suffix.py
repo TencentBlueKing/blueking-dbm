@@ -55,8 +55,12 @@ class TestClusterDomainSuffix:
             (("a" * 63 + ".") * 4 + "a" * 63, False),
         ],
     )
-    def test_is_domain_suffix_valid(self, suffix, expected):
-        assert ClusterType.is_domain_suffix_valid(suffix) is expected
+    def test_validate_domain_suffix(self, suffix, expected):
+        if expected:
+            assert ClusterType.validate_domain_suffix(suffix) == suffix
+        else:
+            with pytest.raises(ValidationError):
+                ClusterType.validate_domain_suffix(suffix)
 
     def test_mysql_template_reads_suffix_dynamically(self, monkeypatch):
         _enable_community(monkeypatch)
