@@ -11,6 +11,7 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.translation import gettext_lazy as _
 
+from backend.flow.utils.mysql.cluster_variables.diff import normalize_charset_collation
 from backend.flow.utils.mysql.dts.precheck.base import CheckContext, CheckLevel, CheckResult, register
 from backend.flow.utils.mysql.dts.precheck.collector import InstanceCollector, PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.constants import DTS_PRECHECK_DISPLAY_LIMIT
@@ -86,7 +87,7 @@ def _load_target_pairs(collector: InstanceCollector) -> set[tuple[str, str]]:
             _row_get(row, "COLLATION_NAME", "collation_name"),
         )
         if pair:
-            keys.add((pair[0].lower(), pair[1].lower()))
+            keys.add((normalize_charset_collation(pair[0]), normalize_charset_collation(pair[1])))
     return keys
 
 
@@ -132,7 +133,7 @@ def run(ctx: CheckContext) -> list[CheckResult]:
     missing = []
     seen = set()
     for charset, collation, sample in source_pairs:
-        key = (charset.lower(), collation.lower())
+        key = (normalize_charset_collation(charset), normalize_charset_collation(collation))
         if key in target_keys or key in seen:
             continue
         seen.add(key)

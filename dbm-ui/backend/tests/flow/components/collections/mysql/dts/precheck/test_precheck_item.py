@@ -119,6 +119,33 @@ class PrecheckItemSummaryTest(TestCase):
 
         service.log_info.assert_any_call("当前流程[root-1]未关联单据Flow记录，跳过写入执行摘要")
 
+    def test_start_log_lists_enabled_items(self):
+        item = CheckItem(code="warnings", name="警告项检查", run=lambda _ctx: [])
+        passed = CheckResult(ok=True, code="warnings.sql_mode", message="一致")
+        service = _service()
+        data = FakeData(
+            {
+                "item_code": "warnings",
+                "source_cluster_domain": "src",
+                "target_cluster_domain": "dst",
+                "enabled_codes": ["warnings", "version"],
+            }
+        )
+
+        with (
+            patch(f"{SERVICE_MOD}.get_item", return_value=item),
+            patch(f"{SERVICE_MOD}.build_context", return_value=_context()),
+            patch(f"{SERVICE_MOD}.run_item", return_value=[passed]),
+            patch(f"{SERVICE_MOD}.write_precheck_summary", return_value=WRITTEN),
+        ):
+            self.assertTrue(service._execute(data, None))
+
+        start_logs = [call.args[0] for call in service.log_info.call_args_list]
+        inventory = next(text for text in start_logs if "本次检查项" in text)
+        self.assertIn("warnings", inventory)
+        self.assertIn("version", inventory)
+        self.assertNotIn("binlog", inventory)
+
     def test_newly_registered_item_is_summarized_without_its_own_writer(self):
         code = f"test_{uuid4().hex}"
 

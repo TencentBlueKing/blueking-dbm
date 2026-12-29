@@ -9,15 +9,19 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable
 
 from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.encoding import force_str
 from django.utils.translation import gettext_lazy as _
 
 from backend.flow.utils.mysql.dts.precheck.collector import InstanceCollector, PrecheckCollectError
 from backend.flow.utils.mysql.dts.precheck.scope import SyncScope
+
+logger = logging.getLogger("root")
 
 
 class CheckLevel(StrStructuredEnum):
@@ -39,6 +43,7 @@ class CheckContext:
     source: InstanceCollector
     target: InstanceCollector
     scope: SyncScope
+    log_info: Callable[[str], None] | None = None
 
 
 @dataclass
@@ -77,6 +82,28 @@ def get_item(code: str) -> CheckItem:
 
 def all_items() -> list[CheckItem]:
     return list(_REGISTRY.values())
+
+
+def display_var_value(value) -> str:
+    text = "" if value is None else str(value)
+    return text if text != "" else force_str(_("(空)"))
+
+
+def emit_log(ctx: CheckContext, message: str) -> None:
+    text = force_str(message)
+    logger.info(text)
+    if ctx.log_info:
+        ctx.log_info(text)
+
+
+def log_collected_variables(ctx: CheckContext, title: str, sides: list[tuple[str, list[str], dict[str, str]]]) -> None:
+    lines = [force_str(title)]
+    for side, names, variables in sides:
+        lines.append(f"{side}:")
+        for name in names:
+            value = display_var_value(variables[name]) if name in variables else _("(未返回)")
+            lines.append(f"  {name} = {value}")
+    emit_log(ctx, "\n".join(lines))
 
 
 def run_item(item: CheckItem, ctx: CheckContext) -> list[CheckResult]:

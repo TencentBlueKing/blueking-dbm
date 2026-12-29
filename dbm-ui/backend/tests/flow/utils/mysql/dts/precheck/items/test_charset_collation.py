@@ -31,6 +31,21 @@ class _Collector:
 
 
 class CharsetCollationTest(TestCase):
+    def test_utf8_metadata_aliases_match_across_mysql_versions(self):
+        source = _Collector(source_pairs=[("utf8", "utf8_general_ci", "app.t1")])
+        for pair in (("utf8mb3", "utf8_general_ci"), ("utf8mb3", "utf8mb3_general_ci")):
+            with self.subTest(pair=pair):
+                target = _Collector(target_pairs=[pair])
+                result = charset_collation.run(CheckContext(source=source, target=target, scope=SyncScope()))[0]
+                self.assertTrue(result.ok)
+
+    def test_alias_does_not_mask_different_charset_or_collation(self):
+        source = _Collector(source_pairs=[("utf8", "utf8_bin", "app.t1")])
+        target = _Collector(target_pairs=[("utf8mb3", "utf8mb3_general_ci"), ("utf8mb4", "utf8mb4_bin")])
+        result = charset_collation.run(CheckContext(source=source, target=target, scope=SyncScope()))[0]
+        self.assertFalse(result.ok)
+        self.assertEqual(result.details["missing"], [{"charset": "utf8", "collation": "utf8_bin", "sample": "app.t1"}])
+
     def test_missing_collation_fails(self):
         source = _Collector(
             source_pairs=[("utf8mb4", "utf8mb4_bin", "app.t1")],

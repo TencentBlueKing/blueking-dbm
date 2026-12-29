@@ -23,6 +23,7 @@ from backend.flow.utils.mysql.dts.precheck.base import (
     CheckItem,
     CheckLevel,
     CheckResult,
+    all_items,
     get_item,
     run_item,
 )
@@ -32,6 +33,27 @@ from backend.flow.utils.mysql.dts.precheck.scope import SyncScope
 from backend.flow.utils.mysql.dts.precheck.summary import SKIPPED_NO_FLOW, collect_error_result, write_precheck_summary
 
 logger = logging.getLogger("root")
+
+
+def _enabled_item_inventory(enabled_codes: list[str] | None) -> str:
+    # 延迟导入，避免和子流程互相引用。
+    from backend.flow.engine.bamboo.scene.mysql.dts.precheck.mysql_dts_precheck_subflow import CHECK_STAGES
+
+    by_code = {item.code: item for item in all_items()}
+    staged = [code for stage in CHECK_STAGES for code in stage]
+    codes = [code for code in staged if code in by_code]
+    codes.extend(code for code in by_code if code not in codes)
+    if enabled_codes is not None:
+        enabled = set(enabled_codes)
+        codes = [code for code in codes if code in enabled]
+    lines = [_("本次检查项:")]
+    if not codes:
+        lines.append(_("  (无)"))
+        return "\n".join(str(line) for line in lines)
+    for code in codes:
+        item = by_code[code]
+        lines.append("  - {} ({})".format(item.name, item.code))
+    return "\n".join(str(line) for line in lines)
 
 
 def _source_address(kwargs: dict, cluster: Cluster) -> str:
@@ -107,6 +129,9 @@ class MysqlDtsPrecheckItemService(BaseService):
     def _execute(self, data, parent_data) -> bool:
         kwargs = data.get_one_of_inputs("kwargs")
         item = get_item(kwargs["item_code"])
+        inventory = _enabled_item_inventory(kwargs.get("enabled_codes"))
+        logger.info(inventory)
+        self.log_info(inventory)
         try:
             context = build_context(kwargs)
         except PrecheckCollectError as exc:
@@ -116,8 +141,8 @@ class MysqlDtsPrecheckItemService(BaseService):
             self._record_summary(item, [collect_error_result(item, str(exc))], kwargs)
             return False
 
-        logger.info(
-            _("DTS预检查开始 %s(%s): 源 %s(%s) %s -> 目标 %s(%s) %s"),
+        context.log_info = self.log_info
+        start_message = _("DTS预检查开始 {}({}): 源 {}({}) {} -> 目标 {}({}) {}").format(
             item.name,
             item.code,
             kwargs.get("source_cluster_domain"),
@@ -127,6 +152,8 @@ class MysqlDtsPrecheckItemService(BaseService):
             context.target.endpoint.cluster_id,
             context.target.endpoint.address,
         )
+        logger.info(start_message)
+        self.log_info(start_message)
         try:
             results = run_item(item, context)
         except PrecheckCollectError as exc:

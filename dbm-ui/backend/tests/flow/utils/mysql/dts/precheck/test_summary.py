@@ -13,6 +13,8 @@ from contextlib import nullcontext
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
+from django.utils.translation import gettext_lazy as _
+
 from backend.flow.utils.mysql.dts.precheck.base import CheckItem, CheckLevel, CheckResult
 from backend.flow.utils.mysql.dts.precheck.summary import (
     DETAIL_TABLE,
@@ -123,3 +125,16 @@ class WriteMatrixTest(TestCase):
         self.assertEqual(self._write(version, [CheckResult(ok=True, code="version.in_range", message="范围内")]), WRITTEN)
         self.assertFalse(any(table["table_name"] == DETAIL_TABLE for table in self.box.summary))
         self.assertEqual(self._table(MATRIX_TABLE)["values"][0]["version"], "通过")
+
+    def test_lazy_messages_are_joined_as_plain_strings(self):
+        warned = CheckResult(
+            ok=False,
+            code="warnings.character_set_server",
+            message=_("源端与目标端 character_set_server 不一致"),
+            level=CheckLevel.WARN,
+        )
+        self._write(_item("warnings", "警告项检查"), [warned])
+        detail = self._table(DETAIL_TABLE)
+        self.assertEqual(detail["values"][0]["message"], "源端与目标端 character_set_server 不一致")
+        self.assertIsInstance(detail["values"][0]["message"], str)
+        self.assertIsInstance(detail["values"][0]["status"], str)

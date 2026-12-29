@@ -9,11 +9,27 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 
+import re
+
 from django.utils.translation import gettext_lazy as _
 
-from backend.flow.utils.mysql.dts.precheck.base import CheckContext, CheckLevel, CheckResult, register
+from backend.flow.utils.mysql.dts.precheck.base import (
+    CheckContext,
+    CheckLevel,
+    CheckResult,
+    log_collected_variables,
+    register,
+)
 
-_BINLOG_VARS = ("log_bin", "binlog_format", "binlog_row_image", "server_id")
+_BINLOG_VARS = ("log_bin", "binlog_format", "server_id")
+
+
+def _fixed_row_image(version: str) -> bool:
+    # MySQL 5.6.2 才引入 binlog_row_image。仅明确的旧版本可跳过，不能根据参数为空推断版本。
+    raw = version.strip().lower().removeprefix("mysql-")
+    if "mariadb" in raw:  # MariaDB 兼容前缀 5.5.5 不是实际版本。
+        return False
+    return bool(re.match(r"^(?:5\.5(?:\.\d+)?|5\.6\.[01])(?:$|[-+_])", raw))
 
 
 def _is_on(value: str) -> bool:
@@ -44,15 +60,25 @@ def _check_binlog_format(variables: dict[str, str]) -> CheckResult:
     )
 
 
-def _check_binlog_row_image(variables: dict[str, str]) -> CheckResult:
+def _check_binlog_row_image(variables: dict[str, str], source_version: str, *, fixed: bool) -> CheckResult:
+    if fixed:
+        return CheckResult(
+            ok=True,
+            code="binlog.binlog_row_image",
+            message=_("源端 MySQL {} 的 ROW 日志固定记录完整行，跳过 binlog_row_image 检查").format(source_version),
+            details={"side": "source", "version": source_version, "skipped": True},
+        )
     value = variables.get("binlog_row_image", "")
     ok = value.strip().upper() == "FULL"
+    message = _("源端 binlog_row_image=FULL") if ok else _("源端 binlog_row_image 不是 FULL")
+    if not value.strip():
+        message = _("源端 MySQL {} 未获取到有效的 binlog_row_image，无法确认是否为 FULL").format(source_version)
     return CheckResult(
         ok=ok,
         code="binlog.binlog_row_image",
-        message=_("源端 binlog_row_image=FULL") if ok else _("源端 binlog_row_image 不是 FULL"),
+        message=message,
         level=CheckLevel.FAIL,
-        details={"side": "source", "binlog_row_image": value},
+        details={"side": "source", "version": source_version, "binlog_row_image": value},
     )
 
 
@@ -74,10 +100,16 @@ def _check_server_id(variables: dict[str, str]) -> CheckResult:
 
 @register("binlog", _("binlog参数检查"))
 def run(ctx: CheckContext) -> list[CheckResult]:
-    variables = ctx.source.global_variables(list(_BINLOG_VARS))
+    source_version = ctx.source.mysql_version()
+    fixed = _fixed_row_image(source_version)
+    names = list(_BINLOG_VARS)
+    if not fixed:
+        names.append("binlog_row_image")
+    variables = ctx.source.global_variables(names)
+    log_collected_variables(ctx, _("binlog参数检查采集参数 (MySQL {}):").format(source_version), [(_("源端"), names, variables)])
     return [
         _check_log_bin(variables),
         _check_binlog_format(variables),
-        _check_binlog_row_image(variables),
+        _check_binlog_row_image(variables, source_version, fixed=fixed),
         _check_server_id(variables),
     ]

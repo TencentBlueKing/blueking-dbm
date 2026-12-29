@@ -3027,6 +3027,12 @@ class MysqlDtsMigrateStructurePrecheckTest(SimpleTestCase):
         slz = self._serializer(_minimal_layered_details())
         self.assertTrue(slz.is_valid(), slz.errors)
 
+    def test_utf8_collation_alias_on_mysql_80_target_passes(self):
+        self.source_collations = [("utf8", "utf8_general_ci", "db_a.tb_a")]
+        self.target_collations = [("utf8mb3", "utf8mb3_general_ci")]
+        slz = self._serializer(_minimal_layered_details())
+        self.assertTrue(slz.is_valid(), slz.errors)
+
     def test_engine_case_difference_passes(self):
         self.engines = {"c100.db": "InnoDB", "c200.db": "innodb"}
         slz = self._serializer(_minimal_layered_details())

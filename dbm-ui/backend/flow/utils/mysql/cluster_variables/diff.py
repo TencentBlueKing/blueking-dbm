@@ -98,7 +98,8 @@ def _default_should_skip(name: str) -> bool:
     return lname in _lower_set(PER_INSTANCE_VARIABLE_KEYS)
 
 
-def _normalize_charset_collation(text: str) -> str:
+def normalize_charset_collation(text: str) -> str:
+    """统一 MySQL 新旧版本的 utf8/utf8mb3 名称，保留排序规则后缀并区分 utf8mb4。"""
     lowered = text.strip().lower()
     if lowered == "utf8":
         return "utf8mb3"
@@ -110,7 +111,7 @@ def _normalize_charset_collation(text: str) -> str:
 def _normalize_semantic_value(lname: str, text: str) -> str:
     """对 MySQL 语义等价的不同写法进行归一化（字符集/排序规则、sql_mode、隔离级别、存储引擎）。"""
     if lname.startswith("character_set_") or lname.startswith("collation_"):
-        return _normalize_charset_collation(text)
+        return normalize_charset_collation(text)
     if lname == "sql_mode":
         tokens = sorted({part.strip().upper() for part in text.split(",") if part.strip()})
         return ",".join(tokens)
