@@ -186,13 +186,12 @@
   </DbSideslider>
 </template>
 <script setup lang="ts">
-  import _ from 'lodash';
   import { useI18n } from 'vue-i18n';
   import { useRequest } from 'vue-request';
 
   import DbVersionModel from '@services/model/version-file/db-version';
   import ReleaseVersionModel from '@services/model/version-file/release-version';
-  import { batchCreatePackages, batchDeletePackages } from '@services/source/package';
+  import { batchCreatePackages, replacePackage } from '@services/source/package';
   import { checkDbversionNameConflict, createDbVersion, updateDbVersion } from '@services/source/version';
 
   import { useBeforeClose } from '@hooks';
@@ -293,7 +292,7 @@
       createDbVersionLoading.value ||
       batchCreatePackagesLoading.value ||
       updateDbVersionLoading.value ||
-      batchDeletePackagesLoading.value
+      replacePackageLoading.value
     );
   });
 
@@ -389,6 +388,13 @@
     runBatchCreatePackages({ packages: updateParams });
   };
 
+  const handleUpdateSuccess = () => {
+    emits('success', formModel.value.version_series);
+    messageSuccess(t('操作成功'));
+    formModel.value = initFormModel();
+    isShow.value = false;
+  };
+
   const { loading: createDbVersionLoading, run: runCreateDbVersion } = useRequest(createDbVersion, {
     manual: true,
     onSuccess: handleBatchCreatePackages,
@@ -396,7 +402,7 @@
 
   const { loading: updateDbVersionLoading, run: runUpdateDbVersion } = useRequest(updateDbVersion, {
     manual: true,
-    onSuccess: handleBatchCreatePackages,
+    onSuccess: handleUpdateSuccess,
   });
 
   const { loading: batchCreatePackagesLoading, run: runBatchCreatePackages } = useRequest(batchCreatePackages, {
@@ -409,7 +415,7 @@
     },
   });
 
-  const { loading: batchDeletePackagesLoading, runAsync: runBatchDeletePackages } = useRequest(batchDeletePackages, {
+  const { loading: replacePackageLoading, runAsync: runReplacePackage } = useRequest(replacePackage, {
     manual: true,
   });
 
@@ -488,19 +494,20 @@
       return;
     }
 
+    const originalPackage = props.dbVersion!.packages[0];
     const value = versionFilesRef.value!.getValue()!;
     const versionFilesInfo = typeof value === 'string' ? [] : value;
-    const newPackageIds = versionFilesInfo.reduce<number[]>((results, item) => {
-      if (item.id) {
-        results.push(item.id);
-      }
-      return results;
-    }, []);
-    const oldPackageIds = props.dbVersion!.packages.map((item) => item.id);
-    const packageIdsToDelete = _.difference(oldPackageIds, newPackageIds);
-    // 先等文件删除完成再更新版本，避免删除失败时版本已经改掉、文件却还挂在上面
-    if (packageIdsToDelete.length > 0) {
-      await runBatchDeletePackages({ package_ids: packageIdsToDelete });
+    const fileInfo = versionFilesInfo[0];
+    if (originalPackage && fileInfo) {
+      await runReplacePackage({
+        id: originalPackage.id,
+        md5: fileInfo.md5,
+        name: fileInfo.name,
+        path: fileInfo.path,
+        permit_os: fileInfo.permit_os.length === 1 && fileInfo.permit_os[0] === 'all' ? [] : fileInfo.permit_os,
+        permit_os_type: fileInfo.permit_os_type,
+        size: fileInfo.size,
+      });
     }
     runUpdateDbVersion({
       ...commonParams,
