@@ -484,7 +484,7 @@ func TestStopRedisForRestartTakesPasswordFromPlan(t *testing.T) {
 		OldConf: "port 30000\nrequirepass \"" + oldPass + "\"\n",
 		NewConf: "port 30000\nrequirepass " + newPass + "\n",
 	}
-	if err := stopRedisViaScript(job.params.IP, 30000, job.runtime.Logger); err == nil {
+	if err := stopRedisViaScript(job.params.IP, 30000, upgradeStopWaitTimeout, job.runtime.Logger); err == nil {
 		t.Fatal("reading the password from disk should have failed here,test cannot tell the paths apart")
 	}
 	if err := job.stopRedisForRestart(30000, plan); err == nil || !strings.Contains(err.Error(), "stop-redis.sh") {

@@ -677,10 +677,10 @@ func (job *RedisConfRefresh) applyRestartPort(port int, plan *redisconf.Plan) er
 func (job *RedisConfRefresh) stopRedisForRestart(port int, plan *redisconf.Plan) error {
 	oldDirectives := redisconf.ParseDirectives(plan.OldConf)
 	if !oldDirectives.Has("requirepass") {
-		return stopRedisViaScript(job.params.IP, port, job.runtime.Logger)
+		return stopRedisViaScript(job.params.IP, port, upgradeStopWaitTimeout, job.runtime.Logger)
 	}
 	return stopRedisViaScriptWithPassword(job.params.IP, port,
-		redisconf.Unquote(oldDirectives.LastValue("requirepass")), job.runtime.Logger)
+		redisconf.Unquote(oldDirectives.LastValue("requirepass")), upgradeStopWaitTimeout, job.runtime.Logger)
 }
 
 // startAndSettle 拉起并钉住复制; 成功后对本次落盘做收尾(如删掉迁移前的节点文件).

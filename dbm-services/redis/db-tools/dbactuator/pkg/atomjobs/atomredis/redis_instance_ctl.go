@@ -80,20 +80,35 @@ func connectLocalRedis(addr string, port int, timeout time.Duration) (*myredis.R
 	return myredis.NewRedisClientWithRetry(addr, password, 0, consts.TendisTypeRedisInstance, timeout)
 }
 
-// stopRedisViaScript 调 stop-redis.sh 停实例, 再等到端口释放. 密码从磁盘配置文件取.
-func stopRedisViaScript(ip string, port int, log *logger.Logger) error {
+const (
+	defaultStopWaitTimeout  = 3 * time.Minute
+	upgradeStopWaitTimeout  = 10 * time.Minute
+	rollbackStopWaitTimeout = 3 * time.Minute
+)
+
+var (
+	stopWaitPollInterval  = 2 * time.Second
+	stopWaitLogInterval   = 15 * time.Second
+	checkPortInUseFn      = portInUse
+	checkRedisProcAliveFn = isLocalRedisProcessAlive
+	connectLocalRedisFn   = connectLocalRedis
+)
+
+// stopRedisViaScript 调 stop-redis.sh 停实例, 再等到端口释放且进程完全退出. 密码从磁盘配置文件取.
+func stopRedisViaScript(ip string, port int, waitTimeout time.Duration, log *logger.Logger) error {
 	password, err := myredis.GetRedisPasswdFromConfFile(port)
 	if err != nil {
 		return err
 	}
-	return stopRedisViaScriptWithPassword(ip, port, password, log)
+	return stopRedisViaScriptWithPassword(ip, port, password, waitTimeout, log)
 }
 
 // stopRedisViaScriptWithPassword 用调用方给定的密码停实例.
 //
 // 改密码场景必须用它: 新密码此时已经写进配置文件, 而运行中的进程还只认旧密码,
 // 再从文件读密码去 SHUTDOWN 会认证失败, 实例停不下来.
-func stopRedisViaScriptWithPassword(ip string, port int, password string, log *logger.Logger) error {
+func stopRedisViaScriptWithPassword(ip string, port int, password string, waitTimeout time.Duration,
+	log *logger.Logger) error {
 	var err error
 	stopScript := filepath.Join(consts.UsrLocal, "redis", "bin", "stop-redis.sh")
 	if _, err = os.Stat(stopScript); err != nil && os.IsNotExist(err) {
@@ -109,27 +124,71 @@ func stopRedisViaScriptWithPassword(ip string, port int, password string, log *l
 	if err != nil && !strings.Contains(err.Error(), "Warning: Using a password") {
 		return err
 	}
-	maxRetryTimes := 5
-	inUse := false
-	for maxRetryTimes >= 0 {
-		maxRetryTimes--
-		inUse, err = util.CheckPortIsInUse(ip, strconv.Itoa(port))
+	return waitRedisStopped(ip, port, waitTimeout, log)
+}
+
+// waitRedisStopped 轮询等待目标实例端口释放且本机进程完全退出.
+//
+// TendisPlus 关闭顺序是先停网络再关 RocksDB kvstore, 只看 TCP 端口可能提前看到
+// connection refused, 导致新进程拉起时撞上 RocksDB LOCK 文件占用.
+func waitRedisStopped(ip string, port int, waitTimeout time.Duration, log *logger.Logger) error {
+	if waitTimeout <= 0 {
+		waitTimeout = defaultStopWaitTimeout
+	}
+	pollInterval := stopWaitPollInterval
+	if pollInterval <= 0 {
+		pollInterval = 2 * time.Second
+	}
+	start := time.Now()
+	deadline := start.Add(waitTimeout)
+	lastLog := start
+	var inUse, procAlive bool
+	var err error
+	for {
+		inUse, err = checkPortInUseFn(ip, port)
 		if err != nil {
 			log.Error("check %s:%d inUse failed,err:%v", ip, port, err)
 			return err
 		}
-		if !inUse {
+		procAlive, err = checkRedisProcAliveFn(ip, port)
+		if err != nil {
+			log.Error("check %s:%d process alive failed,err:%v", ip, port, err)
+			return err
+		}
+		if !inUse && !procAlive {
+			log.Info("stop redis instance(%s:%d) success (elapsed=%s)",
+				ip, port, time.Since(start).Round(time.Millisecond))
+			return nil
+		}
+		now := time.Now()
+		if !now.Before(deadline) {
 			break
 		}
-		time.Sleep(2 * time.Second)
+		if stopWaitLogInterval > 0 && now.Sub(lastLog) >= stopWaitLogInterval {
+			log.Info("waiting for redis instance(%s:%d) to stop: elapsed=%s timeout=%s port_in_use=%v process_alive=%v",
+				ip, port, now.Sub(start).Round(time.Second), waitTimeout, inUse, procAlive)
+			lastLog = now
+		}
+		sleepDur := pollInterval
+		if remaining := deadline.Sub(now); remaining < sleepDur {
+			sleepDur = remaining
+		}
+		time.Sleep(sleepDur)
 	}
-	if inUse {
-		err = fmt.Errorf("stop redis instance(%s:%d) failed,port:%d still using", ip, port, port)
-		log.Error("%s", err)
-		return err
+	switch {
+	case inUse && procAlive:
+		err = fmt.Errorf("stop redis instance(%s:%d) failed after %s: port:%d still in use and process still running",
+			ip, port, waitTimeout, port)
+	case inUse:
+		err = fmt.Errorf(
+			"stop redis instance(%s:%d) failed after %s: port:%d still in use (no matching local redis process)",
+			ip, port, waitTimeout, port)
+	default:
+		err = fmt.Errorf("stop redis instance(%s:%d) failed after %s: port:%d closed but instance process still running",
+			ip, port, waitTimeout, port)
 	}
-	log.Info("stop redis instance(%s:%d) success", ip, port)
-	return nil
+	log.Error("%s", err)
+	return err
 }
 
 // startRedisAndConnect 调 start-redis.sh 拉起实例并建立本地连接.

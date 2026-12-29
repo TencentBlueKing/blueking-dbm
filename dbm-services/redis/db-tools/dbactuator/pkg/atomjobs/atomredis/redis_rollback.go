@@ -174,7 +174,7 @@ func (h *rollbackHost) Start(port int) error {
 }
 
 func (h *rollbackHost) Stop(port int) error {
-	return stopRedisViaScript(h.ip, port, h.runtime.Logger)
+	return stopRedisViaScript(h.ip, port, rollbackStopWaitTimeout, h.runtime.Logger)
 }
 
 func (h *rollbackHost) MediaName() string {
