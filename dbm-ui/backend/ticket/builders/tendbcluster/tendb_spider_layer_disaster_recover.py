@@ -87,4 +87,4 @@ class SpiderLayerDisasterRecoverFlowBuilder(BaseTendbTicketFlowBuilder):
     # 提单时从 infos[].old_nodes 提取旧 spider（master 或 slave）写入 recycle_hosts，
     # 单据成功后由 TicketFlowManager 自动派生主机回收单据（RECYCLE_OLD_HOST）
     need_patch_recycle_host_details = True
-    # validator = SpiderController.tendbcluster_spider_layer_disaster_recover_scene.validator
+    validator = SpiderController.tendbcluster_spider_layer_disaster_recover_scene.validator

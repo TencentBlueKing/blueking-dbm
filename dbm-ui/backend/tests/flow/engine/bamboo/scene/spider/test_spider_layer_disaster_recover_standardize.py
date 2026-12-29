@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
+from backend.db_meta.enums import ClusterType
 from backend.flow.engine.bamboo.scene.spider.spider_layer_disaster_recover_flow import (
     TenDBClusterSpiderLayerDisasterRecoverFlow,
 )
@@ -17,6 +18,7 @@ class RecordingBuilder:
 
     def __init__(self, *args, **kwargs):
         self.events = []
+        self.acts = []
         RecordingBuilder.instances.append(self)
 
     def add_sub_pipeline(self, sub_flow=None, **kwargs):
@@ -27,9 +29,10 @@ class RecordingBuilder:
 
     def add_act(self, act_name="", **kwargs):
         self.events.append(act_name)
+        self.acts.append((act_name, kwargs))
 
     def build_sub_process(self, sub_name=""):
-        return SimpleNamespace(name=sub_name, events=list(self.events))
+        return SimpleNamespace(name=sub_name, events=list(self.events), acts=list(self.acts))
 
 
 def _host(ip):
@@ -43,6 +46,7 @@ def _cluster():
         id=1,
         bk_biz_id=100,
         bk_cloud_id=0,
+        cluster_type=ClusterType.TenDBCluster.value,
         immute_domain="spider.spidertest.db",
         proxyinstance_set=proxy,
     )
@@ -184,10 +188,36 @@ class SpiderLayerDisasterRecoverStandardizeTest(TestCase):
 
         names = _names(built.events)
         std_at = next(index for index, name in enumerate(names) if "标准化新接入层" in name)
-        unlock_at = names.index("释放部分单据互斥锁")
-        self.assertLess(std_at, unlock_at)
+        reduce_at = names.index("reduce")
+        self.assertLess(std_at, reduce_at)
+        self.assertNotIn("释放部分单据互斥锁", names)
         self.assertNotIn("人工确认缩容旧接入层", names)
         standardize = next(event for event in built.events if getattr(event, "name", "") and "标准化新接入层" in event.name)
         self.assertEqual(len(standardize.events), 1)
         self.assertEqual(standardize.events[0]["instances"], ["127.0.0.31:{}".format(SPIDER_PORT)])
         self.assertFalse(standardize.events[0]["with_collect_sysinfo"])
+
+    def test_stage4_unlock_and_pause_paired_with_skippable_false(self):
+        flow = _flow(disable_manual_confirm=False)
+        info = {
+            "cluster_id": 1,
+            "spider_slave_new_ip_list": [_host("127.0.0.31")],
+            "spider_slave_old_ip_list": [_host("127.0.0.41")],
+        }
+        with _patched_cluster_flow(flow):
+            built = flow._cluster_sub_flow(info)
+
+        acts_by_name = {name: act_kwargs for name, act_kwargs in built.acts}
+        self.assertIn("释放部分单据互斥锁", acts_by_name)
+        self.assertIn("人工确认缩容旧接入层", acts_by_name)
+        unlock_act = acts_by_name["释放部分单据互斥锁"]
+        pause_act = acts_by_name["人工确认缩容旧接入层"]
+        self.assertFalse(pause_act.get("skippable", True))
+        self.assertEqual(
+            unlock_act["kwargs"]["unlock_ticket_type_list"],
+            pause_act["kwargs"]["release_unlock_ticket_type_list"],
+        )
+        self.assertEqual(
+            unlock_act["kwargs"]["unlock_ticket_type_list"],
+            flow.temporary_unlock_ticket_type_list,
+        )
