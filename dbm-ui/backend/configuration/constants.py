@@ -119,6 +119,7 @@ class SystemSettingsEnum(StrStructuredEnum):
     DBM_SSL = EnumField("DBM_SSL", _("DBM_SSL"))
     BKM_DBM_TOKEN = EnumField("BKM_DBM_TOKEN", _("监控数据源token"))
     BKM_DBM_REPORT = EnumField("BKM_DBM_REPORT", _("mysql/redis-监控自定义上报: dataid/token"))
+    GRAFANA_K8S_CLUSTER_BIZ_MAP = EnumField("GRAFANA_K8S_CLUSTER_BIZ_MAP", _("Grafana k8s 平台集群映射配置"))
     BKM_SUBSCRIBE_METRIC = EnumField("BKM_SUBSCRIBE_METRIC", _("订阅指标"))
     FREE_BK_MODULE_ID = EnumField("FREE_BK_MODULE_ID", _("业务空闲模块ID"))
     VIRTUAL_USERS = EnumField("VIRTUAL_USERS", _("平台调用的虚拟账号列表"))
@@ -423,10 +424,44 @@ LOG_LINES_PREFIX_KEY = "prefix_max"
 LOG_LINES_SUFFIX_KEY = "suffix_max"
 DEFAULT_LOG_LINES_CONFIG = {LOG_LINES_PREFIX_KEY: 100, LOG_LINES_SUFFIX_KEY: 9889}
 
+# Grafana k8s 平台集群映射配置（SystemSettings 表 GRAFANA_K8S_CLUSTER_BIZ_MAP 配置项的 value 数据结构）
+# 用途：平台自带 k8s 集群（非 DBM 托管，如 bkbase 监控平台的 monitor-op-* / query-gse）的
+#       Grafana 查询里携带字面 cluster 标签（如 cluster="monitor-op-common"），代理层无法通过
+#       DBM Cluster 表定位集群，改由该映射解析出归属业务后做真实业务鉴权（不是放行），
+#       鉴权逻辑见 backend/bk_dataview/grafana/views.py 的 __check_k8s_cluster_permission。
+#
+# 结构：dict，key 为查询里 cluster 标签的取值（平台集群名），value 为该集群的归属信息：
+#   namespace:  集群所在的 bk_monitor_namespace / namespace，用于与查询里的 namespace 做一致性校验
+#   bk_biz_id:  集群归属业务 ID，按该业务做 DB_MANAGE 权限校验
+#
+# 规则：
+# - 仅当查询里出现的 cluster 值全部能在映射中查到、且查询 namespace 与映射 namespace 一致、
+#   且用户具备映射 bk_biz_id 的 DB_MANAGE 权限时才放行，任意一条不满足即拒绝；
+# - 映射中查不到的 cluster 值：若查询已因其它 k8s 维度进入 k8s 鉴权，则拒绝；
+#   否则不改变原鉴权行为（避免影响 influxdb 等面板的字面 cluster 维度查询）；
+# - 仅携带 namespace（无 cluster）的节点级指标查询，按 namespace 反查映射值中的 bk_biz_id 做业务鉴权；
+# - bk_biz_id 必须为整数、namespace 不能为空，否则视为配置非法，直接拒绝并记录 warning 日志；
+# - 运行时可在 Django admin 的 SystemSettings 中直接编辑该配置项的 value，即时生效，无需发版。
+# - 初始值默认为空 {}，即默认不做平台集群映射鉴权，需要按环境在 admin 中手工配置。
+#
+# 完整示例：
+# {
+#     "monitor-op-common":   {"namespace": "ieg-bkbase-vm-bkop", "bk_biz_id": 100},
+#     "monitor-op-strategy": {"namespace": "ieg-bkbase-vm-bkop", "bk_biz_id": 100},
+#     "query-gse":           {"namespace": "ieg-bkbase-vm-bkop", "bk_biz_id": 100}
+# }
+GRAFANA_K8S_CLUSTER_BIZ_MAP_INITIAL_VALUE = {}
+
 DEFAULT_SETTINGS = [
     # [key, 类型，初始值, 描述]
     [SystemSettingsEnum.BKM_DBM_TOKEN.value, "str", "", _("监控数据源token")],
     [SystemSettingsEnum.BKM_DBM_REPORT.value, "dict", DBM_REPORT_INITIAL_VALUE, _("监控数据源上报配置")],
+    [
+        SystemSettingsEnum.GRAFANA_K8S_CLUSTER_BIZ_MAP.value,
+        "dict",
+        GRAFANA_K8S_CLUSTER_BIZ_MAP_INITIAL_VALUE,
+        _("Grafana k8s 平台集群映射配置"),
+    ],
     [SystemSettingsEnum.FREE_BK_MODULE_ID.value, "str", "0", _("业务空闲模块ID")],
     [SystemSettingsEnum.INDEPENDENT_HOSTING_BIZS.value, "list", [], _("独立托管机器的业务列表")],
     [SystemSettingsEnum.SPEC_OFFSET.value, "dict", SPEC_OFFSET_VALUE, _("默认的规格参数偏移量")],

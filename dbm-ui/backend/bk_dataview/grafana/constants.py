@@ -25,6 +25,14 @@ K8S_NAMESPACE_KEY = "bk_monitor_namespace"
 K8S_NS_KEY = "namespace"
 # DBM K8S 集群名
 K8S_INSTANCE_KEY = "app_kubernetes_io_instance"
+# 平台自带 k8s 集群的字面标签（如 bkbase 监控平台的 monitor-op-* / query-gse），
+# 与 app_kubernetes_io_instance 不同：值通过 SystemSettings 的 GRAFANA_K8S_CLUSTER_BIZ_MAP
+# 映射配置解析归属业务后做业务鉴权，不参与 DBM Cluster 表定位
+K8S_CLUSTER_KEY = "cluster"
+# VM 面板把集群名填入 bk_monitor_name 标签（形如 {cluster}-servicemonitor），
+# 映射解析时按其约定去掉后缀得到集群名
+K8S_MONITOR_NAME_KEY = "bk_monitor_name"
+PLATFORM_CLUSTER_MONITOR_NAME_SUFFIX = "-servicemonitor"
 # BCS 集群 ID
 K8S_BCS_CLUSTER_ID_KEY = "bcs_cluster_id"
 K8S_AUTH_KEYS = (K8S_NAMESPACE_KEY, K8S_NS_KEY, K8S_INSTANCE_KEY, K8S_BCS_CLUSTER_ID_KEY)

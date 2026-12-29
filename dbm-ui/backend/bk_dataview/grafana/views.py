@@ -34,7 +34,17 @@ from backend.iam_app.handlers.drf_perm.base import IAMPermission
 
 from ...db_monitor.constants import DashboardType
 from . import client
-from .constants import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, K8S_AUTH_KEYS, K8S_INSTANCE_KEY, K8S_NAMESPACE_KEY, K8S_NS_KEY
+from .constants import (
+    DEFAULT_ORG_ID,
+    DEFAULT_ORG_NAME,
+    K8S_AUTH_KEYS,
+    K8S_CLUSTER_KEY,
+    K8S_INSTANCE_KEY,
+    K8S_MONITOR_NAME_KEY,
+    K8S_NAMESPACE_KEY,
+    K8S_NS_KEY,
+    PLATFORM_CLUSTER_MONITOR_NAME_SUFFIX,
+)
 from .promsql import QueryConditions, extract_conditions_from_promql
 from .provisioning import Dashboard, Datasource
 from .settings import grafana_settings
@@ -59,6 +69,47 @@ class ForbiddenError(Exception):
 
 class UnauthorizedError(Exception):
     pass
+
+
+def _resolve_platform_biz_ids(namespaces, conditions: QueryConditions, cluster_map: dict):
+    """
+    平台集群映射解析：仅当查询同时携带集群名与 namespace、且两者都命中映射配置时，
+    返回 (biz_ids, mapped_namespaces, mapped_instances)——映射的业务 ID 为第一优先级，
+    覆盖原数字后缀解析；mapped_instances 为已由映射接管归属的 app_kubernetes_io_instance
+    值（调用方需将其从 DBM Cluster 表定位中剔除）。
+    未命中返回 None，完全沿用原有鉴权逻辑。
+    集群名候选来源：字面 cluster 标签、bk_monitor_name（去 -servicemonitor 后缀）、
+    app_kubernetes_io_instance（与映射同名时会被 namespace 一致性校验挡住）。
+    """
+    if not isinstance(cluster_map, dict) or not cluster_map or not namespaces:
+        return None
+
+    instance_candidates = set(conditions.get(K8S_INSTANCE_KEY, []))
+    cluster_candidates = set(conditions.get(K8S_CLUSTER_KEY, []))
+    for monitor_name in conditions.get(K8S_MONITOR_NAME_KEY, []):
+        if monitor_name.endswith(PLATFORM_CLUSTER_MONITOR_NAME_SUFFIX):
+            cluster_candidates.add(monitor_name[: -len(PLATFORM_CLUSTER_MONITOR_NAME_SUFFIX)])
+    cluster_candidates |= instance_candidates
+    if not cluster_candidates:
+        return None
+
+    biz_ids, mapped_namespaces = set(), set()
+    for cluster_name in cluster_candidates:
+        cluster_conf = cluster_map.get(cluster_name)
+        if (
+            not isinstance(cluster_conf, dict)
+            or not cluster_conf.get("namespace")
+            or not isinstance(cluster_conf.get("bk_biz_id"), int)
+        ):
+            if cluster_name in cluster_map:
+                logger.warning("invalid grafana k8s cluster biz map for cluster: %s", cluster_name)
+            return None
+        # 集群名与 namespace 必须同时命中：查询 namespace 需与映射 namespace 一致
+        if any(namespace != cluster_conf["namespace"] for namespace in namespaces):
+            return None
+        biz_ids.add(cluster_conf["bk_biz_id"])
+        mapped_namespaces.add(cluster_conf["namespace"])
+    return biz_ids, mapped_namespaces, instance_candidates
 
 
 class ProxyBaseView(View):
@@ -429,22 +480,46 @@ class ProxyBaseView(View):
         app = AppCache.objects.get(db_app_abbr=app)
         return self.__check_biz_permission(request, app.bk_biz_id)
 
+    def __get_k8s_cluster_biz_map(self) -> dict:
+        """按请求读取平台集群映射配置，同一请求内多选择器复用同一份配置（每个请求新建视图实例）"""
+        cluster_map = getattr(self, "_k8s_cluster_biz_map", None)
+        if cluster_map is None:
+            cluster_map = (
+                SystemSettings.get_setting_value(SystemSettingsEnum.GRAFANA_K8S_CLUSTER_BIZ_MAP.value, default={})
+                or {}
+            )
+            self._k8s_cluster_biz_map = cluster_map
+        return cluster_map
+
     def __check_k8s_cluster_permission(self, request, conditions: QueryConditions) -> bool:
         """
         k8s 集群鉴权：k8s 指标没有 cluster_domain 维度，
         通过 namespace（优先 bk_monitor_namespace，缺失时回退 namespace）末段解析业务，
-        再结合 app_kubernetes_io_instance（集群名）定位 DBM 集群
+        再结合 app_kubernetes_io_instance（集群名）定位 DBM 集群。
+        平台集群（bkbase 等）由映射配置解析归属业务后走原有业务鉴权。
         """
         # 同时存在时优先取 bk_monitor_namespace，否则取 namespace，两者处理方式一致
         namespaces = conditions.get(K8S_NAMESPACE_KEY) or conditions.get(K8S_NS_KEY, [])
-        bk_biz_ids = set()
+
+        # 平台集群映射：集群名 + namespace 同时命中映射时，以映射 bk_biz_id 为第一优先级
+        # （覆盖数字后缀解析），鉴权仍走下方原有逻辑；未命中则完全沿用原逻辑
+        resolved = _resolve_platform_biz_ids(namespaces, conditions, self.__get_k8s_cluster_biz_map())
+        if resolved is None:
+            bk_biz_ids, mapped_namespaces, mapped_instances = set(), set(), set()
+        else:
+            bk_biz_ids, mapped_namespaces, mapped_instances = resolved
+
         for namespace in namespaces:
+            # 命中映射的 namespace 以映射 biz 为准，跳过数字后缀解析（无论末段是否数字）
+            if namespace in mapped_namespaces:
+                continue
             bk_biz_id = namespace.rsplit("-", 1)[-1]
             if not bk_biz_id.isdigit():
                 return False
             bk_biz_ids.add(int(bk_biz_id))
 
-        cluster_names = set(conditions.get(K8S_INSTANCE_KEY, []))
+        # 已由映射接管归属的实例名不再参与 DBM Cluster 表定位
+        cluster_names = set(conditions.get(K8S_INSTANCE_KEY, [])) - mapped_instances
         # 没有集群名时退化为业务鉴权；仅带 bcs_cluster_id 的查询无法确定归属业务，直接拒绝
         if not cluster_names:
             return bool(bk_biz_ids) and all(
