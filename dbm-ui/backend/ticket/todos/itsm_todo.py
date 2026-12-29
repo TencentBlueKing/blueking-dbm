@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from backend.constants import DEFAULT_SYSTEM_USER
 from backend.ticket import todos
-from backend.ticket.constants import TODO_RUNNING_STATUS, OperateNodeActionType, TodoType
+from backend.ticket.constants import OperateNodeActionType, TodoType
 from backend.ticket.todos import BaseTodoContext, TodoActionType
 
 logger = logging.getLogger("root")
@@ -26,34 +26,24 @@ class ItsmTodoContext(BaseTodoContext):
 
 @todos.TodoActorFactory.register(TodoType.ITSM)
 class ItsmTodo(todos.TodoActor):
-    """来自审批中的待办"""
+    """来自审批中的待办
 
-    def process(self, username, action, params):
-        # itsm的todo允许本人操作
-        if username == self.todo.ticket.creator and self.todo.status in TODO_RUNNING_STATUS:
-            self._process(username, action, params)
-            return
-        super().process(username, action, params)
+    权限统一由 TodoActor.process -> authz.assert_todo_action 校验：
+    - 当前节点审批人、DBA、平台管理员（admin）：通过 / 拒绝
+    - 提单人：仅撤销（TERMINATE 走 WITHDRAW）
+    """
 
     def _process(self, username, action, params):
-        from blueapps.account.models import User
-
         from backend.ticket.handler import TicketHandler
         from backend.ticket.modify import TicketModifyHandler
 
         ticket_id = self.context.get("ticket_id")
         own = self.todo.ticket.creator
         message = params.get("remark", "")
-        # 审批类操作(通过/拒绝)ITSM 只接受当前节点的处理人，超管等不在名单内的操作人改用 admin 身份发起；
+        # 审批类操作(通过/拒绝)ITSM 只接受当前节点的处理人，DBA/平台管理员等不在名单内的操作人改用 admin 身份发起；
         # 这里只影响调 ITSM 用的身份，DBM 侧的 done_by/updater/待办历史仍记录真实操作人。
         # 撤单必须用提单人本人身份，不参与该兜底。
-        user = User.objects.filter(username=username).first()
-        if username in self.todo.operators + self.todo.helpers:
-            approve_operator = username
-        elif user and user.is_superuser:
-            approve_operator = "admin"
-        else:
-            approve_operator = None
+        approve_operator = username if username in self.todo.operators + self.todo.helpers else "admin"
 
         def approve_itsm_ticket(itsm_action, is_approved, operator=None):
             sn = TicketHandler.operate_itsm_ticket(

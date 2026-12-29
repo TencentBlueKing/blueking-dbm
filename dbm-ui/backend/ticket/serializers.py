@@ -19,6 +19,7 @@ from backend.bk_web.serializers import AuditedSerializer, TranslationSerializerM
 from backend.configuration.constants import PLAT_BIZ_ID, DBType
 from backend.core.notify.constants import MsgType
 from backend.ticket import mock_data
+from backend.ticket.authz import get_allowed_capabilities, resolve_ticket_roles
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.constants import (
     FLOW_TASK_TYPES,
@@ -124,6 +125,9 @@ class TicketSerializer(AuditedSerializer, serializers.ModelSerializer):
     config = TicketConfigSerializer(help_text=_("单据配置"), required=False)
     # 单据版本号
     version = serializers.SerializerMethodField(help_text=_("内容版本号"), read_only=True)
+    # 当前用户可执行操作与角色（与后端守卫同源，供前端按钮显隐）
+    allowed_actions = serializers.SerializerMethodField(help_text=_("当前用户可执行操作"))
+    roles = serializers.SerializerMethodField(help_text=_("当前用户在单据中的角色"))
 
     class Meta:
         model = Ticket
@@ -155,6 +159,20 @@ class TicketSerializer(AuditedSerializer, serializers.ModelSerializer):
 
     def get_status_display(self, obj):
         return TicketStatus.get_choice_label(obj.status)
+
+    def get_allowed_actions(self, obj):
+        username = getattr(getattr(self.context.get("request"), "user", None), "username", "")
+        if not username:
+            return []
+        todo = next((todo for todo in obj.todo_of_ticket.all() if todo.status == TodoStatus.TODO), None)
+        return get_allowed_capabilities(obj, username, todo=todo)
+
+    def get_roles(self, obj):
+        username = getattr(getattr(self.context.get("request"), "user", None), "username", "")
+        if not username:
+            return []
+        todo = next((todo for todo in obj.todo_of_ticket.all() if todo.status == TodoStatus.TODO), None)
+        return [role.value for role in resolve_ticket_roles(obj, username, todo=todo)]
 
     def get_cost_time(self, obj):
         if obj.status in [TicketStatus.PENDING, *TICKET_RUNNING_STATUS_SET]:

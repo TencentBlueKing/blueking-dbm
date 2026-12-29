@@ -11,13 +11,13 @@ specific language governing permissions and limitations under the License.
 import copy
 import logging
 
-from blueapps.account.models import User
 from django.db import transaction
 from django.utils.translation import gettext as _
 
 from backend.components import ItsmApiAdapter as ItsmApi
 from backend.configuration.models import BizSettings, DBAdministrator
 from backend.core import notify
+from backend.ticket.authz import TicketCapability, assert_ticket_capability
 from backend.ticket.builders import BuilderFactory, TicketFlowBuilder
 from backend.ticket.constants import (
     FLOW_TASK_TYPES,
@@ -150,25 +150,24 @@ class TicketModifyHandler:
     def on_behalf_modify(
         cls, ticket, operator, details, change_details, ticket_remark, remark, change_count, config=None
     ):
-        # 权限校验；返回值表示 operator 是否为超管，供下面决定调 ITSM 用的身份
-        user = User.objects.filter(username=operator).first()
-        if not user:
-            return
-        is_dba_approver = cls._check_dba_approver(ticket, operator)
-
-        if not is_dba_approver and not user.is_superuser:
-            raise TicketModifyForbiddenException()
-
-        if ticket.status != TicketStatus.APPROVE:
-            raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
+        # 权限与状态校验：当前节点审批人、业务 DBA、平台管理员，且单据须处于待审批
+        itsm_todo = ticket.todo_of_ticket.filter(type=TodoType.ITSM, status=TodoStatus.TODO).first()
+        assert_ticket_capability(
+            ticket,
+            operator,
+            TicketCapability.MODIFY_ON_BEHALF,
+            todo=itsm_todo,
+            forbidden=TicketModifyForbiddenException(),
+            status_invalid=TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status)),
+        )
 
         cls._check_flow_contract(ticket)
 
         itsm_flow = cls._get_running_itsm_flow(ticket)
         old_sn = itsm_flow.flow_obj_id
-        # 超管与审批同权，但超管不在该 ITSM 单据的审批人名单里，而 ITSM 只接受节点处理人操作，
-        # 故超管代为修改时以 admin 身份发起拒单；业务 DBA(真实审批人)仍用本人身份
-        itsm_operator = operator if is_dba_approver else "admin"
+        # 平台管理员不在该 ITSM 单据的审批人名单里，而 ITSM 只接受节点处理人操作，
+        # 故代为修改时以 admin 身份发起拒单；在审批人名单内的操作人仍用本人身份
+        itsm_operator = operator if itsm_todo and operator in itsm_todo.operators + itsm_todo.helpers else "admin"
 
         # 冻结审批节点并关闭其待办
         cls._freeze_flow(itsm_flow, remark=remark)
@@ -229,12 +228,17 @@ class TicketModifyHandler:
         )
 
     # ------------------------------------------------------------------
-    # 重新编辑：提单人在待审批/待确认修改阶段重新编辑内容
+    # 重新编辑：待审批/待确认修改/待执行阶段均由提单人重新编辑内容
     # ------------------------------------------------------------------
     @classmethod
     def re_edit(cls, ticket, operator, details, change_details, ticket_remark, remark, change_count, config=None):
-        if operator != ticket.creator:
-            raise TicketModifyForbiddenException()
+        assert_ticket_capability(
+            ticket,
+            operator,
+            TicketCapability.RE_EDIT_TICKET,
+            forbidden=TicketModifyForbiddenException(),
+            status_invalid=TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status)),
+        )
         if ticket.status == TicketStatus.CONFIRM_PENDING:
             cls._re_edit_from_confirm(
                 ticket, operator, details, change_details, ticket_remark, remark, change_count, config
@@ -414,9 +418,16 @@ class TicketModifyHandler:
     # ------------------------------------------------------------------
     @classmethod
     def adjust_apply(cls, ticket, operator, details, change_details, remark, change_count):
-        cls._check_replenish_permission(ticket, operator)
-        if ticket.status != TicketStatus.RESOURCE_REPLENISH:
-            raise TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status))
+        # 权限与状态校验：提单人、主/备/二线 DBA、协助人成员（按进入待补货时的待办快照）
+        replenish_todo = ticket.todo_of_ticket.filter(type=TodoType.RESOURCE_REPLENISH, status=TodoStatus.TODO).first()
+        assert_ticket_capability(
+            ticket,
+            operator,
+            TicketCapability.ADJUST_APPLY,
+            todo=replenish_todo,
+            forbidden=TicketModifyForbiddenException(),
+            status_invalid=TicketModifyStatusException(status=TicketStatus.get_choice_label(ticket.status)),
+        )
 
         resource_flow = (
             ticket.flows.filter(flow_type__in=[FlowType.RESOURCE_APPLY.value, FlowType.RESOURCE_BATCH_APPLY.value])
@@ -494,13 +505,6 @@ class TicketModifyHandler:
         if operator not in admins:
             return False
         return True
-
-    @staticmethod
-    def _check_replenish_permission(ticket, operator):
-        """调整申请权限：与补货重试同权，取补货待办的处理人+协助人"""
-        todo = ticket.todo_of_ticket.filter(type=TodoType.RESOURCE_REPLENISH, status=TodoStatus.TODO).first()
-        if not todo or operator not in todo.operators + todo.helpers:
-            raise TicketModifyForbiddenException()
 
     # ------------------------------------------------------------------
     # flow 操作 helper

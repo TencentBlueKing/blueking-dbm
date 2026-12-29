@@ -9,6 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,7 +20,7 @@ from rest_framework.test import APIClient
 
 from backend.configuration.constants import PLAT_BIZ_ID, DBType
 from backend.tests.mock_data.iam_app.permission import PermissionMock
-from backend.ticket.constants import FlowType, FlowTypeConfig, TicketStatus, TicketType
+from backend.ticket.constants import FlowType, FlowTypeConfig, TicketFlowStatus, TicketStatus, TicketType
 from backend.ticket.models import ClusterOperateRecord, Flow, Ticket, TicketFlowsConfig
 
 pytestmark = pytest.mark.django_db
@@ -47,6 +48,14 @@ def setup_class(django_db_setup, django_db_blocker):
         # Mock IAM权限
         patch("backend.iam_app.handlers.permission.Permission", PermissionMock).start()
         yield
+
+
+@pytest.fixture
+def admin_client():
+    """以 admin（单据 creator）身份发起请求"""
+    client.force_authenticate(user=SimpleNamespace(username="admin"))
+    yield client
+    client.force_authenticate(user=None)
 
 
 @pytest.fixture
@@ -260,15 +269,20 @@ class TestTicketViewSet:
             status.HTTP_500_INTERNAL_SERVER_ERROR,
         ]
 
-    def test_retry_flow(self, dummy_flow_hooks, test_running_ticket_with_flow):
-        """测试单据流程重试"""
+    def test_retry_flow(self, admin_client, dummy_flow_hooks, test_running_ticket_with_flow):
+        """测试单据流程重试（任务创建失败：流程与单据均为失败态，未生成流程树）"""
         ticket, flow = test_running_ticket_with_flow
+        Ticket.objects.filter(id=ticket.id).update(status=TicketStatus.FAILED)
+        Flow.objects.filter(id=flow.id).update(status=TicketFlowStatus.FAILED)
+        ticket.refresh_from_db()
+        flow.refresh_from_db()
+
         retry_calls = []
 
         dummy_flow_hooks["retry"] = lambda flow_obj, *args, **kwargs: retry_calls.append(flow_obj.id)
 
         url = f"/apis/tickets/{ticket.id}/retry_flow/"
-        response = client.post(url, {"flow_id": flow.id}, format="json")
+        response = admin_client.post(url, {"flow_id": flow.id}, format="json")
 
         assert response.status_code == status.HTTP_200_OK
         assert retry_calls == [flow.id]
@@ -299,7 +313,7 @@ class TestTicketViewSet:
         assert response.status_code == status.HTTP_200_OK
         assert revoke_calls == [{"flow_id": flow.id, "remark": "test revoke", "operator": ""}]
 
-    def test_revoke_ticket(self, dummy_flow_hooks, test_running_ticket_with_flow):
+    def test_revoke_ticket(self, admin_client, dummy_flow_hooks, test_running_ticket_with_flow):
         """测试单据终止"""
         ticket, flow = test_running_ticket_with_flow
         revoke_calls = []
@@ -316,10 +330,10 @@ class TestTicketViewSet:
         dummy_flow_hooks["revoke"] = handle_revoke
 
         url = "/apis/tickets/revoke_ticket/"
-        response = client.post(url, {"ticket_ids": [ticket.id], "remark": "test revoke ticket"}, format="json")
+        response = admin_client.post(url, {"ticket_ids": [ticket.id], "remark": "test revoke ticket"}, format="json")
 
         assert response.status_code == status.HTTP_200_OK
-        assert revoke_calls == [{"flow_id": flow.id, "operator": "", "remark": "test revoke ticket"}]
+        assert revoke_calls == [{"flow_id": flow.id, "operator": "admin", "remark": "test revoke ticket"}]
 
     @patch("backend.db_services.ipchooser.query.resource.ResourceQueryHelper.search_cc_hosts")
     def test_get_nodes(self, mock_search_hosts, test_mysql_single_apply_ticket):

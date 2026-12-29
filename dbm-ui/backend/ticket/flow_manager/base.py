@@ -297,12 +297,20 @@ class BaseTicketFlow(ABC):
         self.run()
 
     def _revoke(self, operator, remark="") -> Any:
+        from backend.ticket.authz import assert_todo_action
         from backend.ticket.todos import TodoActionType, TodoActorFactory
+
+        todos = list(Todo.objects.filter(ticket=self.ticket, flow=self.flow_obj, status=TodoStatus.TODO))
+        # 先按终止前的单据状态完成待办权限校验：任一待办无权限则整体拒绝，
+        # 避免先改状态后校验失败导致流程已终止但待办残留
+        for todo in todos:
+            assert_todo_action(todo, operator, TodoActionType.TERMINATE)
 
         # 刷新flow和单据状态 --> 终止
         self.flush_revoke_status_handler(operator, remark)
 
-        # 停止相关联的todo
-        todos = Todo.objects.filter(ticket=self.ticket, flow=self.flow_obj, status=TodoStatus.TODO)
+        # 停止相关联的todo（流程已置为终止，级联关闭不再重复校验权限）
         for todo in todos:
-            TodoActorFactory.actor(todo).process(operator, TodoActionType.TERMINATE, params={"remark": remark})
+            TodoActorFactory.actor(todo).process(
+                operator, TodoActionType.TERMINATE, params={"remark": remark}, check_permission=False
+            )

@@ -124,3 +124,25 @@ class TicketModifyNotSupportedException(TicketBaseException):
     ERROR_CODE = "016"
     MESSAGE = _("该单据暂不支持改单，需额外兼容")
     MESSAGE_TPL = _("该单据[{ticket_type}]暂不支持改单，需额外兼容")
+
+
+class TicketActionForbiddenException(TicketBaseException):
+    """单据/任务操作权限不足（操作层本地鉴权）"""
+
+    ERROR_CODE = "017"
+    MESSAGE = _("无权执行该操作")
+    MESSAGE_TPL = _("无权执行该操作: {detail}")
+
+
+class TicketActionStatusException(TicketBaseException):
+    """当前单据状态不支持该操作（操作层本地鉴权）"""
+
+    ERROR_CODE = "018"
+    MESSAGE = _("当前单据状态不支持该操作")
+    MESSAGE_TPL = _("当前单据状态[{status}]不支持该操作")
+
+    def __init__(self, context=None, data=None, **kwargs):
+        detail = kwargs.pop("detail", "")
+        super().__init__(context=context, data=data, **kwargs)
+        if detail:
+            self.message = "{}: {}".format(self.message, detail)

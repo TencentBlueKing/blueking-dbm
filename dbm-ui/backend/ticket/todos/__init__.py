@@ -14,10 +14,10 @@ from dataclasses import asdict, dataclass
 from typing import Callable
 
 from blue_krill.data_types.enum import EnumField, IntStructuredEnum, StrStructuredEnum
-from blueapps.account.models import User
 from django.utils.translation import gettext_lazy as _
 
 from backend.constants import DEFAULT_SYSTEM_USER
+from backend.ticket.authz import assert_todo_action
 from backend.ticket.constants import TODO_RUNNING_STATUS
 from backend.ticket.exceptions import TodoDuplicateProcessException, TodoWrongOperatorException
 from backend.ticket.models import Todo
@@ -51,12 +51,7 @@ class TodoActor:
         self.todo.save(update_fields=["context"])
         self.todo.flow.save(update_fields=["context"])
 
-    @property
-    def allow_superuser_process(self):
-        # 是否允许超管操作，默认允许.
-        return True
-
-    def process(self, username, action, params):
+    def process(self, username, action, params, check_permission=True):
         # 当状态已经被确认，则不允许重复操作
         if self.todo.status not in TODO_RUNNING_STATUS:
             raise TodoDuplicateProcessException(_("当前代办操作已经处理，不能重复处理！"))
@@ -65,11 +60,11 @@ class TodoActor:
         if username == DEFAULT_SYSTEM_USER:
             self._process(username, action, params)
             return
-        # 终止单据允许超管处理，其他动作沿用待办原有规则。
-        allow_superuser = action == TodoActionType.TERMINATE or self.allow_superuser_process
-        is_superuser = allow_superuser and User.objects.get(username=username).is_superuser
-        if not is_superuser and username not in self.todo.operators + self.todo.helpers:
-            raise TodoWrongOperatorException(_("{}不在处理人: {}中，无法处理").format(username, self.todo.operators))
+
+        # 按待办类型 + 单据状态 + 动作解析能力并校验角色（提单人/DBA/协助人/审批人/平台管理员）
+        # 流程终止等内部级联场景会在改状态前统一预校验，再由入口传入 check_permission=False
+        if check_permission:
+            assert_todo_action(self.todo, username, action)
 
         # 执行确认操作
         self.update_context(params)

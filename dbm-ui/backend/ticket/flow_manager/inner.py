@@ -269,17 +269,24 @@ class InnerFlow(BaseTicketFlow):
 
     def _revoke(self, operator, remark="") -> Any:
         from backend.db_services.taskflow.handlers import TaskFlowHandler
+        from backend.ticket.authz import assert_todo_action
+        from backend.ticket.todos import TodoActionType
 
         # 编排任务ID在 flow 的 context 中
         # 需在刷新 context 之前取出来，否则会被 flush_revoke_status_handler 覆盖掉。
         build_task_id = self.flow_obj.context.get(FlowContext.BUILD_TASK_ID.value)
         # 没有 FlowTree 或树还在待创建时，不会发出 REVOKED，ToDo 占坑要在这里收掉。
         self._release_mysql_dts_todo()
+        # 终止前先按终止前的状态完成待办权限校验，避免先改状态后校验失败导致流程已终止但待办残留
+        todos = list(Todo.objects.filter(ticket=self.ticket, flow=self.flow_obj, status=TodoStatus.TODO))
+        for todo in todos:
+            assert_todo_action(todo, operator, TodoActionType.TERMINATE)
         # 刷新flow和单据状态 --> 终止
         self.flush_revoke_status_handler(operator, remark)
         # 停止相关联的todo
-        todos = Todo.objects.filter(ticket=self.ticket, flow=self.flow_obj, status=TodoStatus.TODO)
-        todos.update(status=TodoStatus.DONE_FAILED, done_by=operator)
+        Todo.objects.filter(id__in=[todo.id for todo in todos]).update(
+            status=TodoStatus.DONE_FAILED, done_by=operator
+        )
         # 终止正在运行的pipeline
         if FlowTree.objects.filter(root_id=self.flow_obj.flow_obj_id).exists():
             TaskFlowHandler(self.flow_obj.flow_obj_id).revoke_pipeline(operator, remark)

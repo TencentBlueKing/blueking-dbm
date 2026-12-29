@@ -76,12 +76,12 @@ def _prepare_itsm_todo(test_ticket_bk_biz_id, ticket_id=2201):
 
 
 @patch("backend.ticket.handler.TicketHandler.operate_itsm_ticket")
-def test_superuser_refuse_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_biz_id):
-    """超管拒绝单据：调 ITSM 用 admin 身份(避免 ITSM 报接口异常)，DBM 侧仍记录真实操作人"""
+def test_platform_admin_refuse_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_biz_id):
+    """平台管理员(admin)拒绝单据：调 ITSM 用 admin 身份，DBM 侧记录真实操作人"""
     ticket, _, todo = _prepare_itsm_todo(test_ticket_bk_biz_id)
-    User.objects.create(username="super_x", is_superuser=True)
+    User.objects.create(username="admin", is_superuser=True)
 
-    TodoActorFactory.actor(todo).process("super_x", TodoActionType.TERMINATE, {"remark": "TT", "version": 0})
+    TodoActorFactory.actor(todo).process("admin", TodoActionType.TERMINATE, {"remark": "TT", "version": 0})
 
     mock_operate_itsm.assert_called_once()
     call_kwargs = mock_operate_itsm.call_args.kwargs
@@ -91,17 +91,17 @@ def test_superuser_refuse_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_b
     # 审计信息保留真实操作人，不能被 admin 覆盖
     todo.refresh_from_db()
     ticket.refresh_from_db()
-    assert todo.done_by == "super_x"
-    assert ticket.updater == "super_x"
+    assert todo.done_by == "admin"
+    assert ticket.updater == "admin"
 
 
 @patch("backend.ticket.handler.TicketHandler.operate_itsm_ticket")
-def test_superuser_approve_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_biz_id):
-    """超管审批通过：调 ITSM 用 admin 身份，DBM 侧仍记录真实操作人"""
+def test_platform_admin_approve_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_biz_id):
+    """平台管理员(admin)审批通过：调 ITSM 用 admin 身份"""
     _, _, todo = _prepare_itsm_todo(test_ticket_bk_biz_id)
-    User.objects.create(username="super_x", is_superuser=True)
+    User.objects.create(username="admin", is_superuser=True)
 
-    TodoActorFactory.actor(todo).process("super_x", TodoActionType.APPROVE, {"remark": "ok", "version": 0})
+    TodoActorFactory.actor(todo).process("admin", TodoActionType.APPROVE, {"remark": "ok", "version": 0})
 
     mock_operate_itsm.assert_called_once()
     call_kwargs = mock_operate_itsm.call_args.kwargs
@@ -109,7 +109,19 @@ def test_superuser_approve_itsm_todo_as_admin(mock_operate_itsm, test_ticket_bk_
     assert call_kwargs["is_approved"] is True
 
     todo.refresh_from_db()
-    assert todo.done_by == "super_x"
+    assert todo.done_by == "admin"
+
+
+@patch("backend.ticket.handler.TicketHandler.operate_itsm_ticket")
+def test_other_superuser_cannot_process_itsm_todo(mock_operate_itsm, test_ticket_bk_biz_id):
+    """仅 admin 账号算平台管理员，其他 is_superuser 用户不再拥有审批权限"""
+    _, _, todo = _prepare_itsm_todo(test_ticket_bk_biz_id)
+    User.objects.create(username="super_x", is_superuser=True)
+
+    with pytest.raises(TodoWrongOperatorException):
+        TodoActorFactory.actor(todo).process("super_x", TodoActionType.APPROVE, {"remark": "ok", "version": 0})
+
+    mock_operate_itsm.assert_not_called()
 
 
 @patch("backend.ticket.handler.TicketHandler.operate_itsm_ticket")

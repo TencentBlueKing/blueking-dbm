@@ -24,11 +24,6 @@ class ConfirmModifyTodoContext(BaseTodoContext):
 class ConfirmModifyTodo(todos.TodoActor):
     """待确认修改的待办，处理人为提单人"""
 
-    @property
-    def allow_superuser_process(self):
-        # 单据未执行前超管不拥有特权，规避超管误点风险
-        return False
-
     def _process(self, username, action, params):
         # 终止单据
         if action == TodoActionType.TERMINATE:

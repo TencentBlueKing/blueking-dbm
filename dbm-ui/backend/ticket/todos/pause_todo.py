@@ -10,15 +10,14 @@ specific language governing permissions and limitations under the License.
 """
 from dataclasses import dataclass
 
-from blueapps.account.models import User
 from django.db import transaction
 from django.utils.translation import gettext as _
 
-from backend.constants import DEFAULT_SYSTEM_USER
 from backend.db_meta.models.sqlserver_dts import DtsStatus, SqlserverDtsInfo
 from backend.db_services.redis.hot_key_analysis.models import RedisHotKeyRecord
 from backend.flow.consts import StateType
 from backend.ticket import todos
+from backend.ticket.authz import assert_todo_action
 from backend.ticket.constants import (
     TODO_RUNNING_STATUS,
     FlowType,
@@ -27,7 +26,7 @@ from backend.ticket.constants import (
     TicketType,
     TodoType,
 )
-from backend.ticket.exceptions import TodoDuplicateProcessException, TodoWrongOperatorException
+from backend.ticket.exceptions import TodoDuplicateProcessException
 from backend.ticket.flow_manager.inner import InnerFlow
 from backend.ticket.flow_manager.manager import TicketFlowManager
 from backend.ticket.models import Ticket, TicketSnapshot
@@ -49,11 +48,6 @@ class ResourceReplenishTodoContext(BaseTodoContext):
 class PauseTodo(todos.TodoActor):
     """来自主流程的待办"""
 
-    @property
-    def allow_superuser_process(self):
-        # 单据未执行前（待审批、待执行时）超管不拥有特权。规避超管误点的风险
-        return False
-
     def update_context(self, params):
         # 屏蔽基类在锁外的备注写入，改为在 _process 锁内刷新 context 后通过 super().update_context 补做，
         # 避免用旧 context 覆盖并发改单写入的 next_flow
@@ -69,13 +63,8 @@ class PauseTodo(todos.TodoActor):
             if self.todo.status not in TODO_RUNNING_STATUS:
                 raise TodoDuplicateProcessException(_("当前代办操作已经处理，不能重复处理！"))
 
-            # 复核处理人权限：免审批改单可能已同步移除了旧协助人(Terminate 保留超管例外)
-            if username != DEFAULT_SYSTEM_USER:
-                allowed = username in self.todo.operators + self.todo.helpers
-                if not allowed and action == TodoActionType.TERMINATE:
-                    allowed = User.objects.get(username=username).is_superuser
-                if not allowed:
-                    raise TodoWrongOperatorException(_("{}不在处理人: {}中，无法处理").format(username, self.todo.operators))
+            # 复核处理人权限：免审批改单可能已同步移除了旧协助人，按锁内最新状态与待办快照校验
+            assert_todo_action(self.todo, username, action, ticket=ticket)
 
             if action == TodoActionType.TERMINATE:
                 super().update_context(params)
@@ -134,11 +123,6 @@ class FailedTodo(todos.TodoActor):
     """来自主流程-失败后待确认"""
 
     def _process(self, username, action, params):
-        # 终止-仅将todo和单据进行终止，确认-关联flow进行重试
-        if action == TodoActionType.TERMINATE:
-            InnerFlow(self.todo.flow).revoke(username, params.get("remark"))
-            self.todo.set_terminated(username, action)
-        else:
-            manager = TicketFlowManager(ticket=self.todo.ticket)
-            fail_inner_flow = manager.get_ticket_flow_cls(self.todo.flow.flow_type)(self.todo.flow)
-            fail_inner_flow.retry()
+        # 任务执行失败的单据层仅允许终止单据；重试/跳过请在任务历史（taskflow）中操作
+        InnerFlow(self.todo.flow).revoke(username, (params or {}).get("remark", ""))
+        self.todo.set_terminated(username, action)

@@ -40,15 +40,20 @@ class PipelineTodo(todos.TodoActor):
         """确认/终止"""
         # 从todo的上下文获取pipeline节点信息
         root_id, node_id = self.context.get("root_id"), self.context.get("node_id")
-        engine = BambooEngine(root_id=root_id)
 
         if action == TodoActionType.TERMINATE:
-            FlowNodeOperateRecord.insert_record(node_id, username, FlowNodeOperateType.FORCE_FAIL, root_id=root_id)
+            # 终止任务：先关闭当前待办，再终止流程并连带终止整张单据
+            # （流程 revoke 会把 flow 置为终止，单据状态由信号联动为已终止）
             self.todo.set_status(username, TodoStatus.DONE_FAILED)
-            # 终止时，直接将流程设置为失败
-            engine.force_fail_node(node_id, ex_data=_("人工强制失败"))
+            from backend.ticket.flow_manager.manager import TicketFlowManager
+
+            flow = self.todo.flow
+            TicketFlowManager(ticket=self.todo.ticket).get_ticket_flow_cls(flow.flow_type)(flow).revoke(
+                username, (params or {}).get("remark", "")
+            )
             return
 
+        engine = BambooEngine(root_id=root_id)
         FlowNodeOperateRecord.insert_record(node_id, username, FlowNodeOperateType.CONFIRM, root_id=root_id)
         res = engine.callback(node_id=node_id, desc="")
 

@@ -30,6 +30,7 @@ from backend.db_meta.enums.comm import TagType
 from backend.db_meta.models import ClusterEntry, Tag
 from backend.db_meta.models.db_module import DBModule
 from backend.db_services.ipchooser.handlers.host_handler import HostHandler
+from backend.ticket.authz import TicketCapability, assert_ticket_capability
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.common.base import fetch_cluster_ids, fetch_instance_ids
 from backend.ticket.constants import (
@@ -42,10 +43,17 @@ from backend.ticket.constants import (
     FlowTypeConfig,
     OperateNodeActionType,
     TicketFlowStatus,
+    TicketStatus,
     TicketType,
     TodoType,
 )
-from backend.ticket.exceptions import AppBaseException, TicketFlowsConfigException, TodoProcessFailedException
+from backend.ticket.exceptions import (
+    AppBaseException,
+    TicketActionForbiddenException,
+    TicketActionStatusException,
+    TicketFlowsConfigException,
+    TodoProcessFailedException,
+)
 from backend.ticket.flow_config import (
     FLOW_CONFIG_CHECK_ERROR_DISPLAY,
     flow_config_days_to_hours,
@@ -347,9 +355,26 @@ class TicketHandler:
         # 查询ticket，关联正在运行的flows(这里定义的"运行"指的就是非成功/终止/撤销)
         finished_status = [*FLOW_FINISHED_STATUS, TicketFlowStatus.TERMINATED, TicketFlowStatus.REVOKED]
         running_flows = Flow.objects.filter(ticket__in=ticket_ids).exclude(status__in=finished_status)
-        tickets = Ticket.objects.prefetch_related(
-            Prefetch("flows", queryset=running_flows, to_attr="running_flows")
-        ).filter(id__in=ticket_ids)
+        tickets = list(
+            Ticket.objects.prefetch_related(
+                Prefetch("flows", queryset=running_flows, to_attr="running_flows")
+            ).filter(id__in=ticket_ids)
+        )
+
+        # 全量预检：先按终止前的单据状态校验所有单据的终止权限，任一单据无权限则整体拒绝，
+        # 避免批量终止出现部分成功；角色名单按进入当前状态时的待办快照核对
+        for ticket in tickets:
+            if not ticket.running_flows:
+                continue
+            running_todo = ticket.todo_of_ticket.filter(status__in=TODO_RUNNING_STATUS).order_by("-id").first()
+            assert_ticket_capability(
+                ticket,
+                operator,
+                TicketCapability.TERMINATE_TICKET,
+                todo=running_todo,
+                forbidden=TicketActionForbiddenException(detail=_("无权终止单据[{}]").format(ticket.id)),
+                status_invalid=TicketActionStatusException(status=TicketStatus.get_choice_label(ticket.status)),
+            )
 
         # 对每个单据进行终止
         for ticket in tickets:

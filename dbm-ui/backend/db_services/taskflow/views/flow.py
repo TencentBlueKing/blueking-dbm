@@ -20,7 +20,6 @@ from backend import env
 from backend.bk_web import viewsets
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.db_services.dbbase.constants import IpSource
-from backend.db_services.taskflow.exceptions import OperateNodeException
 from backend.db_services.taskflow.handlers import TaskFlowHandler
 from backend.db_services.taskflow.serializers import (
     BatchNodesSerializer,
@@ -42,6 +41,7 @@ from backend.iam_app.dataclass.actions import ActionEnum
 from backend.iam_app.dataclass.resources import ResourceEnum
 from backend.iam_app.handlers.drf_perm.taskflow import TaskFlowListPermission, TaskFlowPermission
 from backend.iam_app.handlers.permission import Permission
+from backend.ticket.authz import TaskFlowAction, assert_taskflow_action
 from backend.ticket.builders.common.base import fetch_host_ids
 from backend.ticket.constants import TODO_RUNNING_STATUS, TodoType
 from backend.ticket.flow_manager.manager import TicketFlowManager
@@ -58,7 +58,19 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
     queryset = FlowTree.objects.all()
     filter_class = TaskFlowFilter
 
-    action_permission_map = {("list",): [TaskFlowListPermission()]}
+    action_permission_map = {
+        ("list",): [TaskFlowListPermission()],
+        # 操作类接口：仅校验登录态，权限统一由 authz.assert_taskflow_action 按单据角色/状态校验
+        (
+            "revoke_pipeline",
+            "retry_node",
+            "skip_node",
+            "force_fail_node",
+            "batch_retry_nodes",
+            "batch_skip_nodes",
+            "batch_force_fail_nodes",
+        ): [],
+    }
     default_permission_class = [TaskFlowPermission([ActionEnum.FLOW_DETAIL], ResourceEnum.TASKFLOW)]
 
     def get_queryset(self):
@@ -124,6 +136,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
     def revoke_pipeline(self, requests, *args, **kwargs):
         root_id = kwargs["root_id"]
         user = requests.user.username
+        assert_taskflow_action(root_id, user, TaskFlowAction.TERMINATE_TASK)
         ticket_flow = Flow.objects.filter(flow_obj_id=root_id).first()
         # 如果存在flow，则利用flow的revoke
         if ticket_flow:
@@ -139,14 +152,16 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
     )
     @action(methods=["POST"], detail=True, serializer_class=NodeSerializer)
     def retry_node(self, requests, *args, **kwargs):
-        # 非超级用户，暂不允许调用此接口
-        # if not requests.user.is_superuser:
-        #     raise RetryNodeException(_("非超级用户，暂不允许调用此接口"))
         user = requests.user.username
         root_id = kwargs["root_id"]
         validated_data = self.params_validate(self.get_serializer_class())
-        if validated_data["is_force"] and not requests.user.is_superuser:
-            raise OperateNodeException(_("非超级用户，不能强制重试"))
+        assert_taskflow_action(
+            root_id,
+            user,
+            TaskFlowAction.RETRY_NODE,
+            node_id=validated_data["node_id"],
+            is_force=validated_data["is_force"],
+        )
         return Response(
             TaskFlowHandler(root_id=root_id)
             .retry_node(
@@ -167,8 +182,13 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
         user = requests.user.username
         root_id = kwargs["root_id"]
         validated_data = self.params_validate(self.get_serializer_class())
-        if validated_data["is_force"] and not requests.user.is_superuser:
-            raise OperateNodeException(_("非超级用户，不能强制跳过"))
+        assert_taskflow_action(
+            root_id,
+            user,
+            TaskFlowAction.SKIP_NODE,
+            node_id=validated_data["node_id"],
+            is_force=validated_data["is_force"],
+        )
         return Response(
             TaskFlowHandler(root_id=root_id)
             .skip_node(
@@ -189,6 +209,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
         user = requests.user.username
         root_id = kwargs["root_id"]
         validated_data = self.params_validate(self.get_serializer_class())
+        assert_taskflow_action(root_id, user, TaskFlowAction.FORCE_FAIL_NODE, node_id=validated_data["node_id"])
         return Response(
             TaskFlowHandler(root_id=root_id).force_fail_node(validated_data["node_id"], operator=user).result
         )
@@ -208,6 +229,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
             validated_data["is_force"],
             validated_data["remark"],
         )
+        assert_taskflow_action(root_id, user, TaskFlowAction.RETRY_NODE, node_ids=nodes, is_force=is_force)
         return Response(
             TaskFlowHandler(root_id=root_id).batch_retry_nodes(user, nodes, is_force=is_force, remark=remark)
         )
@@ -222,6 +244,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
         user = requests.user.username
         validated_data = self.params_validate(self.get_serializer_class())
         root_id, nodes = kwargs["root_id"], validated_data["nodes"]
+        assert_taskflow_action(root_id, user, TaskFlowAction.FORCE_FAIL_NODE, node_ids=nodes)
         return Response(TaskFlowHandler(root_id=root_id).batch_force_fail_nodes(user, nodes))
 
     @common_swagger_auto_schema(
@@ -239,6 +262,7 @@ class TaskFlowViewSet(viewsets.AuditedModelViewSet):
             validated_data["is_force"],
             validated_data["remark"],
         )
+        assert_taskflow_action(root_id, user, TaskFlowAction.SKIP_NODE, node_ids=nodes, is_force=is_force)
         return Response(
             TaskFlowHandler(root_id=root_id).batch_skip_nodes(user, nodes, is_force=is_force, remark=remark)
         )

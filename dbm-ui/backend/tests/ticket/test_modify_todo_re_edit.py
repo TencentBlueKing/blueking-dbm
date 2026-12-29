@@ -8,7 +8,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from django.db.models.signals import post_save
@@ -262,9 +262,8 @@ def test_other_modify_modes_check_builder_flow_contract(test_ticket_bk_biz_id):
     itsm_flow = Flow.objects.create(ticket=ticket, flow_type=FlowType.BK_ITSM.value, status=TicketFlowStatus.RUNNING)
 
     with patch("backend.ticket.modify.TicketModifyHandler._check_dba_approver", return_value=True), patch(
-        "backend.ticket.modify.User"
-    ) as mock_user:
-        mock_user.objects.filter.return_value.first.return_value = MagicMock(is_superuser=True)
+        "backend.ticket.modify.assert_ticket_capability"
+    ):
         with pytest.raises(TicketModifyNotSupportedException):
             TicketModifyHandler.on_behalf_modify(
                 ticket,
@@ -348,9 +347,8 @@ def test_pause_todo_terminate_rejects_stale_todo_after_need_approval_re_edit(tes
     Todo.objects.filter(id=todo.id).update(status=TodoStatus.DONE_SUCCESS)
     Flow.objects.filter(id=pause_flow.id).update(status=TicketFlowStatus.SKIPPED)
 
-    with patch("backend.ticket.todos.User.objects.get", return_value=MagicMock(is_superuser=False)):
-        with pytest.raises(TodoDuplicateProcessException):
-            actor.process("creator", TodoActionType.TERMINATE, {})
+    with pytest.raises(TodoDuplicateProcessException):
+        actor.process("creator", TodoActionType.TERMINATE, {})
 
     pause_flow.refresh_from_db()
     ticket.refresh_from_db()
@@ -364,24 +362,18 @@ def test_pause_todo_terminate_rechecks_helpers_in_lock(test_ticket_bk_biz_id):
     actor = TodoActorFactory.actor(todo)
 
     Todo.objects.filter(id=todo.id).update(helpers=["new_helper"])
-    with patch("backend.ticket.todos.User.objects.get", return_value=MagicMock(is_superuser=False)), patch(
-        "backend.ticket.todos.pause_todo.User.objects.get", return_value=MagicMock(is_superuser=False)
-    ):
-        with pytest.raises(TodoWrongOperatorException):
-            actor.process("old_helper", TodoActionType.TERMINATE, {})
+    with pytest.raises(TodoWrongOperatorException):
+        actor.process("old_helper", TodoActionType.TERMINATE, {})
 
     pause_flow.refresh_from_db()
     assert pause_flow.status == TicketFlowStatus.RUNNING
 
 
-def test_pause_todo_terminate_allows_superuser_still(test_ticket_bk_biz_id):
-    """TERMINATE 的锁内权限复核保留超管例外"""
+def test_pause_todo_terminate_allows_helper(test_ticket_bk_biz_id):
+    """待执行终止单据允许待办快照内的协助人操作"""
     ticket, pause_flow, todo = _create_todo_ticket(test_ticket_bk_biz_id, 2310)
 
-    with patch("backend.ticket.todos.User.objects.get", return_value=MagicMock(is_superuser=True)), patch(
-        "backend.ticket.todos.pause_todo.User.objects.get", return_value=MagicMock(is_superuser=True)
-    ):
-        TodoActorFactory.actor(todo).process("superadmin", TodoActionType.TERMINATE, {})
+    TodoActorFactory.actor(todo).process("old_helper", TodoActionType.TERMINATE, {})
 
     todo.refresh_from_db()
     pause_flow.refresh_from_db()

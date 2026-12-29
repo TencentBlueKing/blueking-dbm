@@ -46,6 +46,7 @@ from backend.iam_app.handlers.drf_perm.ticket import (
     ticket_flows_config_permission,
 )
 from backend.iam_app.handlers.permission import Permission
+from backend.ticket.authz import assert_retry_flow
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.common.base import fetch_cluster_ids
 from backend.ticket.constants import (
@@ -173,9 +174,12 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
         elif self.action == "get_instance_operate_records":
             return [InstanceDetailPermission()]
         # 单据详情，关联单据查看动作
-        elif self.action in ["retrieve", "flows", "retry_flow", "revoke_flow", "get_modify_records"]:
+        elif self.action in ["retrieve", "flows", "revoke_flow", "get_modify_records"]:
             instance_getter = lambda request, view: [request.parser_context["kwargs"]["pk"]]  # noqa
             return [ResourceActionPermission([ActionEnum.TICKET_VIEW], ResourceEnum.TICKET, instance_getter)]
+        # 流程重试：操作权限由 authz.assert_retry_flow 在业务层校验
+        elif self.action == "retry_flow":
+            return []
         # 单据流程设置，关联单据流程设置动作
         elif self.action in [
             "save_ticket_flow_config",
@@ -450,6 +454,10 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     @action(methods=["POST"], detail=True, serializer_class=RetryFlowSLZ)
     def retry_flow(self, request, pk):
         validated_data = self.params_validate(self.get_serializer_class())
+        ticket = Ticket.objects.get(pk=pk)
+        flow = Flow.objects.filter(ticket=ticket, id=validated_data["flow_id"]).first()
+        # 仅任务创建失败（未生成流程树）且具备单据角色权限时允许重试
+        assert_retry_flow(ticket, request.user.username, flow)
         TicketHandler.operate_flow(ticket_id=pk, flow_id=validated_data["flow_id"], func="retry")
         return Response()
 
