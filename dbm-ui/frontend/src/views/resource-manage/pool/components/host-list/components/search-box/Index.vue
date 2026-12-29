@@ -106,8 +106,10 @@
           v-model="draft"
           v-model:enable-spec="enableSpec"
           :cities="cities"
+          :cloud-zones="cloudZones ?? []"
           :inventory="inventory?.results ?? []"
           :is-business="isBusiness"
+          :regions="regions ?? []"
           :subzones="subzones ?? []" />
         <div
           v-if="errorMessage"
@@ -142,11 +144,24 @@
   import DbResourceModel from '@services/model/db-resource/DbResource';
   import { fetchList } from '@services/source/dbresourceResource';
   import { getResourceSpec } from '@services/source/dbresourceSpec';
-  import { getCommonCities, getInfrasSubzonesByCity } from '@services/source/infras';
+  import {
+    getCommonCities,
+    getInfrasCloudRegions,
+    getInfrasCloudZones,
+    getInfrasSubzonesByCity,
+  } from '@services/source/infras';
 
   import { useGlobalBizs } from '@stores';
 
-  import { DBTypeInfos, DBTypes, readResourceDbTypes, specialOptionLabelMap, SpecialOptions } from '@common/const';
+  import {
+    DBTypeInfos,
+    DBTypes,
+    getCloudRegionNameDisplay,
+    getCloudZoneName,
+    readResourceDbTypes,
+    specialOptionLabelMap,
+    SpecialOptions,
+  } from '@common/const';
   import { ipv4 } from '@common/regex';
 
   import { useResizeObserver } from '@vueuse/core';
@@ -167,7 +182,7 @@
   const props = defineProps<Props>();
   const { t } = useI18n();
   const globalBizs = useGlobalBizs();
-  const advancedSearchContentRef = useTemplateRef('advancedSearchContentRef');
+  const advancedSearchContentRef = useTemplateRef<HTMLElement>('advancedSearchContentRef');
   const favoritesRef = useTemplateRef('favoritesRef');
   const quickInputRef = useTemplateRef('quickInputRef');
   const draftIpRef = useTemplateRef('draftIpRef');
@@ -202,6 +217,8 @@
   const formKey = ref(0);
   const draftWithIps = computed(() => normalizeSearch({ ...draft.value, hosts: draftIps.value }));
   const { data: cities } = useRequest(getCommonCities);
+  const { data: regions } = useRequest(getInfrasCloudRegions);
+  const { data: cloudZones } = useRequest(getInfrasCloudZones);
   const { data: subzones } = useRequest(getInfrasSubzonesByCity);
   const { data: spec, run: loadSpec } = useRequest(getResourceSpec, { manual: true });
   const { data: inventory, run: loadInventory } = useRequest(fetchList, { manual: true });
@@ -259,6 +276,10 @@
           text = value === '0' ? t('异常') : t('正常');
         } else if (key === 'idle_days') {
           text = t('大于 n 天', { n: value });
+        } else if (key === 'bk_cloud_region') {
+          text = getCloudRegionNameDisplay(value) || value;
+        } else if (key === 'bk_cloud_zone') {
+          text = getCloudZoneName(value) || value;
         } else if (key === 'city') {
           text =
             [...(cities.value?.common ?? []), ...(cities.value?.internal ?? [])].find(
@@ -455,6 +476,11 @@
     delete params[key];
     if (key === 'spec_id') {
       delete params.spec_machine_type;
+    } else if (key === 'bk_cloud_region') {
+      delete params.bk_cloud_zone;
+      delete params.subzone_ids;
+    } else if (key === 'bk_cloud_zone') {
+      delete params.subzone_ids;
     }
     query(params);
   };
@@ -477,9 +503,10 @@
   });
 
   const getHeaderContext = () => ({
-    cities: cities.value,
+    cloudZones: cloudZones.value ?? [],
     inventory: inventory.value?.results ?? [],
     isBusiness: props.isBusiness,
+    regions: regions.value ?? [],
     subzones: subzones.value ?? [],
   });
 

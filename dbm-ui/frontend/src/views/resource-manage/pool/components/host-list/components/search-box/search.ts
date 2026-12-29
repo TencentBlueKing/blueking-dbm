@@ -21,6 +21,8 @@ export const searchFields = [
   'resource_type',
   'status',
   'idle_days',
+  'bk_cloud_region',
+  'bk_cloud_zone',
   'city',
   'subzone_ids',
   'spec_id',
@@ -37,20 +39,39 @@ export const searchFields = [
   'agent_status',
 ] as const;
 
-export const moreFields = ['cpu', 'mem', 'disk', 'disk_type', 'mount_point', 'os_type', 'os_names', 'bk_cloud_ids', 'agent_status'];
+export const moreFields = [
+  'label_names',
+  'cpu',
+  'mem',
+  'disk',
+  'disk_type',
+  'mount_point',
+  'os_type',
+  'os_names',
+  'bk_cloud_ids',
+  'agent_status',
+];
 
 export const parseIps = (value: string) => [...new Set(value.split(/[,，;；|｜\s]+/).filter(Boolean))];
 
 // URL 与旧收藏中的数组、数字统一转换；0 和单边区间不能被当成空值。
 export const normalizeSearch = (value: Record<string, unknown>): SearchParams => {
+  const source = { ...value };
+  // URL 由列表请求参数写回，可用区落为 bk_cloud_zone_list[]；兼容旧收藏中的 bk_cloud_zone_list
+  if (source.bk_cloud_zone === undefined) {
+    const zoneList = source['bk_cloud_zone_list[]'] ?? source.bk_cloud_zone_list;
+    if (zoneList !== undefined) {
+      source.bk_cloud_zone = zoneList;
+    }
+  }
   const result: SearchParams = {};
   [...searchFields, 'spec_machine_type'].forEach((key) => {
-    const item = value[key];
+    const item = source[key];
     if (item === undefined || item === null || item === '') {
       return;
     }
     const text = Array.isArray(item)
-      ? item.map((part) => part ?? '').join(['cpu', 'mem', 'disk'].includes(key) ? '-' : ',')
+      ? item.map((part) => part ?? '').join(['cpu', 'disk', 'mem'].includes(key) ? '-' : ',')
       : String(item);
     const normalized = key === 'hosts' ? parseIps(text).join(',') : text;
     if (normalized && normalized !== '-' && !(key === 'city' && normalized === 'default')) {
@@ -68,12 +89,15 @@ export const toRequestParams = (value: SearchParams): ServiceParameters<typeof f
   const params = normalizeSearch(value);
   const forBiz = params.for_biz;
   const idleDays = ([30, 60, 90, 180] as const).find((days) => String(days) === params.idle_days);
+  const cloudZone = params.bk_cloud_zone;
   delete params.for_biz;
   delete params.idle_days;
   delete params.spec_machine_type;
+  delete params.bk_cloud_zone;
   return {
     ...params,
     ...(forBiz !== undefined ? { for_biz: Number(forBiz) } : {}),
     ...(idleDays !== undefined ? { idle_days: idleDays } : {}),
+    ...(cloudZone ? { bk_cloud_zone_list: [cloudZone] } : {}),
   };
 };

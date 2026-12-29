@@ -55,11 +55,11 @@
   const { t } = useI18n();
 
   const descriptionMap: Record<string, string> = {
-    [Affinity.CROSS_RACK]: t('不限制主机所在园区，但mongos、同一副本集主机必须分布在不同机架'),
-    [Affinity.CROSS_SUBZONE_STRONG]: t('mongos、同一副本集主机必须分布在不同园区'),
-    [Affinity.CROSS_SUBZONE_WEAK]: t('mongos、同一副本集主机至少跨 2 个园区，且同一园区时必须分布在不同机架'),
+    [Affinity.CROSS_RACK]: t('不限制主机所在可用区，但mongos、同一副本集主机必须分布在不同机架'),
+    [Affinity.CROSS_SUBZONE_STRONG]: t('mongos、同一副本集主机必须分布在不同可用区'),
+    [Affinity.CROSS_SUBZONE_WEAK]: t('mongos、同一副本集主机至少跨 2 个可用区，且同一可用区时必须分布在不同机架'),
     [Affinity.NONE]: t('主机分布无任何约束'),
-    [Affinity.SAME_SUBZONE_CROSS_SWTICH]: t('主机必须部署在指定园区内，且mongos、同一副本集主机必须分布在不同机架'),
+    [Affinity.SAME_SUBZONE_CROSS_SWTICH]: t('主机必须部署在指定可用区内，且mongos、同一副本集主机必须分布在不同机架'),
   };
 
   const getAffinityItem = (key: string) => ({

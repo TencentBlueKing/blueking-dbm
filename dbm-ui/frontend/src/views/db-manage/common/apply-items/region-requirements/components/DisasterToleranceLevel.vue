@@ -68,16 +68,16 @@
   const { t } = useI18n();
 
   const descriptionMap: Record<string, string[]> = {
-    [Affinity.CROS_SUBZONE]: [t('主从必须分布在不同园区'), t('接入层每 2 个一组，同一组的主机必须分布在不同园区')],
+    [Affinity.CROS_SUBZONE]: [t('主从必须分布在不同可用区'), t('接入层每 2 个一组，同一组的主机必须分布在不同可用区')],
     [Affinity.CROSS_RACK]: [
-      t('不限制主机所在园区'),
+      t('不限制主机所在可用区'),
       t('主从必须分布在不同机架'),
       t('接入层每 2 个一组，同一组的主机必须分布在不同机架'),
     ],
-    [Affinity.MAX_EACH_ZONE_EQUAL]: [t('优先保障资源分配，在资源充足情况下尽量让相同角色的主机跨园区/机架分布')],
+    [Affinity.MAX_EACH_ZONE_EQUAL]: [t('优先保障资源分配，在资源充足情况下尽量让相同角色的主机跨可用区/机架分布')],
     [Affinity.NONE]: [t('主机分布无任何约束')],
     [Affinity.SAME_SUBZONE_CROSS_SWTICH]: [
-      t('主机必须部署在指定园区内'),
+      t('主机必须部署在指定可用区内'),
       t('主从必须分布在不同机架'),
       t('接入层每 2 个一组，同一组的主机必须分布在不同机架'),
     ],

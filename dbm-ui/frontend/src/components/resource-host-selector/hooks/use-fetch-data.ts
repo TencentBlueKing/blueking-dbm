@@ -38,8 +38,9 @@ export default (defaultParams?: {
     },
   });
 
+  // 列筛选与快筛的键超集（agent_status / bk_cloud_region / city 等）均为 fetchList 支持的查询参数，放宽为宽类型透传
   // 最近一次搜索条件，翻页时复用，否则只剩 defaultParams
-  type ListParams = ServiceParameters<typeof fetchList>;
+  type ListParams = Record<string, any>;
   const lastParams = shallowRef<ListParams>({});
 
   const fetchData = (params: ListParams = {}) => {
@@ -51,7 +52,7 @@ export default (defaultParams?: {
       ...restParams,
       limit: pagination.limit,
       offset: pagination.current - 1,
-    } as ListParams);
+    } as ListParams as Parameters<typeof fetchList>[0]);
   };
 
   // 切换每页条数
