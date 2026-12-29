@@ -11,12 +11,25 @@ specific language governing permissions and limitations under the License.
 
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster
 from backend.flow.utils.k8s_db.vm.consts import NAMESPACE_PREFIX
+from backend.iam_app.dataclass import ActionEnum, ResourceEnum
+from backend.iam_app.handlers.drf_perm.base import ResourceActionPermission
 from backend.ticket.builders.surrealdb.base import BaseSurrealDBTicketFlowBuilder
+
+
+def check_storage_view_permission(context, cluster_ids):
+    permission = ResourceActionPermission(
+        [ActionEnum.K8S_VICTORIAMETRICS_VIEW],
+        ResourceEnum.K8S_VICTORIAMETRICS,
+        instance_ids_getter=lambda request, view: cluster_ids,
+    )
+    if not cluster_ids or not permission.has_permission(context["request"], context["view"]):
+        raise PermissionDenied(_("无存储来源集群查看权限"))
 
 
 def storage_cluster_names(bk_biz_id, ids):

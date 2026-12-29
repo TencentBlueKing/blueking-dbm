@@ -15,7 +15,11 @@ from backend.db_meta.enums import ClusterType
 from backend.db_services.kubernetes.victoriametrics.storage import resolve_storage_sources
 from backend.iam_app.dataclass.actions import ActionEnum
 from backend.ticket import builders
-from backend.ticket.builders.victoriametrics.base import StorageClusterIdsField, storage_cluster_names
+from backend.ticket.builders.victoriametrics.base import (
+    StorageClusterIdsField,
+    check_storage_view_permission,
+    storage_cluster_names,
+)
 from backend.ticket.builders.victoriametrics.k8s_victoriametrics_cluster_apply import (
     BaseK8sVictoriaMetricsApplyFlowBuilder,
     K8sVictoriaMetricsApplyDetailSerializer,
@@ -37,6 +41,7 @@ class K8sVictoriaMetricsSelectApplyDetailSerializer(K8sVictoriaMetricsApplyDetai
         return data
 
     def validate(self, attrs):
+        check_storage_view_permission(self.context, attrs["storage_cluster_ids"])
         attrs = super().validate(attrs)
         resolve_storage_sources(
             int(self.context["bk_biz_id"]), attrs["storage_cluster_ids"], attrs["k8s_cluster_name"]
