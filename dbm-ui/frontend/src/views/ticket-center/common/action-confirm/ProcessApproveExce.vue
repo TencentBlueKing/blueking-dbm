@@ -30,6 +30,8 @@
 
   import { useEventBus } from '@hooks';
 
+  import { type RequestErrorBody, TICKET_MODIFY_ERROR_CODE } from '@views/ticket-center/common/ticket-modify/constants';
+
   import { messageSuccess } from '@utils';
 
   interface Props {
@@ -49,6 +51,17 @@
   const eventBus = useEventBus();
 
   const isSubmitting = ref(false);
+
+  // 确认执行遇内容版本冲突（单据已被他人重新编辑）：刷新详情与列表，不按旧版本继续执行
+  // 后端批量处理待办会把所有待办异常包装为同一错误码（如重复处理、非处理人），不能按错误码改写提示，
+  // 因此不接管请求层报错，由请求层展示后端原始信息，这里只做刷新
+  const handleApprovalError = (error: unknown) => {
+    if ((error as RequestErrorBody | undefined)?.code === TICKET_MODIFY_ERROR_CODE.CONTENT_CHANGED) {
+      eventBus.emit('refreshTicketData');
+      eventBus.emit('refreshTicketStatus');
+    }
+    return Promise.reject(error);
+  };
 
   const handleApproval = () => {
     isSubmitting.value = true;
@@ -82,6 +95,7 @@
         messageSuccess(t('操作成功'));
         eventBus.emit('refreshTicketStatus');
       })
+      .catch(handleApprovalError)
       .finally(() => {
         isSubmitting.value = false;
       });

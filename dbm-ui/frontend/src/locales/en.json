@@ -7027,5 +7027,7 @@
   "后自动终止": "before automatic termination",
   "已选 n 项": "{n} items selected",
   "清空选择": "Clear selection",
+  "您正在重新编辑单据n_重新提交后按修改后的内容判断是否需要审批_执行前仍需您确认": "You are re-editing ticket {0}. After resubmission, whether approval is required will be determined by the modified content. You still need to confirm execution.",
+  "重新提交后，系统将按修改后的内容判断是否需要审批；执行前仍需您确认。": "After resubmission, whether approval is required will be determined by the modified content. You still need to confirm execution.",
   "这行勿动！新增翻译请在上一行添加！": ""
 }

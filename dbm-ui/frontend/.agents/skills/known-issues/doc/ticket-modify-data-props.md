@@ -35,4 +35,4 @@ todo-list 下的 `ticketData` 是 `todo-list/Index.vue` 按 `flowData.ticket` �
 约定视为与详情页一致：内容版本变化时靠 `RenderFlow` 的 version key 重建流程树来保证，不要以「两份数据请求时机不同」为由改回注入。关联单据流程里 `flowData.ticket` 就是关联单据，
 版本天然对得上。
 
-待办类型分发器里只有 `todo-list/type-confirm-modify/Index.vue` 需要改单记录，其余 `todo-list/type-*/Index.vue` 不转发。
+待办类型分发器里 `todo-list/type-confirm-modify/Index.vue` 与 `todo-list/type-approve/Index.vue`（仅 `TODO` 状态转发，供「确认是否执行」步骤展示步骤内修改记录）需要改单记录，其余 `todo-list/type-*/Index.vue` 不转发。

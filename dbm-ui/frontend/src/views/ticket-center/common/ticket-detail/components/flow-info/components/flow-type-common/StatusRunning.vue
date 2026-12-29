@@ -40,7 +40,9 @@
           </template>
         </span>
       </slot>
+      <!-- 「确认是否执行」步骤的记录由待办组件展示在信息行与操作按钮之间，这里不重复渲染 -->
       <ModifyRecordList
+        v-if="data.flow_type !== FlowMode.TYPE_PAUSE"
         :flow-data="data"
         :modify-records="modifyRecords"
         :ticket-detail="ticketDetail" />

@@ -6,6 +6,7 @@
       <TypeApprove
         :data="todoItem"
         :flow-data="flowData"
+        :modify-records="modifyRecords"
         :ticket-data="ticketData" />
       <TypeResourceReplenish
         :data="todoItem"
