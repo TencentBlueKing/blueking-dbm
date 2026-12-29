@@ -29,6 +29,20 @@ BIZ_ID = 100
 OTHER_BIZ_ID = 200
 NAMESPACE = f"qdrant01-testbiz-{BIZ_ID}"
 
+PLATFORM_NAMESPACE = "ieg-bkbase-vm-bkop"
+CLUSTER_BIZ_MAP = {
+    "monitor-op-common": {"namespace": PLATFORM_NAMESPACE, "bk_biz_id": BIZ_ID},
+    "monitor-op-strategy": {"namespace": PLATFORM_NAMESPACE, "bk_biz_id": BIZ_ID},
+    "query-gse": {"namespace": PLATFORM_NAMESPACE, "bk_biz_id": BIZ_ID},
+}
+
+CLUSTER_BIZ_MAP_PATH = "backend.bk_dataview.grafana.views.SystemSettings.get_setting_value"
+
+
+def patch_cluster_biz_map(cluster_map):
+    """mock SystemSettings 的平台集群映射配置"""
+    return patch(CLUSTER_BIZ_MAP_PATH, return_value=cluster_map)
+
 
 @pytest.fixture
 def qdrant_cluster():
@@ -185,6 +199,109 @@ class TestK8sAuth:
         body = {"query_configs": [{"where": where(NAMESPACE)}, {"where": where(f"x-y-{OTHER_BIZ_ID}")}]}
         with pytest.raises(PermissionError):
             auth(UNIFY_QUERY_PATH, body)
+
+
+class TestK8sClusterBizMap:
+    """k8s 平台集群映射鉴权（SystemSettings.GRAFANA_K8S_CLUSTER_BIZ_MAP）"""
+
+    def test_mapped_cluster_with_namespace(self, iam_check):
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            auth_promql(
+                f'sum(monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", '
+                'cluster="monitor-op-common"})'
+            )
+        _, actions, resources, resource_meta = iam_check.call_args.args
+        assert actions == [ActionEnum.DB_MANAGE]
+        assert resources == [BIZ_ID]
+        assert resource_meta == ResourceEnum.BUSINESS
+
+    def test_mapped_cluster_namespace_mismatch(self, iam_check):
+        """查询 namespace 与映射不一致时拒绝"""
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            with pytest.raises(PermissionError):
+                auth_promql('monitor_metric_total{bk_monitor_namespace="other-ns-100", cluster="monitor-op-common"}')
+        iam_check.assert_not_called()
+
+    def test_unmapped_cluster_in_k8s_branch_rejected(self, iam_check):
+        """k8s 鉴权分支里出现映射外的 cluster 值直接拒绝"""
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            with pytest.raises(PermissionError):
+                auth_promql(
+                    f'monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", cluster="unknown-cluster"}}'
+                )
+        iam_check.assert_not_called()
+
+    def test_unmapped_cluster_only_keeps_original_pass(self, iam_check):
+        """仅字面 cluster 标签且不在映射中：保持原行为直接放行（如 influxdb 面板）"""
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            auth_promql('http_response_result_code{cluster="influxdb01"}')
+        iam_check.assert_not_called()
+
+    def test_invalid_map_entry_rejected(self, iam_check):
+        """映射条目缺 namespace 或 bk_biz_id 非法时拒绝"""
+        with patch_cluster_biz_map({"monitor-op-common": {"namespace": "", "bk_biz_id": BIZ_ID}}):
+            with pytest.raises(PermissionError):
+                auth_promql(
+                    f'monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", '
+                    'cluster="monitor-op-common"}'
+                )
+        iam_check.assert_not_called()
+
+        with patch_cluster_biz_map({"monitor-op-common": {"namespace": PLATFORM_NAMESPACE, "bk_biz_id": "100"}}):
+            with pytest.raises(PermissionError):
+                auth_promql(
+                    f'monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", '
+                    'cluster="monitor-op-common"}'
+                )
+        iam_check.assert_not_called()
+
+    def test_biz_permission_denied(self, iam_check):
+        iam_check.return_value = False
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            with pytest.raises(PermissionError):
+                auth_promql(
+                    f'monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", '
+                    'cluster="monitor-op-common"}'
+                )
+
+    def test_namespace_only_reverse_lookup(self, iam_check):
+        """节点级指标仅带 namespace：反查映射按归属业务鉴权"""
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            auth_promql(f'kubelet_volume_stats_used_bytes{{bk_monitor_namespace="{PLATFORM_NAMESPACE}"}}')
+        _, actions, resources, _ = iam_check.call_args.args
+        assert actions == [ActionEnum.DB_MANAGE]
+        assert resources == [BIZ_ID]
+
+    def test_mixed_mapped_and_dbm_cluster(self, qdrant_cluster, iam_check):
+        """同一查询混入映射集群与 DBM 集群：两边分别鉴权"""
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            auth_promql(
+                f'monitor_metric_total{{bk_monitor_namespace="{PLATFORM_NAMESPACE}", '
+                'cluster="monitor-op-common"} / ' + k8s_selector()
+            )
+        assert iam_check.call_count == 2
+        biz_calls = [c for c in iam_check.call_args_list if c.args[1] == [ActionEnum.DB_MANAGE]]
+        cluster_calls = [c for c in iam_check.call_args_list if c.args[1] == [ActionEnum.K8S_QDRANT_VIEW]]
+        assert len(biz_calls) == 1
+        assert len(cluster_calls) == 1
+
+    def test_unify_query_mapped_cluster(self, iam_check):
+        """unify_query 路径同样按映射鉴权"""
+        body = {
+            "query_configs": [
+                {
+                    "where": [
+                        {"key": "bk_monitor_namespace", "method": "eq", "value": [PLATFORM_NAMESPACE]},
+                        {"key": "cluster", "method": "eq", "value": ["monitor-op-strategy"]},
+                    ]
+                }
+            ]
+        }
+        with patch_cluster_biz_map(CLUSTER_BIZ_MAP):
+            auth(UNIFY_QUERY_PATH, body)
+        _, actions, resources, _ = iam_check.call_args.args
+        assert actions == [ActionEnum.DB_MANAGE]
+        assert resources == [BIZ_ID]
 
 
 class TestClusterAuth:

@@ -34,7 +34,15 @@ from backend.iam_app.handlers.drf_perm.base import IAMPermission
 
 from ...db_monitor.constants import DashboardType
 from . import client
-from .constants import DEFAULT_ORG_ID, DEFAULT_ORG_NAME, K8S_AUTH_KEYS, K8S_INSTANCE_KEY, K8S_NAMESPACE_KEY, K8S_NS_KEY
+from .constants import (
+    DEFAULT_ORG_ID,
+    DEFAULT_ORG_NAME,
+    K8S_AUTH_KEYS,
+    K8S_CLUSTER_KEY,
+    K8S_INSTANCE_KEY,
+    K8S_NAMESPACE_KEY,
+    K8S_NS_KEY,
+)
 from .promsql import QueryConditions, extract_conditions_from_promql
 from .provisioning import Dashboard, Datasource
 from .settings import grafana_settings
@@ -429,12 +437,60 @@ class ProxyBaseView(View):
         app = AppCache.objects.get(db_app_abbr=app)
         return self.__check_biz_permission(request, app.bk_biz_id)
 
+    def __check_platform_cluster_permission(self, request, conditions: QueryConditions) -> Optional[bool]:
+        """
+        平台集群映射鉴权：字面 cluster 标签或 namespace 命中映射配置
+        GRAFANA_K8S_CLUSTER_BIZ_MAP 时，按映射解析的 bk_biz_id 做 DB_MANAGE 业务鉴权并校验
+        namespace 一致性；命中即返回鉴权结果（True/False），未命中返回 None 交由原逻辑处理。
+        注意：同时携带 app_kubernetes_io_instance 的查询不走映射，由原逻辑按 DBM 集群鉴权
+        （混合查询时平台 namespace 末段非数字，会被原逻辑保守拒绝）。
+        """
+        if conditions.get(K8S_INSTANCE_KEY):
+            return None
+        namespaces = conditions.get(K8S_NAMESPACE_KEY) or conditions.get(K8S_NS_KEY, [])
+        cluster_map = (
+            SystemSettings.get_setting_value(SystemSettingsEnum.GRAFANA_K8S_CLUSTER_BIZ_MAP.value, default={}) or {}
+        )
+        mapped_cluster_names = set(conditions.get(K8S_CLUSTER_KEY, []))
+        if mapped_cluster_names:
+            for cluster_name in mapped_cluster_names:
+                cluster_conf = cluster_map.get(cluster_name)
+                if (
+                    not cluster_conf
+                    or not cluster_conf.get("namespace")
+                    or not isinstance(cluster_conf.get("bk_biz_id"), int)
+                ):
+                    logger.warning("invalid grafana k8s cluster biz map for cluster: %s", cluster_name)
+                    return False
+                # namespace 一致性校验，防止借平台集群名越权查询其它业务 namespace
+                if namespaces and any(namespace != cluster_conf["namespace"] for namespace in namespaces):
+                    return False
+                if not self.__check_biz_permission(request, cluster_conf["bk_biz_id"]):
+                    return False
+            return True
+        # 仅 namespace（节点级指标，无 cluster 标签）：反查映射配置拿归属业务
+        if namespaces:
+            mapped_biz_ids = {
+                cluster_conf["bk_biz_id"]
+                for cluster_conf in cluster_map.values()
+                if cluster_conf.get("namespace") in namespaces and isinstance(cluster_conf.get("bk_biz_id"), int)
+            }
+            if mapped_biz_ids:
+                return all(self.__check_biz_permission(request, bk_biz_id) for bk_biz_id in mapped_biz_ids)
+        return None
+
     def __check_k8s_cluster_permission(self, request, conditions: QueryConditions) -> bool:
         """
         k8s 集群鉴权：k8s 指标没有 cluster_domain 维度，
         通过 namespace（优先 bk_monitor_namespace，缺失时回退 namespace）末段解析业务，
-        再结合 app_kubernetes_io_instance（集群名）定位 DBM 集群
+        再结合 app_kubernetes_io_instance（集群名）定位 DBM 集群。
+        平台集群（bkbase 等）携带字面 cluster 标签，由上方映射逻辑按归属业务做 DB_MANAGE 鉴权。
         """
+        # 平台集群映射鉴权：命中映射时直接返回鉴权结果，未命中则走下方原有逻辑
+        platform_check_result = self.__check_platform_cluster_permission(request, conditions)
+        if platform_check_result is not None:
+            return platform_check_result
+
         # 同时存在时优先取 bk_monitor_namespace，否则取 namespace，两者处理方式一致
         namespaces = conditions.get(K8S_NAMESPACE_KEY) or conditions.get(K8S_NS_KEY, [])
         bk_biz_ids = set()
