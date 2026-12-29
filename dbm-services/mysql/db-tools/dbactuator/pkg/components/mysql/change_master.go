@@ -48,8 +48,12 @@ type BuildMSRelationParam struct {
 	MasterHost  string `json:"master_host"  validate:"required,ip" `                // change master to 主库ip
 	MasterPort  int    `json:"master_port"  validate:"required,lte=65535,gte=3306"` // change master to 主库端口
 	IsGtid      bool   `json:"is_gtid"`                                             // 是否启动GID方式进行建立主从
-	BinFile     string `json:"bin_file" validate:"required"`                        // binlog 文件名称
-	BinPosition int64  `json:"bin_position" validate:"required,gte=0"`              // binlog 位点信息
+	BinFile     string `json:"bin_file"`                                            // binlog 文件名称
+	BinPosition int64  `json:"bin_position" validate:"gte=0"`                       // binlog 位点信息
+	// ExecutedGtidSet 备份恢复后建立复制时传入备份一致性位点的 gtid set。
+	// 不为空且主从都开启 gtid 时，优先使用 SET GLOBAL gtid_purged + MASTER_AUTO_POSITION=1，忽略 is_gtid、bin_file、bin_position；
+	// 主从有一个未开启 gtid 时，回退到 bin_file + bin_position
+	ExecutedGtidSet string `json:"executed_gtid_set"`
 	// 最大容忍延迟, 当 主从延迟 小于 该值, 认为建立主从关系成功. 不传或者为 0 时，表示不检查
 	MaxTolerateDelay int `json:"max_tolerate_delay"`
 	// 如果当前实例存在主从关系是否直接reset slave后,强制change master
@@ -177,6 +181,9 @@ func (b *BuildMSRelationComp) CheckCurrentSlaveStatus() (err error) {
  */
 func (b *BuildMSRelationComp) BuildMSRelation() (err error) {
 	logger.Info("begin change Master to %s:%d", b.Params.MasterHost, b.Params.Port)
+	if err = b.chooseGtidOrPosition(); err != nil {
+		return err
+	}
 	changeMasterSql := b.getChangeMasterSql()
 	logger.Info("change master sql: %s", mysqlcomm.ClearMasterPasswordInSQL(changeMasterSql))
 	if _, err = b.db.Exec(changeMasterSql); err != nil {
@@ -188,6 +195,71 @@ func (b *BuildMSRelationComp) BuildMSRelation() (err error) {
 		return err
 	}
 	return
+}
+
+// chooseGtidOrPosition 决定用 gtid auto_position 还是 file/pos 建立复制
+// executed_gtid_set 不为空且主从都开启 gtid 时，设置 gtid_purged 后使用 auto_position，
+// 多线程复制的 slave 上备份时 file/pos 可能不准，gtid set 是准确的
+func (b *BuildMSRelationComp) chooseGtidOrPosition() error {
+	gtidSet := mysqlutil.NormalizeGtidSet(b.Params.ExecutedGtidSet)
+	if gtidSet != "" {
+		localGtidOn, localErr := b.gtidModeOn(b.db)
+		masterGtidOn, masterErr := b.gtidModeOn(b.mdb)
+		if localErr == nil && masterErr == nil && localGtidOn && masterGtidOn {
+			if err := b.setGtidPurged(gtidSet); err != nil {
+				return err
+			}
+			b.Params.IsGtid = true
+			return nil
+		}
+		if b.Params.BinFile == "" {
+			return fmt.Errorf("executed_gtid_set is given but gtid can not be used(local gtid_mode on:%v err:%v, "+
+				"master gtid_mode on:%v err:%v), and bin_file is empty", localGtidOn, localErr, masterGtidOn, masterErr)
+		}
+		logger.Warn("executed_gtid_set is given but gtid can not be used(local gtid_mode on:%v err:%v, "+
+			"master gtid_mode on:%v err:%v), use bin_file and bin_position", localGtidOn, localErr, masterGtidOn, masterErr)
+		b.Params.IsGtid = false
+	}
+	if !b.Params.IsGtid && (b.Params.BinFile == "" || b.Params.BinPosition <= 0) {
+		return fmt.Errorf("bin_file and bin_position are required when not using gtid, got bin_file=%s bin_position=%d",
+			b.Params.BinFile, b.Params.BinPosition)
+	}
+	return nil
+}
+
+// gtidModeOn gtid_mode 是否为 ON
+func (b *BuildMSRelationComp) gtidModeOn(db *native.DbWorker) (bool, error) {
+	val, err := db.GetSingleGlobalVar("gtid_mode")
+	if err != nil {
+		return false, err
+	}
+	return strings.EqualFold(strings.TrimSpace(val), "ON"), nil
+}
+
+// setGtidPurged 设置本地实例的 gtid_purged 为备份一致性位点的 gtid set
+// 本地 gtid_executed 已经等于目标值时不处理；不为空时先 reset master 清空本地 binlog 和 gtid_executed
+func (b *BuildMSRelationComp) setGtidPurged(gtidSet string) error {
+	var localExecuted string
+	if err := b.db.Get(&localExecuted, "select @@global.gtid_executed"); err != nil {
+		return fmt.Errorf("get local gtid_executed failed: %w", err)
+	}
+	localExecuted = mysqlutil.NormalizeGtidSet(localExecuted)
+	if localExecuted == gtidSet {
+		logger.Info("local gtid_executed is already %s, no need to set gtid_purged", gtidSet)
+		return nil
+	}
+	if localExecuted != "" {
+		logger.Warn("local gtid_executed is %s, will reset master before set gtid_purged", localExecuted)
+		if err := b.db.ResetMaster(); err != nil {
+			return fmt.Errorf("reset master before set gtid_purged failed: %w", err)
+		}
+	}
+	setSql := fmt.Sprintf("SET GLOBAL gtid_purged='%s'", gtidSet)
+	logger.Info("set gtid_purged: %s", setSql)
+	if _, err := b.db.Exec(setSql); err != nil {
+		return fmt.Errorf("set global gtid_purged failed: %w", err)
+	}
+	return nil
 }
 
 /**

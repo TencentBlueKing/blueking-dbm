@@ -12,7 +12,6 @@ import (
 
 	"github.com/mattn/go-shellwords"
 	"github.com/pkg/errors"
-	"github.com/spf13/cast"
 
 	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/mysqlcomm"
@@ -37,7 +36,7 @@ type PhysicalDumper struct {
 	// slaveStatus 备份结束后重新获取的 show slave status，用于修正 backup_consistent_time
 	slaveStatus             *mysqlcomm.SlaveStatus
 	tmpSlaveSingleSqlThread bool
-	// safeSlaveBackup 多线程复制且未开启 gtid 的 slave，使用 --safe-slave-backup 备份
+	// safeSlaveBackup 多线程复制的 slave(不区分是否开启 gtid)，使用 --safe-slave-backup 备份
 	safeSlaveBackup bool
 	// stopSqlThreadFromBeginning 备份开始前 stop sql_thread 并保持到备份结束，xtrabackup 使用 --no-lock 不加任何锁
 	stopSqlThreadFromBeginning bool
@@ -72,13 +71,9 @@ func (p *PhysicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) err
 	}
 	p.storageEngine = strings.ToLower(p.storageEngine)
 
-	consistencyMethod := strings.ToLower(strings.TrimSpace(p.cnf.Public.SlaveConsistencyMethod))
-	switch consistencyMethod {
-	case "", cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencyStopSqlThread,
-		cst.SlaveConsistencyStopSqlThreadFromBeginning:
-	default:
-		return fmt.Errorf("unknown Public.SlaveConsistencyMethod %s",
-			p.cnf.Public.SlaveConsistencyMethod)
+	consistencyMethod, err := p.cnf.Public.GetSlaveConsistencyMethod()
+	if err != nil {
+		return err
 	}
 
 	if strings.ToLower(p.cnf.Public.MysqlRole) == cst.RoleSlave &&
@@ -93,25 +88,18 @@ func (p *PhysicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) err
 				p.mysqlVersion, consistencyMethod)
 		}
 	}
-	if !p.stopSqlThreadFromBeginning {
-		varSlaveParallelWorkers, err := mysqlconn.GetSingleGlobalVar("slave_parallel_workers", db, p.mysqlVersion)
-		if err != nil && cmutil.NewMySQLError(err).Code == 1193 { // Unknown system variable
-			logger.Log.Infof("fail to query slave_parallel_workers, err:%s", err.Error())
-		} else if cast.ToInt(varSlaveParallelWorkers) > 0 &&
-			strings.EqualFold(p.cnf.Public.MysqlRole, cst.RoleSlave) {
-			varGtidMode, _ := mysqlconn.GetSingleGlobalVar("gtid_mode", db, p.mysqlVersion)
-			if varGtidMode != "" && !cmutil.ToBoolExt(varGtidMode) {
-				switch consistencyMethod {
-				case "", cst.SlaveConsistencySingleSqlThread:
-					logger.Log.Infof("will set slave_parallel_workers=0 temporary for slave backup")
-					p.tmpSlaveSingleSqlThread = true
-				case cst.SlaveConsistencyStopSqlThread:
-					logger.Log.Infof("will backup slave with --safe-slave-backup")
-					p.safeSlaveBackup = true
-				}
+	if !p.stopSqlThreadFromBeginning && strings.EqualFold(p.cnf.Public.MysqlRole, cst.RoleSlave) {
+		switch consistencyMethod {
+		case cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencySingleSqlThreadOnDemand:
+			if needTmpSlaveSingleSqlThread(consistencyMethod, db, p.mysqlVersion) {
+				logger.Log.Infof("will set slave_parallel_workers=0 temporary for slave backup")
+				p.tmpSlaveSingleSqlThread = true
 			}
-			// 如果 gtid_mode=on, 获取一致性位点用 gtid 而不是 position, 能保证数据和 binlog 一致
-			// 但要保证 binlog change master 使用 gtid auto_position
+		case cst.SlaveConsistencyStopSqlThread:
+			if slaveIsMultiThread(db, p.mysqlVersion) {
+				logger.Log.Infof("will backup slave with --safe-slave-backup")
+				p.safeSlaveBackup = true
+			}
 		}
 	}
 
@@ -412,8 +400,11 @@ func (p *PhysicalDumper) PrepareBackupMetaInfo(cnf *config.BackupConfig, metaInf
 				metaInfo.BinlogInfo.ShowSlaveStatus.MasterHost = p.slaveStatus.MasterHost
 				metaInfo.BinlogInfo.ShowSlaveStatus.MasterPort = p.slaveStatus.MasterPort
 			}
-			if masterStatus != nil {
+			if masterStatus != nil && masterStatus.Gtid != "" {
 				metaInfo.BinlogInfo.ShowSlaveStatus.Gtid = masterStatus.Gtid // gtid 是共享的
+			} else if slaveStatus.Gtid != "" {
+				// xtrabackup_slave_info 里的 gtid_purged
+				metaInfo.BinlogInfo.ShowSlaveStatus.Gtid = slaveStatus.Gtid
 			}
 		}
 	}

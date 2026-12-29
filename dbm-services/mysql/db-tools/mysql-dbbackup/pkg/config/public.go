@@ -89,13 +89,16 @@ type Public struct {
 	//  lock-ddl-timeout(xtrabackup57), backup-lock-timeout(xtrabackup80) --lock-wait-timeout(mydumper)
 	AcquireLockWaitTimeout int `ini:"AcquireLockWaitTimeout"` // AcquireBackupLockTimeout?
 	// SlaveConsistencyMethod slave 上备份获取一致性位点的处理方式，物理备份(xtrabackup)、逻辑备份(mydumper)共用：
-	//   single_sql_thread: 仅物理备份支持。仅在 slave 并行多线程复制，且未开启 gtid 时生效，备份期间临时改成单线程复制(备份开始到备份结束全程)
-	//   stop_sql_thread: 仅物理备份支持。仅在 slave 并行多线程复制，且未开启 gtid 时生效，xtrabackup 加 --safe-slave-backup，
+	//   single_sql_thread_on_mts: 物理备份、逻辑备份(mydumper)都支持。仅在 slave 并行多线程复制时生效(不区分是否开启 gtid)，
+	//     备份期间临时改成单线程复制(备份开始到备份结束全程)。逻辑备份不备份数据(只备份表结构)时不生效
+	//   single_sql_thread_on_demand: 默认值。同 single_sql_thread_on_mts，但仅在 slave 并行多线程复制且未开启 gtid 时生效。
+	//     开启 gtid 时不改复制模式，备份的 gtid set 准确、file/pos 可能不准，恢复时需要用 gtid 建立复制
+	//   stop_sql_thread_on_mts: 仅物理备份(xtrabackup)支持。仅在 slave 并行多线程复制时生效(不区分是否开启 gtid)，xtrabackup 加 --safe-slave-backup，
 	//     copy 完物理文件后，获取一致性位点时短时间 stop sql_thread
 	//   stop_sql_thread_from_beginning: 任何复制模式下都生效，备份开始前 stop sql_thread 并保持到备份结束，备份结束后启动
 	//     物理备份：xtrabackup 加 --no-lock，不加任何锁；mysql < 5.6 时 xtrabackup 不支持 --no-lock，忽略该配置并打 warning，按正常选项备份
 	//     逻辑备份：mydumper 加 --no-locks(新版本为 --sync-thread-lock-mode=NO_LOCK)，不检查慢查询、不获取锁
-	// 为空时使用默认值 single_sql_thread
+	// 为空时使用默认值 single_sql_thread_on_demand。使用时通过 GetSlaveConsistencyMethod 获取归一化后的值
 	// 解决 The --slave-info option requires GTID enabled for a multi-threaded slave
 	SlaveConsistencyMethod string `ini:"SlaveConsistencyMethod"`
 	// IsFullBackup yes: true, no: false, empty or auto: 自动判断
@@ -111,7 +114,20 @@ type Public struct {
 	targetName  string
 }
 
-// GetCnfFileName TODO
+// GetSlaveConsistencyMethod 返回归一化后的 SlaveConsistencyMethod:
+// 去空白转小写，为空时返回默认值 single_sql_thread_on_demand，未知取值返回 error
+func (c *Public) GetSlaveConsistencyMethod() (string, error) {
+	switch method := strings.ToLower(strings.TrimSpace(c.SlaveConsistencyMethod)); method {
+	case "":
+		return cst.SlaveConsistencySingleSqlThreadOnDemand, nil
+	case cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencySingleSqlThreadOnDemand,
+		cst.SlaveConsistencyStopSqlThread, cst.SlaveConsistencyStopSqlThreadFromBeginning:
+		return method, nil
+	default:
+		return "", fmt.Errorf("unknown Public.SlaveConsistencyMethod %s", c.SlaveConsistencyMethod)
+	}
+}
+
 func (c *Public) GetCnfFileName() string {
 	return c.cnfFilename
 }

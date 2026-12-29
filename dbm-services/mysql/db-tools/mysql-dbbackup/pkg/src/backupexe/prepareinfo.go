@@ -510,6 +510,9 @@ func parseXtraBinlogInfo(qpress string, fileName string, tmpFileName string) (*d
 /*
 CHANGE MASTER TO MASTER_LOG_FILE='binlog20000.009159', MASTER_LOG_POS=6488;
 CHANGE REPLICATION SOURCE TO SOURCE_LOG_FILE='binlog20000.000010', SOURCE_LOG_POS=1216;
+slave 使用 gtid auto_position 复制时，只有 gtid，没有 file/pos:
+SET GLOBAL gtid_purged='uuid:1-100';
+CHANGE MASTER TO MASTER_AUTO_POSITION=1;
 */
 func parseXtraSlaveInfo(qpress string, fileName string, tmpFileName string) (*dbareport.StatusInfo, error) {
 	fileBytes, err := openXtrabackupFile(qpress, fileName, tmpFileName)
@@ -520,6 +523,11 @@ func parseXtraSlaveInfo(qpress string, fileName string, tmpFileName string) (*db
 	showSlaveStatus := &dbareport.StatusInfo{
 		//MasterHost: backupResult.MasterHost,
 		//MasterPort: backupResult.MysqlPort,
+	}
+	// gtid set 里多个 uuid 之间可能有换行，对整个文件内容匹配
+	reGtid := regexp.MustCompile(`(?is)gtid_purged\s*=\s*'([^']*)'`)
+	if m := reGtid.FindStringSubmatch(fileBytes.String()); len(m) == 2 {
+		showSlaveStatus.Gtid = strings.Join(strings.Fields(m[1]), "")
 	}
 	re := regexp.MustCompile(`MASTER_LOG_FILE='(\S+)',\s+MASTER_LOG_POS=(\d+)`)
 	if strings.Contains(fileBytes.String(), "SOURCE_LOG_FILE") {

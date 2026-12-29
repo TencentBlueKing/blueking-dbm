@@ -31,6 +31,7 @@ import (
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/cst"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/dbareport"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/logger"
+	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/src/mysqlconn"
 	"dbm-services/mysql/db-tools/mysql-dbbackup/pkg/util"
 )
 
@@ -46,6 +47,8 @@ type LogicalDumper struct {
 	mysqlVersion string
 	// noLocks slave 上备份前 stop sql_thread，mydumper 不检查慢查询、不获取锁
 	noLocks bool
+	// tmpSlaveSingleSqlThread 多线程复制的 slave，备份期间临时改成单线程复制，保证 metadata 里的 slave 位点准确
+	tmpSlaveSingleSqlThread bool
 	// slaveStatus 备份开始前的 show slave status，用于修正 backup_consistent_time
 	slaveStatus *mysqlcomm.SlaveStatus
 }
@@ -61,24 +64,50 @@ func (l *LogicalDumper) initConfig(mysqlVerStr string, logBinDisabled bool) erro
 	}
 	l.mysqlVersion = mysqlVerStr
 
-	switch method := strings.ToLower(strings.TrimSpace(l.cnf.Public.SlaveConsistencyMethod)); method {
-	case "":
+	isSlave := strings.ToLower(l.cnf.Public.MysqlRole) == cst.RoleSlave
+	method, err := l.cnf.Public.GetSlaveConsistencyMethod()
+	if err != nil {
+		return err
+	}
+	switch method {
 	case cst.SlaveConsistencyStopSqlThreadFromBeginning:
-		if strings.ToLower(l.cnf.Public.MysqlRole) == cst.RoleSlave {
+		if isSlave {
 			logger.Log.Infof("will stop slave sql_thread until backup finished, and mydumper will not check long query or lock tables")
 			l.noLocks = true
 		} else {
 			logger.Log.Warnf("Public.SlaveConsistencyMethod=%s is ignored for role=%s",
 				method, l.cnf.Public.MysqlRole)
 		}
-	case cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencyStopSqlThread:
-		// 这两个取值只对物理备份(xtrabackup)有意义，mydumper 不处理
-		logger.Log.Infof("Public.SlaveConsistencyMethod=%s is only used by physical backup, ignore it for mydumper", method)
-	default:
-		return fmt.Errorf("unknown Public.SlaveConsistencyMethod %s", l.cnf.Public.SlaveConsistencyMethod)
+	case cst.SlaveConsistencySingleSqlThread, cst.SlaveConsistencySingleSqlThreadOnDemand:
+		// 不备份数据时 mydumper 不加锁(NO_LOCK)，位点本身就不保证和数据一致，不需要改复制模式
+		if isSlave && l.cnf.Public.IfBackupData() {
+			if err := l.initSlaveSingleSqlThread(method); err != nil {
+				return err
+			}
+		}
+	case cst.SlaveConsistencyStopSqlThread:
+		// 依赖 xtrabackup --safe-slave-backup，mydumper 没有对应机制
+		logger.Log.Infof("Public.SlaveConsistencyMethod=%s is only used by xtrabackup, ignore it for mydumper", method)
 	}
 
 	BackupTool = cst.ToolMydumper
+	return nil
+}
+
+// initSlaveSingleSqlThread 多线程复制的 slave，按 SlaveConsistencyMethod 决定备份期间是否临时改成单线程复制
+// mydumper 在 FTWRL 下读取 show slave status，多线程复制时 Exec_Master_Log_Pos 可能落后于快照里的数据
+func (l *LogicalDumper) initSlaveSingleSqlThread(method string) error {
+	db, err := mysqlconn.InitConn(&l.cnf.Public)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = db.Close()
+	}()
+	if needTmpSlaveSingleSqlThread(method, db, l.mysqlVersion) {
+		logger.Log.Infof("will set slave_parallel_workers=0 temporary for slave backup")
+		l.tmpSlaveSingleSqlThread = true
+	}
 	return nil
 }
 
@@ -246,12 +275,22 @@ func (l *LogicalDumper) execute(ctx context.Context) error {
 		return err
 	}
 
-	// 备份期间收到退出信号时杀掉 mydumper，保证下面停掉的 sql_thread 能启动回来。
-	// 放在 stop slave 前面，因为它要等当前事务回放完才返回
+	// 备份期间收到退出信号时杀掉 mydumper，保证下面改过的复制状态能恢复。
+	// 放在 stop slave、改 slave_parallel_workers 前面，因为 stop slave 要等当前事务回放完才返回
 	backupSig := newBackupSignal()
 	defer backupSig.stop()
 
-	// 备份命令退出后要立即调用，所以定义在 if 外面；未启用 noLocks 时为 nil，不会调用
+	// 备份命令退出后要立即调用，所以定义在 if 外面；未启用时为 nil，不会调用
+	var restoreSlaveParallelWorkers func()
+	if l.tmpSlaveSingleSqlThread {
+		restoreSlaveParallelWorkers, err = slaveSingleSqlThreadForBackup(&l.cnf.Public, l.mysqlVersion)
+		if err != nil {
+			logger.Log.Error("set slave single sql thread for backup failed: ", err)
+			return err
+		}
+		defer restoreSlaveParallelWorkers()
+	}
+
 	var startSqlThread func()
 	if l.noLocks {
 		startSqlThread, err = stopSlaveSqlThreadForBackup(&l.cnf.Public, l.mysqlVersion)
@@ -290,9 +329,12 @@ func (l *LogicalDumper) execute(ctx context.Context) error {
 	backupSig.attach(cmd)
 
 	err = cmd.Wait()
+	// mydumper 已经退出，位点已经写进 metadata，立即恢复复制。不必等后面的完整性检查、文件改写做完
+	// 恢复函数重复调用是安全的
+	if l.tmpSlaveSingleSqlThread {
+		restoreSlaveParallelWorkers()
+	}
 	if l.noLocks {
-		// mydumper 已经退出，位点已经写进 metadata，立即恢复复制。不必等后面的完整性检查、文件改写做完
-		// startSqlThread 重复调用是安全的
 		startSqlThread()
 	}
 	if err != nil {

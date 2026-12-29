@@ -58,8 +58,8 @@ BillId  =
 BackupId        =
 ReportPath      =       /home/mysql/dbareport/mysql/dbbackup
 StatusReportPath        =       /home/mysql/dbareport/mysql/dbbackup/status
-# slave 上备份获取一致性位点的方式，物理备份(xtrabackup)、逻辑备份(mydumper)共用: single_sql_thread | stop_sql_thread | stop_sql_thread_from_beginning，默认 single_sql_thread
-SlaveConsistencyMethod =       single_sql_thread
+# slave 上备份获取一致性位点的方式，物理备份(xtrabackup)、逻辑备份(mydumper)共用: single_sql_thread_on_demand | single_sql_thread_on_mts | stop_sql_thread_on_mts | stop_sql_thread_from_beginning，默认 single_sql_thread_on_demand
+SlaveConsistencyMethod =       single_sql_thread_on_demand
 
 [PhysicalBackup]
 Threads =       2
