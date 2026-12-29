@@ -221,12 +221,17 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
 	rec.enter(StepInstLockCluster)
 	// lock the cluster that the instance belongs to
 	clusterKey := GenerateClusterKey(ins.GetBkCloudID(), ins.GetClusterID())
+	lockStart := switchRecordNow()
 	unlock, lockErr := LockClusterWithTimeout(ctx, ins.ReportLogf, clusterKey, ClusterLockTimeout())
+	recordUnlock := rec.recordClusterLock(StepInstLockCluster, clusterKey, lockStart, lockErr)
 	if lockErr != nil {
 		retErr = lockErr
 		return false, retErr
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		recordUnlock()
+	}()
 
 	rec.enter(StepInstCheckBeforeSwitch)
 	checkRes, checkErr := doCheckBeforeInstanceSwitch(ctx, ins)

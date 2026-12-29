@@ -327,6 +327,47 @@ func (r *switchRecordRecorder) fillStepExtra(step switchStepName, value any) {
 	}
 }
 
+// switchClusterLockDetail is the extra info of a cluster lock step, and of the group_lock_cluster
+// of a host switch group. LockWaitStartTime is when the caller started waiting for the lock;
+// LockAcquiredTime and LockReleasedTime are set once the lock is acquired and released. On a failed
+// acquisition, LockWaitEndTime is when waiting stopped and Err is the error.
+type switchClusterLockDetail struct {
+	ClusterKey        string `json:"cluster_key"`
+	LockWaitStartTime string `json:"lock_wait_start_time"`
+	LockWaitEndTime   string `json:"lock_wait_end_time,omitempty"`
+	LockAcquiredTime  string `json:"lock_acquired_time,omitempty"`
+	LockReleasedTime  string `json:"lock_released_time,omitempty"`
+	Err               string `json:"err,omitempty"`
+}
+
+// recordClusterLock records the cluster lock detail on the latest lock step of the record.
+// waitStart is the time when the caller started waiting for the lock; lockErr decides whether
+// LockAcquiredTime is filled. The returned deferred function must be called right after unlock()
+// to fill LockReleasedTime. All operations are no-ops when record is nil.
+func (r *switchRecordRecorder) recordClusterLock(step switchStepName, clusterKey ClusterKey,
+	waitStart string, lockErr error) func() {
+	if r == nil || r.record == nil {
+		return func() {}
+	}
+
+	detail := &switchClusterLockDetail{
+		ClusterKey:        string(clusterKey),
+		LockWaitStartTime: waitStart,
+	}
+	if lockErr == nil {
+		detail.LockAcquiredTime = switchRecordNow()
+	} else {
+		detail.LockWaitEndTime = switchRecordNow()
+		detail.Err = summarizeSwitchRecordErr(lockErr)
+	}
+	r.fillStepExtra(step, detail)
+
+	return func() {
+		detail.LockReleasedTime = switchRecordNow()
+		r.fillStepExtra(step, detail)
+	}
+}
+
 // summarizeSwitchRecordErr returns the error message cut to switchRecordErrMaxLen bytes, dropping
 // the rune broken by the cut. The full message stays in the switch log.
 func summarizeSwitchRecordErr(err error) string {

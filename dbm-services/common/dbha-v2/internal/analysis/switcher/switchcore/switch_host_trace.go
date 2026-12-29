@@ -47,20 +47,13 @@ const (
 
 // hostSwitchGroupDetail is the extra info of one group in a parallel host switch step:
 // a cluster in the check step, or a switch group (see hostSwitchGroupKey) in the switch step.
-// GroupLock is the time of acquiring the shared cluster lock, from the start of waiting until the
-// lock is acquired or fails. GroupData has one entry per instance that has run a step, so it is
-// empty when the lock fails.
+// GroupLockCluster is the shared cluster lock of the group. GroupData has one entry per instance
+// that has run a step, so it is empty when the lock fails.
 type hostSwitchGroupDetail struct {
-	GroupKey   string                 `json:"group_key"`
-	GroupPorts []int                  `json:"group_ports"`
-	GroupLock  *hostSwitchTimeSpan    `json:"group_lock,omitempty"`
-	GroupData  []hostSwitchInstDetail `json:"group_data"`
-}
-
-// hostSwitchTimeSpan is the start and finish time of a group level action.
-type hostSwitchTimeSpan struct {
-	StartTime    string `json:"start_time"`
-	FinishedTime string `json:"finished_time"`
+	GroupKey         string                   `json:"group_key"`
+	GroupPorts       []int                    `json:"group_ports"`
+	GroupLockCluster *switchClusterLockDetail `json:"group_lock_cluster,omitempty"`
+	GroupData        []hostSwitchInstDetail   `json:"group_data"`
 }
 
 // hostSwitchInstDetail is the steps of one instance in a group, in execution order.
@@ -93,7 +86,7 @@ type hostSwitchGroupTrace struct {
 	mu    sync.Mutex
 	key   string
 	ports []int
-	lock  *hostSwitchTimeSpan
+	lock  *switchClusterLockDetail
 	steps []hostSwitchGroupTraceStep
 }
 
@@ -142,19 +135,40 @@ func (g *hostSwitchGroupTrace) now() time.Time {
 	return time.Now()
 }
 
-// recordLock records the cluster lock of the group that started at start and finishes now.
-func (g *hostSwitchGroupTrace) recordLock(start time.Time) {
+// recordLock records the cluster lock of the group that started waiting at waitStart.
+// LockAcquiredTime is set only when the lock is acquired; LockReleasedTime is set by recordUnlock.
+func (g *hostSwitchGroupTrace) recordLock(clusterKey ClusterKey, waitStart time.Time, lockErr error) {
 	if g == nil {
 		return
 	}
 
-	lock := &hostSwitchTimeSpan{
-		StartTime:    start.Format(time.RFC3339Nano),
-		FinishedTime: time.Now().Format(time.RFC3339Nano),
+	lock := &switchClusterLockDetail{
+		ClusterKey:        string(clusterKey),
+		LockWaitStartTime: waitStart.Format(time.RFC3339Nano),
+	}
+	if lockErr == nil {
+		lock.LockAcquiredTime = switchRecordNow()
+	} else {
+		lock.LockWaitEndTime = switchRecordNow()
+		lock.Err = summarizeSwitchRecordErr(lockErr)
 	}
 
 	g.mu.Lock()
 	g.lock = lock
+	g.mu.Unlock()
+}
+
+// recordUnlock records the time when the group unlocks the cluster.
+func (g *hostSwitchGroupTrace) recordUnlock() {
+	if g == nil {
+		return
+	}
+
+	released := switchRecordNow()
+	g.mu.Lock()
+	if g.lock != nil {
+		g.lock.LockReleasedTime = released
+	}
 	g.mu.Unlock()
 }
 
@@ -181,7 +195,11 @@ func (g *hostSwitchGroupTrace) add(ins SwitchableInstance, name string, start ti
 // so they keep the execution order and the last one is the terminate step.
 func (g *hostSwitchGroupTrace) detail() hostSwitchGroupDetail {
 	g.mu.Lock()
-	lock := g.lock
+	var lock *switchClusterLockDetail
+	if g.lock != nil {
+		lockCopy := *g.lock
+		lock = &lockCopy
+	}
 	steps := slices.Clone(g.steps)
 	g.mu.Unlock()
 
@@ -211,9 +229,9 @@ func (g *hostSwitchGroupTrace) detail() hostSwitchGroupDetail {
 	slices.Sort(ports)
 
 	return hostSwitchGroupDetail{
-		GroupKey:   g.key,
-		GroupPorts: ports,
-		GroupLock:  lock,
-		GroupData:  groupData,
+		GroupKey:         g.key,
+		GroupPorts:       ports,
+		GroupLockCluster: lock,
+		GroupData:        groupData,
 	}
 }

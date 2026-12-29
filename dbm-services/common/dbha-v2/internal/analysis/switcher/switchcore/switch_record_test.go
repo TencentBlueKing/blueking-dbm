@@ -305,6 +305,36 @@ func TestSwitchRecord_JSONShape(t *testing.T) {
 	}
 }
 
+func TestSwitchRecordRecorder_RecordClusterLock(t *testing.T) {
+	record := &SwitchRecord{}
+	rec := startSwitchRecord(record)
+	rec.enter(StepInstLockCluster)
+	recordUnlock := rec.recordClusterLock(StepInstLockCluster, GenerateClusterKey(1, 10),
+		switchRecordNow(), nil)
+	recordUnlock()
+
+	var lock switchClusterLockDetail
+	if err := json.Unmarshal(record.Steps[0].Extra, &lock); err != nil {
+		t.Fatalf("failed to unmarshal lock extra: %v", err)
+	}
+	assertClusterLockDetail(t, &lock, GenerateClusterKey(1, 10))
+
+	// a failed lock has no acquired or release time
+	rec.enter(StepInstLockCluster)
+	rec.recordClusterLock(StepInstLockCluster, GenerateClusterKey(1, 20),
+		switchRecordNow(), errors.New("lock timeout"))
+	var failedLock switchClusterLockDetail
+	if err := json.Unmarshal(record.Steps[1].Extra, &failedLock); err != nil {
+		t.Fatalf("failed to unmarshal lock extra: %v", err)
+	}
+	if failedLock.ClusterKey != string(GenerateClusterKey(1, 20)) || failedLock.LockWaitStartTime == "" ||
+		failedLock.LockWaitEndTime == "" || failedLock.LockAcquiredTime != "" ||
+		failedLock.LockReleasedTime != "" || failedLock.Err != "lock timeout" {
+		t.Fatalf("expected a failed lock with the cluster key, wait times and err, got %+v", failedLock)
+	}
+	assertTimeOrder(t, "lock_wait", failedLock.LockWaitStartTime, failedLock.LockWaitEndTime)
+}
+
 func TestSwitchRecordRecorder_LastError(t *testing.T) {
 	record := &SwitchRecord{}
 	success := true

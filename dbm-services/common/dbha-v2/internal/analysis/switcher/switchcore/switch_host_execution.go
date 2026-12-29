@@ -241,14 +241,17 @@ func checkOnSameHostSameCluster(ctx context.Context, clusterKey ClusterKey,
 	lockLogFunc := newSharedClusterLockLogFunc("[shared by same-host-same-cluster instance(s)] ", group)
 	lockStart := groupTrace.now()
 	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
-	groupTrace.recordLock(lockStart)
+	groupTrace.recordLock(clusterKey, lockStart, lockErr)
 	if lockErr != nil {
 		for instKey := range group {
 			checkFailedInsts = append(checkFailedInsts, instKey)
 		}
 		return switchNotRequiredInsts, checkFailedInsts
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		groupTrace.recordUnlock()
+	}()
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -394,14 +397,17 @@ func processOnSameHostGroup(ctx context.Context, clusterKey ClusterKey,
 	lockLogFunc := newSharedClusterLockLogFunc(fmt.Sprintf("[shared by same host switch group(key=%s)] ", groupKey), group)
 	lockStart := groupTrace.now()
 	unlock, lockErr := LockClusterWithTimeout(ctx, lockLogFunc, clusterKey, ClusterLockTimeout())
-	groupTrace.recordLock(lockStart)
+	groupTrace.recordLock(clusterKey, lockStart, lockErr)
 	if lockErr != nil {
 		for instKey := range group {
 			errMap[instKey] = lockErr
 		}
 		return errMap
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		groupTrace.recordUnlock()
+	}()
 
 	var mu sync.Mutex
 	var wg sync.WaitGroup

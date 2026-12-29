@@ -84,14 +84,25 @@ func traceStubInstMap(insts ...*traceStubInstance) map[MetadataKey]SwitchableIns
 	return swInstMap
 }
 
-// assertGroupLock checks that the group lock is recorded with ordered times.
-func assertGroupLock(t *testing.T, detail hostSwitchGroupDetail) {
+// assertClusterLockDetail checks the cluster key and ordered times of a cluster lock detail.
+func assertClusterLockDetail(t *testing.T, lock *switchClusterLockDetail, wantKey ClusterKey) {
 	t.Helper()
 
-	if detail.GroupLock == nil {
-		t.Fatalf("group %s: expected the group lock to be recorded", detail.GroupKey)
+	if lock == nil {
+		t.Fatalf("expected the cluster lock %s to be recorded", wantKey)
 	}
-	assertTimeOrder(t, "group_lock", detail.GroupLock.StartTime, detail.GroupLock.FinishedTime)
+	if lock.ClusterKey != string(wantKey) {
+		t.Fatalf("expected cluster key %s, got %s", wantKey, lock.ClusterKey)
+	}
+	assertTimeOrder(t, "lock_wait_start_time", lock.LockWaitStartTime, lock.LockAcquiredTime)
+	assertTimeOrder(t, "lock_acquired_time", lock.LockAcquiredTime, lock.LockReleasedTime)
+}
+
+// assertGroupLock checks that the group lock is recorded with the cluster key and ordered times.
+func assertGroupLock(t *testing.T, detail hostSwitchGroupDetail, wantKey ClusterKey) {
+	t.Helper()
+
+	assertClusterLockDetail(t, detail.GroupLockCluster, wantKey)
 }
 
 // assertGroupData checks the instance ports in order, and for each instance its role, its steps in
@@ -145,7 +156,7 @@ func TestHostSwitchTrace_NilRecordsNothing(t *testing.T) {
 	if !groupTrace.now().IsZero() {
 		t.Fatal("expected the zero time from a nil group trace")
 	}
-	groupTrace.recordLock(groupTrace.now())
+	groupTrace.recordLock("1:10", groupTrace.now(), nil)
 	groupTrace.add(newTraceStubInstance(10, 3306), hostTraceStepCheckBeforeSwitch, groupTrace.now())
 	if details := trace.details(); details != nil {
 		t.Fatalf("expected no details from a nil trace, got %+v", details)
@@ -158,13 +169,19 @@ func TestHostSwitchTrace_NilRecordsNothing(t *testing.T) {
 func TestHostSwitchGroupTrace_LockFailedEmptyGroupData(t *testing.T) {
 	trace := newHostSwitchTrace(true)
 	groupTrace := newTestGroupTrace(trace, "1:10", 3307, 3306)
-	groupTrace.recordLock(groupTrace.now())
+	groupTrace.recordLock("1:10", groupTrace.now(), errors.New("lock timeout"))
 
 	details := trace.details()
 	if len(details) != 1 || !slices.Equal(details[0].GroupPorts, []int{3306, 3307}) {
 		t.Fatalf("expected one group with both ports, got %+v", details)
 	}
-	assertGroupLock(t, details[0])
+	if lock := details[0].GroupLockCluster; lock == nil || lock.ClusterKey != "1:10" ||
+		lock.LockWaitStartTime == "" || lock.LockWaitEndTime == "" || lock.LockAcquiredTime != "" ||
+		lock.LockReleasedTime != "" || lock.Err != "lock timeout" {
+		t.Fatalf("expected a failed lock with the cluster key, wait times and err, got %+v", lock)
+	}
+	assertTimeOrder(t, "lock_wait", details[0].GroupLockCluster.LockWaitStartTime,
+		details[0].GroupLockCluster.LockWaitEndTime)
 	if details[0].GroupData == nil || len(details[0].GroupData) != 0 {
 		t.Fatalf("expected an empty group data, got %+v", details[0].GroupData)
 	}
@@ -221,9 +238,8 @@ func TestCheckOnSameHost_RecordsClusterGroups(t *testing.T) {
 		t.Fatalf("unexpected group ports: %v, %v", details[0].GroupPorts, details[1].GroupPorts)
 	}
 
-	for _, detail := range details {
-		assertGroupLock(t, detail)
-	}
+	assertGroupLock(t, details[0], GenerateClusterKey(1, 10))
+	assertGroupLock(t, details[1], GenerateClusterKey(1, 20))
 	checkSteps := []string{hostTraceStepCheckBeforeSwitch}
 	assertGroupData(t, details[0], map[int][]string{3306: checkSteps, 3307: checkSteps})
 	assertGroupData(t, details[1], map[int][]string{3308: checkSteps})
@@ -253,7 +269,7 @@ func TestProcessOnSameHost_RecordsSwitchGroups(t *testing.T) {
 		if wantKey := hostSwitchGroupKey(instKey, swInstMap[instKey]); detail.GroupKey != wantKey {
 			t.Fatalf("expected group key %s, got %s", wantKey, detail.GroupKey)
 		}
-		assertGroupLock(t, detail)
+		assertGroupLock(t, detail, GenerateClusterKey(1, 10))
 	}
 
 	// the failed instance stops at do_switch, the other one runs all switch steps
@@ -266,7 +282,8 @@ func TestProcessOnSameHost_RecordsSwitchGroups(t *testing.T) {
 func TestHostSwitchGroupDetail_JSONShape(t *testing.T) {
 	trace := newHostSwitchTrace(true)
 	groupTrace := newTestGroupTrace(trace, "1:10", 3306)
-	groupTrace.recordLock(groupTrace.now())
+	groupTrace.recordLock("1:10", groupTrace.now(), nil)
+	groupTrace.recordUnlock()
 	groupTrace.add(newTraceStubInstance(10, 3306), hostTraceStepCheckBeforeSwitch, groupTrace.now())
 
 	body, err := json.Marshal(trace.details())
@@ -277,9 +294,20 @@ func TestHostSwitchGroupDetail_JSONShape(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("failed to unmarshal details: %v", err)
 	}
-	for _, key := range []string{"group_key", "group_ports", "group_lock", "group_data"} {
+	for _, key := range []string{"group_key", "group_ports", "group_lock_cluster", "group_data"} {
 		if _, ok := got[0][key]; !ok {
 			t.Fatalf("missing key %s in %s", key, body)
+		}
+	}
+
+	var lock map[string]json.RawMessage
+	if err := json.Unmarshal(got[0]["group_lock_cluster"], &lock); err != nil {
+		t.Fatalf("failed to unmarshal group lock cluster: %v", err)
+	}
+	for _, key := range []string{"cluster_key", "lock_wait_start_time", "lock_acquired_time",
+		"lock_released_time"} {
+		if _, ok := lock[key]; !ok {
+			t.Fatalf("missing key %s in %s", key, got[0]["group_lock_cluster"])
 		}
 	}
 
