@@ -28,6 +28,7 @@
       v-if="isOperable"
       class="mt-12">
       <ProcessResourceReplenish
+        v-if="ticketData.hasAction('RETRY_REPLENISH')"
         :data="ticketData"
         :todo-data="data">
         <BkButton
@@ -37,7 +38,7 @@
         </BkButton>
       </ProcessResourceReplenish>
       <BkButton
-        v-if="isTicketModifiable(ticketData.ticket_type)"
+        v-if="ticketData.hasAction('ADJUST_APPLY') && isTicketModifiable(ticketData.ticket_type)"
         class="w-88 ml-8"
         @click="handleAdjustApply">
         {{ t('调整申请') }}
@@ -51,8 +52,6 @@
   import FlowMode from '@services/model/ticket/flow';
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
-
-  import { useUserProfile } from '@stores';
 
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
@@ -71,7 +70,6 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { isSuperuser, username } = useUserProfile();
   const openTicketModify = useOpenTicketModify();
 
   /**
@@ -82,7 +80,7 @@
   const isOperable = computed(
     () =>
       props.flowData.status !== FlowMode.STATUS_SUCCEEDED &&
-      (isSuperuser || props.data.operators.includes(username) || props.ticketData.todo_helpers.includes(username)),
+      (props.ticketData.hasAction('RETRY_REPLENISH') || props.ticketData.hasAction('ADJUST_APPLY')),
   );
 
   // 调整申请与「重试」同权，入口放在同一个可见块里

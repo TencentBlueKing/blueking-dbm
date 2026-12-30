@@ -82,6 +82,7 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
     [STATUS_TODO]: t('待执行'),
   };
 
+  allowed_actions: string[];
   bk_biz_id: number;
   bk_biz_name: string;
   config: {
@@ -109,6 +110,7 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
     title: string;
   };
   remark: string;
+  roles: string[];
 
   status: keyof typeof Ticket.statusTextMap;
   status_display: string;
@@ -122,6 +124,7 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
   version: number | null;
 
   constructor(payload = {} as Ticket<T>) {
+    this.allowed_actions = payload.allowed_actions || [];
     this.bk_biz_id = payload.bk_biz_id;
     this.bk_biz_name = payload.bk_biz_name;
     this.config = payload.config;
@@ -136,6 +139,7 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
     this.is_reviewed = payload.is_reviewed;
     this.permission = payload.permission || {};
     this.remark = payload.remark;
+    this.roles = payload.roles || [];
     this.status = payload.status;
     this.status_display = payload.status_display;
     this.ticket_type = payload.ticket_type;
@@ -163,9 +167,7 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
     if (!this.details || typeof this.details !== 'object' || !('cluster_id' in this.details)) {
       return '--';
     }
-    return 'export_mode' in this.details && this.details.export_mode === 'sql'
-      ? t('按 SQL 导出')
-      : t('按库表导出');
+    return 'export_mode' in this.details && this.details.export_mode === 'sql' ? t('按 SQL 导出') : t('按库表导出');
   }
 
   get isFinished() {
@@ -184,5 +186,10 @@ export default class Ticket<T extends unknown | DetailBase = unknown> {
 
   get statusText() {
     return Ticket.statusTextMap[this.status];
+  }
+
+  /** 当前登录用户在该单据当前状态下是否具备指定操作能力，与后端 allowed_actions 同源 */
+  hasAction(action: string) {
+    return this.allowed_actions.includes(action);
   }
 }
