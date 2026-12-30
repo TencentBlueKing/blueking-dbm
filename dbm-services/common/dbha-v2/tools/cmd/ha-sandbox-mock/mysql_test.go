@@ -68,7 +68,7 @@ func TestMySQLMockPing(t *testing.T) {
 	}
 }
 
-func TestMySQLMockGormParameterizedQueryFailsFast(t *testing.T) {
+func TestMySQLMockGormParameterizedQueryReturnsEmpty(t *testing.T) {
 	ln, err := startMySQLMock("127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("start mysql mock failed, errmsg: %s", err)
@@ -92,5 +92,25 @@ func TestMySQLMockGormParameterizedQueryFailsFast(t *testing.T) {
 	err = gdb.WithContext(ctx).Raw("SELECT ip FROM t_dbm_metadata WHERE ip = ?", "127.0.0.1").Scan(&rows).Error
 	if ctx.Err() != nil {
 		t.Fatalf("query hung until context done, errmsg: %s", err)
+	}
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("parameterized select = %d rows, err: %v", len(rows), err)
+	}
+
+	var count int64
+	err = gdb.WithContext(ctx).Raw("SELECT count(*) FROM t_dbha_status WHERE db_ip = ?", "127.0.0.1").Scan(&count).Error
+	if err != nil || count != 0 {
+		t.Fatalf("count = %d, err: %v", count, err)
+	}
+
+	var grouped []struct {
+		Version  string
+		Machines int64
+	}
+	err = gdb.WithContext(ctx).Raw(
+		"SELECT JSON_EXTRACT(probe, '$.version') AS probe_ver, COUNT(DISTINCT machine_id) AS machines " +
+			"FROM t_dbha_status GROUP BY probe_ver").Scan(&grouped).Error
+	if err != nil || len(grouped) != 0 {
+		t.Fatalf("grouped select = %d rows, err: %v", len(grouped), err)
 	}
 }

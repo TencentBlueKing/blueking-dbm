@@ -15,7 +15,11 @@ readonly SERVER_BIN_FILES=(
     dbha-admin
     dbha-analysis
     dbha-receiver
+    dbha-cli
 )
+readonly CLI_LICENSE="dbha-cli.THIRD_PARTY_LICENSES"
+readonly SERVER_LICENSE="dbha-server.THIRD_PARTY_LICENSES"
+readonly PROBE_LICENSE="dbha-probe.THIRD_PARTY_LICENSES"
 
 readonly PROBE_BIN_FILES=(
     dbha-probe
@@ -50,6 +54,7 @@ readonly SERVER_CONF_FILES=(
     receiver.yaml
     cluster.yaml
     bwmgr.yaml
+    cli.yaml
 )
 
 readonly PROBE_CONF_FILES=(
@@ -188,6 +193,7 @@ validate_source() {
     fi
 
     if [ "${module}" = "${MODULE_SERVER}" ]; then
+        [ -f "${src}/bin/${CLI_LICENSE}" ] || error "source missing license: bin/${CLI_LICENSE}"
         local missing_toolkits=()
         for f in "${TOOLKIT_FILES[@]}"; do
             [ -f "${src}/toolkits/${f}" ] || missing_toolkits+=("toolkits/${f}")
@@ -477,6 +483,17 @@ deploy_binaries() {
         cp -f "${src}/bin/${f}" "${tgt}/bin/${f}"
         chmod +x "${tgt}/bin/${f}"
     done
+    if [ "${module}" = "${MODULE_SERVER}" ]; then
+        cp -f "${src}/bin/${CLI_LICENSE}" "${tgt}/bin/${CLI_LICENSE}"
+        chmod 0644 "${tgt}/bin/${CLI_LICENSE}"
+        if [ -f "${src}/bin/${SERVER_LICENSE}" ]; then
+            cp -f "${src}/bin/${SERVER_LICENSE}" "${tgt}/bin/${SERVER_LICENSE}"
+            chmod 0644 "${tgt}/bin/${SERVER_LICENSE}"
+        fi
+    elif [ -f "${src}/bin/${PROBE_LICENSE}" ]; then
+        cp -f "${src}/bin/${PROBE_LICENSE}" "${tgt}/bin/${PROBE_LICENSE}"
+        chmod 0644 "${tgt}/bin/${PROBE_LICENSE}"
+    fi
     info "binaries deployed to ${tgt}/bin/"
 }
 
@@ -603,6 +620,9 @@ deploy_configs() {
                 fi
             fi
             cp -f "${src}/etc/${f}" "${tgt}/etc/${f}"
+            if [ "${f}" = "cli.yaml" ]; then
+                chmod 0600 "${tgt}/etc/${f}"
+            fi
         fi
     done
     info "configs deployed to ${tgt}/etc/"
@@ -650,6 +670,7 @@ do_install() {
         info "     ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD='cd <probe install directory> && ./bin/dbha-probe health -j'"
         info "  4. toolkits: ./toolkits/dbha-cluster -c ./etc/cluster.yaml"
         info "             ./toolkits/dbha-bwmgr -c ./etc/bwmgr.yaml"
+        info "  5. inspect: ./bin/dbha-cli summary"
     else
         info "  1. configure probe config: edit ${tgt}/etc/probe.yaml"
         info "  2. start probe: ./start-probe.sh"
@@ -701,7 +722,8 @@ do_update() {
         info "if probe runs on other hosts, ensure server rc has:"
         info "  PROBE_INSTALL_DIR=<probe install directory>"
         info "  ANALYSIS_DETECTOR_CHECK_PROBE_PROCESS_CMD='cd <probe install directory> && ./bin/dbha-probe health -j'"
-        info "toolkit binaries updated; etc/cluster.yaml and etc/bwmgr.yaml are not changed by update"
+        info "toolkit binaries updated"
+        info "etc/cluster.yaml, etc/bwmgr.yaml and etc/cli.yaml are not changed by update"
         info "templates and the example rc are updated when the package contains etc/"
     else
         info "ensure server analysis rc uses probe install path: ${tgt}"

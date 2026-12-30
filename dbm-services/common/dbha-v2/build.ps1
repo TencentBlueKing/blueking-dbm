@@ -54,7 +54,8 @@ $BuildDir = "build"
 $Module = "dbm-services/common/dbha-v2/pkg"
 $BinPrefix = "dbha-"
 
-$ServerBins = @("dbha-admin", "dbha-analysis", "dbha-receiver")
+$ServerBins = @("dbha-admin", "dbha-analysis", "dbha-receiver", "dbha-cli")
+$ServerCliConfig = "cli.yaml"
 $ProbeBins = @("dbha-probe")
 $ProbeWindowsBin = "dbha-probe.exe"
 $ServerToolkits = @("dbha-cluster", "dbha-bwmgr")
@@ -333,6 +334,10 @@ function Invoke-TargetBwmgr {
     Invoke-GoBuild -OutputName ($BinPrefix + "bwmgr") -Source "./tools/cmd/bwmgr"
 }
 
+function Invoke-TargetCli {
+    Invoke-GoBuild -OutputName ($BinPrefix + "cli") -Source "./cmd/cli"
+}
+
 function Invoke-TargetToolkits {
     Invoke-TargetCluster
     Invoke-TargetBwmgr
@@ -344,6 +349,7 @@ function Invoke-TargetAll {
     Invoke-TargetAnalysis -SkipProto
     Invoke-TargetReceiver -SkipProto
     Invoke-TargetProbe -SkipProto
+    Invoke-TargetCli
     Invoke-TargetToolkits
 }
 
@@ -411,6 +417,7 @@ function Invoke-TargetPackageServer {
     Invoke-TargetAdmin -SkipProto
     Invoke-TargetAnalysis -SkipProto
     Invoke-TargetReceiver -SkipProto
+    Invoke-TargetCli
     Invoke-TargetToolkits
 
     Write-Host "Packaging $($script:ServerPkgName)..."
@@ -439,6 +446,11 @@ function Invoke-TargetPackageServer {
         }
         Copy-Item $src (Join-Path $script:ServerPkgDir "bin") -Force
     }
+    Copy-Item "docs/licenses/dbha-cli.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ServerPkgDir "bin/dbha-cli.THIRD_PARTY_LICENSES") -Force
+    Copy-Item "docs/licenses/dbha-server.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ServerPkgDir "bin/dbha-server.THIRD_PARTY_LICENSES") -Force
+    Copy-Item (Join-Path "etc" $ServerCliConfig) (Join-Path $script:ServerPkgDir "etc") -Force
     foreach ($bin in $ServerToolkits) {
         $src = Join-Path $BuildDir ($bin + $suffix)
         if (-not (Test-Path $src)) {
@@ -496,6 +508,8 @@ function Invoke-TargetPackageProbe {
         }
         Copy-Item $src (Join-Path $script:ProbePkgDir "bin") -Force
     }
+    Copy-Item "docs/licenses/dbha-probe.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ProbePkgDir "bin/dbha-probe.THIRD_PARTY_LICENSES") -Force
 
     Copy-ItemsTo -Sources $ProbeScripts -Destination $script:ProbePkgDir
     Copy-Item $GuardUtilsLib (Join-Path $script:ProbePkgDir "lib") -Force
@@ -536,6 +550,8 @@ function Invoke-TargetPackageProbeWindows {
         throw "missing binary: $probeExe"
     }
     Copy-Item $probeExe (Join-Path $script:ProbeWindowsPkgDir "bin") -Force
+    Copy-Item "docs/licenses/dbha-probe.THIRD_PARTY_LICENSES" `
+        (Join-Path $script:ProbeWindowsPkgDir "bin/dbha-probe.THIRD_PARTY_LICENSES") -Force
     Copy-ItemsTo -Sources $ProbeWindowsScripts -Destination $script:ProbeWindowsPkgDir
     Copy-ItemsTo -Sources $ProbeWindowsLibs -Destination (Join-Path $script:ProbeWindowsPkgDir "lib")
 
@@ -577,7 +593,8 @@ function Invoke-TargetHelp {
 Usage: .\build.ps1 [target] [-GoOS linux|windows|darwin] [-Version <ver>]
 
 Targets:
-  all        - Build all services and toolkits (default)
+  all        - Build all services, CLI and toolkits (default)
+  cli        - Build status inspection tool (dbha-cli)
   proto      - Generate protobuf files
   admin      - Build admin service
   analysis   - Build analysis service
@@ -589,7 +606,7 @@ Targets:
   cluster    - Build cluster toolkit (dbha-cluster)
   bwmgr      - Build black-white list manager (dbha-bwmgr)
   package    - Build and create both server and probe release packages
-  package-server - Create server release package (services + toolkits + etc templates)
+  package-server - Create server release package (services + CLI + toolkits + etc templates)
   package-probe  - Create probe release package ($($script:Version)-probe.tar.gz)
   package-probe-windows - Create Windows probe release package ($($script:Version)-probe-windows.zip)
   format     - Format code and tidy modules
@@ -614,6 +631,7 @@ switch ($Target.ToLowerInvariant()) {
     "check-windows" { Invoke-TargetCheckWindows }
     "doc" { Invoke-TargetDoc }
     "toolkits" { Invoke-TargetToolkits }
+    "cli" { Invoke-TargetCli }
     "cluster" { Invoke-TargetCluster }
     "bwmgr" { Invoke-TargetBwmgr }
     "format" { Invoke-TargetFormat }

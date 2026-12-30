@@ -20,6 +20,7 @@ DBHA v2 负责数据库实例的**持续探测**、**故障判定**与**自动�
 | **receiver**     | [cmd/receiver](../../cmd/receiver)、[internal/receiver](../../internal/receiver) | 接收探针上报并持久化到数据库         |
 | **analysis**     | [cmd/analysis](../../cmd/analysis)、[internal/analysis](../../internal/analysis) | DBM 元数据同步、故障诊断与基于策略的切换 |
 | **probe**        | [cmd/probe](../../cmd/probe)、[internal/probe](../../internal/probe)             | 采集各类 DB 状态数据           |
+| **dbha-cli** | [cmd/cli](../../cmd/cli)、[internal/cli](../../internal/cli) | 按需执行只读巡检，不参与服务启停（见 [dbha-cli 使用说明](../cli/usage.md)） |
 | **dbha-cluster** | [tools/cmd/cluster](../../tools/cmd/cluster)                                    | 集群运维（如 CLB、DBM 调用）     |
 | **dbha-bwmgr**   | [tools/cmd/bwmgr](../../tools/cmd/bwmgr)                                        | 黑白名单管理（见其 README）      |
 | **probe-sandbox-mock** | [tools/cmd/probe-sandbox-mock](../../tools/cmd/probe-sandbox-mock) | 本地全链路 mock（Admin/Receiver/Redis，不随 server 安装） |
@@ -48,7 +49,7 @@ DBHA v2 负责数据库实例的**持续探测**、**故障判定**与**自动�
 
 | 包          | 内容                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------ |
-| **server** | `dbha-admin`、`dbha-analysis`、`dbha-receiver`，以及 `dbha-cluster`、`dbha-bwmgr` 与 etc 模板 |
+| **server** | `dbha-admin`、`dbha-analysis`、`dbha-receiver`、`dbha-cli`、`dbha-cluster`、`dbha-bwmgr` 和配置模板 |
 | **probe**  | `dbha-probe`（Linux / Windows）                                                        |
 
 

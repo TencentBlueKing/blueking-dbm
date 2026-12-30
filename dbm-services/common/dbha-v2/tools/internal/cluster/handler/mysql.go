@@ -18,7 +18,7 @@
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
 
@@ -542,6 +542,11 @@ func (hdl *MysqlClusterHandler) resetSingleMysqlCluster(cluster *config.MysqlClu
 	}
 	logResetStepAuto(0, "successfully refreshed all proxies' backends to master backend, domain: %s", cluster.Domain)
 
+	return hdl.restoreClusterService(cluster, instanceList)
+}
+
+func (hdl *MysqlClusterHandler) restoreClusterService(cluster *config.MysqlCluster,
+	instanceList []config.InstanceAddress) error {
 	if err := hdl.dbmClient.UpdateAllInstancesStatus(instanceList, dbm.StatusRunning); err != nil {
 		logResetStepAuto(0, "failed to update all instances status to running, domain: %s, errmsg: %s",
 			cluster.Domain, err.Error())
