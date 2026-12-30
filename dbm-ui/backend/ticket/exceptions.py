@@ -66,12 +66,6 @@ class TodoDuplicateProcessException(TicketBaseException):
     MESSAGE_TPL = _("重复操作")
 
 
-class TodoProcessFailedException(TicketBaseException):
-    ERROR_CODE = "011"
-    MESSAGE = _("批量处理待办失败")
-    MESSAGE_TPL = _("批量处理待办失败: {errors}")
-
-
 class ApprovalWrongOperatorException(TicketBaseException):
     ERROR_CODE = "008"
     MESSAGE = _("审批处理异常")
@@ -90,10 +84,10 @@ class TicketResourceApplyException(TicketBaseException):
     MESSAGE_TPL = _("单据资源申请参数异常")
 
 
-class TicketContentChangedException(TicketBaseException):
+class TodoProcessFailedException(TicketBaseException):
     ERROR_CODE = "011"
-    MESSAGE = _("单据内容已被修改，请刷新后重试")
-    MESSAGE_TPL = _("单据内容已被修改，请刷新后重试")
+    MESSAGE = _("批量处理待办失败")
+    MESSAGE_TPL = _("批量处理待办失败: {errors}")
 
 
 class TicketContentVersionMissingException(TicketBaseException):
@@ -124,3 +118,9 @@ class TicketModifyNotSupportedException(TicketBaseException):
     ERROR_CODE = "016"
     MESSAGE = _("该单据暂不支持改单，需额外兼容")
     MESSAGE_TPL = _("该单据[{ticket_type}]暂不支持改单，需额外兼容")
+
+
+class TicketContentChangedException(TicketBaseException):
+    ERROR_CODE = "017"
+    MESSAGE = _("单据内容已被修改，请刷新后重试")
+    MESSAGE_TPL = _("单据内容已被修改，请刷新后重试")
