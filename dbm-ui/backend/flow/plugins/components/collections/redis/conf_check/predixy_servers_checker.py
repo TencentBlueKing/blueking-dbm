@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 from django.utils.translation import gettext as _
 
-from backend.db_meta.enums import ClusterType, InstanceStatus
+from backend.db_meta.enums import ClusterType, InstanceRole, InstanceStatus
 from backend.db_report.enums import ReportStateType
 from backend.flow.utils.redis.redis_proxy_util import PredixyInfoServer, decode_predixy_info_servers
 
@@ -68,11 +68,14 @@ class PredixyServersChecker(BaseConfChecker):
             storages = cluster.storageinstance_set.all()
         else:
             storages = cluster.storageinstance_set.select_related("machine").all()
+        # StandaloneServerPool (PredixyTendisplusInstance) only lists masters in predixy.conf.
+        masters_only = cluster.cluster_type == ClusterType.TendisPredixyTendisplusInstance.value
         meta_servers = sorted(
             {
                 "{}:{}".format(storage.machine.ip, storage.port)
                 for storage in storages
                 if storage.status == InstanceStatus.RUNNING
+                and (not masters_only or storage.instance_role == InstanceRole.REDIS_MASTER.value)
             }
         )
         if "proxyinstance_set" in prefetched:

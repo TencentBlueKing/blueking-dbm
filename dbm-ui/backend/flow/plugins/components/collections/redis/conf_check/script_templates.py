@@ -39,7 +39,7 @@ __dbm_predixy_conf_servers() {
     fi
     # Servers live inside the pool block (ClusterServerPool -> Servers, StandaloneServerPool -> Masters).
     local servers
-    servers=$(awk '/(Servers|Masters)[[:space:]]*\{/{f=1; next} f&&/\}/{f=0} f{print}' "$conf" \
+    servers=$(awk '{sub(/#.*/, "")} /(Servers|Masters)[[:space:]]*\{/{f=1; next} f&&/\}/{f=0} f{print}' "$conf" \
         | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+' | sort -u)
     local json="" first=1 s
     for s in $servers; do
