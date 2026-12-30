@@ -14,7 +14,7 @@ import pytest
 from blueapps.account.models import User
 
 from backend.ticket.constants import FlowType, TicketFlowStatus, TicketStatus, TicketType, TodoStatus, TodoType
-from backend.ticket.exceptions import TodoWrongOperatorException
+from backend.ticket.exceptions import TicketActionForbiddenException
 from backend.ticket.models import Flow, Ticket, Todo
 from backend.ticket.todos import TodoActionType, TodoActorFactory
 
@@ -118,7 +118,7 @@ def test_other_superuser_cannot_process_itsm_todo(mock_operate_itsm, test_ticket
     _, _, todo = _prepare_itsm_todo(test_ticket_bk_biz_id)
     User.objects.create(username="super_x", is_superuser=True)
 
-    with pytest.raises(TodoWrongOperatorException):
+    with pytest.raises(TicketActionForbiddenException):
         TodoActorFactory.actor(todo).process("super_x", TodoActionType.APPROVE, {"remark": "ok", "version": 0})
 
     mock_operate_itsm.assert_not_called()
@@ -159,7 +159,7 @@ def test_normal_user_cannot_refuse_itsm_todo(mock_operate_itsm, test_ticket_bk_b
     _, _, todo = _prepare_itsm_todo(test_ticket_bk_biz_id)
     User.objects.create(username="normal_x", is_superuser=False)
 
-    with pytest.raises(TodoWrongOperatorException):
+    with pytest.raises(TicketActionForbiddenException):
         TodoActorFactory.actor(todo).process("normal_x", TodoActionType.TERMINATE, {"remark": "TT", "version": 0})
 
     mock_operate_itsm.assert_not_called()

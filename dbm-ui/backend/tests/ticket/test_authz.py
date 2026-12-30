@@ -30,11 +30,7 @@ from backend.ticket.authz import (
     is_platform_admin,
 )
 from backend.ticket.constants import FlowType, TicketFlowStatus, TicketStatus, TicketType, TodoStatus, TodoType
-from backend.ticket.exceptions import (
-    TicketActionForbiddenException,
-    TicketActionStatusException,
-    TodoWrongOperatorException,
-)
+from backend.ticket.exceptions import TicketActionForbiddenException, TicketActionStatusException
 from backend.ticket.models import Flow, Ticket, Todo
 from backend.ticket.todos import TodoActionType
 
@@ -170,9 +166,9 @@ class TestApproveTicket:
         assert_todo_action(todo, "dba1", TodoActionType.TERMINATE)
         assert_todo_action(todo, "dba1", TodoActionType.APPROVE)
         assert_todo_action(todo, "admin", TodoActionType.APPROVE)
-        with pytest.raises(TodoWrongOperatorException):
+        with pytest.raises(TicketActionForbiddenException):
             assert_todo_action(todo, "normal", TodoActionType.APPROVE)
-        with pytest.raises(TodoWrongOperatorException):
+        with pytest.raises(TicketActionForbiddenException):
             assert_todo_action(todo, "creator", TodoActionType.APPROVE)
 
 
@@ -252,7 +248,7 @@ class TestTimer:
 
         assert_todo_action(todo, "helper1", TodoActionType.SKIP)
         assert_todo_action(todo, "helper1", TodoActionType.CHANGE)
-        with pytest.raises(TodoWrongOperatorException):
+        with pytest.raises(TicketActionForbiddenException):
             assert_todo_action(todo, "dba1", TodoActionType.SKIP)
 
 
@@ -312,7 +308,7 @@ class TestFailed:
         assert_todo_action(todo, "helper1", TodoActionType.TERMINATE)
         with pytest.raises(TicketActionForbiddenException):
             assert_todo_action(todo, "creator", TodoActionType.APPROVE)
-        with pytest.raises(TodoWrongOperatorException):
+        with pytest.raises(TicketActionForbiddenException):
             assert_todo_action(todo, "admin", TodoActionType.TERMINATE)
 
 
@@ -372,6 +368,18 @@ class TestRetryFlow:
         with pytest.raises(TicketActionForbiddenException):
             assert_retry_flow(ticket, "creator", running_flow)
 
+        # SaaS 侧失败（err_code 0/2）与海磊资源不足（4）即使已有流程树，仍允许单据层重试
+        for err_code in (0, 2, 4):
+            flow_with_err = Flow.objects.create(
+                ticket=ticket,
+                flow_type=FlowType.INNER_FLOW,
+                flow_alias="执行",
+                flow_obj_id="root_retry_flow",
+                status=TicketFlowStatus.FAILED.value,
+                err_code=err_code,
+            )
+            assert_retry_flow(ticket, "creator", flow_with_err)
+
         with pytest.raises(TicketActionStatusException):
             assert_retry_flow(ticket, "creator", None)
 
@@ -411,6 +419,23 @@ class TestTaskflowAction:
         with pytest.raises(PermissionDenied):
             assert_taskflow_action("root_standalone", "creator", TaskFlowAction.TERMINATE_TASK)
         assert_taskflow_action("root_standalone", "admin", TaskFlowAction.TERMINATE_TASK)
+
+    @patch("backend.db_services.taskflow.handlers.TaskFlowHandler.get_specific_node_ids", return_value=["node_failed"])
+    def test_flow_tree_linked_ticket_without_flow(self, mock_failed_nodes, test_ticket_bk_biz_id, dba1):
+        """无 Flow 记录的前置任务（如 SQL 模拟执行）通过 FlowTree.uid 关联单据鉴权"""
+        ticket = _make_ticket(test_ticket_bk_biz_id, 2420, TicketStatus.FAILED, helpers=["helper1"])
+        FlowTree.objects.create(
+            root_id="root_semantic",
+            uid=str(ticket.id),
+            bk_biz_id=test_ticket_bk_biz_id,
+            ticket_type=TicketType.MYSQL_SEMANTIC_CHECK.value,
+            status=StateType.FAILED.value,
+        )
+        for username in ("creator", "dba1", "helper1"):
+            assert_taskflow_action("root_semantic", username, TaskFlowAction.RETRY_NODE, node_id="node_failed")
+        for username in ("normal", "admin"):
+            with pytest.raises(PermissionDenied):
+                assert_taskflow_action("root_semantic", username, TaskFlowAction.RETRY_NODE, node_id="node_failed")
 
     @patch("backend.db_services.taskflow.handlers.TaskFlowHandler.get_specific_node_ids", return_value=["node_failed"])
     def test_retry_and_skip_failed_node(self, mock_failed_nodes, test_ticket_bk_biz_id, dba1):

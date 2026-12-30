@@ -284,9 +284,7 @@ class InnerFlow(BaseTicketFlow):
         # 刷新flow和单据状态 --> 终止
         self.flush_revoke_status_handler(operator, remark)
         # 停止相关联的todo
-        Todo.objects.filter(id__in=[todo.id for todo in todos]).update(
-            status=TodoStatus.DONE_FAILED, done_by=operator
-        )
+        Todo.objects.filter(id__in=[todo.id for todo in todos]).update(status=TodoStatus.DONE_FAILED, done_by=operator)
         # 终止正在运行的pipeline
         if FlowTree.objects.filter(root_id=self.flow_obj.flow_obj_id).exists():
             TaskFlowHandler(self.flow_obj.flow_obj_id).revoke_pipeline(operator, remark)

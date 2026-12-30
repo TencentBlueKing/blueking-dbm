@@ -23,7 +23,14 @@ from django.utils.translation import gettext_lazy as _
 
 from backend.configuration.models import BizSettings, DBAdministrator
 from backend.constants import DEFAULT_SYSTEM_USER
-from backend.ticket.constants import TODO_RUNNING_STATUS, FlowType, TicketFlowStatus, TicketStatus, TodoType
+from backend.ticket.constants import (
+    TODO_RUNNING_STATUS,
+    FlowErrCode,
+    FlowType,
+    TicketFlowStatus,
+    TicketStatus,
+    TodoType,
+)
 from backend.ticket.exceptions import TicketActionForbiddenException, TicketActionStatusException
 
 logger = logging.getLogger("root")
@@ -226,7 +233,6 @@ def get_allowed_capabilities(ticket, username: str, todo=None) -> List[str]:
 
 def assert_todo_action(todo, username: str, action, ticket=None) -> None:
     """待办操作统一入口校验（TodoActor.process 调用）"""
-    from backend.ticket.exceptions import TodoWrongOperatorException
     from backend.ticket.todos import TodoActionType
 
     ticket = ticket or todo.ticket
@@ -260,7 +266,7 @@ def assert_todo_action(todo, username: str, action, ticket=None) -> None:
     if capability is None:
         raise TicketActionForbiddenException(detail=_("当前待办[{}]不支持操作[{}]").format(todo.type, action))
 
-    forbidden = TodoWrongOperatorException(_("{}不在处理人: {}中，无法处理").format(username, todo.operators))
+    forbidden = TicketActionForbiddenException(detail=_("{}不在处理人: {}中，无法处理").format(username, todo.operators))
     assert_ticket_capability(ticket, username, capability, todo=todo, forbidden=forbidden)
     if capability == TicketCapability.TERMINATE_TASK:
         # 终止任务同时校验任务终止与单据终止权限
@@ -278,8 +284,17 @@ def assert_retry_flow(ticket, username: str, flow) -> None:
 
     from backend.flow.models import FlowTree
 
-    # 已生成流程树说明任务已进入执行阶段（任务执行失败），单据层不提供重试
-    if flow.flow_obj_id and FlowTree.objects.filter(root_id=flow.flow_obj_id).exists():
+    # 已生成流程树说明任务已进入执行阶段；但 SaaS 侧失败（err_code 0/2）与海磊资源不足（4）仍走单据层重试
+    retryable_err_codes = (
+        FlowErrCode.GENERAL_ERROR.value,
+        FlowErrCode.MANUAL_EXCLUSIVE_ERROR.value,
+        FlowErrCode.HCM_APPLY_LACK_RESOURCE_ERROR.value,
+    )
+    if (
+        flow.err_code not in retryable_err_codes
+        and flow.flow_obj_id
+        and FlowTree.objects.filter(root_id=flow.flow_obj_id).exists()
+    ):
         raise TicketActionForbiddenException(detail=_("任务已开始执行，请在任务历史中重试或跳过"))
 
 
@@ -295,7 +310,7 @@ def assert_taskflow_action(
     """任务历史（taskflow）操作统一校验。
 
     - 强制操作（is_force / 强制失败节点）仅平台管理员可执行；
-    - 未关联单据的独立任务流程仅平台管理员可操作；
+    - 无关联单据的独立任务流程仅平台管理员可操作；
     - 关联单据时按单据角色 + 单据状态 + 节点状态校验；
     - 终止任务同时校验任务终止与单据终止权限（需求 2.2）。
     """
@@ -305,7 +320,7 @@ def assert_taskflow_action(
     from backend.db_services.taskflow.handlers import TaskFlowHandler
     from backend.flow.consts import StateType
     from backend.flow.models import FlowTree
-    from backend.ticket.models import Flow, Todo
+    from backend.ticket.models import Flow, Ticket, Todo
 
     if username == DEFAULT_SYSTEM_USER:
         return
@@ -317,16 +332,23 @@ def assert_taskflow_action(
         return
 
     ticket_flow = Flow.objects.select_related("ticket").filter(flow_obj_id=root_id).first()
-    if ticket_flow is None:
-        if not is_admin:
-            raise PermissionDenied(_("仅平台管理员可操作该任务流程"))
-        return
-
-    ticket = ticket_flow.ticket
-    todo = (
-        Todo.objects.filter(ticket=ticket, flow=ticket_flow, status__in=TODO_RUNNING_STATUS).order_by("-id").first()
-        or Todo.objects.filter(ticket=ticket, status__in=TODO_RUNNING_STATUS).order_by("-id").first()
-    )
+    if ticket_flow is not None:
+        ticket = ticket_flow.ticket
+        todo = (
+            Todo.objects.filter(ticket=ticket, flow=ticket_flow, status__in=TODO_RUNNING_STATUS)
+            .order_by("-id")
+            .first()
+            or Todo.objects.filter(ticket=ticket, status__in=TODO_RUNNING_STATUS).order_by("-id").first()
+        )
+    else:
+        # SQL 模拟执行等前置任务没有 Flow 记录，通过 FlowTree.uid 关联单据
+        flow_tree_uid = FlowTree.objects.filter(root_id=root_id).values_list("uid", flat=True).first()
+        ticket = Ticket.objects.filter(id=flow_tree_uid).first() if str(flow_tree_uid or "").isdigit() else None
+        if ticket is None:
+            if not is_admin:
+                raise PermissionDenied(_("仅平台管理员可操作该任务流程"))
+            return
+        todo = None
 
     if (
         action in (TaskFlowAction.RETRY_NODE, TaskFlowAction.SKIP_NODE)

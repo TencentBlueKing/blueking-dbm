@@ -28,7 +28,7 @@ from backend.ticket.constants import (
     TodoStatus,
     TodoType,
 )
-from backend.ticket.exceptions import TicketFlowsConfigException
+from backend.ticket.exceptions import TicketActionForbiddenException, TicketFlowsConfigException
 from backend.ticket.flow_config import FlowNodeDescription
 from backend.ticket.handler import TicketHandler
 from backend.ticket.models import Flow, Ticket, TicketFlowsConfig, Todo
@@ -655,7 +655,9 @@ class TestTicketHandlerTodoOperations:
         assert result[0]["type"] == TodoType.INNER_APPROVE
         assert result[0]["status"] == TodoStatus.TODO
         mock_actor.assert_called_once()
-        mock_actor_instance.process.assert_called_once_with("admin", TodoActionType.APPROVE, {"message": "approved"})
+        mock_actor_instance.process.assert_called_once_with(
+            "admin", TodoActionType.APPROVE, {"message": "approved"}, check_permission=False
+        )
 
     @patch("backend.ticket.handler.ThreadPoolExecutor")
     @patch("backend.ticket.handler.TodoActorFactory.actor")
@@ -701,6 +703,21 @@ class TestTicketHandlerTodoOperations:
         mock_actor_instance.deliver.assert_called_once_with(
             "admin", TodoActionType.DELIVER, {"processors": ["dba_new"], "remark": "请处理"}
         )
+
+    def test_batch_process_todo_permission_denied(self, init_todo):
+        """无权限用户批量处理待办时直接抛 TicketActionForbiddenException(8704018)，不被包装成聚合异常"""
+        _, _, todo = init_todo
+
+        with pytest.raises(TicketActionForbiddenException) as exc_info:
+            TicketHandler.batch_process_todo(
+                user="normal",
+                action=TodoActionType.APPROVE,
+                operations=[{"todo_id": todo.id, "params": {}}],
+            )
+
+        assert exc_info.value.code == "8704018"
+        todo.refresh_from_db()
+        assert todo.status == TodoStatus.TODO
 
     @patch("backend.ticket.handler.TicketHandler.batch_process_todo")
     def test_batch_process_ticket(self, mock_batch_todo, init_todo):

@@ -25,12 +25,12 @@ from backend.ticket.constants import (
     TodoType,
 )
 from backend.ticket.exceptions import (
+    TicketActionForbiddenException,
     TicketContentChangedException,
     TicketContentVersionMissingException,
     TicketModifyForbiddenException,
     TicketModifyNotSupportedException,
     TodoDuplicateProcessException,
-    TodoWrongOperatorException,
 )
 from backend.ticket.models import Flow, Ticket, TicketSnapshot, Todo
 from backend.ticket.modify import TicketModifyHandler
@@ -135,7 +135,7 @@ def test_re_edit_from_todo_syncs_pause_todo_helpers(test_ticket_bk_biz_id):
     assert "old_helper" not in todo.operators + todo.helpers
 
     # 被移除的旧协助人不再拥有确认执行权限
-    with pytest.raises(TodoWrongOperatorException):
+    with pytest.raises(TicketActionForbiddenException):
         TodoActorFactory.actor(todo).process("old_helper", TodoActionType.APPROVE, {"version": 1})
 
 
@@ -362,7 +362,7 @@ def test_pause_todo_terminate_rechecks_helpers_in_lock(test_ticket_bk_biz_id):
     actor = TodoActorFactory.actor(todo)
 
     Todo.objects.filter(id=todo.id).update(helpers=["new_helper"])
-    with pytest.raises(TodoWrongOperatorException):
+    with pytest.raises(TicketActionForbiddenException):
         actor.process("old_helper", TodoActionType.TERMINATE, {})
 
     pause_flow.refresh_from_db()

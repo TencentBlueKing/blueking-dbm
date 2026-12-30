@@ -129,7 +129,7 @@ class TicketContentChangedException(TicketBaseException):
 class TicketActionForbiddenException(TicketBaseException):
     """单据/任务操作权限不足（操作层本地鉴权）"""
 
-    ERROR_CODE = "017"
+    ERROR_CODE = "018"
     MESSAGE = _("无权执行该操作")
     MESSAGE_TPL = _("无权执行该操作: {detail}")
 
@@ -137,7 +137,7 @@ class TicketActionForbiddenException(TicketBaseException):
 class TicketActionStatusException(TicketBaseException):
     """当前单据状态不支持该操作（操作层本地鉴权）"""
 
-    ERROR_CODE = "018"
+    ERROR_CODE = "019"
     MESSAGE = _("当前单据状态不支持该操作")
     MESSAGE_TPL = _("当前单据状态[{status}]不支持该操作")
 
