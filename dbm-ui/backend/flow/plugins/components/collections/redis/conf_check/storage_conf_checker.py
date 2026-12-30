@@ -41,6 +41,7 @@ from .storage_conf_parse import (
     resolve_expected_conf,
     resolve_row_severity,
     resolve_subcheck_severity,
+    unquote,
 )
 
 logger = logging.getLogger("flow")
@@ -128,9 +129,9 @@ def load_cluster_contexts(cluster_ids: Set[int]) -> Dict[int, StorageClusterCont
 
 
 def _replication_address(value: str) -> str:
-    """'1.1.1.1 30000' (slaveof/replicaof value) -> '1.1.1.1:30000'."""
+    """'1.1.1.1 30000' or '\"1.1.1.1\" 30000' (slaveof/replicaof value) -> '1.1.1.1:30000'."""
     parts = value.split()
-    return "{}:{}".format(parts[0], parts[1]) if len(parts) >= 2 else value
+    return "{}:{}".format(unquote(parts[0]), unquote(parts[1])) if len(parts) >= 2 else value
 
 
 @redis_conf_checker

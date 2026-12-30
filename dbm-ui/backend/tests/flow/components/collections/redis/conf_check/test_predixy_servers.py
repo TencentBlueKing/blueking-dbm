@@ -10,12 +10,17 @@ specific language governing permissions and limitations under the License.
 
 Unit tests for PredixyServersChecker and <CONFCHK> snippet/tag helpers.
 """
+import subprocess
+from types import SimpleNamespace
+
 import pytest
 
+from backend.db_meta.enums import ClusterType, InstanceRole, InstanceStatus
 from backend.flow.plugins.components.collections.redis.conf_check.base import CheckTarget
 from backend.flow.plugins.components.collections.redis.conf_check.components import CONFCHK_PATTERN
 from backend.flow.plugins.components.collections.redis.conf_check.predixy_servers_checker import PredixyServersChecker
 from backend.flow.plugins.components.collections.redis.conf_check.script_templates import (
+    CONF_CHECK_SCRIPT_HEADER,
     build_predixy_conf_check_snippet,
 )
 
@@ -143,6 +148,41 @@ class TestPredixyServersChecker:
         assert results[0].state == NORMAL
         assert "failed_in_memory=['" not in results[0].msg
 
+    @pytest.mark.parametrize(
+        "cluster_type,expected_meta",
+        [
+            (ClusterType.TendisPredixyTendisplusInstance.value, ["1.1.1.1:30000"]),
+            (ClusterType.TendisPredixyTendisplusCluster.value, ["1.1.1.1:30000", "2.2.2.2:30000"]),
+        ],
+    )
+    def test_collect_targets_meta_servers_by_cluster_type(self, cluster_type, expected_meta):
+        storages = [
+            SimpleNamespace(
+                machine=SimpleNamespace(ip="1.1.1.1"),
+                port=30000,
+                status=InstanceStatus.RUNNING,
+                instance_role=InstanceRole.REDIS_MASTER.value,
+            ),
+            SimpleNamespace(
+                machine=SimpleNamespace(ip="2.2.2.2"),
+                port=30000,
+                status=InstanceStatus.RUNNING,
+                instance_role=InstanceRole.REDIS_SLAVE.value,
+            ),
+        ]
+        proxies = [SimpleNamespace(machine=SimpleNamespace(ip="1.1.1.9"), port=50000, status=InstanceStatus.RUNNING)]
+        cluster = SimpleNamespace(
+            id=1,
+            bk_cloud_id=0,
+            cluster_type=cluster_type,
+            _prefetched_objects_cache={"storageinstance_set": True, "proxyinstance_set": True},
+            storageinstance_set=SimpleNamespace(all=lambda: storages),
+            proxyinstance_set=SimpleNamespace(all=lambda: proxies),
+        )
+        targets = self.checker.collect_targets(cluster)
+        assert len(targets) == 1
+        assert targets[0].extra["meta_servers"] == expected_meta
+
 
 class TestPredixyAndConfchkSnippet:
     def test_predixy_snippet_embeds_numeric_ports_only(self):
@@ -163,3 +203,21 @@ class TestPredixyAndConfchkSnippet:
         assert len(matches) == 2
         assert (matches[0].group("checker"), matches[0].group("port")) == ("predixy_servers", "50000")
         assert matches[1].group("body") == '{"error": "conf_not_found"}'
+
+    def test_predixy_snippet_reads_masters_and_skips_comments(self, tmp_path):
+        conf_dir = tmp_path / "predixy" / "50000"
+        conf_dir.mkdir(parents=True)
+        (conf_dir / "predixy.conf").write_text(
+            "StandaloneServerPool {\n"
+            "Masters {\n"
+            "  + 1.1.1.1:30000 0-100 # old 3.3.3.3:30000 }\n"
+            "  # + 2.2.2.2:30000 101-200\n"
+            "  + 4.4.4.4:30000 101-200\n"
+            "}\n"
+            "}\n"
+        )
+        script = CONF_CHECK_SCRIPT_HEADER + f"REDIS_DATA_DIR={tmp_path}\n" + build_predixy_conf_check_snippet([50000])
+        proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+        matches = list(CONFCHK_PATTERN.finditer(proc.stdout))
+        assert len(matches) == 1
+        assert matches[0].group("body") == '{"servers": ["1.1.1.1:30000","4.4.4.4:30000"]}'

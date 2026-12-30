@@ -1095,6 +1095,7 @@ _CHECKER_CASES = [
     ("master_slaveof_no_one", "master", {}, {"disk": _P + "slaveof no one\n"}, NORMAL, []),
     ("twem_slave_slaveof", "slave", _TWEM, {}, NORMAL, []),
     ("twem_slave_replicaof", "slave", _TWEM, {"disk": _P + "replicaof 1.1.1.1 30000\n"}, NORMAL, []),
+    ("twem_slave_replicaof_quoted", "slave", _TWEM, {"disk": _P + 'replicaof "1.1.1.1" 30000\n'}, NORMAL, []),
     ("twem_slave_disk_absent", "slave", _TWEM, {"disk": _P}, ABNORMAL, ["disk_master=<absent>"]),
     ("twem_slave_disk_wrong", "slave", _TWEM, {"disk": _OF3_DISK}, ABNORMAL, ["disk_master=3.3.3.3:30000"]),
     ("cluster_slave_skips_disk", "slave", {}, {"disk": _P}, NORMAL, []),
