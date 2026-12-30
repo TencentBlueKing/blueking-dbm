@@ -85,7 +85,7 @@ export const toolboxMenuList: ToolboxTreeNode[] = [
         ],
         dbConsoleValue: 'tendbCluster.toolbox.flashback',
         desc: t('按备份记录或指定时间恢复数据'),
-        id: TicketTypes.TENDBCLUSTER_ROLLBACK_NEW_HOST,
+        id: TicketTypes.TENDBCLUSTER_ROLLBACK,
         name: t('回档'),
       },
     ],
