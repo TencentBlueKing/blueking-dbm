@@ -2592,6 +2592,25 @@ class RedisActPayload(object):
     # 没有数据目录的配置. 与 dbactuator 侧 validateRegenConf 的必备指令保持一致.
     REGEN_REQUIRED_CONF_NAMES = ("port", "dir")
 
+    def _resolve_instance_databases(self, info: dict) -> int:
+        """解析 TendisRedisInstance databases: 显式 info["databases"] -> trans_data.cluster_databases -> 0."""
+        explicit = info.get("databases")
+        if explicit is not None:
+            return int(explicit or 0)
+        cluster_databases = (self.cluster or {}).get("cluster_databases") or {}
+        cluster_id = info.get("cluster_id")
+        if cluster_id is not None:
+            for key in (cluster_id, str(cluster_id)):
+                if key in cluster_databases and cluster_databases[key] is not None:
+                    return int(cluster_databases[key] or 0)
+            try:
+                int_key = int(cluster_id)
+            except (TypeError, ValueError):
+                int_key = None
+            if int_key is not None and int_key in cluster_databases and cluster_databases[int_key] is not None:
+                return int(cluster_databases[int_key] or 0)
+        return 0
+
     def build_port_conf_configs(self, conf_redispatch_infos: list) -> Dict[str, dict]:
         """为原地升级构造 port -> 目标版本配置 的映射
 
@@ -2602,7 +2621,8 @@ class RedisActPayload(object):
         宁可退回"只换二进制"的旧行为, 也不能拿一份残缺配置去覆盖线上文件.
 
         conf_redispatch_infos 每项:
-            {"immute_domain","bk_biz_id","cluster_type","current_version","databases","cluster_id","ports"}
+            {"immute_domain","bk_biz_id","cluster_type","current_version","target_version","cluster_id","ports"}
+            (可选 "databases"; TendisRedisInstance 缺省时优先从 self.cluster["cluster_databases"] 读取)
         """
         port_conf_configs: Dict[str, dict] = {}
         for info in conf_redispatch_infos:
@@ -2636,8 +2656,8 @@ class RedisActPayload(object):
             conf_configs.pop("replicaof", None)
             conf_configs.pop("slaveof", None)
             if info.get("cluster_type") == ClusterType.TendisRedisInstance:
-                # 主从版可改 databases; 缺省 0 让 actuator 跟磁盘, 避免 silently 写成 2
-                databases = int(info.get("databases") or 0)
+                # 主从版可改 databases; 优先显式值 -> 预检 trans_data.cluster_databases -> 0(跟磁盘)
+                databases = self._resolve_instance_databases(info)
             else:
                 # Predixy/Twemproxy/RedisCluster: 不改 databases, {{databases}} + 0 跟磁盘
                 databases = 0
@@ -2807,7 +2827,7 @@ class RedisActPayload(object):
     def redis_cluster_version_update_dbconfig(self, cluster_map: dict):
         # 如果版本没变化，不需要更新
         if cluster_map["current_version"] == cluster_map["target_version"]:
-            return
+            return True
         _target_conf_map, cluster_upsert_map, stale_conf_names = self.build_target_version_conf_map(
             bk_biz_id=cluster_map["bk_biz_id"],
             cluster_domain=cluster_map["cluster_domain"],
@@ -2849,6 +2869,13 @@ class RedisActPayload(object):
         upsert_param["level_value"] = cluster_map["cluster_domain"]
         logger.info(_("更新集群:{} redis配置 为 目标集群的配置,upsert_param:{}".format(cluster_map["cluster_domain"], upsert_param)))
         DBConfigApi.upsert_conf_item(upsert_param)
+        return True
+
+    def redis_clusters_version_update_dbconfig(self, cluster_map: dict):
+        """批量更新同 pair 兄弟集群的 dbconfig 版本配置, 共享 _dbconf_map_cache 复用目标 PLAT/APP 查询."""
+        for item in cluster_map.get("clusters") or []:
+            self.redis_cluster_version_update_dbconfig(item)
+        return True
 
     # redis proxy 原地升级/降级
     def redis_proxy_upgrade_online_payload(self, **kwargs) -> dict:
@@ -2866,6 +2893,16 @@ class RedisActPayload(object):
             proxy_pkg = RedisUpgradePackageResolver([pkg_type.value]).package(upgrade_target)
         elif pkg_type:
             proxy_pkg = get_redis_package_v2_release(pkg_type=pkg_type, series=series)
+
+        if "password" in params:
+            password = params["password"]
+        else:
+            cluster_id = params.get("cluster_id") or (self.cluster or {}).get("cluster_id")
+            if cluster_id is None:
+                raise KeyError("password")
+            passwd_ret = PayloadHandler.redis_get_password_by_cluster_id(int(cluster_id))
+            password = passwd_ret.get("redis_proxy_password", "")
+
         return {
             "db_type": DBActuatorTypeEnum.Redis.value,
             "action": DBActuatorTypeEnum.Redis.value + "_" + RedisActuatorActionEnum.PROXY_VERSION_UPGRADE.value,
@@ -2874,7 +2911,7 @@ class RedisActPayload(object):
                 "pkg_md5": proxy_pkg.md5,
                 "ip": params["ip"],
                 "port": params["port"],
-                "password": params["password"],
+                "password": password,
                 "cluster_type": params["cluster_type"],
             },
         }
@@ -2884,7 +2921,9 @@ class RedisActPayload(object):
         """
         params:
         {
-            "redis_password":"xxxx",
+            "redis_password":"xxxx", # 可省略, 改由 cluster_id 在运行态懒加载
+            "cluster_id": 123,
+            "bk_biz_id": 1,
             "redis_master_slave_pairs":[
                 {
                     "master": {"ip":"a.a.a.a","port":30000},
@@ -2899,16 +2938,39 @@ class RedisActPayload(object):
         }
         """
         params = kwargs["params"]
+        cluster_id = params.get("cluster_id") or (self.cluster or {}).get("cluster_id")
+        if "redis_password" in params:
+            redis_password = params["redis_password"]
+        else:
+            if cluster_id is None:
+                raise KeyError("redis_password")
+            passwd_ret = PayloadHandler.redis_get_password_by_cluster_id(int(cluster_id))
+            redis_password = passwd_ret.get("redis_password", "")
+
+        if "cache_backup_mode" in params:
+            cache_backup_mode = params["cache_backup_mode"]
+        elif cluster_id is not None:
+            bk_biz_id = (
+                params.get("bk_biz_id")
+                or (self.cluster or {}).get("bk_biz_id")
+                or (self.ticket_data or {}).get("bk_biz_id")
+            )
+            cache_backup_mode = (
+                get_cache_backup_mode(bk_biz_id=bk_biz_id, cluster_id=int(cluster_id)) if bk_biz_id is not None else ""
+            )
+        else:
+            cache_backup_mode = ""
+
         return {
             "db_type": DBActuatorTypeEnum.Redis.value,
             "action": DBActuatorTypeEnum.Redis.value + "_" + RedisActuatorActionEnum.CLUSTER_FAILOVER.value,
             "payload": {
-                "redis_password": params["redis_password"],
+                "redis_password": redis_password,
                 # 可选; cache 口径集群传 cluster_type 后, actuator 会在 failover 前后
                 # 翻转 appendonly(升主前关、降从后开), 避免从库带着 AOF 被提升为主.
                 "cluster_type": params.get("cluster_type", ""),
                 # 降级方向(old_master 变从库)的 appendonly 目标值: rdb → no, aof/未配置 → yes
-                "cache_backup_mode": params.get("cache_backup_mode", ""),
+                "cache_backup_mode": cache_backup_mode,
                 "redis_master_slave_pairs": params["redis_master_slave_pairs"],
                 "force": False,
             },

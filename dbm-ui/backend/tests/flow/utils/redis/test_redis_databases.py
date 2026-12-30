@@ -155,3 +155,79 @@ def test_redis_password_fallback_with_proxy_queries_both_configs(
     assert proxy_params["conf_file"] == proxy_version
     assert redis_params["conf_type"] == ConfigTypeEnum.DBConf
     assert redis_params["conf_file"] == "Redis-6"
+
+
+def test_common_context_cluster_databases_default_and_serialization():
+    import pickle
+    from dataclasses import asdict
+
+    from backend.flow.utils.redis.redis_context_dataclass import CommonContext
+
+    ctx1 = CommonContext()
+    ctx2 = CommonContext()
+    assert ctx1.cluster_databases == {}
+    ctx1.cluster_databases["10"] = 16
+    assert ctx2.cluster_databases == {}
+
+    dumped = asdict(ctx1)
+    assert dumped["cluster_databases"] == {"10": 16}
+
+    restored = pickle.loads(pickle.dumps(ctx1))
+    assert restored.cluster_databases == {"10": 16}
+
+
+def test_get_cluster_info_by_cluster_id_fetches_password_only_once(monkeypatch):
+    from backend.flow.utils.redis import redis_proxy_util as proxy_mod
+
+    slave = SimpleNamespace(machine=SimpleNamespace(ip="1.1.1.2"), port=30000)
+
+    class _Ejector:
+        def first(self):
+            return SimpleNamespace(receiver=slave)
+
+        def get(self):
+            return SimpleNamespace(receiver=slave)
+
+    master = SimpleNamespace(
+        machine=SimpleNamespace(
+            ip="1.1.1.1",
+            spec_config={},
+            bk_city=SimpleNamespace(logical_city=SimpleNamespace(name="shanghai")),
+        ),
+        port=30000,
+        as_ejector=_Ejector(),
+    )
+
+    class _QS(list):
+        def first(self):
+            return self[0] if self else None
+
+    class _StorageSet:
+        def filter(self, **kwargs):
+            return _QS([master])
+
+    fake_cluster = SimpleNamespace(
+        id=101,
+        bk_biz_id=2,
+        bk_cloud_id=0,
+        immute_domain="cache.test.db",
+        cluster_type=ClusterType.TendisRedisInstance.value,
+        name="cache",
+        region="ap-shanghai",
+        major_version="Redis-6",
+        storageinstance_set=_StorageSet(),
+        proxyinstance_set=SimpleNamespace(first=lambda: None, all=lambda: []),
+    )
+    monkeypatch.setattr(
+        proxy_mod.Cluster.objects,
+        "prefetch_related",
+        lambda *a, **kw: SimpleNamespace(get=lambda **gkw: fake_cluster),
+    )
+    pwd_mock = Mock(return_value={"redis_password": "p", "redis_proxy_password": "", "redis_proxy_admin_password": ""})
+    monkeypatch.setattr(proxy_mod.PayloadHandler, "redis_get_cluster_password", pwd_mock)
+    monkeypatch.setattr(proxy_mod.DRSApi, "redis_rpc", Mock(return_value=[{"result": "databases\n16"}]))
+
+    info = proxy_mod.get_cluster_info_by_cluster_id(101)
+
+    pwd_mock.assert_called_once_with(fake_cluster)
+    assert info["redis_databases"] == 16

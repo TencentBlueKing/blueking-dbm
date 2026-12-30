@@ -14,14 +14,20 @@ specific language governing permissions and limitations under the License.
 主从切换, 所以必须以物理 (master_ip, slave_ip) 对为单位校验, 不能以集群为单位.
 原地升级与整机替换升级对这一点的要求完全一致, 故统一实现在此.
 """
-from typing import Dict, List, Set, Tuple
+from collections import defaultdict
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from django.utils.translation import gettext_lazy as _
 
 from backend.db_meta.enums import InstanceRole
 from backend.db_meta.models import Cluster, StorageInstance
 from backend.db_package.models.db_version import DBVersion
-from backend.flow.utils.redis.redis_package_resolver import validate_storage_upgrade
+from backend.flow.utils.redis.redis_package_resolver import (
+    db_version_pkg_type,
+    load_version_num_map,
+    validate_storage_upgrade,
+    version_num_of,
+)
 from backend.flow.utils.redis.redis_proxy_util import get_redis_version_by_ip
 
 PairKey = Tuple[str, str]
@@ -54,6 +60,7 @@ def register_pair_entry(
     pair_buckets: Dict[PairKey, Dict],
     ip_index: Dict[str, Dict],
     cluster_meta: Dict[int, Dict],
+    master_slave_ips: Optional[PairKey] = None,
 ):
     """把单个集群的升级声明注册到 pair 桶与 IP 索引.
 
@@ -64,9 +71,10 @@ def register_pair_entry(
     @param ips_in_item: 本次要升级的 IP 集合, 必须是该集群主从对的子集且必须包含 slave_ip
       (主从版一律 slave 先升级). 整机替换的 "master 成对替换" 会同时换掉两台机器,
       调用方应传 {master_ip, slave_ip}.
+    @param master_slave_ips: 可选预加载的 (master_ip, slave_ip), 避免重复 ORM 查询.
     """
     cluster_id = cluster.id
-    master_ip, slave_ip = get_master_slave_ips(cluster)
+    master_ip, slave_ip = master_slave_ips if master_slave_ips is not None else get_master_slave_ips(cluster)
 
     unknown_ips = ips_in_item - {master_ip, slave_ip}
     if unknown_ips:
@@ -120,11 +128,29 @@ def register_pair_entry(
         idx[role_key].add(cluster_id)
 
 
+def _load_host_role_clusters(ips: Iterable[str]) -> Dict[Tuple[str, str], Set[int]]:
+    """一次批量查询 (ip, instance_role) -> {cluster_id}, 替代按 IP 逐条查询 StorageInstance."""
+    ip_list = list(ips)
+    if not ip_list:
+        return {}
+    roles = [role for _, role, _ in _ROLES]
+    rows = StorageInstance.objects.filter(machine__ip__in=ip_list, instance_role__in=roles).values_list(
+        "machine__ip", "instance_role", "cluster__id"
+    )
+    mapping: Dict[Tuple[str, str], Set[int]] = defaultdict(set)
+    for ip, role, cluster_id in rows:
+        if cluster_id is not None:
+            mapping[(ip, role)].add(cluster_id)
+    return mapping
+
+
 def validate_pair_buckets(
     pair_buckets: Dict[PairKey, Dict],
     ip_index: Dict[str, Dict],
     cluster_meta: Dict[int, Dict],
     db_versions: Dict[int, DBVersion],
+    host_role_clusters: Optional[Dict[Tuple[str, str], Set[int]]] = None,
+    check_online_versions: bool = True,
 ):
     """
     对 pair/IP 索引做五类校验, 并把通过校验的桶收敛成单值 (db_versions: db_version_id -> DBVersion):
@@ -132,7 +158,10 @@ def validate_pair_buckets(
     2. 单 IP 仅属一种 (master_ip, slave_ip) 拓扑;
     3. 单 IP 上兄弟集群必须全部在升级列表 (master 侧和 slave 侧分别校验);
     4. 同一 pair 内 upgrade scope 一致;
-    5. 目标版本合法性 / 不允许降级 (每 pair 一次).
+    5. 目标版本合法性 / 不允许降级 (每 pair 一次; 当 check_online_versions=False 时仅校验静态介质类型).
+
+    @param host_role_clusters: 可选预加载的 {(ip, instance_role): {cluster_id}}, 传入时跳过 DB 查询.
+    @param check_online_versions: 是否调用 DRS 校验在线版本与降级; 构建期规划可设为 False 延迟至运行态预检.
     """
     if not pair_buckets:
         return
@@ -163,17 +192,19 @@ def validate_pair_buckets(
                 )
             )
 
+    resolved_host_role_clusters = (
+        host_role_clusters if host_role_clusters is not None else _load_host_role_clusters(ip_index.keys())
+    )
+    for ip, info in ip_index.items():
         # 规则 3: 单 IP 上兄弟集群必须全部在升级列表 (主/从两侧分别校验)
         for key, role, label in _ROLES:
             if not (exp := info[key]):
                 continue
-            act = set(
-                StorageInstance.objects.filter(machine__ip=ip, instance_role=role).values_list(
-                    "cluster__id", flat=True
-                )
-            )
+            act = set(resolved_host_role_clusters.get((ip, role), set()))
             if miss := act - exp:
                 raise Exception(_PAIR_SCOPE_ERR.format(label, ip, sorted(miss)))
+
+    version_num_map = load_version_num_map() if check_online_versions else None
 
     # 一次遍历完成 pair 维度的规则 4/5 (顺序: scope 一致 → 版本合法 → 不降级 → finalize)
     for (master_ip, slave_ip), bucket in pair_buckets.items():
@@ -191,14 +222,23 @@ def validate_pair_buckets(
         upgrade_master = next(iter(bucket["upgrade_master_flags"]))
         any_cluster_id = bucket["cluster_ids"][0]
         any_cluster = cluster_meta[any_cluster_id]["cluster"]
+        target_dbv = db_versions[target_version]
 
-        # 不支持降级: 只需分别检查一次 master_ip / slave_ip (同 IP 上版本一致)
-        ips_to_check: List[str] = [slave_ip] + ([master_ip] if upgrade_master else [])
+        if check_online_versions:
+            # 不支持降级: 只需分别检查一次 master_ip / slave_ip (同 IP 上版本一致)
+            ips_to_check: List[str] = [slave_ip] + ([master_ip] if upgrade_master else [])
+            ip_versions = {ip: get_redis_version_by_ip(any_cluster_id, ip) for ip in ips_to_check}
+            vnum = version_num_of(db_version_pkg_type(target_dbv), version_num_map=version_num_map)
+        else:
+            ip_versions = {}
+            vnum = None
+
         validate_storage_upgrade(
-            db_versions[target_version],
+            target_dbv,
             any_cluster.cluster_type,
             any_cluster.immute_domain,
-            {ip: get_redis_version_by_ip(any_cluster_id, ip) for ip in ips_to_check},
+            ip_versions,
+            version_num=vnum,
         )
 
         # finalize bucket: 收敛到单值便于下游消费
