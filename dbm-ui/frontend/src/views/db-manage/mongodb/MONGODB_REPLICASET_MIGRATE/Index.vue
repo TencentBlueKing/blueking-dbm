@@ -17,7 +17,11 @@
       <BkAlert
         closable
         theme="info"
-        :title="t('迁移：将指定副本集、分片迁移至新机器')" />
+        :title="
+          t(
+            '迁移：将指定副本集迁移至新机器。同一行内的多个副本集只申请 1 组（台数等于副本集节点数），与原机器上部署了几个副本集无关；每个副本集单独一行则各申请 1 组',
+          )
+        " />
       <DbForm
         ref="form"
         class="toolbox-form mt-16"
