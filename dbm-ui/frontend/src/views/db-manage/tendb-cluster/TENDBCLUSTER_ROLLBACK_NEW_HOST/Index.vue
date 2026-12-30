@@ -35,9 +35,9 @@
           style="width: 450px"
           type="card"
           @change="handleRollbackTypeChange">
-          <BkRadioButton label="BUILD_INTO_NEW_CLUSTER">
+          <!-- <BkRadioButton label="BUILD_INTO_NEW_CLUSTER">
             {{ t('新机构造回档') }}
-          </BkRadioButton>
+          </BkRadioButton> -->
           <BkRadioButton label="BUILD_INTO_METACLUSTER">
             {{ t('原地构造回档') }}
           </BkRadioButton>

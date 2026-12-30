@@ -81,7 +81,7 @@ export const toolboxMenuList: ToolboxTreeNode[] = [
         bind: [TicketTypes.MYSQL_FLASHBACK, TicketTypes.MYSQL_ROLLBACK, TicketTypes.MYSQL_ROLLBACK_NEW_HOST],
         dbConsoleValue: 'mysql.toolbox.flashback',
         desc: t('按备份记录或指定时间恢复数据'),
-        id: TicketTypes.MYSQL_ROLLBACK_NEW_HOST,
+        id: TicketTypes.MYSQL_ROLLBACK,
         name: t('回档'),
       },
     ],
