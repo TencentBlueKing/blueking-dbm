@@ -28,7 +28,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -166,7 +165,7 @@ func TestSwitchRecordRecorder_FillStepExtra(t *testing.T) {
 	}
 }
 
-func TestMarshalSwitchStepExtra_ErrorAndOversize(t *testing.T) {
+func TestMarshalSwitchStepExtra_ErrorAndLargeValue(t *testing.T) {
 	var got map[string]json.RawMessage
 	if err := json.Unmarshal(marshalSwitchStepExtra(make(chan int)), &got); err != nil {
 		t.Fatalf("expected a marshal error to be kept as json: %v", err)
@@ -175,9 +174,10 @@ func TestMarshalSwitchStepExtra_ErrorAndOversize(t *testing.T) {
 		t.Fatalf("expected the marshal error to be kept, got %v", got)
 	}
 
-	body := marshalSwitchStepExtra(strings.Repeat("x", switchStepExtraMaxSize))
-	if want := fmt.Sprintf(`{"size":%d,"truncated":true}`, switchStepExtraMaxSize+2); string(body) != want {
-		t.Fatalf("expected an oversized extra to be kept as its size %s, got %s", want, body)
+	value := strings.Repeat("x", 20<<10)
+	want, _ := json.Marshal(value)
+	if body := marshalSwitchStepExtra(value); string(body) != string(want) {
+		t.Fatalf("expected a large extra to be kept in full, got %d bytes", len(body))
 	}
 }
 

@@ -34,9 +34,6 @@ import (
 	"time"
 )
 
-// switchStepExtraMaxSize bounds the marshaled size of the extra info of one switch step.
-const switchStepExtraMaxSize = 16 << 10
-
 // switchRecordErrMaxLen bounds the length of one error message in the last error of a switch record.
 const switchRecordErrMaxLen = 512
 
@@ -379,7 +376,7 @@ func summarizeSwitchRecordErr(err error) string {
 }
 
 // marshalSwitchStepExtra marshals the extra info of a switch step. A null value is dropped,
-// a value that fails to marshal is kept as its error, and an oversized value as its size.
+// and a value that fails to marshal is kept as its error.
 func marshalSwitchStepExtra(value any) json.RawMessage {
 	body, err := json.Marshal(value)
 	if err != nil {
@@ -388,9 +385,6 @@ func marshalSwitchStepExtra(value any) json.RawMessage {
 	}
 	if bytes.Equal(body, []byte("null")) {
 		return nil
-	}
-	if len(body) > switchStepExtraMaxSize {
-		body, _ = json.Marshal(map[string]any{"truncated": true, "size": len(body)})
 	}
 	return body
 }
