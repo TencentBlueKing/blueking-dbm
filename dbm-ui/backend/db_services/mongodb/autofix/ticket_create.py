@@ -380,6 +380,10 @@ def create_mongo_reload_ticket(core: MongoAutofixCore) -> Optional[Ticket]:
         creator = _mongodb_dba(core.bk_biz_id)
         ticket = _create_mongo_reload_ticket(core, creator=creator)
         if ticket is None:
+            core.deal_status = MongoAutofixStatus.FAIL.value
+            core.status_version = "reload_instance_missing"
+            core.save(update_fields=["deal_status", "status_version", "update_at"])
+            write_autofix_log(MongoAutofixLogEvent.ERROR, "create RELOAD fail: instance missing", core=core)
             return None
         core.ticket_id = ticket.id
         core.deal_status = MongoAutofixStatus.TICKETED.value

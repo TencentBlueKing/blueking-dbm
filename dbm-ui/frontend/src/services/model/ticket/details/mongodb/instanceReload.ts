@@ -22,6 +22,7 @@ export interface InstanceReload extends DetailBase {
   force: boolean;
   infos: (ClusterInfo | InstanceInfo | MachineInfo)[];
   instances: DetailInstances;
+  instances_by_host_port?: Record<string, DetailInstances[number]>;
   machine_infos: DetailMachines;
   target_select_mode: 'cluster' | 'instance' | 'machine';
 }

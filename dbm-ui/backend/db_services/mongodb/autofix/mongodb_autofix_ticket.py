@@ -362,23 +362,32 @@ def build_mongos_list_from_core(core: MongoAutofixCore) -> list:
 def _lookup_autofix_instance(core: MongoAutofixCore, port: int):
     """优先 StorageInstance，mongos 回退 ProxyInstance。"""
 
-    def _query(model):
-        inst = (
+    def _query(model, host_filter):
+        return (
             model.objects.select_related("machine")
             .prefetch_related("cluster")
-            .filter(machine__ip=core.ip, port=port)
+            .filter(port=port, **host_filter)
             .first()
         )
-        if inst is None and core.bk_host_id:
-            inst = (
-                model.objects.select_related("machine")
-                .prefetch_related("cluster")
-                .filter(machine__bk_host_id=core.bk_host_id, port=port)
-                .first()
-            )
-        return inst
 
-    return _query(StorageInstance) or _query(ProxyInstance)
+    models = (StorageInstance, ProxyInstance)
+    if core.bk_host_id:
+        for model in models:
+            inst = _query(model, {"machine__bk_host_id": core.bk_host_id})
+            if inst is not None:
+                return inst
+
+    # 不同云区域可能存在相同 IP，按 IP 兜底时限定业务和云区域
+    ip_filter = {
+        "machine__ip": core.ip,
+        "cluster__bk_biz_id": core.bk_biz_id,
+        "machine__bk_cloud_id": core.bk_cloud_id,
+    }
+    for model in models:
+        inst = _query(model, ip_filter)
+        if inst is not None:
+            return inst
+    return None
 
 
 def build_mongod_list_from_core(core: MongoAutofixCore) -> list:
@@ -424,49 +433,45 @@ def create_mongo_reload_ticket(core: MongoAutofixCore, creator: Optional[str] = 
         creator = mongodb_dba[0] if mongodb_dba else "admin"
 
     ports = core.ports or []
-    # 整机多端口：MACHINE；单端口且能解析 instance_id：INSTANCE
-    if len(ports) == 1:
-        storage = (
-            StorageInstance.objects.select_related("machine")
-            .prefetch_related("cluster")
-            .filter(machine__ip=core.ip, port=ports[0])
-            .first()
-        )
-        if core.bk_host_id:
-            storage = storage or (
-                StorageInstance.objects.select_related("machine")
-                .prefetch_related("cluster")
-                .filter(machine__bk_host_id=core.bk_host_id, port=ports[0])
-                .first()
+    if not ports:
+        logger.error("create_mongo_reload_ticket: empty ports core=%s", core.id)
+        return None
+
+    # MACHINE 模式会重启整机实例，自愈只重启 Core 记录的端口
+    infos = []
+    for port in ports:
+        inst = _lookup_autofix_instance(core, port)
+        clusters = [
+            item
+            for item in (inst.cluster.all() if inst else [])
+            if item.bk_biz_id == core.bk_biz_id and item.bk_cloud_id == core.bk_cloud_id
+        ]
+        cluster = next((item for item in clusters if item.id == core.cluster_id), clusters[0] if clusters else None)
+        if cluster is None:
+            logger.error(
+                "create_mongo_reload_ticket: instance missing ip=%s port=%s core=%s",
+                core.ip,
+                port,
+                core.id,
             )
-        if storage:
-            cluster = storage.cluster.first()
-            details = {
-                "force": True,
-                "target_select_mode": OperaObjType.INSTANCE.value,
-                "infos": [
-                    {
-                        "cluster_id": cluster.id if cluster else core.cluster_id,
-                        "bk_host_id": storage.machine.bk_host_id,
-                        "ip": storage.machine.ip,
-                        "instance_id": storage.id,
-                        "port": storage.port,
-                        "role": storage.machine_type,
-                    }
-                ],
+            return None
+        infos.append(
+            {
+                "cluster_id": cluster.id,
+                "bk_host_id": inst.machine.bk_host_id,
+                "ip": inst.machine.ip,
+                "instance_id": inst.id,
+                "port": inst.port,
+                "role": inst.machine_type,
             }
-        else:
-            details = {
-                "force": True,
-                "target_select_mode": OperaObjType.MACHINE.value,
-                "infos": [{"bk_host_id": core.bk_host_id, "ip": core.ip, "ports": ports}],
-            }
-    else:
-        details = {
-            "force": True,
-            "target_select_mode": OperaObjType.MACHINE.value,
-            "infos": [{"bk_host_id": core.bk_host_id, "ip": core.ip, "ports": ports}],
-        }
+        )
+
+    details = {
+        "force": True,
+        "serial_restart_mongos": True,
+        "target_select_mode": OperaObjType.INSTANCE.value,
+        "infos": infos,
+    }
 
     # 自愈 RELOAD：是否审批由 ctl followup_need_approval 控制（默认 on）
     _apply_followup_approval_flags(details)

@@ -2,10 +2,12 @@
 """
 Resolve MongoDB instance-restart targets from infos[] (explicit instance / cluster_id / ip / instance).
 """
+
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from django.db.models import Prefetch
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
@@ -16,7 +18,7 @@ from backend.flow.consts import MongoDBClusterRole, MongoDBManagerUser
 from backend.flow.utils.mongodb.mongodb_password import MongoDBPassword
 from backend.flow.utils.mongodb.mongodb_repo import MongoDBCluster, MongoNode, MongoRepository
 
-_MONGO_CLUSTER_TYPES = (ClusterType.MongoReplicaSet.value, ClusterType.MongoShardedCluster.value)
+MONGO_CLUSTER_TYPES = (ClusterType.MongoReplicaSet.value, ClusterType.MongoShardedCluster.value)
 
 _META_ROLE_ORDER = [
     InstanceRole.MONGO_BACKUP.value,
@@ -41,6 +43,36 @@ INFO_KIND_EXPLICIT = "explicit"
 INFO_KIND_CLUSTER = "cluster"
 INFO_KIND_IP = "ip"
 INFO_KIND_INSTANCE = "instance"
+
+
+class InstanceRestartUidField(serializers.Field):
+    """Keep integer ticket uid as int so FlowTree.uid can bind the ticket."""
+
+    default_error_messages = {
+        "invalid": _("uid is invalid"),
+    }
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("allow_null", True)
+        super().__init__(**kwargs)
+
+    def run_validation(self, data=serializers.empty):
+        if data is None:
+            return ""
+        return super().run_validation(data)
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail("invalid")
+        if isinstance(data, int):
+            return data
+        if isinstance(data, str):
+            return data.strip()
+        self.fail("invalid")
+
+    def to_representation(self, value):
+        return value
 
 
 @dataclass(frozen=True)
@@ -137,25 +169,16 @@ class InstanceRestartInfoSerializer(serializers.Serializer):
 
 
 class InstanceRestartPayloadSerializer(serializers.Serializer):
-    uid = serializers.CharField(required=False, allow_blank=True, default="")
+    uid = InstanceRestartUidField(default="")
     created_by = serializers.CharField()
     bk_biz_id = serializers.IntegerField()
     bk_cloud_id = serializers.IntegerField(required=False)
     ticket_type = serializers.CharField(required=False, default="MONGODB_INSTANCE_RELOAD")
     infos = InstanceRestartInfoSerializer(many=True, allow_empty=False)
     force = serializers.BooleanField(required=False, default=False)
-    serial_restart_mongos = serializers.BooleanField(required=False, default=True)
+    mongos_restart_concurrency = serializers.IntegerField(required=False, min_value=1)
+    serial_restart_mongos = serializers.BooleanField(required=False)
     update_mongos_conf = serializers.BooleanField(required=False, default=True)
-
-    def validate_uid(self, value):
-        if value is None or value == "":
-            return ""
-        if isinstance(value, int):
-            return str(value)
-        text = str(value).strip()
-        if not text:
-            raise serializers.ValidationError(_("uid cannot be empty"))
-        return text
 
     def validate_infos(self, infos):
         if not infos:
@@ -177,36 +200,32 @@ class InstanceRestartPayloadSerializer(serializers.Serializer):
         return attrs
 
 
-def _cluster_queryset(bk_biz_id: int, bk_cloud_id: int):
-    return Cluster.objects.filter(
-        cluster_type__in=_MONGO_CLUSTER_TYPES,
-        bk_biz_id=bk_biz_id,
-        bk_cloud_id=bk_cloud_id,
-    )
+def mongo_cluster_queryset(
+    bk_biz_id: int, bk_cloud_id: Optional[int] = None, cluster_ids: Optional[Iterable[int]] = None
+):
+    filters = {"cluster_type__in": MONGO_CLUSTER_TYPES, "bk_biz_id": int(bk_biz_id)}
+    if bk_cloud_id is not None:
+        filters["bk_cloud_id"] = bk_cloud_id
+    if cluster_ids is not None:
+        filters["id__in"] = cluster_ids
+    return Cluster.objects.filter(**filters)
 
 
-def _mongo_instance_querysets(bk_biz_id: int, bk_cloud_id: int):
-    storage_qs = (
-        StorageInstance.objects.select_related("machine")
-        .prefetch_related("cluster")
-        .filter(
-            cluster__bk_biz_id=bk_biz_id,
-            cluster__cluster_type__in=_MONGO_CLUSTER_TYPES,
-            cluster__bk_cloud_id=bk_cloud_id,
-            machine__bk_cloud_id=bk_cloud_id,
-        )
+def mongo_instance_querysets(
+    bk_biz_id: int, bk_cloud_id: Optional[int] = None, cluster_ids: Optional[Iterable[int]] = None
+):
+    """Return (storage, proxy) querysets whose prefetched clusters are limited to the same scope."""
+    clusters = mongo_cluster_queryset(bk_biz_id, bk_cloud_id, cluster_ids)
+    filters = {"cluster__in": clusters}
+    if bk_cloud_id is not None:
+        filters["machine__bk_cloud_id"] = bk_cloud_id
+    return tuple(
+        model.objects.select_related("machine")
+        .prefetch_related(Prefetch("cluster", queryset=clusters))
+        .filter(**filters)
+        .distinct()
+        for model in (StorageInstance, ProxyInstance)
     )
-    proxy_qs = (
-        ProxyInstance.objects.select_related("machine")
-        .prefetch_related("cluster")
-        .filter(
-            cluster__bk_biz_id=bk_biz_id,
-            cluster__cluster_type__in=_MONGO_CLUSTER_TYPES,
-            cluster__bk_cloud_id=bk_cloud_id,
-            machine__bk_cloud_id=bk_cloud_id,
-        )
-    )
-    return storage_qs, proxy_qs
 
 
 def _nodes_from_cluster(cluster: MongoDBCluster) -> List[RestartTargetNode]:
@@ -237,7 +256,7 @@ def _nodes_from_cluster(cluster: MongoDBCluster) -> List[RestartTargetNode]:
 
 
 def _resolve_cluster_id(cluster_id: int, bk_biz_id: int, bk_cloud_id: int) -> List[RestartTargetNode]:
-    cluster_row = _cluster_queryset(bk_biz_id, bk_cloud_id).filter(id=cluster_id).first()
+    cluster_row = mongo_cluster_queryset(bk_biz_id, bk_cloud_id).filter(id=cluster_id).first()
     if cluster_row is None:
         raise ValueError(
             _("cluster_id {} not found in bk_biz_id {} bk_cloud_id {}").format(cluster_id, bk_biz_id, bk_cloud_id)
@@ -263,7 +282,7 @@ def _resolve_explicit_instance(
 
 
 def _resolve_ip(ip: str, bk_biz_id: int, bk_cloud_id: int) -> List[RestartTargetNode]:
-    storage_qs, proxy_qs = _mongo_instance_querysets(bk_biz_id, bk_cloud_id)
+    storage_qs, proxy_qs = mongo_instance_querysets(bk_biz_id, bk_cloud_id)
 
     cluster_ids = set()
     for storage in storage_qs.filter(machine__ip=ip):
@@ -287,7 +306,7 @@ def _resolve_instance_addr(instance_addr: str, bk_biz_id: int, bk_cloud_id: int)
         raise ValueError(_("invalid instance address {}").format(instance_addr))
     ip, port = match.group(1), int(match.group(2))
 
-    storage_qs, proxy_qs = _mongo_instance_querysets(bk_biz_id, bk_cloud_id)
+    storage_qs, proxy_qs = mongo_instance_querysets(bk_biz_id, bk_cloud_id)
 
     cluster_ids = set()
     for storage in storage_qs.filter(machine__ip=ip, port=port):

@@ -8,7 +8,9 @@ Unless required by applicable law or agreed to in writing, software distributed 
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 """
+
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
@@ -45,6 +47,23 @@ from backend.flow.utils.mongodb.restart_target_resolver import (
 logger = logging.getLogger("flow")
 
 
+def resolve_mongos_restart_concurrency(
+    mongos_count: int,
+    concurrency: Optional[int] = None,
+    serial_restart_mongos: Optional[bool] = None,
+) -> int:
+    """Decide how many mongos of one cluster restart at the same time."""
+    if mongos_count <= 0:
+        return 1
+    if concurrency is not None:
+        return min(max(1, concurrency), mongos_count)
+    if serial_restart_mongos is True:
+        return 1
+    if serial_restart_mongos is False:
+        return mongos_count
+    return max(1, math.ceil(mongos_count / 3))
+
+
 class MongoRestartInstanceFlow:
     """MongoDB instance restart: serial within RS; sharded cluster shards -> config -> mongos."""
 
@@ -63,7 +82,7 @@ class MongoRestartInstanceFlow:
             )
         serializer = InstanceRestartPayloadSerializer(data=self.payload)
         serializer.is_valid(raise_exception=True)
-        self.payload = serializer.validated_data
+        self.payload = dict(serializer.validated_data)
 
     @staticmethod
     def _slow_op_threshold_ms(slow_by_conf_file: Optional[dict], node) -> Optional[int]:
@@ -113,7 +132,8 @@ class MongoRestartInstanceFlow:
         actuator_workdir: str,
         force: bool,
         credentials_map: dict,
-        serial_restart_mongos: bool,
+        mongos_restart_concurrency: Optional[int],
+        serial_restart_mongos: Optional[bool],
         mongos_executor_pool: Optional[dict],
         slow_by_conf_file: Optional[dict],
     ):
@@ -164,13 +184,17 @@ class MongoRestartInstanceFlow:
                     slow_op_threshold_ms=self._slow_op_threshold_ms(slow_by_conf_file, mongos),
                 )
             )
-        add_mongos_restart_subflows(cluster_sb, mongos_pipes, serial_restart_mongos)
+        concurrency = resolve_mongos_restart_concurrency(
+            len(mongos_pipes), mongos_restart_concurrency, serial_restart_mongos
+        )
+        add_mongos_restart_subflows(cluster_sb, mongos_pipes, concurrency)
 
         return cluster_sb.build_sub_process(sub_name=_("MongoDB-分片集群重启-cluster_id:{}").format(plan.cluster_id))
 
     def start(self):
         force = bool(self.payload.get("force", False))
-        serial_restart_mongos = bool(self.payload.get("serial_restart_mongos", True))
+        mongos_restart_concurrency = self.payload.get("mongos_restart_concurrency")
+        serial_restart_mongos = self.payload.get("serial_restart_mongos")
         update_mongos_conf = bool(self.payload.get("update_mongos_conf", True))
         targets = resolve_restart_targets_from_infos(
             self.payload["infos"],
@@ -211,6 +235,7 @@ class MongoRestartInstanceFlow:
                         actuator_workdir,
                         force,
                         credentials_map,
+                        mongos_restart_concurrency,
                         serial_restart_mongos,
                         mongos_pool_by_cluster.get(plan.cluster_id),
                         slow_by_cluster.get(plan.cluster_id),
