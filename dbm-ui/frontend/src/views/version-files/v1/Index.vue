@@ -15,7 +15,7 @@
   <div class="version-files-view">
     <DbTab
       v-model="tabActive"
-      :exclude="[DBTypes.K8S_SURREALDB, DBTypes.K8S_QDRANT]" />
+      :exclude="[DBTypes.K8S_SURREALDB, DBTypes.K8S_QDRANT, DBTypes.K8S_VICTORIAMETRICS]" />
     <FileContent
       :key="tabActive"
       :info="activeTabInfo"

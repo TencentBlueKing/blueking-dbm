@@ -15,7 +15,7 @@
   <div class="resource-spec-list-page">
     <DbTab
       v-model="curTab"
-      :exclude="[DBTypes.K8S_SURREALDB, DBTypes.K8S_QDRANT]" />
+      :exclude="[DBTypes.K8S_SURREALDB, DBTypes.K8S_QDRANT, DBTypes.K8S_VICTORIAMETRICS]" />
     <div
       :key="curTab"
       class="wrapper">
