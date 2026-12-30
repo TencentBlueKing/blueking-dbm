@@ -42,6 +42,9 @@ class HcmResourceReplenishMcpToolsViewSet(McpToolsViewSet):
                 subzone 类型str 园区名称；传 'all' 表示海磊侧选择「可用区：全部，资源分布式方式：分 Campus（Camplus）生产」
                 os_name 类型str 操作系统名称
                 count 类型int 申请数量
+                device_classes 类型list 选填，指定机型列表，须为所选规格绑定机型的子集；不传则沿用原机型选择规则
+                disk_capacities 类型list 选填，按挂载点指定磁盘容量，元素为 {mount_point, capacity}，单位与规格一致；
+                未填写的挂载点沿用规格原容量。两项都不填时补货行为不变。任一条明细校验失败则整批不下单
                 """
             )
         ),

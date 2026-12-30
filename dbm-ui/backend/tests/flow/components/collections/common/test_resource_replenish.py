@@ -62,3 +62,39 @@ class TestFindCandidateDevice:
         with patch.object(HCMApi, "get_cvm_device_capacity", return_value=0):
             with pytest.raises(Exception, match="库存容量"):
                 _find_candidate_device(_FakeService(), spec, kwargs, 0)
+
+    def test_specified_devices_ignore_unspecified_and_candidate_limit(self):
+        spec = SimpleNamespace(device_class=[f"S5.{i}" for i in range(_FakeService.CANDIDATE_DEVICE_NUM + 2)])
+        kwargs = {"subzone": SUBZONE_ALL, "device_classes": ["S5.10", "S5.11"]}
+        assert _find_candidate_device(_FakeService(), spec, kwargs, 1) == 1
+        with pytest.raises(Exception, match="库存容量"):
+            _find_candidate_device(_FakeService(), spec, kwargs, 2)
+
+    def test_specified_devices_pick_first_with_capacity(self, spec):
+        kwargs = {"subzone": "上海-一区", "device_classes": ["S5.LARGE8", "S5.2XLARGE32"]}
+        with patch.object(HCMApi, "get_cvm_device_capacity", side_effect=[0, 3]) as mock_capacity:
+            assert _find_candidate_device(_FakeService(), spec, kwargs, 0) == 1
+            mock_capacity.assert_any_call("S5.LARGE8", "上海-一区")
+            mock_capacity.assert_any_call("S5.2XLARGE32", "上海-一区")
+
+
+_apply_disks = HCMResourceReplenishService._HCMResourceReplenishService__apply_disks
+
+
+class TestApplyDisks:
+    def test_unspecified_capacity_uses_spec_min(self):
+        spec = SimpleNamespace(storage_spec=[{"mount_point": "/data", "min": 1000, "max": 3000, "type": "SSD"}])
+        assert _apply_disks(spec, {}) == [{"disk_type": "SSD", "disk_size": 1000}]
+
+    def test_specified_capacity_overrides_mount_point(self):
+        spec = SimpleNamespace(
+            storage_spec=[
+                {"mount_point": "/data", "min": 1000, "max": 3000, "type": "SSD"},
+                {"mount_point": "/data1", "min": 500, "max": 800, "type": "SSD"},
+            ]
+        )
+        kwargs = {"disk_capacities": [{"mount_point": "/data", "capacity": 2000}]}
+        assert _apply_disks(spec, kwargs) == [
+            {"disk_type": "SSD", "disk_size": 2000},
+            {"disk_type": "SSD", "disk_size": 500},
+        ]
