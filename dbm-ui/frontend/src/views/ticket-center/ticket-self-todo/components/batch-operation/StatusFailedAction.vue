@@ -3,6 +3,7 @@
     v-model="modelValue"
     style="display: block">
     <BkRadio
+      v-if="ticketList.every((item) => item.hasAction('TERMINATE_TICKET'))"
       label="TERMINATE"
       style="margin-left: 0">
       <DbTag
@@ -16,6 +17,12 @@
 </template>
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+
+  import TicketModel from '@services/model/ticket/ticket';
+
+  defineProps<{
+    ticketList: TicketModel<unknown>[];
+  }>();
 
   const modelValue = defineModel<string>();
 

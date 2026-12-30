@@ -6,14 +6,18 @@
     :min-width="130"
     :title="t('操作')">
     <template #default="{ row }: { row: TicketModel }">
-      <ProcessTimerExce :data="row">
+      <ProcessTimerExce
+        v-if="row.hasAction('FIRE_TIMER')"
+        :data="row">
         <BkButton
           text
           theme="primary">
           {{ t('立即执行') }}
         </BkButton>
       </ProcessTimerExce>
-      <ProcessTerminate :data="row">
+      <ProcessTerminate
+        v-if="row.hasAction('TERMINATE_TICKET')"
+        :data="row">
         <BkButton
           class="ml-8"
           text

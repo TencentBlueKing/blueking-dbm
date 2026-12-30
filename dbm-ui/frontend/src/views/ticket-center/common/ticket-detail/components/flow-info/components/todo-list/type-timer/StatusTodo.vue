@@ -63,15 +63,17 @@
     </I18nT>
   </div>
   <div
-    v-if="data.operators.includes(username) || ticketData.todo_helpers.includes(username)"
+    v-if="ticketData.hasAction('FIRE_TIMER') || ticketData.hasAction('MODIFY_TIMER')"
     class="mt-12">
     <DbPopconfirm
+      v-if="ticketData.hasAction('FIRE_TIMER')"
       :confirm-handler="handleExec"
       :content="t('将会立即进入下一节点，请谨慎操作！')"
       :title="t('确认跳过定时步骤，立即执行？')">
       <BkButton theme="primary">{{ t('立即执行') }}</BkButton>
     </DbPopconfirm>
     <ModifyTimer
+      v-if="ticketData.hasAction('MODIFY_TIMER')"
       :flow-data="flowData"
       :ticket-data="ticketData"
       :todo-data="data">
@@ -84,11 +86,9 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTodo } from '@services/source/ticketFlow';
+  import { batchProcessTodo, handleTicketActionError } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
-
-  import { useUserProfile } from '@stores';
 
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
@@ -110,7 +110,6 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { username } = useUserProfile();
   const eventBus = useEventBus();
 
   const handleExec = () => {
@@ -124,10 +123,12 @@
           todo_id: props.data.id,
         },
       ],
-    }).then(() => {
-      // 与「修改定时」一致：提示成功并立即刷新单据状态，不等下一轮轮询
-      messageSuccess(t('操作成功'));
-      eventBus.emit('refreshTicketStatus');
-    });
+    })
+      .then(() => {
+        // 与「修改定时」一致：提示成功并立即刷新单据状态，不等下一轮轮询
+        messageSuccess(t('操作成功'));
+        eventBus.emit('refreshTicketStatus');
+      })
+      .catch(handleTicketActionError(eventBus.emit));
   };
 </script>

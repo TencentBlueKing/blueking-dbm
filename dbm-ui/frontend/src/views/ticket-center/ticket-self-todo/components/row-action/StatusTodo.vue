@@ -5,14 +5,18 @@
     :title="t('操作')"
     :width="140">
     <template #default="{ row }: { row: TicketModel }">
-      <ProcessApproveExce :data="row">
+      <ProcessApproveExce
+        v-if="row.hasAction('CONFIRM_EXECUTE')"
+        :data="row">
         <BkButton
           text
           theme="primary">
           {{ t('确认执行') }}
         </BkButton>
       </ProcessApproveExce>
-      <ProcessTerminate :data="row">
+      <ProcessTerminate
+        v-if="row.hasAction('TERMINATE_TICKET')"
+        :data="row">
         <BkButton
           class="ml-8"
           text

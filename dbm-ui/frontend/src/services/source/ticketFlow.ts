@@ -13,9 +13,35 @@
 
 import FlowMode from '@services/model/ticket/flow';
 
+import { messageError } from '@utils';
+
+import { t } from '@locales/index';
+
 import http, { type IRequestPayload } from '../http';
 
 const path = '/apis/tickets';
+
+// 单据层权限 / 状态类错误：不弹全局提示，交给调用方展示后端 message 并刷新单据
+const TICKET_ACTION_ERROR_CODES = [8704017, 8704018];
+
+const withTicketActionPayload = (payload: IRequestPayload = {}): IRequestPayload => ({
+  ...payload,
+  catchErrorCodes: [...TICKET_ACTION_ERROR_CODES, ...(payload.catchErrorCodes || [])],
+});
+
+/**
+ * 单据操作错误处理：权限 / 状态类错误（已由请求层抑制全局提示）展示后端 message 并刷新单据状态与详情，
+ * 按最新 allowed_actions 重渲染；其余 reject 不提示，继续 reject 让确认气泡保持打开
+ */
+export const handleTicketActionError = (emit: (event: string) => void) => (error: unknown) => {
+  const body = error as { code?: number; message?: string } | undefined;
+  if (TICKET_ACTION_ERROR_CODES.includes(Number(body?.code))) {
+    messageError(body?.message || t('系统错误'));
+    emit('refreshTicketStatus');
+    emit('refreshTicketData');
+  }
+  return Promise.reject(error);
+};
 
 /**
  * 获取单据流程
@@ -26,24 +52,24 @@ export function getTicketFlows<D = unknown>(params: { id: number }) {
 
 // 单据终止
 export function revokeTicket(params: { remark?: string; ticket_ids: number[] }) {
-  return http.post(`${path}/revoke_ticket/`, params);
+  return http.post(`${path}/revoke_ticket/`, params, withTicketActionPayload());
 }
 
 // 单据流程终止
 export function revokeFlow(params: { flow_id: number; id: number }) {
-  return http.post(`${path}/${params.id}/revoke_flow/`, { flow_id: params.flow_id });
+  return http.post(`${path}/${params.id}/revoke_flow/`, { flow_id: params.flow_id }, withTicketActionPayload());
 }
 
 // 单据流程重试
 export function retryFlow(params: { flow_id: number; id: number }) {
-  return http.post(`${path}/${params.id}/retry_flow/`, { flow_id: params.flow_id });
+  return http.post(`${path}/${params.id}/retry_flow/`, { flow_id: params.flow_id }, withTicketActionPayload());
 }
 
 export function processTodo(params: { action: string; id: number; params: Record<string, any>; todo_id: number }) {
   const realParams = { ...params } as { id?: number };
   delete realParams.id;
 
-  return http.post(`${path}/${params.id}/process_todo/`, realParams);
+  return http.post(`${path}/${params.id}/process_todo/`, realParams, withTicketActionPayload());
 }
 
 // 获取单据数量
@@ -85,7 +111,7 @@ export function batchProcessTicket(
   },
   payload = {} as IRequestPayload,
 ) {
-  return http.post(`${path}/batch_process_ticket/`, params, payload);
+  return http.post(`${path}/batch_process_ticket/`, params, withTicketActionPayload(payload));
 }
 
 // 批量待办处理，version 为操作者所见的单据内容版本
@@ -99,7 +125,7 @@ export function batchProcessTodo(
   },
   payload = {} as IRequestPayload,
 ) {
-  return http.post(`${path}/batch_process_todo/`, params, payload);
+  return http.post(`${path}/batch_process_todo/`, params, withTicketActionPayload(payload));
 }
 
 // 获取单据关联任务流程信息
@@ -121,5 +147,5 @@ export function operateTimerFlow(params: {
   flow_id: number;
   trigger_time?: string;
 }) {
-  return http.post(`${path}/operate_timer_flow/`, params);
+  return http.post(`${path}/operate_timer_flow/`, params, withTicketActionPayload());
 }
