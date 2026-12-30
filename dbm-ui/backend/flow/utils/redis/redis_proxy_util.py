@@ -560,6 +560,53 @@ def get_twemproxy_cluster_hash_tag(cluster_type: str, cluster_id: int) -> str:
         return ""
 
 
+def parse_online_twemproxy_version(raw_result: str) -> str:
+    """解析 twemproxy stats 输出为标准版本字符串 (如 twemproxy-0.4.1-v28)."""
+    if not raw_result:
+        return ""
+    version_str = json.loads(raw_result)["version"]
+    version_str = "twemproxy-" + version_str.replace("rc-", "")
+    version_str = version_str.replace("v0.", "v")
+    return version_str
+
+
+def parse_online_predixy_version(raw_result: str) -> str:
+    """解析 predixy info Proxy 输出为标准版本字符串 (如 predixy-1.4.0)."""
+    if not raw_result:
+        return ""
+    for line in raw_result.splitlines():
+        if line.startswith("Version:"):
+            return "predixy-" + line.split(":", 1)[1].strip()
+    return ""
+
+
+def parse_online_redis_version(raw_result: str) -> str:
+    """解析 redis/valkey/tendisplus/tendisssd INFO SERVER 输出为标准版本字符串."""
+    if not raw_result:
+        return ""
+    match = re.search(r"redis_version:(.*?)(?:\r?\n|$)", raw_result)
+    if not match:
+        return ""
+    version_str = match.group(1).strip()
+
+    # valkey 兼容 redis 协议，INFO SERVER 中 redis_version 只是兼容版本号(如 7.2.4)，
+    # 真实的 valkey 版本需要看 valkey_version 字段，server_name 字段用于区分是否为 valkey
+    server_name_match = re.search(r"server_name:(.*?)(?:\r?\n|$)", raw_result)
+    if server_name_match and server_name_match.group(1).strip().lower() == "valkey":
+        valkey_version_match = re.search(r"valkey_version:(.*?)(?:\r?\n|$)", raw_result)
+        if valkey_version_match and valkey_version_match.group(1).strip():
+            version_str = valkey_version_match.group(1).strip()
+        return "valkey-" + version_str
+
+    if version_str.find("-TRedis-") > 0:
+        version_str = version_str.replace("TRedis", "rocksdb")
+        return "redis-" + version_str
+    elif version_str.find("-rocksdb-") > 0:
+        return "tendisplus-" + version_str
+    else:
+        return "redis-" + version_str
+
+
 def get_online_twemproxy_version(ip: str, port: int, bk_cloud_id: int) -> str:
     """
     连接twemproxy执行 stats 获取版本信息
@@ -577,10 +624,7 @@ def get_online_twemproxy_version(ip: str, port: int, bk_cloud_id: int) -> str:
     )
     if not resp or len(resp) == 0:
         return ""
-    version_str = json.loads(resp[0]["result"])["version"]
-    version_str = "twemproxy-" + version_str.replace("rc-", "")
-    version_str = version_str.replace("v0.", "v")
-    return version_str
+    return parse_online_twemproxy_version(resp[0].get("result", ""))
 
 
 def get_online_predixy_version(ip: str, port: int, bk_cloud_id: int, proxy_password: str) -> str:
@@ -599,10 +643,7 @@ def get_online_predixy_version(ip: str, port: int, bk_cloud_id: int, proxy_passw
     )
     if not resp or len(resp) == 0:
         return ""
-    for line in resp[0]["result"].split("\n"):
-        if line.startswith("Version:"):
-            return "predixy-" + line.split(":")[1]
-    return ""
+    return parse_online_predixy_version(resp[0].get("result", ""))
 
 
 def get_online_redis_version(ip: str, port: int, bk_cloud_id: int, redis_password: str) -> str:
@@ -621,25 +662,7 @@ def get_online_redis_version(ip: str, port: int, bk_cloud_id: int, redis_passwor
     )
     if not resp or len(resp) == 0:
         return ""
-    result = resp[0].get("result")
-    version_str = re.search(r"redis_version:(.*?)\r?\n", result).group(1).strip()
-
-    # valkey 兼容 redis 协议，INFO SERVER 中 redis_version 只是兼容版本号(如 7.2.4)，
-    # 真实的 valkey 版本需要看 valkey_version 字段，server_name 字段用于区分是否为 valkey
-    server_name_match = re.search(r"server_name:(.*?)\r?\n", result)
-    if server_name_match and server_name_match.group(1).strip().lower() == "valkey":
-        valkey_version_match = re.search(r"valkey_version:(.*?)\r?\n", result)
-        if valkey_version_match and valkey_version_match.group(1).strip():
-            version_str = valkey_version_match.group(1).strip()
-        return "valkey-" + version_str
-
-    if version_str.find("-TRedis-") > 0:
-        version_str = version_str.replace("TRedis", "rocksdb")
-        return "redis-" + version_str
-    elif version_str.find("-rocksdb-") > 0:
-        return "tendisplus-" + version_str
-    else:
-        return "redis-" + version_str
+    return parse_online_redis_version(resp[0].get("result", ""))
 
 
 def get_proxy_version_by_ip(cluster_id: int, ip: str) -> str:
@@ -951,7 +974,6 @@ def get_cluster_info_by_cluster_id(cluster_id):
     one_master = cluster.storageinstance_set.filter(
         instance_role=InstanceRole.REDIS_MASTER.value, status=InstanceStatus.RUNNING
     ).first()
-    passwd_ret = PayloadHandler.redis_get_cluster_password(cluster)
     master_addrs = ["{}:{}".format(one_master.machine.ip, one_master.port)]
     resp = DRSApi.redis_rpc(
         {

@@ -58,15 +58,23 @@ def _fake_cluster(cluster_id=1, master_ip=MASTER_IP, slave_ip=SLAVE_IP):
 
 
 class _FakeStorageObjects:
-    """(ip, role) -> cluster_ids, 模拟 StorageInstance.objects 的角色反查"""
+    """(ip, role) -> cluster_ids, 模拟 StorageInstance.objects 的批量角色反查"""
 
     def __init__(self, ip_role_clusters):
         self.ip_role_clusters = ip_role_clusters
+        self.filter_calls = 0
 
     def filter(self, **kwargs):
-        key = (kwargs["machine__ip"], kwargs["instance_role"])
-        cluster_ids = self.ip_role_clusters.get(key, set())
-        return SimpleNamespace(values_list=lambda *args, **kw: list(cluster_ids))
+        self.filter_calls += 1
+        ips = set(kwargs.get("machine__ip__in", []))
+        roles = set(kwargs.get("instance_role__in", []))
+        rows = [
+            (ip, role, cid)
+            for (ip, role), cids in self.ip_role_clusters.items()
+            if ip in ips and role in roles
+            for cid in cids
+        ]
+        return SimpleNamespace(values_list=lambda *args, **kw: rows)
 
 
 @pytest.fixture
@@ -89,8 +97,10 @@ def db_versions(db):
 
 
 def _stub_db(monkeypatch, ip_role_clusters, current_version=CURRENT_VERSION):
-    monkeypatch.setattr(mod.StorageInstance, "objects", _FakeStorageObjects(ip_role_clusters))
+    fake = _FakeStorageObjects(ip_role_clusters)
+    monkeypatch.setattr(mod.StorageInstance, "objects", fake)
     monkeypatch.setattr(mod, "get_redis_version_by_ip", lambda *a, **kw: current_version)
+    return fake
 
 
 def _validate(pair_buckets, ip_index, cluster_meta, db_versions):
@@ -309,3 +319,104 @@ def test_validate_rejects_valkey_to_redis(monkeypatch, db_versions):
 
     with pytest.raises(Exception, match="请使用 DTS 数据迁移"):
         _validate(pair_buckets, ip_index, cluster_meta, db_versions)
+
+
+def test_validate_rule3_uses_single_bulk_query_across_multiple_pairs(monkeypatch, db_versions):
+    pair_buckets, ip_index, cluster_meta = _register(
+        [
+            (_fake_cluster(1, "1.1.1.1", "1.1.1.2"), TARGET_VERSION, ["1.1.1.1", "1.1.1.2"]),
+            (_fake_cluster(2, "1.1.1.3", "1.1.1.4"), TARGET_VERSION, ["1.1.1.4"]),
+        ],
+        db_versions,
+    )
+    fake_objects = _stub_db(
+        monkeypatch,
+        {
+            ("1.1.1.1", InstanceRole.REDIS_MASTER.value): {1},
+            ("1.1.1.2", InstanceRole.REDIS_SLAVE.value): {1},
+            ("1.1.1.3", InstanceRole.REDIS_MASTER.value): {2},
+            ("1.1.1.4", InstanceRole.REDIS_SLAVE.value): {2},
+        },
+    )
+
+    _validate(pair_buckets, ip_index, cluster_meta, db_versions)
+
+    assert fake_objects.filter_calls == 1
+
+
+def test_validate_reuses_preloaded_host_role_clusters_and_skips_online_drs(monkeypatch, db_versions):
+    pair_buckets, ip_index, cluster_meta = _register(
+        [(_fake_cluster(1), TARGET_VERSION, [MASTER_IP, SLAVE_IP])], db_versions
+    )
+    fake_objects = _FakeStorageObjects({})
+    monkeypatch.setattr(mod.StorageInstance, "objects", fake_objects)
+
+    def _forbid_drs(*a, **kw):
+        raise AssertionError("get_redis_version_by_ip must not be called when check_online_versions=False")
+
+    monkeypatch.setattr(mod, "get_redis_version_by_ip", _forbid_drs)
+
+    preloaded = {
+        (MASTER_IP, InstanceRole.REDIS_MASTER.value): {1},
+        (SLAVE_IP, InstanceRole.REDIS_SLAVE.value): {1},
+    }
+    mod.validate_pair_buckets(
+        pair_buckets,
+        ip_index,
+        cluster_meta,
+        {v.id: v for v in db_versions.values()},
+        host_role_clusters=preloaded,
+        check_online_versions=False,
+    )
+
+    assert fake_objects.filter_calls == 0
+    assert pair_buckets[(MASTER_IP, SLAVE_IP)]["target_version"] == db_versions[TARGET_VERSION].id
+    assert pair_buckets[(MASTER_IP, SLAVE_IP)]["upgrade_master"] is True
+
+
+def test_validate_check_online_versions_false_still_rejects_wrong_pkg_type_and_missing_sibling(
+    monkeypatch, db_versions
+):
+    tendisplus = create_redis_package(
+        "tendisplus-2.7.6.tgz",
+        pkg_type="tendisplus",
+        series="Tendisplus-2.7",
+        full_version="2.7.6.0.0.0",
+        phase="release",
+    ).db_version
+    db_versions["tendisplus-2.7.6"] = tendisplus
+    monkeypatch.setattr(
+        mod,
+        "get_redis_version_by_ip",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("DRS should not run")),
+    )
+
+    # Rule 3 still catches missing sibling using preloaded host_role_clusters
+    pb1, idx1, cm1 = _register([(_fake_cluster(1), TARGET_VERSION, [SLAVE_IP])], db_versions)
+    with pytest.raises(Exception, match="未加入本次升级"):
+        mod.validate_pair_buckets(
+            pb1,
+            idx1,
+            cm1,
+            {v.id: v for v in db_versions.values()},
+            host_role_clusters={
+                (MASTER_IP, InstanceRole.REDIS_MASTER.value): {1, 2},
+                (SLAVE_IP, InstanceRole.REDIS_SLAVE.value): {1},
+            },
+            check_online_versions=False,
+        )
+
+    # Static pkg_type check still rejects wrong package type without DRS
+    pb2, idx2, cm2 = _register([(_fake_cluster(1), "tendisplus-2.7.6", [SLAVE_IP])], db_versions)
+    with pytest.raises(Exception, match="不是 redis 介质版本"):
+        mod.validate_pair_buckets(
+            pb2,
+            idx2,
+            cm2,
+            {v.id: v for v in db_versions.values()},
+            host_role_clusters={
+                (MASTER_IP, InstanceRole.REDIS_MASTER.value): {1},
+                (SLAVE_IP, InstanceRole.REDIS_SLAVE.value): {1},
+            },
+            check_online_versions=False,
+        )

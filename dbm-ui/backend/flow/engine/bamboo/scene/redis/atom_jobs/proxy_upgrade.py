@@ -9,8 +9,7 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 import logging.config
-from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Dict
 
 from django.utils.translation import gettext as _
@@ -48,32 +47,67 @@ def ClusterProxysUpgradeAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, par
             "upgrade_target" (optional): {"db_version_id": 12, "version_name": "twemproxy-0.4.1-v37"}
             "alarm_shield" (optional): {"act_name": str, "kwargs": dict}
             "disable_alarm_shield" (optional): {"act_name": str, "kwargs": dict}
+            "cluster_info" (optional): {
+                "cluster_id": int,
+                "bk_biz_id": int,
+                "bk_cloud_id": int,
+                "cluster_type": str,
+                "cluster_port": int,
+                "proxy_ips" (optional): List[str],
+            }
+            "file_list" (optional): List[str]
         }
     """
+    preloaded_info = param.get("cluster_info")
     cluster_ips_set = set()
-    cluster = Cluster.objects.get(immute_domain=param["cluster_domain"])
-    cluster_info = get_cluster_info_by_id(bk_biz_id=cluster.bk_biz_id, cluster_id=cluster.id)
-
-    if param.get("target_ips"):
-        cluster_ips_set = param["target_ips"]
+    if preloaded_info is not None:
+        cluster_id = preloaded_info.get("cluster_id")
+        cluster_type = preloaded_info["cluster_type"]
+        cluster_port = preloaded_info["cluster_port"]
+        bk_cloud_id = preloaded_info.get("bk_cloud_id", sub_kwargs.bk_cloud_id)
+        cluster_password = preloaded_info.get("cluster_password")
+        if param.get("target_ips"):
+            cluster_ips_set = set(param["target_ips"])
+        else:
+            cluster_ips_set = set(preloaded_info.get("proxy_ips") or [])
     else:
-        # If `target_ips` are not specified, we upgrade all IPs under the domain.
-        for proxy in cluster.proxyinstance_set.filter(status=InstanceStatus.RUNNING):
-            cluster_ips_set.add(proxy.machine.ip)
+        cluster = Cluster.objects.get(immute_domain=param["cluster_domain"])
+        cluster_info = get_cluster_info_by_id(bk_biz_id=cluster.bk_biz_id, cluster_id=cluster.id)
+        cluster_id = None
+        cluster_type = cluster.cluster_type
+        cluster_port = cluster_info["cluster_port"]
+        bk_cloud_id = cluster.bk_cloud_id
+        cluster_password = cluster_info["cluster_password"]
+
+        if param.get("target_ips"):
+            cluster_ips_set = set(param["target_ips"])
+        else:
+            # If `target_ips` are not specified, we upgrade all IPs under the domain.
+            for proxy in cluster.proxyinstance_set.filter(status=InstanceStatus.RUNNING):
+                cluster_ips_set.add(proxy.machine.ip)
 
     sub_pipeline = SubBuilder(root_id=root_id, data=ticket_data)
-    act_kwargs = deepcopy(sub_kwargs)
-    act_kwargs.cluster = {}
-    trans_files = GetFileList(db_type=DBType.Redis)
 
     upgrade_target = RedisUpgradeTarget.from_dict(param.get("upgrade_target"))
     if upgrade_target is None:
         # If version not specified, the latest proxy will be selected.
-        upgrade_target = RedisUpgradeTarget.from_package(_latest_release_proxy_package(cluster.cluster_type))
-    act_kwargs.file_list = trans_files.redis_cluster_apply_proxy(cluster.cluster_type, upgrade_target)
+        upgrade_target = RedisUpgradeTarget.from_package(_latest_release_proxy_package(cluster_type))
+
+    if param.get("file_list") is not None:
+        file_list = list(param["file_list"])
+    else:
+        trans_files = GetFileList(db_type=DBType.Redis)
+        file_list = list(trans_files.redis_cluster_apply_proxy(cluster_type, upgrade_target))
+
+    base_kwargs = replace(
+        sub_kwargs,
+        bk_cloud_id=bk_cloud_id,
+        cluster={},
+        file_list=file_list,
+    )
 
     sub_pipeline.add_act(
-        act_name=_("初始化配置"), act_component_code=GetRedisActPayloadComponent.code, kwargs=asdict(act_kwargs)
+        act_name=_("初始化配置"), act_component_code=GetRedisActPayloadComponent.code, kwargs=asdict(base_kwargs)
     )
     alarm_shield = param.get("alarm_shield")
     if alarm_shield:
@@ -83,25 +117,35 @@ def ClusterProxysUpgradeAtomJob(root_id, ticket_data, sub_kwargs: ActKwargs, par
             kwargs=alarm_shield["kwargs"],
         )
 
-    act_kwargs.exec_ip = list(cluster_ips_set)
-    sub_pipeline.add_act(act_name=_("下发介质包"), act_component_code=TransFileComponent.code, kwargs=asdict(act_kwargs))
+    ordered_ips = sorted(cluster_ips_set)
+    trans_kwargs = replace(base_kwargs, exec_ip=ordered_ips)
+    sub_pipeline.add_act(act_name=_("下发介质包"), act_component_code=TransFileComponent.code, kwargs=asdict(trans_kwargs))
 
     acts_list = []
-    for ip in cluster_ips_set:
-        act_kwargs.exec_ip = ip
-        act_kwargs.cluster = {
+    upgrade_target_dict = upgrade_target.to_dict()
+    for ip in ordered_ips:
+        exec_cluster = {
             "ip": ip,
-            "port": cluster_info["cluster_port"],
-            "password": cluster_info["cluster_password"],
-            "cluster_type": cluster.cluster_type,
-            "upgrade_target": upgrade_target.to_dict(),
+            "port": cluster_port,
+            "cluster_type": cluster_type,
+            "upgrade_target": dict(upgrade_target_dict),
         }
-        act_kwargs.get_redis_payload_func = RedisActPayload.redis_proxy_upgrade_online_payload.__name__
+        if cluster_id is not None:
+            # 传入 cluster_id 时不序列化明文密码, 由 RedisActPayload 在执行期懒加载
+            exec_cluster["cluster_id"] = cluster_id
+        else:
+            exec_cluster["password"] = cluster_password
+        exec_kwargs = replace(
+            base_kwargs,
+            exec_ip=ip,
+            cluster=exec_cluster,
+            get_redis_payload_func=RedisActPayload.redis_proxy_upgrade_online_payload.__name__,
+        )
         acts_list.append(
             {
                 "act_name": _("{}-proxy执行actuator").format(ip),
                 "act_component_code": ExecuteDBActuatorScriptComponent.code,
-                "kwargs": asdict(act_kwargs),
+                "kwargs": asdict(exec_kwargs),
             }
         )
     if acts_list:

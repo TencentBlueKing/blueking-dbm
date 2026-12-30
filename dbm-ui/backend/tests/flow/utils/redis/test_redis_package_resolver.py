@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from backend.configuration.constants import DBType
+from backend.configuration.models import SystemSettings
 from backend.db_meta.enums import ClusterType
 from backend.db_package.exceptions import PackageNotExistException
 from backend.db_package.models import DBVersion, Package
@@ -14,10 +17,12 @@ from backend.flow.utils.redis.redis_package_resolver import (
     db_version_engine_family,
     is_compatible_upgrade_engine,
     is_cross_engine,
+    load_version_num_map,
     resolve_ticket_upgrade_targets,
     upgrade_db_versions,
     validate_proxy_upgrade,
     validate_storage_upgrade,
+    version_num_of,
 )
 from backend.tests.mock_data.db_package.v2 import create_redis_package
 
@@ -411,3 +416,86 @@ def test_target_from_package_requires_v2_version():
 
     with pytest.raises(RedisUpgradeTargetError):
         RedisUpgradeTarget.from_package(pkg)
+
+
+class TestQueryDeduplicationAndVersionNumCache:
+    def test_resolve_ticket_upgrade_targets_batches_into_at_most_two_queries(self):
+        storage_a = _redis_pkg("redis-7.2.4.tar.gz", "7.2.4.0.0.0", version_name="Redis 7.2.4")
+        storage_b = _redis_pkg("redis-7.2.5.tar.gz", "7.2.5.0.0.0", version_name="Redis 7.2.5")
+        proxy = create_redis_package(
+            "predixy-1.6.0.tar.gz", pkg_type=PREDIXY, series="Predixy-2", full_version="1.6.0.0.0.0", phase="release"
+        )
+        infos = [
+            {
+                "node_type": "Backend",
+                "target_versions": [
+                    {
+                        "ip": f"1.1.1.{i}",
+                        "db_version_id": storage_a.db_version_id if i % 2 == 0 else storage_b.db_version_id,
+                    }
+                    for i in range(1, 21)
+                ],
+            },
+            {
+                "node_type": "Proxy",
+                "target_versions": [{"ip": f"2.2.2.{i}", "db_version_id": proxy.db_version_id} for i in range(1, 11)],
+            },
+        ]
+
+        with CaptureQueriesContext(connection) as queries:
+            resolved = resolve_ticket_upgrade_targets(infos)
+
+        assert len(queries) == 2
+        assert set(resolved) == {storage_a.db_version_id, storage_b.db_version_id, proxy.db_version_id}
+        assert all(entry["version_name"] in {"Redis 7.2.4", "Redis 7.2.5"} for entry in infos[0]["target_versions"])
+        assert all(entry["version_name"] == "predixy-1.6.0.tar.gz" for entry in infos[1]["target_versions"])
+
+    def test_validate_storage_and_proxy_cache_system_settings_lookup_per_pass(self, monkeypatch):
+        storage = _redis_pkg("redis-7.2.5.tar.gz", "7.2.5.0.0.0")
+        proxy = create_redis_package(
+            "twemproxy-0.4.1-v36.tar.gz",
+            pkg_type=TWEMPROXY,
+            series="Twemproxy-latest",
+            full_version="0.4.1.36.0.0",
+            phase="release",
+        )
+        calls = []
+        orig = SystemSettings.get_setting_value
+
+        def tracked(key, default=None):
+            calls.append(key)
+            return orig(key, default=default)
+
+        monkeypatch.setattr(SystemSettings, "get_setting_value", staticmethod(tracked))
+
+        validate_storage_upgrade(
+            _dbv(storage),
+            REDIS_CLUSTER,
+            "a.b",
+            {f"1.1.1.{i}": "redis-6.2.14" for i in range(1, 11)},
+        )
+        assert len(calls) == 1
+
+        calls.clear()
+        validate_proxy_upgrade(
+            _dbv(proxy),
+            TWEMPROXY_CLUSTER,
+            "a.b",
+            {f"2.2.2.{i}": "twemproxy-0.4.1-v35" for i in range(1, 11)},
+        )
+        assert len(calls) == 1
+
+        # Preloaded version_num_map avoids SystemSettings queries completely during comparisons
+        calls.clear()
+        version_num_map = load_version_num_map()
+        assert len(calls) == 1
+        calls.clear()
+        vnum = version_num_of(REDIS, version_num_map=version_num_map)
+        validate_storage_upgrade(
+            _dbv(storage),
+            REDIS_CLUSTER,
+            "a.b",
+            {f"1.1.1.{i}": "redis-6.2.14" for i in range(1, 11)},
+            version_num=vnum,
+        )
+        assert len(calls) == 0

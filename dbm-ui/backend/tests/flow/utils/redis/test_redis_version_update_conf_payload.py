@@ -606,3 +606,159 @@ class TestUpgradePackageResolution:
         )
 
         assert files[1].endswith("/predixy-1.4.3.tar.gz")
+
+
+def test_build_port_conf_configs_resolves_databases_from_context_and_fallback(stub_conf_sources):
+    builder = _new_payload_builder()
+    builder.cluster = {"cluster_databases": {10: 16, "11": 32}}
+
+    info_explicit = _redispatch_info(cluster_id=10, ports=[30000], databases=8, cluster_type="RedisInstance")
+    info_from_int_ctx = _redispatch_info(cluster_id=10, ports=[30001], cluster_type="RedisInstance")
+    info_from_int_ctx.pop("databases")
+    info_from_str_ctx = _redispatch_info(cluster_id=11, ports=[30002], cluster_type="RedisInstance")
+    info_from_str_ctx.pop("databases")
+    info_fallback_zero = _redispatch_info(cluster_id=12, ports=[30003], cluster_type="RedisInstance")
+    info_fallback_zero.pop("databases")
+
+    got = builder.build_port_conf_configs([info_explicit, info_from_int_ctx, info_from_str_ctx, info_fallback_zero])
+
+    assert got["30000"]["databases"] == 8
+    assert got["30001"]["databases"] == 16
+    assert got["30002"]["databases"] == 32
+    assert got["30003"]["databases"] == 0
+
+
+def test_redis_cluster_failover_lazy_resolution_and_legacy_compat(monkeypatch):
+    pwd_calls = []
+    mode_calls = []
+    monkeypatch.setattr(
+        mod.PayloadHandler,
+        "redis_get_password_by_cluster_id",
+        lambda cid: (pwd_calls.append(cid) or {"redis_password": f"lazy-pwd-{cid}"}),
+    )
+    monkeypatch.setattr(
+        mod,
+        "get_cache_backup_mode",
+        lambda bk_biz_id, cluster_id: (mode_calls.append((bk_biz_id, cluster_id)) or "aof"),
+    )
+
+    builder = _new_payload_builder()
+    pairs = [{"master": {"ip": "1.1.1.1", "port": 30000}, "slave": {"ip": "1.1.1.2", "port": 30000}}]
+
+    # Lazy resolution when password & cache_backup_mode are omitted
+    got_lazy = builder.redis_cluster_failover(
+        params={
+            "cluster_id": 42,
+            "bk_biz_id": 100,
+            "cluster_type": ClusterType.TendisPredixyRedisCluster.value,
+            "redis_master_slave_pairs": pairs,
+            "force": False,
+        }
+    )
+    assert got_lazy["payload"]["redis_password"] == "lazy-pwd-42"
+    assert got_lazy["payload"]["cache_backup_mode"] == "aof"
+    assert pwd_calls == [42]
+    assert mode_calls == [(100, 42)]
+
+    # Legacy explicit kwargs bypass lazy calls
+    pwd_calls.clear()
+    mode_calls.clear()
+    got_legacy = builder.redis_cluster_failover(
+        params={
+            "redis_password": "explicit-pwd",
+            "cache_backup_mode": "rdb",
+            "cluster_type": ClusterType.TendisPredixyRedisCluster.value,
+            "redis_master_slave_pairs": pairs,
+            "force": False,
+        }
+    )
+    assert got_legacy["payload"]["redis_password"] == "explicit-pwd"
+    assert got_legacy["payload"]["cache_backup_mode"] == "rdb"
+    assert pwd_calls == []
+    assert mode_calls == []
+
+
+@pytest.mark.usefixtures("redis_packages")
+def test_redis_proxy_upgrade_online_payload_lazy_password_and_legacy_compat(monkeypatch):
+    pkg = create_redis_package(
+        "predixy-1.6.0.tar.gz",
+        pkg_type=PackageType.Predixy.value,
+        series="Predixy-latest",
+        full_version="1.6.0.0.0.0",
+        phase="release",
+    )
+    pwd_calls = []
+    monkeypatch.setattr(
+        mod.PayloadHandler,
+        "redis_get_password_by_cluster_id",
+        lambda cid: (pwd_calls.append(cid) or {"redis_proxy_password": f"proxy-pwd-{cid}"}),
+    )
+
+    builder = _new_payload_builder()
+    got_lazy = builder.redis_proxy_upgrade_online_payload(
+        params={
+            "cluster_id": 55,
+            "cluster_type": ClusterType.TendisPredixyRedisCluster.value,
+            "ip": "2.2.2.1",
+            "port": 50000,
+            "upgrade_target": _target_of(pkg).to_dict(),
+        }
+    )
+    assert got_lazy["payload"]["password"] == "proxy-pwd-55"
+    assert pwd_calls == [55]
+
+    pwd_calls.clear()
+    got_legacy = builder.redis_proxy_upgrade_online_payload(
+        params={
+            "cluster_type": ClusterType.TendisPredixyRedisCluster.value,
+            "ip": "2.2.2.1",
+            "port": 50000,
+            "password": "explicit-proxy-pwd",
+            "upgrade_target": _target_of(pkg).to_dict(),
+        }
+    )
+    assert got_legacy["payload"]["password"] == "explicit-proxy-pwd"
+    assert pwd_calls == []
+
+
+def test_redis_clusters_version_update_dbconfig_batches_and_shares_cache(monkeypatch):
+    query_calls = []
+    upsert_calls = []
+
+    def fake_query(params):
+        query_calls.append((params["level_name"], params.get("level_value"), params["conf_file"]))
+        if params["level_name"] == LevelName.PLAT:
+            return {"content": {"maxmemory": "0", "databases": "2"}}
+        if params["level_name"] == LevelName.APP:
+            return {"content": {"maxmemory": "0", "databases": "2"}}
+        return {"content": {"maxmemory": "2gb", "databases": "16"}}
+
+    monkeypatch.setattr(mod.DBConfigApi, "query_conf_item", fake_query)
+    monkeypatch.setattr(mod.DBConfigApi, "upsert_conf_item", lambda param: upsert_calls.append(dict(param)))
+
+    builder = _new_payload_builder()
+    ok = builder.redis_clusters_version_update_dbconfig(
+        {
+            "clusters": [
+                {
+                    "bk_biz_id": 100,
+                    "cluster_domain": f"ins-{i}.test.db",
+                    "current_version": "Redis-6",
+                    "target_version": "Redis-7",
+                    "cluster_type": ClusterType.TendisRedisInstance.value,
+                }
+                for i in range(1, 5)
+            ]
+        }
+    )
+
+    assert ok is True
+    # 4 clusters x 2 upserts (remove old + update new) = 8
+    assert len(upsert_calls) == 8
+    # PLAT and APP target conf_file queried ONLY ONCE across all 4 sibling clusters thanks to _dbconf_map_cache
+    plat_calls = [c for c in query_calls if c[0] == LevelName.PLAT]
+    app_calls = [c for c in query_calls if c[0] == LevelName.APP]
+    cluster_calls = [c for c in query_calls if c[0] == LevelName.CLUSTER]
+    assert len(plat_calls) == 1
+    assert len(app_calls) == 1
+    assert len(cluster_calls) == 4

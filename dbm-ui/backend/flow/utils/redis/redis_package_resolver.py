@@ -109,13 +109,22 @@ def db_version_pkg_type(db_version: DBVersion) -> str:
     return series.distribution.pkg_type if series and series.distribution else ""
 
 
-def version_num_of(pkg_type: str) -> int:
-    """版本管理V2里该介质类型登记的版本号段数(3 或 6), 决定与运行态比较的精度"""
+def load_version_num_map() -> Dict[str, int]:
+    """一次读取 SystemSettings 中 Redis 各介质类型的版本号段数映射 (pkg_type -> version_num)."""
     settings = SystemSettings.get_setting_value(SystemSettingsEnum.DB_PACKAGE_SETTINGS, default=INIT_DB_PKG_SETTINGS)
+    version_num_map: Dict[str, int] = {}
     for item in settings.get(DBType.Redis.value, []):
-        if str(item.get("value")) == pkg_type:
-            return int(item.get("version_num") or _DEFAULT_VERSION_NUM)
-    return _DEFAULT_VERSION_NUM
+        pkg_type = item.get("value")
+        if pkg_type is not None:
+            version_num_map[str(pkg_type)] = int(item.get("version_num") or _DEFAULT_VERSION_NUM)
+    return version_num_map
+
+
+def version_num_of(pkg_type: str, version_num_map: Optional[Dict[str, int]] = None) -> int:
+    """版本管理V2里该介质类型登记的版本号段数(3 或 6), 决定与运行态比较的精度"""
+    if version_num_map is not None:
+        return version_num_map.get(pkg_type, _DEFAULT_VERSION_NUM)
+    return load_version_num_map().get(pkg_type, _DEFAULT_VERSION_NUM)
 
 
 def db_version_engine_family(db_version: DBVersion) -> str:
@@ -140,9 +149,12 @@ def _running_key(running_version: str, version_num: int) -> Optional[Tuple[int, 
     return (base,)
 
 
-def compare_db_version(db_version: DBVersion, running_version: str) -> Optional[int]:
+def compare_db_version(
+    db_version: DBVersion, running_version: str, version_num: Optional[int] = None
+) -> Optional[int]:
     """DBVersion 对比运行态版本: 1 高于 / 0 相等 / -1 低于; 运行态解析不了返回 None"""
-    version_num = version_num_of(db_version_pkg_type(db_version))
+    if version_num is None:
+        version_num = version_num_of(db_version_pkg_type(db_version))
     running = _running_key(running_version, version_num)
     if running is None:
         return None
@@ -174,11 +186,22 @@ def is_compatible_upgrade_engine(db_version: DBVersion, running_version: str) ->
     return base < _REDIS_TO_VALKEY_MAX_EXCLUSIVE
 
 
-def validate_storage_upgrade(db_version: DBVersion, cluster_type: str, domain: str, ip_versions: Dict[str, str]):
+def validate_storage_upgrade(
+    db_version: DBVersion,
+    cluster_type: str,
+    domain: str,
+    ip_versions: Dict[str, str],
+    version_num: Optional[int] = None,
+):
     """存储层目标版本校验: 介质类型匹配集群架构, 每个 IP 引擎兼容且不降级"""
     expected = storage_pkg_type(cluster_type)
-    if db_version_pkg_type(db_version) != expected:
+    pkg_type = db_version_pkg_type(db_version)
+    if pkg_type != expected:
         raise RedisUpgradeTargetError(_("Redis集群 {} 目标版本 {} 不是 {} 介质版本").format(domain, db_version.name, expected))
+    if not ip_versions:
+        return
+    if version_num is None:
+        version_num = version_num_of(pkg_type)
     for ip, cur_ver in ip_versions.items():
         if not is_compatible_upgrade_engine(db_version, cur_ver):
             raise RedisUpgradeTargetError(
@@ -187,18 +210,29 @@ def validate_storage_upgrade(db_version: DBVersion, cluster_type: str, domain: s
                     "(仅 Redis 7.4 以下可升级到 Valkey, Redis 7.4 及以上与 Valkey 回退 Redis 请使用 DTS 数据迁移)"
                 ).format(domain, ip, cur_ver, db_version.name)
             )
-        if compare_db_version(db_version, cur_ver) == -1:
+        if compare_db_version(db_version, cur_ver, version_num=version_num) == -1:
             raise RedisUpgradeTargetError(
                 _("集群 {} storage IP {} 当前版本 {} > 目标版本: {},不支持降级").format(domain, ip, cur_ver, db_version.name)
             )
 
 
-def validate_proxy_upgrade(db_version: DBVersion, cluster_type: str, domain: str, ip_versions: Dict[str, str]):
+def validate_proxy_upgrade(
+    db_version: DBVersion,
+    cluster_type: str,
+    domain: str,
+    ip_versions: Dict[str, str],
+    version_num: Optional[int] = None,
+):
     """接入层目标版本校验: 介质类型匹配集群架构, 所有 IP 都已是目标版本时无需执行"""
     expected = proxy_pkg_type(cluster_type)
-    if db_version_pkg_type(db_version) != expected:
+    pkg_type = db_version_pkg_type(db_version)
+    if pkg_type != expected:
         raise RedisUpgradeTargetError(_("Redis集群 {} 目标版本 {} 不是 {} 介质版本").format(domain, db_version.name, expected))
-    if ip_versions and all(compare_db_version(db_version, cur) == 0 for cur in ip_versions.values()):
+    if not ip_versions:
+        return
+    if version_num is None:
+        version_num = version_num_of(pkg_type)
+    if all(compare_db_version(db_version, cur, version_num=version_num) == 0 for cur in ip_versions.values()):
         raise RedisUpgradeTargetError(_("集群 {} 所有proxy当前版本等于目标版本: {}, 无需执行").format(domain, db_version.name))
 
 
@@ -243,6 +277,12 @@ class RedisUpgradePackageResolver:
             )
         return db_version
 
+    def db_versions_by_ids(self, db_version_ids: Iterable[int]) -> Dict[int, DBVersion]:
+        ids = {self._parse_db_version_id(raw) for raw in db_version_ids}
+        if not ids:
+            return {}
+        return {v.id: v for v in upgrade_db_versions(self.pkg_types).filter(id__in=ids)}
+
     def target_of(self, db_version_id) -> RedisUpgradeTarget:
         return RedisUpgradeTarget.from_db_version(self.db_version(db_version_id))
 
@@ -255,8 +295,13 @@ class RedisUpgradePackageResolver:
         if not matched:
             version = strip_pkg_suffix(name)
             family = get_redis_engine_family(version)
+            version_num_map = load_version_num_map()
             matched = [
-                v for v in versions if db_version_engine_family(v) == family and compare_db_version(v, version) == 0
+                v
+                for v in versions
+                if db_version_engine_family(v) == family
+                and compare_db_version(v, version, version_num=version_num_of(db_version_pkg_type(v), version_num_map))
+                == 0
             ]
         if not matched:
             raise RedisUpgradeTargetError(_("目标版本 {} 找不到对应的版本管理V2版本").format(name))
@@ -299,19 +344,36 @@ class RedisUpgradePackageResolver:
 def resolve_ticket_upgrade_targets(infos: List[Dict], require_enabled: bool = False) -> Dict[int, DBVersion]:
     """
     解析版本升级单据 infos[].target_versions[] = [{ip, db_version_id}], 返回 db_version_id -> DBVersion,
-    并把 DBVersion.name 写回 target_versions[].version_name 供展示; require_enabled 只在提单时打开
+    并把 DBVersion.name 写回 target_versions[].version_name 供展示; require_enabled 只在提单时打开.
+    按 (is_proxy, db_version_id) 去重后最多发 2 次批量 id__in 查询 (Proxy / Storage 各一次).
     """
-    db_versions: Dict[int, DBVersion] = {}
+    parsed_entries: List[Tuple[Dict, bool, int]] = []
+    ids_by_role: Dict[bool, set] = {True: set(), False: set()}
     for info in infos:
         is_proxy = info.get("node_type") == RedisVerUpdateNodeType.Proxy.value
-        resolver = RedisUpgradePackageResolver(REDIS_PROXY_PKG_TYPES if is_proxy else REDIS_STORAGE_PKG_TYPES)
         for entry in info.get("target_versions") or []:
             if not isinstance(entry, dict) or "db_version_id" not in entry or "ip" not in entry:
                 raise RedisUpgradeTargetError(_("目标版本 {} 格式不合法, 应为 {{ip, db_version_id}}").format(entry))
-            db_version = resolver.db_version(entry["db_version_id"])
-            if require_enabled and not db_version.enable:
-                raise RedisUpgradeTargetError(_("目标版本 {} 已禁用, 不允许提单").format(db_version.name))
-            entry["db_version_id"] = db_version.id
-            entry["version_name"] = db_version.name
-            db_versions[db_version.id] = db_version
+            db_version_id = RedisUpgradePackageResolver._parse_db_version_id(entry["db_version_id"])
+            parsed_entries.append((entry, is_proxy, db_version_id))
+            ids_by_role[is_proxy].add(db_version_id)
+
+    resolved_by_role: Dict[bool, Dict[int, DBVersion]] = {True: {}, False: {}}
+    for is_proxy, version_ids in ids_by_role.items():
+        if not version_ids:
+            continue
+        pkg_types = REDIS_PROXY_PKG_TYPES if is_proxy else REDIS_STORAGE_PKG_TYPES
+        resolved_by_role[is_proxy] = RedisUpgradePackageResolver(pkg_types).db_versions_by_ids(version_ids)
+
+    db_versions: Dict[int, DBVersion] = {}
+    for entry, is_proxy, db_version_id in parsed_entries:
+        db_version = resolved_by_role[is_proxy].get(db_version_id)
+        if not db_version:
+            pkg_types = REDIS_PROXY_PKG_TYPES if is_proxy else REDIS_STORAGE_PKG_TYPES
+            raise RedisUpgradeTargetError(_("db_version_id={} 下找不到 {} 介质包").format(db_version_id, "/".join(pkg_types)))
+        if require_enabled and not db_version.enable:
+            raise RedisUpgradeTargetError(_("目标版本 {} 已禁用, 不允许提单").format(db_version.name))
+        entry["db_version_id"] = db_version.id
+        entry["version_name"] = db_version.name
+        db_versions[db_version.id] = db_version
     return db_versions

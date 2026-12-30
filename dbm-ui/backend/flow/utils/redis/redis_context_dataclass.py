@@ -80,6 +80,7 @@ class CommonContext:
     redis_act_payload: Optional[Any] = None  # 代表获取payload参数的类
     keystat_origin_maxmemory_policies: dict = None  # 内存分析前各实例的maxmemory-policy, addr -> policy
     alarm_shield_id: int = None  # 告警屏蔽ID
+    cluster_databases: dict = field(default_factory=dict)  # 预检探测的 cluster_id -> databases 映射
 
 
 @dataclass()
