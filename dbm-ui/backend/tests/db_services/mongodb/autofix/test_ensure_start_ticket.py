@@ -31,6 +31,7 @@ def test_create_mongo_ensure_start_ticket_details():
     core = SimpleNamespace(
         id=42,
         bk_biz_id=3,
+        bk_cloud_id=0,
         ip="127.0.0.1",
         bk_host_id=1001,
         ports=[27017],

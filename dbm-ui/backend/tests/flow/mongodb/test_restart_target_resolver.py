@@ -144,14 +144,16 @@ def test_instance_restart_payload_uid_accepts_int():
         }
     )
     assert serializer.is_valid(), serializer.errors
-    assert serializer.validated_data["uid"] == "12345"
+    assert serializer.validated_data["uid"] == 12345
+    assert isinstance(serializer.validated_data["uid"], int)
 
 
-def test_instance_restart_payload_mongos_options_default_true():
+def test_instance_restart_payload_uid_keeps_digit_string():
     from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
 
     serializer = InstanceRestartPayloadSerializer(
         data={
+            "uid": "12345",
             "created_by": "tester",
             "bk_biz_id": 1,
             "bk_cloud_id": 0,
@@ -159,7 +161,74 @@ def test_instance_restart_payload_mongos_options_default_true():
         }
     )
     assert serializer.is_valid(), serializer.errors
-    assert serializer.validated_data["serial_restart_mongos"] is True
+    assert serializer.validated_data["uid"] == "12345"
+
+
+def test_instance_restart_payload_uid_keeps_synthetic_string():
+    from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
+
+    serializer = InstanceRestartPayloadSerializer(
+        data={
+            "uid": "mongo-instance-restart-1-20261229-abcd1234",
+            "created_by": "tester",
+            "bk_biz_id": 1,
+            "bk_cloud_id": 0,
+            "infos": [{"cluster_id": 19}],
+        }
+    )
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["uid"] == "mongo-instance-restart-1-20261229-abcd1234"
+
+
+def test_restart_flow_keeps_integer_uid_after_payload_validate():
+    from backend.flow.engine.bamboo.scene.mongodb.mongodb_instance_restart import MongoRestartInstanceFlow
+
+    flow = MongoRestartInstanceFlow(
+        root_id="abc12345xxxx",
+        data={
+            "uid": 12345,
+            "created_by": "tester",
+            "bk_biz_id": 1,
+            "bk_cloud_id": 0,
+            "infos": [{"cluster_id": 19}],
+        },
+    )
+    assert flow.payload["uid"] == 12345
+    assert isinstance(flow.payload["uid"], int)
+
+
+def _restart_payload(**extra):
+    data = {
+        "created_by": "tester",
+        "bk_biz_id": 1,
+        "bk_cloud_id": 0,
+        "infos": [{"cluster_id": 19}],
+    }
+    data.update(extra)
+    return data
+
+
+def test_instance_restart_payload_uid_validation():
+    from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
+
+    for value in (True, 1.5, ["12345"], {"uid": 12345}):
+        serializer = InstanceRestartPayloadSerializer(data=_restart_payload(uid=value))
+        assert not serializer.is_valid()
+        assert "uid" in serializer.errors
+
+    for value in (None, "", "   "):
+        serializer = InstanceRestartPayloadSerializer(data=_restart_payload(uid=value))
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data["uid"] == ""
+
+
+def test_instance_restart_payload_mongos_options_default():
+    from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
+
+    serializer = InstanceRestartPayloadSerializer(data=_restart_payload())
+    assert serializer.is_valid(), serializer.errors
+    assert "mongos_restart_concurrency" not in serializer.validated_data
+    assert "serial_restart_mongos" not in serializer.validated_data
     assert serializer.validated_data["update_mongos_conf"] is True
 
 
@@ -167,38 +236,100 @@ def test_instance_restart_payload_mongos_options_can_disable():
     from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
 
     serializer = InstanceRestartPayloadSerializer(
-        data={
-            "created_by": "tester",
-            "bk_biz_id": 1,
-            "bk_cloud_id": 0,
-            "serial_restart_mongos": False,
-            "update_mongos_conf": False,
-            "infos": [{"cluster_id": 19}],
-        }
+        data=_restart_payload(serial_restart_mongos=False, update_mongos_conf=False)
     )
     assert serializer.is_valid(), serializer.errors
     assert serializer.validated_data["serial_restart_mongos"] is False
     assert serializer.validated_data["update_mongos_conf"] is False
 
 
-def test_add_mongos_restart_subflows_serial_or_parallel(monkeypatch):
+def test_instance_restart_payload_mongos_concurrency():
+    from backend.flow.utils.mongodb.restart_target_resolver import InstanceRestartPayloadSerializer
+
+    serializer = InstanceRestartPayloadSerializer(
+        data=_restart_payload(mongos_restart_concurrency=2, serial_restart_mongos=True)
+    )
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["mongos_restart_concurrency"] == 2
+    assert serializer.validated_data["serial_restart_mongos"] is True
+
+    invalid = InstanceRestartPayloadSerializer(data=_restart_payload(mongos_restart_concurrency=0))
+    assert not invalid.is_valid()
+    assert "mongos_restart_concurrency" in invalid.errors
+
+
+def test_resolve_mongos_restart_concurrency_default():
+    from backend.flow.engine.bamboo.scene.mongodb.mongodb_instance_restart import resolve_mongos_restart_concurrency
+
+    for count, expected in ((1, 1), (2, 1), (3, 1), (4, 2), (6, 2), (9, 3)):
+        assert resolve_mongos_restart_concurrency(count) == expected
+
+
+def test_resolve_mongos_restart_concurrency_explicit_and_legacy():
+    from backend.flow.engine.bamboo.scene.mongodb.mongodb_instance_restart import resolve_mongos_restart_concurrency
+
+    assert resolve_mongos_restart_concurrency(6, concurrency=3) == 3
+    assert resolve_mongos_restart_concurrency(6, concurrency=3, serial_restart_mongos=True) == 3
+    assert resolve_mongos_restart_concurrency(4, concurrency=10) == 4
+    assert resolve_mongos_restart_concurrency(4, concurrency=0) == 1
+    assert resolve_mongos_restart_concurrency(6, serial_restart_mongos=True) == 1
+    assert resolve_mongos_restart_concurrency(6, serial_restart_mongos=False) == 6
+
+
+def test_sharded_cluster_subflow_uses_default_mongos_concurrency(monkeypatch):
+    from backend.flow.engine.bamboo.scene.mongodb import mongodb_instance_restart as flow_mod
+    from backend.flow.utils.mongodb.restart_target_resolver import ClusterRestartPlan
+
+    class _Builder:
+        def __init__(self, root_id, data):
+            self.root_id = root_id
+            self.data = data
+
+        def build_sub_process(self, sub_name):
+            return sub_name
+
+    calls = []
+    monkeypatch.setattr(flow_mod, "SubBuilder", _Builder)
+    monkeypatch.setattr(flow_mod, "build_mongos_restart_subflow", lambda **kwargs: kwargs["target"].port)
+    monkeypatch.setattr(
+        flow_mod, "add_mongos_restart_subflows", lambda sb, pipes, concurrency: calls.append((pipes, concurrency))
+    )
+
+    flow = flow_mod.MongoRestartInstanceFlow(root_id="abc12345xxxx", data=_restart_payload())
+    mongos = [_node("1.1.1.1", 27017 + i, MongoDBClusterRole.Mongos.value, is_mongos=True) for i in range(3, -1, -1)]
+    plan = ClusterRestartPlan(
+        cluster_id=1, cluster_type=ClusterType.MongoShardedCluster.value, shard_rs={}, config_rs={}, mongos=mongos
+    )
+    flow._build_sharded_cluster_subflow(
+        plan,
+        "/tmp",
+        False,
+        {},
+        flow.payload.get("mongos_restart_concurrency"),
+        flow.payload.get("serial_restart_mongos"),
+        None,
+        None,
+    )
+    assert calls == [([27017, 27018, 27019, 27020], 2)]
+
+
+def test_add_mongos_restart_subflows_batches(monkeypatch):
     from backend.flow.engine.bamboo.scene.mongodb.sub_task.rolling_restart import add_mongos_restart_subflows
 
     class _Parent:
         def __init__(self, root_id, data):
-            self.serial = []
-            self.parallel = None
+            self.steps = []
             self.root_id = root_id
             self.data = data
 
         def add_sub_pipeline(self, sub_flow):
-            self.serial.append(sub_flow)
+            self.steps.append(sub_flow)
 
         def add_parallel_sub_pipeline(self, sub_flow_list):
-            self.parallel = sub_flow_list
+            self.steps.append(list(sub_flow_list))
 
         def build_sub_process(self, sub_name):
-            return {"name": sub_name, "serial": list(self.serial), "parallel": self.parallel}
+            return {"name": sub_name, "steps": list(self.steps)}
 
     monkeypatch.setattr(
         "backend.flow.engine.bamboo.scene.mongodb.sub_task.rolling_restart.SubBuilder",
@@ -215,20 +346,26 @@ def test_add_mongos_restart_subflows_serial_or_parallel(monkeypatch):
             self.added.append(sub_flow)
 
     serial_builder = _Cluster()
-    add_mongos_restart_subflows(serial_builder, ["a", "b"], True)
+    add_mongos_restart_subflows(serial_builder, ["a", "b"], 1)
     assert len(serial_builder.added) == 1
-    assert serial_builder.added[0]["serial"] == ["a", "b"]
-    assert serial_builder.added[0]["parallel"] is None
+    assert serial_builder.added[0]["steps"] == ["a", "b"]
     assert serial_builder.added[0]["name"] == "MongoDB-mongos滚动重启"
 
+    batch_builder = _Cluster()
+    add_mongos_restart_subflows(batch_builder, ["a", "b", "c", "d", "e"], 2)
+    assert batch_builder.added[0]["steps"] == [["a", "b"], ["c", "d"], "e"]
+
     parallel_builder = _Cluster()
-    add_mongos_restart_subflows(parallel_builder, ["a", "b"], False)
+    add_mongos_restart_subflows(parallel_builder, ["a", "b"], 5)
     assert len(parallel_builder.added) == 1
-    assert parallel_builder.added[0]["serial"] == []
-    assert parallel_builder.added[0]["parallel"] == ["a", "b"]
+    assert parallel_builder.added[0]["steps"] == [["a", "b"]]
+
+    zero_builder = _Cluster()
+    add_mongos_restart_subflows(zero_builder, ["a", "b"], 0)
+    assert zero_builder.added[0]["steps"] == ["a", "b"]
 
     empty_builder = _Cluster()
-    add_mongos_restart_subflows(empty_builder, [], True)
+    add_mongos_restart_subflows(empty_builder, [], 1)
     assert empty_builder.added == []
 
 

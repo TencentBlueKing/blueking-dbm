@@ -264,19 +264,22 @@ def build_rs_restart_subflow(
     return sb.build_sub_process(sub_name=_("MongoDB-RS滚动重启-{}").format(rs_name))
 
 
-def add_mongos_restart_subflows(cluster_sb: SubBuilder, pipes: List, serial: bool) -> None:
+def add_mongos_restart_subflows(cluster_sb: SubBuilder, pipes: List, concurrency: int) -> None:
     """Put every mongos restart under one parent node.
 
-    serial=True restarts one mongos at a time inside that parent. Different clusters stay parallel.
+    Mongos restart in batches of at most `concurrency`: parallel within a batch, serial across batches.
+    Different clusters stay parallel.
     """
     if not pipes:
         return
+    batch_size = min(max(1, concurrency), len(pipes))
     parent = SubBuilder(root_id=cluster_sb.root_id, data=cluster_sb.data)
-    if serial:
-        for pipe in pipes:
-            parent.add_sub_pipeline(sub_flow=pipe)
-    else:
-        parent.add_parallel_sub_pipeline(sub_flow_list=pipes)
+    for start in range(0, len(pipes), batch_size):
+        batch = pipes[start : start + batch_size]
+        if len(batch) == 1:
+            parent.add_sub_pipeline(sub_flow=batch[0])
+        else:
+            parent.add_parallel_sub_pipeline(sub_flow_list=batch)
     cluster_sb.add_sub_pipeline(sub_flow=parent.build_sub_process(sub_name=_("MongoDB-mongos滚动重启")))
 
 

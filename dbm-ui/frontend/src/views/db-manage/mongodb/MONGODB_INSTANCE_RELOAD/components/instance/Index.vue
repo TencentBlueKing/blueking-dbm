@@ -114,13 +114,14 @@
   useTicketDetail<Mongodb.InstanceReload>(TicketTypes.MONGODB_INSTANCE_RELOAD, {
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
-      const { instances, target_select_mode: targetSelectMode } = details;
-      const infos = details.infos as { instance_id: number }[];
+      const { instances, instances_by_host_port: instancesByHostPort, target_select_mode: targetSelectMode } = details;
+      const infos = details.infos as { bk_host_id: number; instance_id: number; port: number }[];
 
       if (targetSelectMode === 'instance') {
-        tableData.value = infos.map((item) =>
-          createRow({ instance: { instance_address: instances[item.instance_id].instance } }),
-        );
+        tableData.value = infos.map((item) => {
+          const instance = instancesByHostPort?.[`${item.bk_host_id}:${item.port}`] || instances[item.instance_id];
+          return createRow({ instance: { instance_address: instance.instance } });
+        });
       }
     },
   });

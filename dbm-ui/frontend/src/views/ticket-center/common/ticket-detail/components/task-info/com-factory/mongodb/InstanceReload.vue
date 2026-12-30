@@ -75,15 +75,15 @@
     <!-- 按实例模式展示（保持原有逻辑） -->
     <template v-if="targetSelectMode === 'instance'">
       <TicketInfoTable
-        :data="ticketDetails.details.infos"
-        row-key="instance_id">
+        :data="instanceRows"
+        row-key="row_key">
         <TicketInfoTableColumn
           col-key="instance_id"
-          :get-copy-value="(row) => ticketDetails.details.instances?.[row.instance_id]?.instance || ''"
+          :get-copy-value="(row) => getInstance(row)?.instance || ''"
           :title="t('实例')"
           width="300">
-          <template #default="{ row }: { row: { instance_id: number } }">
-            {{ ticketDetails.details.instances?.[row.instance_id]?.instance || '--' }}
+          <template #default="{ row }: { row: InstanceRow }">
+            {{ getInstance(row)?.instance || '--' }}
           </template>
         </TicketInfoTableColumn>
         <TicketInfoTableColumn
@@ -100,8 +100,8 @@
         <TicketInfoTableColumn
           col-key="status"
           :title="t('状态')">
-          <template #default="{ row }: { row: { instance_id: number }}">
-            <ClusterInstanceStatus :data="ticketDetails.details.instances?.[row.instance_id]?.status" />
+          <template #default="{ row }: { row: InstanceRow }">
+            <ClusterInstanceStatus :data="getInstance(row)?.status" />
           </template>
         </TicketInfoTableColumn>
       </TicketInfoTable>
@@ -141,4 +141,22 @@
   };
 
   const targetSelectMode = props.ticketDetails.details.target_select_mode || 'instance';
+
+  interface InstanceRow {
+    bk_host_id: number;
+    instance_id: number;
+    port: number;
+  }
+
+  const getHostPortKey = (row: InstanceRow) => `${row.bk_host_id}:${row.port}`;
+
+  // 存储实例和 mongos 的实例 ID 可能重复，旧单据回退到按实例 ID 取值
+  const getInstance = (row: InstanceRow) =>
+    props.ticketDetails.details.instances_by_host_port?.[getHostPortKey(row)] ||
+    props.ticketDetails.details.instances?.[row.instance_id];
+
+  const instanceRows = (props.ticketDetails.details.infos as InstanceRow[]).map((row) => ({
+    ...row,
+    row_key: getHostPortKey(row),
+  }));
 </script>
