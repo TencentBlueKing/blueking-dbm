@@ -147,7 +147,8 @@ class _SQLSimulationApi(BaseApi):
         #     "bk_repo_base_path": "mysql/dts_schema/123",
         #     "sql_file": "schema_raw.sql",
         #     "upload_path": "mysql/dts_schema/123",
-        #     "upload_file_name": "schema.sql"
+        #     "upload_file_name": "schema.sql",
+        #     "version": "MySQL-8.0"
         # }
         # 服务端改写超时为 5 分钟，客户端留 10 秒余量且不自动重试，避免大文件被重复下载改写
         self.rewrite_sql_file = self.generate_data_api(

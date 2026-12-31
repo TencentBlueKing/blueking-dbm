@@ -87,6 +87,7 @@ class MysqlDtsExportSchemaFlowTest(SimpleTestCase):
                 "sql_file": "root123_raw.sql",
                 "upload_path": "mysql/dts_schema/100",
                 "upload_file_name": "biz_export.sql",
+                "version": "MySQL-5.7",
             },
         )
         pipeline.run_pipeline.assert_called_once_with(is_drop_random_user=True)
@@ -238,3 +239,39 @@ class MysqlDtsExportSchemaFlowTest(SimpleTestCase):
             ).run_flow()
 
         self.assertIn("TenDBHA/TenDBSingle", str(ctx.exception))
+
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.add_db_actuator_download_act")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Builder")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.get_version_and_charset")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.expand_scope_tables")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.resolve_cluster_master_endpoint")
+    @patch("backend.flow.engine.bamboo.scene.mysql.dts.mysql_dts_export_schema.Cluster.objects.filter")
+    def test_rewrite_prefers_cluster_major_version_over_db_version(
+        self,
+        mock_filter,
+        mock_resolve_master,
+        mock_expand,
+        mock_charset,
+        mock_builder,
+        mock_download_act,
+    ):
+        cluster = self._mock_cluster()
+        cluster.major_version = "MySQL-8.0"
+        mock_filter.return_value.first.return_value = cluster
+        mock_resolve_master.return_value = ("127.0.0.10", 20000)
+        mock_expand.return_value = {"app_db": ["t2"]}
+        mock_charset.return_value = ("utf8mb4", "MySQL-5.7")
+        pipeline = MagicMock()
+        mock_builder.return_value = pipeline
+
+        MysqlDtsExportSchemaFlow(
+            root_id="root-v8",
+            data={
+                "bk_biz_id": 100,
+                "cluster_id": 42,
+                "sync_scope": {"db_patterns": ["app_db"], "table_patterns": ["*"]},
+            },
+        ).run_flow()
+
+        _, rewrite_call = pipeline.add_act.call_args_list
+        self.assertEqual(rewrite_call.kwargs["kwargs"]["version"], "MySQL-8.0")

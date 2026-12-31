@@ -77,8 +77,10 @@ class MysqlDtsExportSchemaFlow:
         # 中间文件按 root_id 隔离，避免同名 file_name 的并发导出互相覆盖
         raw_file_name = f"{self.root_id}_raw.sql"
         upload_path = dts_schema_bkrepo_dir(bk_biz_id)
-        # 源集群字符集，作为 mysqldump 导出字符集
+        # 源集群字符集与版本，供 mysqldump 导出与表结构改写语法解析使用
         charset, db_version = get_version_and_charset(bk_biz_id, cluster.db_module_id, cluster.cluster_type)
+        # 优先使用集群元数据主版本，缺失时回退到模块配置版本
+        mysql_version = (getattr(cluster, "major_version", "") or "").strip() or (db_version or "").strip()
 
         # dbactuator 用 J_{root_id} 临时账号连源库，需由 Builder 创建并授权、结束后回收
         pipeline = Builder(root_id=self.root_id, data=self.data, need_random_pass_cluster_ids=[cluster.id])
@@ -115,6 +117,7 @@ class MysqlDtsExportSchemaFlow:
                 "sql_file": raw_file_name,
                 "upload_path": upload_path,
                 "upload_file_name": file_name,
+                "version": mysql_version,
             },
         )
         pipeline.run_pipeline(is_drop_random_user=True)

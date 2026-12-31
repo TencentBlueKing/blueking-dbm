@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"dbm-services/common/go-pubpkg/errno"
+	"dbm-services/mysql/db-simulation/app/tmysqlver"
 )
 
 func TestNewRewriteHTTPClientHasTimeoutsAndDefaultTransportDefaults(t *testing.T) {
@@ -88,4 +89,12 @@ func TestRewriteSQLFileValidationReturnsErrInputParameterCode(t *testing.T) {
 			assert.Equal(t, errno.ErrInputParameter.Code, resp.Code, "expected ErrInputParameter code, got %d (%s)", resp.Code, resp.Message)
 		})
 	}
+}
+
+func TestRewriteSQLFileParamBindsVersion(t *testing.T) {
+	var param RewriteSQLFileParam
+	raw := []byte(`{"bk_repo_base_path":"mysql/dts_schema/100","sql_file":"a.sql","version":"MySQL-8.0"}`)
+	require.NoError(t, json.Unmarshal(raw, &param))
+	assert.Equal(t, "MySQL-8.0", param.Version)
+	assert.Equal(t, []string{"8.0.18"}, tmysqlver.Rebuild([]string{param.Version}))
 }

@@ -112,7 +112,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	qlen := maxQueryLength(len(src))
 
 	parseOut := filepath.Join(metaDir, parseOutName)
-	if err := runParser(ctx, spec.ParserBin, localPath, parseOut, qlen, true); err != nil {
+	if err := runParser(ctx, spec.ParserBin, localPath, parseOut, spec.Version, qlen, true); err != nil {
 		return res, err
 	}
 	lines, err := readParseLines(parseOut)
@@ -149,7 +149,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	}
 
 	syntax, err := verifySyntax(ctx, spec.ParserBin, rewrittenPath,
-		filepath.Join(metaDir, verifyOutName), qlen, len(lines), res.CreateTableCount)
+		filepath.Join(metaDir, verifyOutName), spec.Version, qlen, len(lines), res.CreateTableCount)
 	if err != nil {
 		return res, err
 	}

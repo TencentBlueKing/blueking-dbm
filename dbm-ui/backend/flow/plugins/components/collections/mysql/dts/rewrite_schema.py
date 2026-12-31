@@ -20,7 +20,10 @@ MAX_LOGGED_MISSING_SHARD_KEY_TABLES = 20
 
 
 class MysqlDtsRewriteSchemaService(BaseService):
-    """调用模拟执行服务将导出的表结构文件改写（注入 shard_key 注释）并上传制品库。"""
+    """调用模拟执行服务将导出的表结构文件改写（注入 shard_key 注释）并上传制品库。
+
+    支持透传源实例 MySQL 版本（kwargs.version），避免高版本语法/排序规则按默认低版本解析失败。
+    """
 
     def _execute(self, data, parent_data) -> bool:
         kwargs = data.get_one_of_inputs("kwargs") or {}
@@ -32,6 +35,7 @@ class MysqlDtsRewriteSchemaService(BaseService):
 
         upload_path = kwargs.get("upload_path") or bk_repo_base_path
         upload_file_name = kwargs.get("upload_file_name") or ""
+        version = (kwargs.get("version") or "").strip()
 
         payload = {
             "bk_repo_base_path": bk_repo_base_path,
@@ -40,6 +44,8 @@ class MysqlDtsRewriteSchemaService(BaseService):
         }
         if upload_file_name:
             payload["upload_file_name"] = upload_file_name
+        if version:
+            payload["version"] = version
 
         try:
             resp = SQLSimulationApi.rewrite_sql_file(payload, raw=True)

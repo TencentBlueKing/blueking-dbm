@@ -56,7 +56,7 @@ func TestHelperFakeTmysqlParse(t *testing.T) {
 		}
 	}
 
-	var sqlFile, outPath string
+	var sqlFile, outPath, mysqlVersion string
 	var withRewrite bool
 	for _, a := range args {
 		switch {
@@ -64,6 +64,8 @@ func TestHelperFakeTmysqlParse(t *testing.T) {
 			sqlFile = strings.TrimPrefix(a, "--sql-file=")
 		case strings.HasPrefix(a, "--output-path="):
 			outPath = strings.TrimPrefix(a, "--output-path=")
+		case strings.HasPrefix(a, "--mysql-version="):
+			mysqlVersion = strings.TrimPrefix(a, "--mysql-version=")
 		case a == "--output-rewrite-sql":
 			withRewrite = true
 		}
@@ -73,6 +75,14 @@ func TestHelperFakeTmysqlParse(t *testing.T) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "read sql file: %v\n", err)
 		os.Exit(1)
+	}
+	if strings.Contains(string(src), "utf8mb4_0900_ai_ci") && !strings.HasPrefix(mysqlVersion, "8.") {
+		ndjson := `{"query_id":1,"command":"","line":1,"error_line":30,"query_string":"CREATE TABLE t2 (...) COLLATE=utf8mb4_0900_ai_ci","error_code":1273,"error_msg":"Unknown collation: 'utf8mb4_0900_ai_ci'"}` + "\n"
+		_ = os.WriteFile(outPath, []byte(ndjson), 0640)
+		if withRewrite {
+			_ = os.WriteFile(rewriteFilePath(sqlFile), nil, 0640)
+		}
+		os.Exit(0)
 	}
 	if strings.Contains(string(src), "INVALID_SQL") {
 		ndjson := `{"query_id":1,"command":"","line":1,"error_line":7,"query_string":"INVALID_SQL","error_code":1064,"error_msg":"syntax error near INVALID_SQL"}` + "\n"
@@ -299,4 +309,58 @@ func TestRunRejectsSpecialURLCharactersWithErrInputParameter(t *testing.T) {
 	require.Error(t, err)
 	code, _ := errno.DecodeErr(err)
 	assert.Equal(t, errno.ErrInputParameter.Code, code)
+}
+
+func TestParserArgsIncludesMySQLVersionWhenSet(t *testing.T) {
+	withVer := parserArgs("/tmp/a.sql", "/tmp/out.json", "8.0.18", 1024, true)
+	assert.Contains(t, withVer, "--mysql-version=8.0.18")
+	assert.Contains(t, withVer, "--output-rewrite-sql")
+
+	withoutVer := parserArgs("/tmp/a.sql", "/tmp/out.json", "", 1024, false)
+	for _, arg := range withoutVer {
+		assert.False(t, strings.HasPrefix(arg, "--mysql-version="), "unexpected version arg: %s", arg)
+	}
+}
+
+func TestRunPassesVersionToParserAndVerify(t *testing.T) {
+	parserBin := writeFakeParserBin(t)
+	sqlContent := []byte("CREATE TABLE t2 (id BIGINT PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;\n")
+
+	t.Run("with 8.0 version passes source parse and rewrite verify", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "v8.sql"), sqlContent, 0640))
+
+		res, err := Run(context.Background(), Spec{
+			BasePath:       "mysql/in",
+			SQLFile:        "v8.sql",
+			UploadPath:     "mysql/out",
+			UploadFileName: "v8_rewritten.sql",
+			Version:        "8.0.18",
+			Workdir:        dir,
+			ParserBin:      parserBin,
+			DryRun:         true,
+		})
+		require.NoError(t, err)
+		assert.True(t, res.Syntax.Passed)
+		assert.Equal(t, UploadSkipped, res.Upload.Status)
+	})
+
+	t.Run("without version fails on 8.0 collation", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "v8.sql"), sqlContent, 0640))
+
+		res, err := Run(context.Background(), Spec{
+			BasePath:       "mysql/in",
+			SQLFile:        "v8.sql",
+			UploadPath:     "mysql/out",
+			UploadFileName: "v8_rewritten.sql",
+			Workdir:        dir,
+			ParserBin:      parserBin,
+			DryRun:         true,
+		})
+		require.Error(t, err)
+		assert.False(t, res.Syntax.Passed)
+		require.Len(t, res.Syntax.Failures, 1)
+		assert.Equal(t, 1273, res.Syntax.Failures[0].ErrorCode)
+	})
 }
