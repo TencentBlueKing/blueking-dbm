@@ -685,9 +685,9 @@ const RIAK_CLUSTER_APPLY_DIFF: DiffOptions = {
 };
 
 /**
- * K8s 部署（SurrealDB 集群 / 单节点、Qdrant 集群）提交体与后端 details 字段相同，三种类型共用：
+ * K8s 部署（SurrealDB 集群 / 单节点、Qdrant 集群、VictoriaMetrics 标准 / 查询集群）提交体与后端 details 字段相同，共用：
  * 管控区域固定取 0 号，bk_cloud_id / bk_cloud_region 随之带出（bk_cloud_id 提交为字符串、后端存整数）；
- * 业务名、业务代号随所属业务带出，大版本随版本带出，details.remark 是顶层备注的副本，都不计入差异。
+ * 业务名、业务代号随所属业务带出，大版本随版本带出，申请人 / 创建人由提交时固定，details.remark 是顶层备注的副本，都不计入差异。
  * component_list 为数组，任一组件的 CPU / 内存 / 存储 / 节点数改动整体计 1 项
  */
 const K8S_APPLY_DIFF: DiffOptions = {
@@ -701,7 +701,16 @@ const K8S_APPLY_DIFF: DiffOptions = {
       ),
     is_public: (value) => (value === false ? t('独占集群') : t('共享集群')),
   },
-  ignorePaths: ['bk_biz_name', 'bk_cloud_id', 'bk_cloud_region', 'db_app_abbr', 'major_version', 'remark'],
+  ignorePaths: [
+    'bk_biz_name',
+    'bk_cloud_id',
+    'bk_cloud_region',
+    'created_by',
+    'creator',
+    'db_app_abbr',
+    'major_version',
+    'remark',
+  ],
   labels: {
     city_code: t('地域'),
     cluster_alias: t('集群别名'),
@@ -710,6 +719,7 @@ const K8S_APPLY_DIFF: DiffOptions = {
     db_version: t('版本'),
     is_public: t('部署类型'),
     k8s_cluster_name: t('BCS 集群'),
+    storage_cluster_ids: t('存储来源集群'),
   },
 };
 
@@ -728,6 +738,8 @@ export const TICKET_MODIFY_REGISTRY: Partial<Record<TicketTypes, DiffOptions>> =
   [TicketTypes.K8S_QDRANT_HA_APPLY]: K8S_APPLY_DIFF,
   [TicketTypes.K8S_SURREALDB_HA_APPLY]: K8S_APPLY_DIFF,
   [TicketTypes.K8S_SURREALDB_SINGLE_APPLY]: K8S_APPLY_DIFF,
+  [TicketTypes.K8S_VICTORIAMETRICS_CLUSTER_APPLY]: K8S_APPLY_DIFF,
+  [TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY]: K8S_APPLY_DIFF,
   [TicketTypes.KAFKA_APPLY]: KAFKA_APPLY_DIFF,
   [TicketTypes.MONGODB_REPLICASET_APPLY]: MONGODB_REPLICASET_APPLY_DIFF,
   [TicketTypes.MONGODB_SHARD_APPLY]: MONGODB_SHARD_APPLY_DIFF,

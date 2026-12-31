@@ -1,6 +1,7 @@
 <template>
   <SmartAction :offset-target="getSmartActionOffsetTarget">
     <div class="victoriametrics-select-apply">
+      <TicketModifyAlert />
       <DbForm
         ref="formRef"
         auto-label-width
@@ -68,6 +69,7 @@
           <DbFormItem :label="t('备注')">
             <DbInput
               v-model="formData.remark"
+              :disabled="modifyState.isAdjustApply"
               :maxlength="500"
               :placeholder="t('请提供更多有用信息申请信息_以获得更快审批')"
               style="width: 655px"
@@ -75,6 +77,7 @@
           </DbFormItem>
         </DbCard>
       </DbForm>
+      <TicketModifyRemark />
     </div>
     <template #action>
       <BkButton
@@ -82,11 +85,11 @@
         :loading="baseState.isSubmitting"
         theme="primary"
         @click="handleSubmit">
-        {{ t('提交') }}
+        {{ modifyState.submitText || t('提交') }}
       </BkButton>
       <BkButton
         class="ml-8 w-88"
-        :disabled="baseState.isSubmitting"
+        :disabled="baseState.isSubmitting || isModifyUnchanged"
         @click="handleResetFormdata">
         {{ t('重置') }}
       </BkButton>
@@ -126,6 +129,8 @@
   import K8SCityCode from '@views/db-manage/common/apply-items/K8SCityCode.vue';
   import K8SClusterName from '@views/db-manage/common/apply-items/K8SClusterName.vue';
   import K8SVersion from '@views/db-manage/common/apply-items/K8SVersion.vue';
+  import TicketModifyAlert from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyAlert.vue';
+  import TicketModifyRemark from '@views/db-manage/common/apply-items/ticket-modify/TicketModifyRemark.vue';
   import StorageSourceSelector from '@views/db-manage/victoriametrics/common/storage-source-selector/Index.vue';
   import { serviceApplyKey } from '@views/service-apply/const.ts';
 
@@ -142,6 +147,7 @@
       cluster_alias: '',
       cluster_name: '',
       cluster_type: ClusterTypes.K8S_VICTORIAMETRICS_SELECT,
+      created_by: '',
       creator: '',
       db_app_abbr: '',
       db_version: '', // 小版本
@@ -158,57 +164,65 @@
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
-  const { baseState, bizState, handleCancel, handleCreateAppAbbr, handleCreateTicket } = useApplyBase();
+  const { applyBizInfo, baseState, bizState, handleCancel, handleCreateAppAbbr, handleCreateTicket, modifyState } =
+    useApplyBase();
   const serviceApply = inject(serviceApplyKey);
   const userProfile = useUserProfile();
   const bizStore = useGlobalBizs();
 
   const storageSourceSelectorRef = ref<InstanceType<typeof StorageSourceSelector>>();
 
-  useTicketDetail<VictoriaMetrics.QueryApply>(TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY, {
-    onSuccess(ticketDetail) {
-      const { details } = ticketDetail;
+  const vmSelectTicketDetail = useTicketDetail<VictoriaMetrics.QueryApply>(
+    TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY,
+    {
+      onSuccess(ticketDetail) {
+        const { details } = ticketDetail;
 
-      const [vmselectItem] = details.component_list;
+        const [vmselectItem] = details.component_list;
 
-      Object.assign(formData, {
-        bk_biz_id: ticketDetail.bk_biz_id,
-        remark: ticketDetail.remark,
-      });
-      Object.assign(formData.details, {
-        city_code: details.city_code,
-        cluster_alias: details.cluster_alias,
-        cluster_name: details.cluster_name,
-        db_app_abbr: details.db_app_abbr,
-        db_version: details.db_version,
-        k8s_cluster_name: details.k8s_cluster_name,
-        major_version: details.major_version,
-        storage_cluster_ids: details.storage_cluster_ids || [],
-        vmselect: [
-          {
-            component_name: 'vmselect',
-            replicas: vmselectItem.replicas,
-            request_cpu: Number(vmselectItem.request_cpu),
-            request_memory: Number(vmselectItem.request_memory.replace('Gi', '')),
-          },
-        ],
-      });
-      const storageClusterOptions = (
-        details.storage_clusters?.length
-          ? details.storage_clusters
-          : (details.storage_cluster_ids || []).map((id) => ({
-              cluster_name: details.clusters?.[id]?.name || details.clusters?.[id]?.immute_domain || '',
-              id,
-            }))
-      ).map((item) => ({
-        id: item.id,
-        name: item.cluster_name || String(item.id),
-      }));
-      nextTick(() => {
-        storageSourceSelectorRef.value?.fillInitialClusters(storageClusterOptions);
-      });
+        Object.assign(formData, {
+          bk_biz_id: ticketDetail.bk_biz_id,
+          remark: ticketDetail.remark,
+        });
+        Object.assign(formData.details, {
+          // 部署类型落库为 is_public，独占集群为 false；不回填会让改单把独占集群改成共享
+          apply_mode: details.is_public === false ? 'ExclusiveMode' : 'SharedMode',
+          city_code: details.city_code,
+          cluster_alias: details.cluster_alias,
+          cluster_name: details.cluster_name,
+          created_by: details.created_by,
+          creator: details.creator,
+          db_app_abbr: details.db_app_abbr,
+          db_version: details.db_version,
+          k8s_cluster_name: details.k8s_cluster_name,
+          major_version: details.major_version,
+          storage_cluster_ids: details.storage_cluster_ids || [],
+          vmselect: [
+            {
+              component_name: 'vmselect',
+              replicas: vmselectItem.replicas,
+              request_cpu: Number(vmselectItem.request_cpu),
+              request_memory: Number(vmselectItem.request_memory.replace('Gi', '')),
+            },
+          ],
+        });
+        const storageClusterOptions = (
+          details.storage_clusters?.length
+            ? details.storage_clusters
+            : (details.storage_cluster_ids || []).map((id) => ({
+                cluster_name: details.clusters?.[id]?.name || details.clusters?.[id]?.immute_domain || '',
+                id,
+              }))
+        ).map((item) => ({
+          id: item.id,
+          name: item.cluster_name || String(item.id),
+        }));
+        nextTick(() => {
+          storageSourceSelectorRef.value?.fillInitialClusters(storageClusterOptions);
+        });
+      },
     },
-  });
+  );
 
   const formRef = ref<InstanceType<typeof DbForm>>();
   const topoName = ref('select');
@@ -228,17 +242,27 @@
   const getSmartActionOffsetTarget = () => document.querySelector('.bk-form-content');
 
   const handleChangeBiz = (info: BizItem) => {
-    bizState.info = info;
-    bizState.hasEnglishName = !!info.english_name;
+    applyBizInfo(info);
     serviceApply?.changeBizId(info.bk_biz_id);
   };
 
   const handleResetFormdata = () => {
     InfoBox({
       cancelText: t('取消'),
-      content: t('重置后_将会清空当前填写的内容'),
+      content: modifyState.resetContent || t('重置后_将会清空当前填写的内容'),
       onConfirm: () => {
+        // 改单模式下重置回到单据当前内容
+        if (modifyState.isModify) {
+          vmSelectTicketDetail?.refresh();
+          return true;
+        }
+        // 管控区域固定取 0 号，只在页面加载时取一次，重置不能清掉
+        const { bk_cloud_id: bkCloudId, bk_cloud_region: bkCloudRegion } = formData.details;
         Object.assign(formData, initData());
+        Object.assign(formData.details, {
+          bk_cloud_id: bkCloudId,
+          bk_cloud_region: bkCloudRegion,
+        });
         nextTick(() => {
           window.changeConfirm = false;
         });
@@ -248,41 +272,55 @@
     });
   };
 
+  /**
+   * 组装提交的 details；「重置」置灰的计算属性也会调用，须保持无副作用
+   */
+  const getDetails = () => {
+    const { details }: { details: Partial<UnwrapRef<typeof formData>['details']> } = _.cloneDeep(formData);
+
+    const { vmselect } = details;
+    const vmselectItem = vmselect![0];
+
+    // 组件版本 = 小版本-大版本（协议要求，如 1.115.0-2.0.0）
+    // const componentVersion = `${details.db_version}-${details.major_version}`;
+
+    Object.assign(details, {
+      bk_biz_name: bizStore.getBizInfoById(Number(formData.bk_biz_id))?.name || '',
+      component_list: [
+        {
+          ...vmselectItem,
+          request_cpu: `${vmselectItem.request_cpu}`,
+          request_memory: `${vmselectItem.request_memory}Gi`,
+          version: details.db_version,
+        },
+      ],
+      // 改单不改变申请人，沿用回填的单据申请人
+      created_by: modifyState.isModify ? details.created_by : userProfile.username,
+      creator: modifyState.isModify ? details.creator : userProfile.username,
+      // 部署类型落库为 is_public，独占集群为 false（后端默认 true）
+      is_public: details.apply_mode !== 'ExclusiveMode',
+      remark: formData.remark,
+      storage_cluster_ids: details.storage_cluster_ids || [],
+    });
+
+    delete details.apply_mode;
+    delete details.vmselect;
+
+    return details;
+  };
+
+  // 改单模式下与单据当前内容无差异时置灰「重置」
+  const isModifyUnchanged = computed(() => {
+    if (!modifyState.isModify || !modifyState.ticketData.value) {
+      return false;
+    }
+    return modifyState.getDiffList(getDetails()).length < 1;
+  });
+
   const handleSubmit = async () => {
     await formRef.value!.validate();
 
     baseState.isSubmitting = true;
-
-    const getDetails = () => {
-      const { details }: { details: Partial<UnwrapRef<typeof formData>['details']> } = _.cloneDeep(formData);
-
-      const { vmselect } = details;
-      const vmselectItem = vmselect![0];
-
-      // 组件版本 = 小版本-大版本（协议要求，如 1.115.0-2.0.0）
-      // const componentVersion = `${details.db_version}-${details.major_version}`;
-
-      Object.assign(details, {
-        bk_biz_name: bizStore.getBizInfoById(Number(formData.bk_biz_id))?.name || '',
-        component_list: [
-          {
-            ...vmselectItem,
-            request_cpu: `${vmselectItem.request_cpu}`,
-            request_memory: `${vmselectItem.request_memory}Gi`,
-            version: details.db_version,
-          },
-        ],
-        created_by: userProfile.username,
-        creator: userProfile.username,
-        remark: formData.remark,
-        storage_cluster_ids: details.storage_cluster_ids || [],
-      });
-
-      delete details.apply_mode;
-      delete details.vmselect;
-
-      return details;
-    };
 
     const params = {
       ...formData,
