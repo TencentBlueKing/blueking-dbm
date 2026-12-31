@@ -27,7 +27,7 @@ from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.bk_web.viewsets import AuditedModelViewSet
 from backend.configuration.constants import SystemSettingsEnum
 from backend.configuration.models import DBAdministrator, SystemSettings
-from backend.db_report.counters import calc_report_count
+from backend.db_report.counters import TODO_REPORT_STATES, calc_report_count
 from backend.db_report.enums import SWAGGER_TAG, ReportStateType, ReportType
 from backend.db_report.filters import DrillReportFilterBackend, ReportFilterBackend, apply_min_time_range_filter
 from backend.db_report.register import report_kind_register_map
@@ -64,6 +64,8 @@ class ReportBaseViewSet(AuditedModelViewSet):
     def filter_queryset(self, queryset):
         # 先调用父类的过滤逻辑，应用 filter_backends 中配置的过滤器
         queryset = super().filter_queryset(queryset)
+        if self.request.query_params.get("manage") in ("todo", "assist"):
+            queryset = queryset.filter(state__in=TODO_REPORT_STATES)
         # 未显式传 time_range 且未传精确区间时，对声明了 min_time_range_days 的低频报表兜底时间窗
         if self.min_time_range_days is not None:
             params = self.request.query_params
@@ -148,34 +150,32 @@ class ReportBaseViewSet(AuditedModelViewSet):
         queryset = self._get_time_filtered_queryset()
 
         # 这里使用order_by()清除排序字段，否则会加到group_by中，影响聚合逻辑
-        state_count_info = queryset.order_by().values("state").annotate(count=Count("state"))
+        state_count_info = queryset.order_by().values("state").annotate(count=Count("pk"))
         state_map = {state: 0 for state in ReportStateType.get_values()}
         state_map.update({info["state"]: info["count"] for info in state_count_info})
         return state_map
 
-    def get_total_count(self):
-        """
-        获取全量数据的总记录数，为 state_count 的总和
-        """
-        return self._get_time_filtered_queryset().count()
-
-    def get_total_abnormal_count(self):
-        """
-        获取状态为异常或预警的总数，为 state_count 中异常+预警的总和
-        """
-        return (
-            self._get_time_filtered_queryset()
-            .filter(state__in=[ReportStateType.ABNORMAL, ReportStateType.WARNING])
-            .count()
-        )
+    def get_matched_count(self, state_count):
+        """按列表的状态条件汇总搜索前的匹配数，保留分组全量统计。"""
+        params = self.request.query_params
+        states = set(state_count)
+        if params.get("manage") in ("todo", "assist"):
+            states.intersection_update(TODO_REPORT_STATES)
+        if params.get("state__in"):
+            states.intersection_update(value.strip() for value in params["state__in"].split(","))
+        if params.get("state"):
+            states.intersection_update([params["state"].strip()])
+        return sum(state_count[state] for state in states)
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
         response.data["name"] = self.report_name or ReportType.get_choice_label(self.report_type)
         response.data["title"] = self.report_title
-        response.data["state_count"] = self.summary_state_count()
-        response.data["total_count"] = self.get_total_count()
-        response.data["total_abnormal_count"] = self.get_total_abnormal_count()
+        state_count = self.summary_state_count()
+        response.data["state_count"] = state_count
+        response.data["total_count"] = sum(state_count.values())
+        response.data["total_abnormal_count"] = sum(state_count[state] for state in TODO_REPORT_STATES)
+        response.data["matched_count"] = self.get_matched_count(state_count)
         return response
 
 

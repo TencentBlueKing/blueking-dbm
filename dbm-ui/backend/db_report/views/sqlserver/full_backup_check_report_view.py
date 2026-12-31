@@ -17,7 +17,7 @@ from rest_framework import serializers, status
 from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.configuration.constants import DBType
 from backend.db_report import mock_data
-from backend.db_report.enums import SWAGGER_TAG, ReportFieldFormat, ReportStateType, ReportType
+from backend.db_report.enums import SWAGGER_TAG, ReportFieldFormat, ReportType
 from backend.db_report.models import SqlserverFullBackupCheckReport
 from backend.db_report.register import register_report
 from backend.db_report.report_baseview import ReportBaseViewSet
@@ -44,9 +44,7 @@ class FullBackupCheckReportSerializer(serializers.ModelSerializer, ReportCommonF
 
 @register_report(DBType.Sqlserver)
 class FullBackupCheckReportBaseViewSet(ReportBaseViewSet):
-    queryset = SqlserverFullBackupCheckReport.objects.filter(
-        state__in=[ReportStateType.ABNORMAL.value, ReportStateType.WARNING.value]
-    ).order_by("-create_at")
+    queryset = SqlserverFullBackupCheckReport.objects.order_by("-create_at")
     serializer_class = FullBackupCheckReportSerializer
     report_type = ReportType.SQLSERVER_FULL_BACKUP_CHECK_BY_MODEL
     report_title = [
