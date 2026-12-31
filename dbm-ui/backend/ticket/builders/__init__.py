@@ -14,7 +14,7 @@ import json
 import logging
 import os
 from collections import defaultdict
-from typing import Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from django.db.models import Q
 from django.utils.translation import gettext as _
@@ -200,6 +200,32 @@ class PauseParamBuilder(CallBackBuilderMixin):
         self.params.update(operators=self.operators)
         self.params = super().inject_callback_in_params(params=self.params)
         return self.params
+
+
+def resolve_package_os_constraint(
+    package: Optional[Package], permitted_os: Optional[Sequence[str]] = None
+) -> Dict[str, Any]:
+    """按版本包解析资源申请的操作系统约束。
+
+    版本包未配置操作系统类型时返回空约束，由调用方保持原有申请行为；
+    permitted_os 为模块「指定范围」，与版本包取交集，无交集时拦截；
+    两者都不限制具体 OS 版本时只返回 os_type。
+    """
+    if not package or not package.permit_os_type:
+        return {}
+
+    package_os = list(package.permit_os or [])
+    if permitted_os:
+        os_names = [os_name for os_name in permitted_os if not package_os or os_name in package_os]
+        if not os_names:
+            raise TicketResourceApplyException(_("模块指定的操作系统 {} 与版本包支持的操作系统无交集").format(",".join(permitted_os)))
+    else:
+        os_names = package_os
+
+    constraint: Dict[str, Any] = {"os_type": package.permit_os_type}
+    if os_names:
+        constraint["os_names"] = os_names
+    return constraint
 
 
 class ResourceApplyParamBuilder(CallBackBuilderMixin):
@@ -476,6 +502,15 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
         for info in infos:
             package = package_map.get(info["pkg_id"])
             self.patch_package_os_params(info.get("resource_spec", {}), role, package)
+
+    @staticmethod
+    def patch_package_os_constraint(
+        resource_spec: dict, role: str, package: Optional[Package], permitted_os: Optional[Sequence[str]] = None
+    ):
+        """按版本包（及可选的模块指定范围）补充单个角色的操作系统约束。"""
+        if not resource_spec.get(role) or "hosts" in resource_spec[role]:
+            return
+        resource_spec[role].update(resolve_package_os_constraint(package, permitted_os))
 
 
 class RecycleCleanMachineParamBuilder(FlowParamBuilder):

@@ -71,7 +71,7 @@ class CreateModuleSLZ(serializers.Serializer):
     alias_name = serializers.CharField(help_text=_("DB模块别名"), required=False, default="")
     cluster_type = serializers.ChoiceField(help_text=_("集群类型"), choices=ClusterType.get_choices())
     db_versions = serializers.DictField(
-        help_text=_("各组件版本。MySQL 单节点、主从、TenDBCluster 必填"),
+        help_text=_("各组件版本。MySQL 单节点、主从、TenDBCluster、SQLServer 单节点、主从必填"),
         required=False,
     )
 

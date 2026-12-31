@@ -14,7 +14,7 @@ specific language governing permissions and limitations under the License.
 #   DBModule.current_db_version_info_dict、Cluster.apply_snapshot、StorageInstance / ProxyInstance.db_package
 # 字段结构、快照优先、操作系统跟随介质包等规则都封装在函数里。
 #
-# 目前只有 TenDBSingle、TenDBHA、TenDBCluster 接入了模块版本，其他集群类型的结果都是空字典 / None。
+# 目前只有 TenDBSingle、TenDBHA、TenDBCluster、SqlserverSingle、SqlserverHA 接入了模块版本，其他集群类型的结果都是空字典 / None。
 # 带 s 的是批量版本，一批数据里版本和介质包各只查一次，处理多条数据时优先用批量版本。
 #
 # ---------- 返回对象（backend.db_meta.dataclass）----------
@@ -25,7 +25,7 @@ specific language governing permissions and limitations under the License.
 #   version              绑定的版本 VersionInfo，版本已被删除时为 None
 #   source               "module" 表示来自模块，"snapshot" 表示来自集群部署快照
 # VersionInfo：一个具体版本
-#   db_version_id、full_version（六段式，如 8.0.32.0.0.11）、version_series（系列名，如 MySQL-8.0）、
+#   db_version_id、full_version（六段式）、version_series（系列名，如 MySQL-8.0）、
 #   version_name、distribution（发行版名）
 #
 # ---------- 模块 ----------

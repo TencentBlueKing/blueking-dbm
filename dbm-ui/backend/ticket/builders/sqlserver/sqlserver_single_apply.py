@@ -20,7 +20,6 @@ from backend.configuration.constants import MASTER_DOMAIN_INITIAL_VALUE, Affinit
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache, DBModule
 from backend.db_services.dbbase.constants import IpSource
-from backend.db_services.ipchooser.constants import BkOsType
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.exceptions import ValidationError
 from backend.flow.consts import DEFAULT_SQLSERVER_PORT
@@ -37,6 +36,7 @@ from backend.ticket.builders.common.base import (
 from backend.ticket.builders.sqlserver.base import (
     BaseSQLServerSingleTicketFlowBuilder,
     SQLServerBaseOperateResourceParamBuilder,
+    patch_sqlserver_deploy_os_constraint,
 )
 from backend.ticket.constants import TicketType
 from backend.ticket.exceptions import TicketParamsVerifyException
@@ -210,11 +210,12 @@ class SQLServerSingleApplyFlowParamBuilder(builders.FlowParamBuilder):
 
 class SQLServerSingleApplyResourceParamBuilder(SQLServerBaseOperateResourceParamBuilder):
     def format(self):
-        os_names = self.ticket_data["system_version"]
-        os_type = BkOsType.db_type_to_os_type(TicketType.get_db_type_by_ticket(self.ticket.ticket_type))
-        # 增加os_names和os_type过滤
-        for role, resource_info in self.ticket_data["resource_spec"].items():
-            resource_info.update({"os_names": os_names, "os_type": os_type})
+        patch_sqlserver_deploy_os_constraint(
+            self.ticket_data["resource_spec"],
+            self.ticket_data["db_module_id"],
+            self.ticket_data["db_version"],
+            self.ticket_data.get("system_version"),
+        )
         super().format()
 
     def post_callback(self):
