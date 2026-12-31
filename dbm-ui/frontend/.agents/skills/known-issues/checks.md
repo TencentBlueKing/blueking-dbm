@@ -74,6 +74,8 @@
   （只读容器自身宽高做布局换算不算命中；逐个量已渲染子元素宽度找截断点的多子项场景见 B 类），或写「`appendChild`
   → 读宽度/高度 → `removeChild`」测文本尺寸，或改到 `src/utils/calcTextWidth.ts` /
   `src/components/text-overflow-layout/Index.vue`
+- [DbTag 禁用黑色 tooltips 不要把主题改白](doc/db-tag-disable-tooltips.md) —— 用户要求不显示 / 禁用 `DbTag`
+  内置黑色 tooltips，或准备给 `v-bk-tooltips` 换 `theme: 'light'` 规避溢出提示
 
 ## B 类：只报告，改法未定
 

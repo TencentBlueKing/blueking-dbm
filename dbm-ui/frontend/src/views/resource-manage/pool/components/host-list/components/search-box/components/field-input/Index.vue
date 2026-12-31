@@ -129,7 +129,6 @@
           class="resource-pool-search-range">
           <DbInput
             allow-empty-value
-            :disabled="Boolean(modelValue.spec_id)"
             :min="0"
             :model-value="modelValue[field]?.split('-')[0] ?? ''"
             :placeholder="t('下限')"
@@ -139,7 +138,6 @@
           <span>{{ t('至') }}</span>
           <DbInput
             allow-empty-value
-            :disabled="Boolean(modelValue.spec_id)"
             :min="0"
             :model-value="modelValue[field]?.split('-')[1] ?? ''"
             :placeholder="t('上限')"
@@ -345,11 +343,6 @@
       inferredDbType.value = '';
       delete result.spec_id;
       delete result.spec_machine_type;
-    } else if (field === 'spec_id' && text) {
-      // 规格已包含资源范围，沿用现有控件的互斥规则。
-      delete result.cpu;
-      delete result.mem;
-      delete result.disk;
     } else if (field === 'spec_machine_type') {
       delete result.spec_id;
     } else if (field === 'city') {
