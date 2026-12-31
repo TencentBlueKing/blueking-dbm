@@ -13,12 +13,13 @@ import logging
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, List
+from typing import Any, Dict, List, Optional
 
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.forms import model_to_dict
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from backend import env
@@ -30,6 +31,7 @@ from backend.db_meta.enums.comm import TagType
 from backend.db_meta.models import ClusterEntry, Tag
 from backend.db_meta.models.db_module import DBModule
 from backend.db_services.ipchooser.handlers.host_handler import HostHandler
+from backend.flow.models import FlowTree
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.common.base import fetch_cluster_ids, fetch_instance_ids
 from backend.ticket.constants import (
@@ -37,7 +39,10 @@ from backend.ticket.constants import (
     FLOW_FINISHED_STATUS,
     SPECIAL_APPROVE_TICKETS,
     TICKET_EXPIRE_TYPE_DISPLAY,
+    TICKET_FINISHED_STATUS_SET,
     TODO_RUNNING_STATUS,
+    FlowContext,
+    FlowErrCode,
     FlowType,
     FlowTypeConfig,
     OperateNodeActionType,
@@ -55,6 +60,7 @@ from backend.ticket.flow_config import (
 from backend.ticket.flow_manager.manager import TicketFlowManager
 from backend.ticket.models import Flow, Ticket, TicketFlowsConfig, Todo
 from backend.ticket.todos import TodoActionType, TodoActorFactory
+from backend.utils.time import datetime2str
 
 logger = logging.getLogger("root")
 
@@ -335,6 +341,106 @@ class TicketHandler:
         flow_instance = Flow.objects.get(ticket=ticket, id=flow_id)
         flow_cls = TicketFlowManager(ticket=ticket).get_ticket_flow_cls(flow_instance.flow_type)(flow_instance)
         getattr(flow_cls, func)(*args, **kwargs)
+
+    @classmethod
+    def force_retry_exclusive_flow(
+        cls,
+        ticket_id: int,
+        operator: str,
+        flow_id: Optional[int] = None,
+        remark: str = "",
+    ) -> Dict[str, Any]:
+        """强制跳过互斥校验并重试互斥失败的 InnerFlow（供 DBA 在 Django console 紧急执行）。
+
+        注意：
+        1. 仅跳过 InnerFlow 入口互斥检查（含集群操作互斥与 DTS 迁移记录互斥），不修改其他冲突单记录，
+           也不影响 bamboo 流程内部暂停节点（PauseWithTicketLockCheckService）的二次互斥检查。
+        2. 对于 MySQL DTS 正式迁移单据，跳过入口互斥同时会跳过入口 ToDo 占位，下游 update_meta 会兜底创建记录。
+        3. 本次强制跳过仅单次生效；若后续流程树构建失败，skip_exclusive 会保留在 flow.context 供审计，
+           下次普通重试时由 init_flow_context 自动清空并恢复正常互斥校验。
+        """
+        operator = (operator or "").strip()
+        if not operator:
+            raise AppBaseException(_("强制跳过互斥重试必须指定操作人 operator"))
+
+        ticket = Ticket.objects.get(pk=ticket_id)
+        if ticket.status in TICKET_FINISHED_STATUS_SET:
+            raise AppBaseException(_("单据[{}]已处于终态({})，不允许强制跳过互斥重试").format(ticket.id, ticket.status))
+
+        supported_flow_types = (
+            FlowType.INNER_FLOW.value,
+            FlowType.QUICK_INNER_FLOW.value,
+            FlowType.IGNORE_RESULT_INNER_FLOW.value,
+        )
+        exclusive_err_codes = (
+            FlowErrCode.MANUAL_EXCLUSIVE_ERROR.value,
+            FlowErrCode.AUTO_EXCLUSIVE_ERROR.value,
+        )
+
+        if flow_id is not None:
+            flow = Flow.objects.get(ticket=ticket, id=flow_id)
+            if flow.flow_type not in supported_flow_types:
+                raise AppBaseException(_("单据[{}]流程[{}]类型为 {}，不支持强制跳过互斥重试").format(ticket.id, flow.id, flow.flow_type))
+            if flow.err_code not in exclusive_err_codes:
+                raise AppBaseException(
+                    _("单据[{}]流程[{}]并非互斥失败状态(status={}, err_code={})，不允许强制跳过互斥重试").format(
+                        ticket.id, flow.id, flow.status, flow.err_code
+                    )
+                )
+        else:
+            exclusive_flows = list(
+                Flow.objects.filter(
+                    ticket=ticket,
+                    flow_type__in=supported_flow_types,
+                    err_code__in=exclusive_err_codes,
+                ).order_by("id")
+            )
+            if not exclusive_flows:
+                raise AppBaseException(_("单据[{}]未找到因互斥失败的 InnerFlow 节点").format(ticket.id))
+            if len(exclusive_flows) > 1:
+                raise AppBaseException(
+                    _("单据[{}]存在多个互斥失败节点({})，请传入 flow_id 精确指定").format(ticket.id, [f.id for f in exclusive_flows])
+                )
+            flow = exclusive_flows[0]
+
+        if flow.flow_obj_id and FlowTree.objects.filter(root_id=flow.flow_obj_id).exists():
+            raise AppBaseException(
+                _("单据[{}]流程[{}]已存在流程树(root_id={})，不允许强制跳过互斥重试").format(ticket.id, flow.id, flow.flow_obj_id)
+            )
+
+        origin_err_msg = flow.err_msg
+        skip_exclusive_info = {
+            "enabled": True,
+            "operator": operator,
+            "operate_at": datetime2str(timezone.now()),
+            "remark": (remark or "").strip(),
+        }
+        logger.warning(
+            _("操作人[{}]对单据[{}]流程[{}]执行强制跳过互斥重试，remark={}，原互斥报错={}").format(
+                operator, ticket.id, flow.id, skip_exclusive_info["remark"], origin_err_msg
+            )
+        )
+
+        flow_inst = TicketFlowManager(ticket=ticket).get_ticket_flow_cls(flow.flow_type)(flow)
+        # 先按标准重试清理错误状态并重置 context（保留 next_flow），再写入本次跳过互斥标记后执行
+        flow_inst.flush_error_status_handler()
+        flow.update_context(**{FlowContext.SKIP_EXCLUSIVE.value: skip_exclusive_info})
+        flow_inst.run()
+
+        flow.refresh_from_db()
+        flow_context = flow.context or {}
+        if not flow_context.get(FlowContext.ACK.value) or not flow_context.get(FlowContext.SKIP_EXCLUSIVE.value):
+            raise AppBaseException(_("单据[{}]流程[{}]存在并发重试冲突，本次强制跳过互斥未执行，请确认状态后重试").format(ticket.id, flow.id))
+
+        return {
+            "ticket_id": ticket.id,
+            "flow_id": flow.id,
+            "flow_obj_id": flow.flow_obj_id,
+            "status": flow.status,
+            "err_code": flow.err_code,
+            "err_msg": flow.err_msg,
+            "skip_exclusive": flow.context.get(FlowContext.SKIP_EXCLUSIVE.value),
+        }
 
     @classmethod
     def revoke_ticket(cls, ticket_ids, operator, remark):

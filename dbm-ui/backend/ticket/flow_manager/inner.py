@@ -250,6 +250,19 @@ class InnerFlow(BaseTicketFlow):
         callback_class = getattr(callback_module, callback_info[f"{callback_type}_callback_class"])
         getattr(callback_class(self.ticket), f"{callback_type}_callback")()
 
+    def _handle_exclusive_operations(self) -> None:
+        """处理 InnerFlow 入口互斥校验。
+
+        若 flow.context 中存在启用的 SKIP_EXCLUSIVE 标记，则记录告警日志并跳过本次入口互斥检查；
+        否则按正常流程执行 check_exclusive_operations()。
+        """
+        self.flow_obj.refresh_from_db(fields=["context"])
+        skip_info = (self.flow_obj.context or {}).get(FlowContext.SKIP_EXCLUSIVE.value)
+        if isinstance(skip_info, dict) and skip_info.get("enabled"):
+            logger.warning(f"flow[{self.flow_obj.id}] force skip exclusive operations check: {skip_info}")
+            return
+        self.check_exclusive_operations()
+
     def run(self) -> None:
         """inner flow执行流程"""
         if self.check_flow_ack():
@@ -260,7 +273,7 @@ class InnerFlow(BaseTicketFlow):
             # 由于 _run 执行后可能会触发信号，导致 current_flow 的误判，因此需提前写入 flow_obj_id
             self.run_status_handler(root_id)
             # 判断执行互斥
-            self.check_exclusive_operations()
+            self._handle_exclusive_operations()
             # flow回调前置钩子函数
             self.callback(callback_type=FlowCallbackType.PRE_CALLBACK.value)
             # 根据单据类型决定：同步编排/异步编排

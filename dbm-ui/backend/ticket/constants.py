@@ -851,6 +851,8 @@ class FlowContext(StrStructuredEnum):
     MODIFY_SUMMARY = EnumField("modify_summary", _("改单说明摘要"))
     NEXT_FLOW = EnumField("next_flow", _("下一流程ID"))
     BUILD_TASK_ID = EnumField("build_task_id", _("异步编排任务ID"))
+    # 强制跳过互斥校验标记（仅针对 InnerFlow 入口互斥校验生效，不对 bamboo pipeline 内部的互斥判定生效）
+    SKIP_EXCLUSIVE = EnumField("skip_exclusive", _("强制跳过互斥校验"))
 
 
 class FlowTypeConfig(StrStructuredEnum):
