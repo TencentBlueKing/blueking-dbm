@@ -185,6 +185,7 @@ class ResourceApplyFlow(BaseTicketFlow):
             # 消费情况下的task id为inner flow
             "task_id": self.ticket.next_flow().flow_obj_id,
             "operator": self.ticket.creator,
+            "event": MachineEventType.ApplyResource,
             "details": self.fetch_apply_params(ticket_data),
         }
 

@@ -14,6 +14,7 @@ from django.db.models.functions import Concat
 from django.utils.translation import gettext as _
 
 from backend.components.dbresource.client import DBResourceApi
+from backend.db_dirty.constants import MachineEventType
 from backend.db_meta.enums import ClusterType, InstanceInnerRole
 from backend.db_meta.enums.instance_role import TenDBClusterSpiderRole
 from backend.db_meta.exceptions import ClusterNotExistException, DBMetaException
@@ -131,6 +132,7 @@ class MysqlFailoverDrill(BaseFailoverDrill):
             "bill_id": self.resource_root_id,
             "bill_type": "MYSQL_HA_APPLY",
             "operator": "dba",
+            "event": MachineEventType.ApplyResource,
         }
 
         resp = DBResourceApi.resource_apply(params=apply_params, raw=True)
@@ -425,6 +427,7 @@ class MysqlFailoverDrill(BaseFailoverDrill):
             "bill_id": self.reimport_resource_id,
             "bill_type": "RESOURCE_IMPORT",
             "operator": "dba",
+            "event": MachineEventType.ReturnTerminate,
         }
         self.reimport_resource_info.update(apply_params)
 

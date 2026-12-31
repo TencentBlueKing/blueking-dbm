@@ -60,6 +60,7 @@ class ResourceHcmReplenishFlowParamBuilder(builders.FlowParamBuilder):
 
     def format_ticket_data(self):
         self.ticket_data["hosts"] = []
+        self.ticket_data["event"] = MachineEventType.HCMReplenish
 
 
 @builders.BuilderFactory.register(TicketType.RESOURCE_HCM_REPLENISH)

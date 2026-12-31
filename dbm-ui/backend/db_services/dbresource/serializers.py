@@ -188,6 +188,7 @@ class ResourceApplySerializer(serializers.Serializer):
     resource_type = serializers.CharField(help_text=_("专属DB"), required=False, allow_null=True, allow_blank=True)
     for_biz_id = serializers.IntegerField(help_text=_("业务专属ID"), required=False)
     details = serializers.ListSerializer(help_text=_("资源申请参数"), child=HostDetailSerializer())
+    event = serializers.CharField(help_text=_("资源池事件名，为空则不记录进出统计"), required=False, allow_blank=True)
 
 
 class ResourceImportResponseSerializer(serializers.Serializer):
@@ -846,3 +847,66 @@ class SetSpecReplenishRatioSerializer(serializers.Serializer):
 class BatchRetryReplenishTicketsSerializer(serializers.Serializer):
     replenish_record_id = serializers.IntegerField(help_text=_("补货记录ID"))
     ticket_ids = serializers.ListField(help_text=_("单据ID列表"), child=serializers.IntegerField(), required=False)
+
+
+class InventoryFilterSerializer(serializers.Serializer):
+    """库存统计公共筛选参数，字段与资源池 statistic/inventory 接口对齐，全部可选。"""
+
+    hosts = serializers.ListField(help_text=_("主机IP列表"), child=serializers.CharField(), required=False)
+    for_biz = serializers.IntegerField(help_text=_("专属业务"), required=False)
+    resource_type = serializers.ListField(help_text=_("所属DB类型"), child=serializers.CharField(), required=False)
+    city = serializers.ListField(help_text=_("地域"), child=serializers.CharField(), required=False)
+    subzone_ids = serializers.ListField(help_text=_("园区ID"), child=serializers.CharField(), required=False)
+    subzones = serializers.ListField(help_text=_("园区"), child=serializers.CharField(), required=False)
+    bk_cloud_region = serializers.ListField(help_text=_("云地域"), child=serializers.CharField(), required=False)
+    bk_cloud_zone_list = serializers.ListField(help_text=_("云可用区"), child=serializers.CharField(), required=False)
+    spec_id = serializers.IntegerField(help_text=_("规格ID"), required=False)
+    device_class = serializers.ListField(help_text=_("机型"), child=serializers.CharField(), required=False)
+    labels = serializers.ListField(help_text=_("标签ID"), child=serializers.CharField(), required=False)
+    cpu = serializers.JSONField(help_text=_("CPU 区间，如 4-16 或 {min,max}"), required=False)
+    mem = serializers.JSONField(help_text=_("内存区间，如 8-64 或 {min,max}"), required=False)
+    disk = serializers.JSONField(help_text=_("磁盘区间，如 100-500 或 {min,max}"), required=False)
+    disk_type = serializers.CharField(help_text=_("磁盘类型"), required=False, allow_blank=True)
+    mount_point = serializers.CharField(help_text=_("磁盘挂载点"), required=False, allow_blank=True)
+    os_type = serializers.CharField(help_text=_("操作系统类型"), required=False, allow_blank=True)
+    os_names = serializers.ListField(help_text=_("操作系统名称"), child=serializers.CharField(), required=False)
+    bk_cloud_ids = serializers.ListField(help_text=_("云区域ID"), child=serializers.IntegerField(), required=False)
+    agent_status = serializers.BooleanField(help_text=_("Agent状态"), required=False)
+
+    def validate(self, attrs):
+        # 未传字段不转发，避免把空值打到资源池接口
+        return {key: value for key, value in attrs.items() if value is not None}
+
+
+class InventoryOverviewSerializer(InventoryFilterSerializer):
+    pass
+
+
+class InventoryGroupsSerializer(InventoryFilterSerializer):
+    group_by = serializers.ChoiceField(
+        help_text=_("分组维度"),
+        choices=[
+            ("resource_type", _("所属DB类型")),
+            ("city", _("地域")),
+            ("sub_zone", _("可用区")),
+            ("device_class", _("机型")),
+            ("bk_cloud_region", _("云地域")),
+            ("bk_cloud_zone", _("云可用区")),
+        ],
+    )
+    # stat_time = serializers.CharField(
+    #     help_text=_("进出统计起点，支持 RFC3339 / YYYY-MM-DD HH:MM:SS / YYYY-MM-DD / YYYY.MM.DD"),
+    #     required=False,
+    #     allow_blank=True,
+    # )
+    time_range = serializers.IntegerField(help_text=_("进出统计时间范围（天）"), required=False, default=30)
+
+
+class InventoryOverviewResponseSerializer(serializers.Serializer):
+    class Meta:
+        swagger_schema_fields = {"example": mock.INVENTORY_OVERVIEW_DATA}
+
+
+class InventoryGroupsResponseSerializer(serializers.Serializer):
+    class Meta:
+        swagger_schema_fields = {"example": mock.INVENTORY_GROUPS_DATA}

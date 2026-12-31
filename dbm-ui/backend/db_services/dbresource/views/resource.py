@@ -22,6 +22,7 @@ from backend.bk_web.swagger import common_swagger_auto_schema
 from backend.components.dbresource.client import DBResourceApi
 from backend.components.hcm.client import HCMApi
 from backend.components.xwork.client import XworkApi
+from backend.db_dirty.constants import MachineEventType
 from backend.db_dirty.models import MachineEvent
 from backend.db_meta.models import AppCache
 from backend.db_meta.models.machine import DeviceClass
@@ -34,6 +35,10 @@ from backend.db_services.dbresource.serializers import (  # CheckFaultHostsSeria
     CheckFaultHostsSerializer,
     GetDiskTypeResponseSerializer,
     GetMountPointResponseSerializer,
+    InventoryGroupsResponseSerializer,
+    InventoryGroupsSerializer,
+    InventoryOverviewResponseSerializer,
+    InventoryOverviewSerializer,
     ListCvmDeviceClassSerializer,
     ListDBAHostsSerializer,
     ListSubzonesSerializer,
@@ -96,6 +101,8 @@ class DBResourceViewSet(viewsets.SystemViewSet):
             "get_os_types",
             "check_fault_hosts",
             "same_svr_owner_ips",
+            "inventory_overview",
+            "inventory_groups",
         ): [],
     }
     default_permission_class = [ResourceActionPermission([ActionEnum.RESOURCE_MANAGE])]
@@ -217,6 +224,9 @@ class DBResourceViewSet(viewsets.SystemViewSet):
     @action(detail=False, methods=["POST"], url_path="apply", serializer_class=ResourceApplySerializer)
     def resource_apply(self, request):
         validated_data = self.params_validate(self.get_serializer_class())
+        if not validated_data.get("event"):
+            validated_data["event"] = MachineEventType.ApplyResource
+        validated_data.setdefault("operator", request.user.username)
         return Response(DBResourceApi.resource_apply(params=validated_data))
 
     @common_swagger_auto_schema(
@@ -323,6 +333,7 @@ class DBResourceViewSet(viewsets.SystemViewSet):
     def resource_update(self, request):
         update_params = self.params_validate(self.get_serializer_class())
         # 修改主机属性和主机资源归属时添加操作记录
+        update_type = update_params.get("update_type") or ""
         if update_params.get("update_type") and update_params.get("remark"):
             update_type = update_params.pop("update_type")
             remark = update_params.pop("remark")
@@ -332,6 +343,15 @@ class DBResourceViewSet(viewsets.SystemViewSet):
             MachineEvent.create_machine_events(
                 bk_biz_id, hosts, update_type, None, request.user.username, None, "", remark_map
             )
+        else:
+            update_params.pop("update_type", None)
+        update_params = {key: value for key, value in update_params.items() if value is not None}
+        # 资源池 batch/update 用 event 记录属性/归属变更；未传则不写 tb_rp_event
+        if update_type == MachineEventType.HostAttribute:
+            update_params["event"] = MachineEventType.HostAttribute
+        elif update_type == MachineEventType.ResourceOwner:
+            update_params["event"] = MachineEventType.ResourceOwner
+        update_params.setdefault("operator", request.user.username)
         return Response(DBResourceApi.resource_batch_update(params=update_params))
 
     @common_swagger_auto_schema(
@@ -341,6 +361,33 @@ class DBResourceViewSet(viewsets.SystemViewSet):
     @action(detail=False, methods=["GET"])
     def resource_group_count(self, request):
         return Response(DBResourceApi.resource_group_count())
+
+    @common_swagger_auto_schema(
+        operation_summary=_("库存与闲置概览"),
+        request_body=InventoryOverviewSerializer(),
+        responses={status.HTTP_200_OK: InventoryOverviewResponseSerializer()},
+        tags=[SWAGGER_TAG],
+    )
+    @action(detail=False, methods=["POST"], serializer_class=InventoryOverviewSerializer)
+    def inventory_overview(self, request):
+        params = self.params_validate(self.get_serializer_class())
+        return Response(DBResourceApi.statistic_inventory_overview(params=params))
+
+    @common_swagger_auto_schema(
+        operation_summary=_("库存与进出分组结果表"),
+        request_body=InventoryGroupsSerializer(),
+        responses={status.HTTP_200_OK: InventoryGroupsResponseSerializer()},
+        tags=[SWAGGER_TAG],
+    )
+    @action(detail=False, methods=["POST"], serializer_class=InventoryGroupsSerializer)
+    def inventory_groups(self, request):
+        from datetime import datetime, timedelta
+
+        params = self.params_validate(self.get_serializer_class())
+        time_range = params.get("time_range")
+        stat_time = (datetime.now() - timedelta(days=time_range)).strftime("%Y.%m.%d")
+        params["stat_time"] = stat_time
+        return Response(DBResourceApi.statistic_inventory_groups(params=params))
 
     @common_swagger_auto_schema(
         operation_summary=_("按照条件聚合资源统计"),

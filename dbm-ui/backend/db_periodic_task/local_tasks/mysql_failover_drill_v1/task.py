@@ -14,6 +14,7 @@ from celery.schedules import crontab
 from django.utils.translation import gettext as _
 
 from backend.components.dbresource.client import DBResourceApi
+from backend.db_dirty.constants import MachineEventType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import LogicalCity
 from backend.db_periodic_task.constants import FailoverDrillVersion
@@ -98,6 +99,7 @@ def _apply_hosts(bk_biz_id: int, bk_cloud_id: int, city: str, labels: list, task
         "bill_id": task_id,
         "bill_type": bill_type,
         "operator": "dba",
+        "event": MachineEventType.ApplyResource,
     }
     resp = DBResourceApi.resource_apply(params=apply_params, raw=True)
     if resp["code"] == ResourceApplyErrCode.RESOURCE_LAKE:
@@ -135,6 +137,7 @@ def _return_hosts(bk_biz_id: int, labels: list, hosts: list, task_id: str):
         "bill_id": task_id,
         "bill_type": "RESOURCE_IMPORT",
         "operator": "dba",
+        "event": MachineEventType.ReturnTerminate,
     }
     resp = DBResourceApi.resource_import(params=params, raw=True)
     if resp["code"] != 0:

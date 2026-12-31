@@ -269,6 +269,7 @@ def apply_exercise_resources(ticket_data: dict, root_id: str) -> ApplyExerciseRe
         "bill_type": ticket_data.get("ticket_type", ""),
         "task_id": root_id,
         "operator": ticket_data.get("created_by", "system"),
+        "event": MachineEventType.ApplyResource,
         "details": apply_details,
     }
 

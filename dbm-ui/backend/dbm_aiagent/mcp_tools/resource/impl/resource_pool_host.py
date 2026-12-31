@@ -88,7 +88,7 @@ def resource_undo_import(params, username):
         raise ResourceReturnException(_("请保证需要撤销的主机处于资源池中"))
 
     data = {
-        "event": "undo_import",
+        "event": MachineEventType.UndoImport,
         "remark": "",
         "hosts": [
             {

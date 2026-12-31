@@ -23,6 +23,7 @@ from django.utils.translation import gettext as _
 from backend import env
 from backend.components.dbresource.client import DBResourceApi
 from backend.configuration.constants import MYSQL_DATA_RESTORE_TIME, DBType
+from backend.db_dirty.constants import MachineEventType
 from backend.db_meta.enums import ClusterType, InstanceInnerRole, VersionPhase
 from backend.db_meta.enums.comm import SystemTagEnum
 from backend.db_meta.models import Cluster
@@ -484,6 +485,7 @@ class MySQLRollbackExerciseFlow(object):
             ],
             "labels": self.labels,
             "operator": "system",
+            "event": MachineEventType.ReturnTerminate,
         }
         sub_pipeline.add_act(
             act_name=_("机器归还到资源池"),

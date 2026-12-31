@@ -28,6 +28,7 @@ from django.utils.translation import gettext as _
 from backend.components.dbconfig.client import DBConfigApi
 from backend.components.dbconfig.constants import ConfFile, ConfType, FormatType, LevelName
 from backend.components.dbresource.client import DBResourceApi
+from backend.db_dirty.constants import MachineEventType
 from backend.db_meta.enums import ClusterPhase, ClusterStatus, ClusterType
 from backend.db_meta.models import Cluster
 from backend.db_periodic_task.models import ExerciseIgnoreConfig, MySQLBackupRecoverTask, TaskPhase, TaskStatus
@@ -1528,6 +1529,7 @@ def build_targeted_resource_apply_params(
         "resource_type": "mysql",
         "task_id": task_id,
         "operator": "system",
+        "event": MachineEventType.ApplyResource,
         "details": [details],
     }
 
@@ -1704,6 +1706,7 @@ def _try_return_applied_host(mch_info: Optional[Dict[str, Any]]) -> str:
             ],
             "labels": mch_info["labels"],
             "operator": "system",
+            "event": MachineEventType.ReturnTerminate,
         }
         return_resource(return_params)
         logger.info(_("演练失败，已成功归还资源: {}").format(mch_info["ip"]))

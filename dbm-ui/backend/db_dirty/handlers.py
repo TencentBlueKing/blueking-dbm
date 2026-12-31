@@ -25,6 +25,7 @@ from backend.db_dirty.exceptions import PoolTransferException
 from backend.db_dirty.models import DirtyMachine, MachineEvent
 from backend.db_meta.models import Machine
 from backend.db_services.cmdb.biz import get_resource_biz
+from backend.db_services.dbresource.action_info import build_resource_delete_params
 from backend.db_services.ipchooser.query.resource import ResourceQueryHelper
 from backend.env import HCM_APIGW_DOMAIN
 from backend.ticket.models import Todo
@@ -91,7 +92,10 @@ class DBDirtyMachineHandler(object):
             Todo.host_todo_trigger(bk_host_ids, [operator], MachineEventType.ToFault, None)
 
             # 调用资源池api删除资源
-            resp = DBResourceApi.resource_delete(params={"bk_host_ids": bk_host_ids}, raw=True)
+            resp = DBResourceApi.resource_delete(
+                params=build_resource_delete_params(bk_host_ids, event=MachineEventType.ToFault, operator=operator),
+                raw=True,
+            )
             if resp["code"]:
                 raise PoolTransferException(_("资源删除失败，错误信息: {}").format(resp.get("message")))
         else:
