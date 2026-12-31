@@ -48,7 +48,7 @@
       v-model="targetInfo.shardNum"
       :allow-empty-value="false"
       clearable
-      :disabled="!isTendisplus"
+      disabled
       :min="1"
       show-clear-only-hover
       style="width: 314px"
@@ -116,19 +116,12 @@
   const groupNum = ref('');
 
   /**
-   * 非Tendisplus集群（≠PredixyTendisplusCluster）
+   * 所有架构类型统一规则
     - 规格 ---  默认值：集群现在用的规格（可变）
-    - 数量  n 组 ----  rediscluster ：默认留空（最小 3），tendisCache， tendisSSD 默认留空（最小1）
-    - 单机分片数 = 集群分片数/ 数量n组，自动计算
+    - 数量  n 组 ----  rediscluster、Tendisplus 默认留空（最小 3），tendisCache、tendisSSD 默认留空（最小1）
+    - 单机分片数 = 集群分片数 / 数量n组，自动计算，不可修改
     - 集群分片数，固定为源集群分片数
-
-    Tendisplus集群（＝PredixyTendisplusCluster）
-    - 规格 ---  默认值：集群现在用的规格 （可变）
-    - 数量  n 组 ---- 默认留空（最小3）
-    - 单机分片数 默认带出来当前集群的值，但是可以改变
-    - 集群分片数 = 单机分片数 * 数量 n 组； （自动计算）
    */
-  const isTendisplus = computed(() => props.cluster.cluster_type === ClusterTypes.PREDIXY_TENDISPLUS_CLUSTER);
   const minGroupNum = computed(() => {
     // Tendisplus、rediscluster 默认留空（最小 3）
     if (
@@ -149,7 +142,7 @@
     {
       message: t('必须要能除尽总分片数'),
       trigger: 'change',
-      validator: (value: number) => (isTendisplus.value ? true : targetInfo.value.clusterShardNum % value === 0),
+      validator: (value: number) => targetInfo.value.clusterShardNum % value === 0,
     },
   ];
 
@@ -199,11 +192,7 @@
   watch(
     () => [targetInfo.value.groupNum, targetInfo.value.shardNum],
     () => {
-      if (isTendisplus.value) {
-        targetInfo.value.clusterShardNum = targetInfo.value.shardNum * targetInfo.value.groupNum;
-      } else {
-        targetInfo.value.shardNum = targetInfo.value.clusterShardNum / targetInfo.value.groupNum;
-      }
+      targetInfo.value.shardNum = targetInfo.value.clusterShardNum / targetInfo.value.groupNum;
       fetchUpdateInfo();
     },
   );
