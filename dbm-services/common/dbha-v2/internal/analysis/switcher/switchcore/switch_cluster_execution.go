@@ -171,7 +171,7 @@ func doFinalInClusterSwitch(ctx context.Context, swCluster SwitchableCluster) er
 func SwitchSameClusterInstances(ctx context.Context, swCluster SwitchableCluster,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginClusterSwitchRecord(record, swCluster)
-	defer rec.finish(&switchSuccess)
+	defer rec.finish(&switchSuccess, &retErr)
 
 	// rollback when error occurs
 	defer func() {
@@ -219,11 +219,16 @@ func SwitchSameClusterInstances(ctx context.Context, swCluster SwitchableCluster
 	rec.enter(StepClusterLockCluster)
 	// lock current cluster
 	clusterKey := GenerateClusterKey(swCluster.GetBkCloudID(), swCluster.GetClusterID())
+	lockStart := switchRecordNow()
 	unlock, lockErr := LockClusterWithTimeout(ctx, clusterLogFunc, clusterKey, ClusterLockTimeout())
+	recordUnlock := rec.recordClusterLock(StepClusterLockCluster, clusterKey, lockStart, lockErr)
 	if lockErr != nil {
 		return false, lockErr
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		recordUnlock()
+	}()
 
 	rec.enter(StepClusterCheckBeforeSwitch)
 	checkRes, checkErr := doCheckBeforeClusterSwitch(ctx, swCluster)

@@ -200,6 +200,16 @@ type MySQLStorageSwitchInstance struct {
 	NewMasterBinlogPos  uint64
 }
 
+// GetInstanceRole returns the role of this instance
+func (sw *MySQLStorageSwitchInstance) GetInstanceRole() haprobe.DbmMetadataInstanceRole {
+	switch sw.InstanceRole {
+	case haprobe.MySQLStorageMaster, haprobe.MySQLStorageSlave, haprobe.MySQLStorageRepeater:
+		return sw.InstanceRole
+	default:
+		return sw.MySQLBaseSwitchInstance.GetInstanceRole()
+	}
+}
+
 // GetInstanceInfo returns instance information as string
 func (sw *MySQLStorageSwitchInstance) GetInstanceInfo() string {
 	standBySlave := "nil"

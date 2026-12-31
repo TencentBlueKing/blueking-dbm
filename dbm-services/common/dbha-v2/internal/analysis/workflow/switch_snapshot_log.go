@@ -37,6 +37,10 @@ import (
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
 )
 
+// switchDetailDbMaxSize bounds the switch_detail bytes written to the database.
+// The full switch_detail always stays in the switching snapshot log file.
+const switchDetailDbMaxSize = 2 << 20
+
 // NewSwitchingSnapshotData creates snapshot data for switch and notify actions.
 func NewSwitchingSnapshotData(
 	strategy *hamodel.DbSwitchingStrategy,
@@ -329,7 +333,7 @@ func (s *SwitchingSnapshotReport) ReportAfterSwitchingSnapshot(rsp *switcher.Res
 		switchDetailJSON = json.RawMessage("{}")
 	}
 	s.SnapshotData.SwitchDetailJSON = switchDetailJSON
-	s.SnapshotData.DbSwitchingSnapshotLog.SetSwitchDetail(switchDetailJSON)
+	s.SnapshotData.DbSwitchingSnapshotLog.SetSwitchDetail(boundSwitchDetailForDb(switchDetailJSON))
 
 	// set finished time, action, status and result based on the switch response
 	now := time.Now()
@@ -349,6 +353,26 @@ func (s *SwitchingSnapshotReport) ReportAfterSwitchingSnapshot(rsp *switcher.Res
 				s.SnapshotData.DbSwitchingSnapshotLog.SwitchID, appendErr)
 		}
 	}
+}
+
+// boundSwitchDetailForDb replaces an oversized switch detail with a marker stating how much it
+// exceeds the database limit, so that the snapshot update can still succeed.
+func boundSwitchDetailForDb(switchDetailJSON json.RawMessage) json.RawMessage {
+	if len(switchDetailJSON) <= switchDetailDbMaxSize {
+		return switchDetailJSON
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"truncated": true,
+		"size":      len(switchDetailJSON),
+		"limit":     switchDetailDbMaxSize,
+		"exceeded":  len(switchDetailJSON) - switchDetailDbMaxSize,
+		"hint":      "please check the switching snapshot log file for full switch_detail",
+	})
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return body
 }
 
 // ReportNotifySnapshot writes a successful notify snapshot.

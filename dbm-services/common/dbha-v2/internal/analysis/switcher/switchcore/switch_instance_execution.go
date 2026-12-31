@@ -179,7 +179,7 @@ func doFinalInInstanceSwitch(ctx context.Context, ins SwitchableInstance) error 
 func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
 	record *SwitchRecord) (switchSuccess bool, retErr error) {
 	rec := beginInstanceSwitchRecord(record, ins)
-	defer rec.finish(&switchSuccess)
+	defer rec.finish(&switchSuccess, &retErr)
 
 	ins.ReportLogf(switchlogger.SwitchInfo, "start to switch single instance: %s", ins.GetInstanceInfo())
 
@@ -221,12 +221,17 @@ func SwitchSingleInstance(ctx context.Context, ins SwitchableInstance,
 	rec.enter(StepInstLockCluster)
 	// lock the cluster that the instance belongs to
 	clusterKey := GenerateClusterKey(ins.GetBkCloudID(), ins.GetClusterID())
+	lockStart := switchRecordNow()
 	unlock, lockErr := LockClusterWithTimeout(ctx, ins.ReportLogf, clusterKey, ClusterLockTimeout())
+	recordUnlock := rec.recordClusterLock(StepInstLockCluster, clusterKey, lockStart, lockErr)
 	if lockErr != nil {
 		retErr = lockErr
 		return false, retErr
 	}
-	defer unlock()
+	defer func() {
+		unlock()
+		recordUnlock()
+	}()
 
 	rec.enter(StepInstCheckBeforeSwitch)
 	checkRes, checkErr := doCheckBeforeInstanceSwitch(ctx, ins)

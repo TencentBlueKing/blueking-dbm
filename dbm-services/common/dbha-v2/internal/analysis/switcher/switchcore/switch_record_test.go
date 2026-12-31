@@ -27,13 +27,17 @@ package switchcore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"dbm-services/common/dbha-v2/internal/analysis/dbm"
 	"dbm-services/common/dbha-v2/internal/analysis/switcher/switchlogger"
 	"dbm-services/common/dbha-v2/pkg/storage/hamodel"
+	"dbm-services/common/dbha-v2/pkg/storage/haprobe"
 )
 
 type noopDbSwitchLogger struct{}
@@ -53,10 +57,11 @@ func (s *recordStubInstance) DoSwitch() error { return nil }
 func newRecordStubInstance(ip string, port int, status dbm.DbmMetadataStatus) *recordStubInstance {
 	ins := &recordStubInstance{
 		BaseSwitchInstance: BaseSwitchInstance{
-			BkCloudID: 1,
-			IP:        ip,
-			Port:      port,
-			Status:    status,
+			BkCloudID:   1,
+			IP:          ip,
+			Port:        port,
+			Status:      status,
+			MachineType: haprobe.DbmMetadataMachineTypeProxy,
 		},
 	}
 	ins.SetSwitchLogger([]switchlogger.DbSwitchLogger{&noopDbSwitchLogger{}})
@@ -127,7 +132,52 @@ func TestBeginSwitchRecord_NilSkips(t *testing.T) {
 	success := true
 	for _, rec := range recorders {
 		rec.enter(StepInstCheckStatus)
-		rec.finish(&success)
+		rec.fillStepExtra(StepInstCheckStatus, []int{1})
+		rec.finish(&success, nil)
+	}
+}
+
+func TestSwitchRecordRecorder_FillStepExtra(t *testing.T) {
+	record := &SwitchRecord{}
+	rec := startSwitchRecord(record)
+	rec.enter(StepHostCheckBeforeSwitch)
+	rec.enter(StepHostDoSwitch)
+
+	rec.fillStepExtra(StepHostCheckBeforeSwitch, []int{1})
+	rec.fillStepExtra(StepHostDoSwitch, map[string]int{"a": 1})
+	rec.fillStepExtra(StepHostDoSwitch, map[string]int{"b": 2})
+	rec.fillStepExtra(StepHostCheckStatus, []int{3})
+	rec.finish(nil, nil)
+
+	if got := string(record.Steps[0].Extra); got != "[1]" {
+		t.Fatalf("expected extra of a finished step to be filled, got %s", got)
+	}
+	if got := string(record.Steps[1].Extra); got != `{"b":2}` {
+		t.Fatalf("expected the second fill to overwrite the extra, got %s", got)
+	}
+	if len(record.Steps) != 2 {
+		t.Fatalf("expected filling a step not entered to add nothing, got %+v", record.Steps)
+	}
+
+	rec.fillStepExtra(StepHostDoSwitch, nil)
+	if record.Steps[1].Extra != nil {
+		t.Fatalf("expected a null value to clear the extra, got %s", record.Steps[1].Extra)
+	}
+}
+
+func TestMarshalSwitchStepExtra_ErrorAndLargeValue(t *testing.T) {
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(marshalSwitchStepExtra(make(chan int)), &got); err != nil {
+		t.Fatalf("expected a marshal error to be kept as json: %v", err)
+	}
+	if _, ok := got["error"]; !ok {
+		t.Fatalf("expected the marshal error to be kept, got %v", got)
+	}
+
+	value := strings.Repeat("x", 20<<10)
+	want, _ := json.Marshal(value)
+	if body := marshalSwitchStepExtra(value); string(body) != string(want) {
+		t.Fatalf("expected a large extra to be kept in full, got %d bytes", len(body))
 	}
 }
 
@@ -147,7 +197,7 @@ func TestSwitchRecordRecorder_StepsInOrderAndTerminateStep(t *testing.T) {
 	rec.enter(StepInstSetStatus)
 	rec.enter(StepInstRollback)
 	success := false
-	rec.finish(&success)
+	rec.finish(&success, nil)
 
 	assertRecordSteps(t, record, false, StepInstSetStatus,
 		StepInstCheckStatus, StepInstSetStatus, StepInstRollback)
@@ -162,7 +212,7 @@ func TestSwitchRecordRecorder_SuccessWithoutRollback(t *testing.T) {
 	rec.enter(StepClusterDoSwitch)
 	rec.enter(StepClusterDoFinal)
 	success := true
-	rec.finish(&success)
+	rec.finish(&success, nil)
 
 	assertRecordSteps(t, record, true, StepClusterDoFinal, StepClusterDoSwitch, StepClusterDoFinal)
 }
@@ -171,7 +221,7 @@ func TestSwitchRecordRecorder_ReadsFinalResult(t *testing.T) {
 	record := &SwitchRecord{}
 	finishWith := func(result bool) (switchSuccess bool) {
 		rec := startSwitchRecord(record)
-		defer rec.finish(&switchSuccess)
+		defer rec.finish(&switchSuccess, nil)
 		rec.enter(StepInstDoSwitch)
 		return result
 	}
@@ -182,7 +232,7 @@ func TestSwitchRecordRecorder_ReadsFinalResult(t *testing.T) {
 
 func TestSwitchRecordRecorder_NoStepNilResult(t *testing.T) {
 	record := &SwitchRecord{Success: true}
-	startSwitchRecord(record).finish(nil)
+	startSwitchRecord(record).finish(nil, nil)
 
 	assertRecordSteps(t, record, false, switchStepNone)
 }
@@ -193,7 +243,7 @@ func TestBeginHostSwitchRecord_Identity(t *testing.T) {
 		GenerateMetadataKey(1, "127.0.0.1", 3306): newRecordStubInstance("127.0.0.1", 3306, dbm.Running),
 	}
 	record := &SwitchRecord{}
-	beginHostSwitchRecord(record, swInstMap).finish(nil)
+	beginHostSwitchRecord(record, swInstMap).finishHost(nil, nil)
 
 	if record.BkCloudID != 1 || record.HostIP != "127.0.0.1" {
 		t.Fatalf("unexpected host identity: %+v", record)
@@ -213,7 +263,7 @@ func TestBeginClusterSwitchRecord_Identity(t *testing.T) {
 		GenerateMetadataKey(1, "127.0.0.3", 3306): nil,
 	})
 	record := &SwitchRecord{}
-	beginClusterSwitchRecord(record, cluster).finish(nil)
+	beginClusterSwitchRecord(record, cluster).finish(nil, nil)
 
 	if record.BkCloudID != 1 || record.ClusterName != "test.cluster.db" {
 		t.Fatalf("unexpected cluster identity: %+v", record)
@@ -229,7 +279,7 @@ func TestSwitchRecord_JSONShape(t *testing.T) {
 	rec.enter(StepInstCheckStatus)
 	rec.enter(StepInstSetStatus)
 	success := false
-	rec.finish(&success)
+	rec.finish(&success, nil)
 
 	body, err := json.Marshal(record)
 	if err != nil {
@@ -239,8 +289,8 @@ func TestSwitchRecord_JSONShape(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("failed to unmarshal record: %v", err)
 	}
-	for _, key := range []string{"bk_cloud_id", "inst_ip", "inst_port", "success", "start_time", "finished_time",
-		"terminate_step", "steps"} {
+	for _, key := range []string{"bk_cloud_id", "inst_ip", "inst_port", "instance_role", "success", "start_time",
+		"finished_time", "terminate_step", "last_error", "steps"} {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("missing key %s in %s", key, body)
 		}
@@ -255,19 +305,93 @@ func TestSwitchRecord_JSONShape(t *testing.T) {
 	}
 }
 
+func TestSwitchRecordRecorder_RecordClusterLock(t *testing.T) {
+	record := &SwitchRecord{}
+	rec := startSwitchRecord(record)
+	rec.enter(StepInstLockCluster)
+	recordUnlock := rec.recordClusterLock(StepInstLockCluster, GenerateClusterKey(1, 10),
+		switchRecordNow(), nil)
+	recordUnlock()
+
+	var lock switchClusterLockDetail
+	if err := json.Unmarshal(record.Steps[0].Extra, &lock); err != nil {
+		t.Fatalf("failed to unmarshal lock extra: %v", err)
+	}
+	assertClusterLockDetail(t, &lock, GenerateClusterKey(1, 10))
+
+	// a failed lock has no acquired or release time
+	rec.enter(StepInstLockCluster)
+	rec.recordClusterLock(StepInstLockCluster, GenerateClusterKey(1, 20),
+		switchRecordNow(), errors.New("lock timeout"))
+	var failedLock switchClusterLockDetail
+	if err := json.Unmarshal(record.Steps[1].Extra, &failedLock); err != nil {
+		t.Fatalf("failed to unmarshal lock extra: %v", err)
+	}
+	if failedLock.ClusterKey != string(GenerateClusterKey(1, 20)) || failedLock.LockWaitStartTime == "" ||
+		failedLock.LockWaitEndTime == "" || failedLock.LockAcquiredTime != "" ||
+		failedLock.LockReleasedTime != "" || failedLock.Err != "lock timeout" {
+		t.Fatalf("expected a failed lock with the cluster key, wait times and err, got %+v", failedLock)
+	}
+	assertTimeOrder(t, "lock_wait", failedLock.LockWaitStartTime, failedLock.LockWaitEndTime)
+}
+
+func TestSwitchRecordRecorder_LastError(t *testing.T) {
+	record := &SwitchRecord{}
+	success := true
+	startSwitchRecord(record).finish(&success, nil)
+	if string(record.LastError) != `""` {
+		t.Fatalf("expected an empty string last error on success, got %s", record.LastError)
+	}
+
+	success = false
+	switchErr := errors.New("promote failed")
+	startSwitchRecord(record).finish(&success, &switchErr)
+	if string(record.LastError) != `"promote failed"` {
+		t.Fatalf("expected the switch error as the last error, got %s", record.LastError)
+	}
+
+	startSwitchRecord(record).finishHost(nil, nil)
+	if string(record.LastError) != `{}` {
+		t.Fatalf("expected an empty object last error without errMap, got %s", record.LastError)
+	}
+
+	errMap := map[MetadataKey]error{
+		GenerateMetadataKey(1, "127.0.0.1", 3306): errors.New("lock timeout"),
+		GenerateMetadataKey(1, "127.0.0.1", 3307): nil,
+	}
+	startSwitchRecord(record).finishHost(&success, &errMap)
+	if string(record.LastError) != `{"1:127.0.0.1:3306":"lock timeout"}` {
+		t.Fatalf("expected the errors of errMap as the last error, got %s", record.LastError)
+	}
+}
+
+func TestSummarizeSwitchRecordErr(t *testing.T) {
+	if got := summarizeSwitchRecordErr(errors.New("short")); got != "short" {
+		t.Fatalf("expected a short error to be kept, got %q", got)
+	}
+
+	got := summarizeSwitchRecordErr(errors.New(strings.Repeat("切换", switchRecordErrMaxLen)))
+	if !strings.HasSuffix(got, "...") || len(got) > switchRecordErrMaxLen+len("...") || !utf8.ValidString(got) {
+		t.Fatalf("expected a valid cut summary, got %d bytes: %q", len(got), got)
+	}
+}
+
 func TestSwitchRecord_CloneIsIndependent(t *testing.T) {
 	record := &SwitchRecord{
 		HostPorts:    []int{3306},
 		ClusterInsts: []string{"127.0.0.1:3306"},
-		Steps:        []SwitchStepRecord{{Name: string(StepHostDoSwitch)}},
+		LastError:    json.RawMessage(`"a"`),
+		Steps:        []SwitchStepRecord{{Name: string(StepHostDoSwitch), Extra: json.RawMessage("[1]")}},
 	}
 	cloned := record.Clone()
 	record.HostPorts[0] = 0
 	record.ClusterInsts[0] = ""
+	record.LastError[1] = 'b'
 	record.Steps[0].Name = ""
+	record.Steps[0].Extra[1] = '2'
 
-	if cloned.HostPorts[0] != 3306 || cloned.ClusterInsts[0] != "127.0.0.1:3306" ||
-		cloned.Steps[0].Name != string(StepHostDoSwitch) {
+	if cloned.HostPorts[0] != 3306 || cloned.ClusterInsts[0] != "127.0.0.1:3306" || string(cloned.LastError) != `"a"` ||
+		cloned.Steps[0].Name != string(StepHostDoSwitch) || string(cloned.Steps[0].Extra) != "[1]" {
 		t.Fatalf("clone shares slices with the source: %+v", cloned)
 	}
 }
@@ -285,6 +409,13 @@ func TestSwitchSingleInstance_FillsRecordOnFailure(t *testing.T) {
 	}
 	if record.BkCloudID != 1 || record.InstIP != "127.0.0.1" || record.InstPort != 3306 {
 		t.Fatalf("unexpected instance identity: %+v", record)
+	}
+	// the stub has no role, so the machine type is recorded instead
+	if record.InstanceRole != string(haprobe.DbmMetadataMachineTypeProxy) {
+		t.Fatalf("expected the machine type as the instance role, got %+v", record)
+	}
+	if wantErr, _ := json.Marshal(err.Error()); string(record.LastError) != string(wantErr) {
+		t.Fatalf("expected the final switch error %s as the last error, got %s", wantErr, record.LastError)
 	}
 	assertRecordSteps(t, record, false, StepInstCheckStatus, StepInstCheckStatus, StepInstRollback)
 }
@@ -308,6 +439,14 @@ func TestSwitchSameHostInstances_FillsRecordOnFailure(t *testing.T) {
 	if record.HostIP != "127.0.0.1" || !slices.Equal(record.HostPorts, []int{3306}) {
 		t.Fatalf("unexpected host identity: %+v", record)
 	}
+	var lastErr map[string]string
+	if err := json.Unmarshal(record.LastError, &lastErr); err != nil {
+		t.Fatalf("expected an object last error, got %s: %v", record.LastError, err)
+	}
+	instKey := GenerateMetadataKey(1, "127.0.0.1", 3306)
+	if len(lastErr) != 1 || lastErr[string(instKey)] != errMap[instKey].Error() {
+		t.Fatalf("expected the errors of errMap as the last error, got %s", record.LastError)
+	}
 	assertRecordSteps(t, record, false, StepHostCheckStatus, StepHostCheckStatus)
 }
 
@@ -329,6 +468,9 @@ func TestSwitchSameClusterInstances_FillsRecordOnFailure(t *testing.T) {
 	}
 	if record.ClusterName != "test.cluster.db" || !slices.Equal(record.ClusterInsts, []string{"127.0.0.1:3306"}) {
 		t.Fatalf("unexpected cluster identity: %+v", record)
+	}
+	if wantErr, _ := json.Marshal(err.Error()); string(record.LastError) != string(wantErr) {
+		t.Fatalf("expected the final switch error %s as the last error, got %s", wantErr, record.LastError)
 	}
 	assertRecordSteps(t, record, false, StepClusterCheckStatus, StepClusterCheckStatus, StepClusterRollback)
 }

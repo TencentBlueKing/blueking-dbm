@@ -118,6 +118,16 @@ type RedisStorageSwitchInstance struct {
 	StandBySlave *dbm.DbmMetadataSlaveInfo
 }
 
+// GetInstanceRole returns the role of this instance.
+func (ins *RedisStorageSwitchInstance) GetInstanceRole() haprobe.DbmMetadataInstanceRole {
+	switch ins.InstanceRole {
+	case haprobe.RedisStorageMaster, haprobe.RedisStorageSlave:
+		return ins.InstanceRole
+	default:
+		return ins.RedisBaseSwitchInstance.GetInstanceRole()
+	}
+}
+
 // proxyUnbindResult describes the outcome of unbinding one failed proxy from name services.
 type proxyUnbindResult struct {
 	unbound          bool // the proxy was actually unbound from DNS/CLB/Polaris
