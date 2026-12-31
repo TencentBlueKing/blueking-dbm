@@ -127,12 +127,16 @@ def start_wait(stage="scale_out", **extra):
 
 
 class TestPrepareVmScaleOut(TestCase):
-    def test_prepare_freezes_delta_and_shared_clb(self):
+    @patch.object(prepare, "storage")
+    def test_prepare_freezes_storage_identity_without_querying_bindings(self, storage):
         data = FakeData(None)
         with patch.object(prepare, "VictoriaMetricsClusterListRetrieveResource") as resource, patch.object(
             prepare, "KubernetesApi"
         ) as api:
-            resource.get_cluster.return_value = SimpleNamespace(id=3)
+            storage.get_storage_summaries.return_value = {
+                3: {"id": 300, "clusterName": "vm", "k8sClusterName": "k8s", "namespace": "ns"}
+            }
+            resource.get_cluster.return_value = SimpleNamespace(id=3, immute_domain="vm.example.com")
             resource.get_cluster_context.return_value = {
                 "cluster_name": "vm",
                 "k8s_cluster_name": "k8s",
@@ -143,7 +147,11 @@ class TestPrepareVmScaleOut(TestCase):
             api.component_pods.return_value = {"count": 3, "result": [{"podName": n} for n in pod_names(3)]}
             self.assertTrue(service(prepare.PrepareK8sVmStorageScaleOutService)._execute(data, None))
             resource.get_cluster.assert_called_once_with(2, 3)
+            storage.get_storage_summaries.assert_called_once_with(2, [3])
+            storage.get_bound_select_clusters.assert_not_called()
         ctx = data.outputs["trans_data"]
+        self.assertEqual(ctx.storage_crd_id, 300)
+        self.assertEqual(ctx.bound_select_clusters, [])
         self.assertEqual((ctx.original_replicas, ctx.target_replicas, ctx.replica_changes), (3, 5, 2))
         self.assertEqual(ctx.clb_id, "lb-1")
 
@@ -419,12 +427,24 @@ class TestVmSubmissions(TestCase):
                     ctx.expose_verified = True
                 else:
                     ctx.restart_vmselect_verified = True
+                    self.assertFalse(ctx.select_refresh_verified)
                 api.restart_cluster = create_autospec(KubernetesApi.restart_cluster.__call__)
                 api.restart_cluster.side_effect = [{"opsRequestName": "ops-first"}, {"opsRequestName": "ops-next"}]
                 self.assertTrue(node._execute(data, None))
                 setattr(ctx, f"{stage}_verified", True)
                 setattr(ctx, f"{stage}_succeeded", True)
+                ctx.restart_vminsert_succeeded = True
+                ctx.restart_vminsert_verified = True
+                ctx.select_refresh_verified = True
+                ctx.restart_vminsert_ops_request_name = "ops-old"
                 self.assertTrue(node._execute(data, None))
+                self.assertFalse(ctx.select_refresh_verified)
+                self.assertFalse(ctx.restart_vminsert_succeeded)
+                self.assertFalse(ctx.restart_vminsert_verified)
+                if component == "vmselect":
+                    self.assertIsNone(ctx.restart_vminsert_ops_request_name)
+                else:
+                    self.assertTrue(ctx.restart_vmselect_verified)
                 params = {
                     **prepare.cluster_params(ctx, "admin"),
                     "async_to_dbm": False,
@@ -444,6 +464,142 @@ class TestVmSubmissions(TestCase):
             self.assertFalse(scale.submit_once(node, FakeData(ctx), ctx, "scale_out", api, {}))
         send.assert_called_once()
         self.assertEqual(api.max_retry_times, retries)
+
+
+class TestVmStandardClusterWait(TestCase):
+    def setUp(self):
+        self.api = MagicMock()
+        for module in (wait, prepare):
+            mock_api = patch.object(module, "KubernetesApi", self.api)
+            mock_api.start()
+            self.addCleanup(mock_api.stop)
+        self.replicas = {"vmstorage": 5, "vmselect": 2, "vminsert": 1}
+        self.api.cluster_describe.side_effect = self.describe
+        self.api.component_pods.side_effect = self.list_pods
+        self.api.generate_data_api.return_value.side_effect = self.pod_detail
+        self.api.ops_request_describe.return_value = {
+            "metadata": {"opsRequestName": "ops-insert", "namespace": "ns"},
+            "spec": {"clusterName": "vm", "type": "Restart", "restart": [{"componentName": "vminsert"}]},
+            "status": {"phase": "Succeed"},
+        }
+        self.node, self.data = start_wait(
+            stage="restart_vminsert", restart_vmselect_verified=True, restart_vminsert_ops_request_name="ops-insert"
+        )
+        self.assertTrue(self.node._schedule(self.data, None))
+        self.api.cluster_describe.assert_not_called()
+        self.assertTrue(self.data.outputs["trans_data"].restart_vminsert_succeeded)
+        self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+
+    def describe(self, *args, **kwargs):
+        components = [{"componentName": name, "replicas": count} for name, count in self.replicas.items()]
+        return {"spec": {"componentList": components}, "status": {"phase": "Running"}}
+
+    def list_pods(self, params, use_admin):
+        component = params["componentName"]
+        count = self.replicas[component]
+        start = (params["page"] - 1) * params["limit"]
+        rows = [{"podName": f"vm-{component}-{i}"} for i in range(start, min(count, start + params["limit"]))]
+        return {"count": count, "result": rows}
+
+    @staticmethod
+    def pod_detail(params, use_admin):
+        name = params["podName"]
+        pod = {
+            "kind": "Pod",
+            "metadata": {
+                "name": name,
+                "namespace": "ns",
+                "labels": {
+                    "app.kubernetes.io/instance": "vm",
+                    "apps.kubeblocks.io/component-name": name.split("-")[1],
+                },
+            },
+            "status": {"conditions": [{"type": "Ready", "status": "True"}]},
+        }
+        return {"manifest": yaml.safe_dump(pod)}
+
+    def test_wait_for_running_then_check_every_pod_including_later_pages(self):
+        self.replicas["vmselect"] = 101
+        self.api.cluster_describe.side_effect = [TimeoutError(), cluster_detail(phase="Updating"), self.describe()]
+        for _ in range(2):
+            self.assertTrue(self.node._schedule(self.data, None))
+            self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+            self.node.finish_schedule.assert_not_called()
+            self.api.component_pods.assert_not_called()
+        self.assertTrue(self.node._schedule(self.data, None))
+        self.assertTrue(self.data.outputs["trans_data"].restart_vminsert_verified)
+        self.node.finish_schedule.assert_called_once()
+        expected = [f"vm-{name}-{i}" for name, count in self.replicas.items() for i in range(count)]
+        actual = [c.args[0]["podName"] for c in self.api.generate_data_api.return_value.call_args_list]
+        self.assertCountEqual(actual, expected)
+        self.api.ops_request_describe.assert_called_once()
+        self.api.ops_request_status.assert_not_called()
+        self.api.restart_cluster.assert_not_called()
+
+    def test_retry_reuses_success_checkpoint_but_rechecks_cluster(self):
+        self.assertTrue(self.node._schedule(self.data, None))
+        self.assertTrue(self.data.outputs["trans_data"].restart_vminsert_verified)
+        self.api.cluster_describe.side_effect = [cluster_detail(phase="Updating"), self.describe()]
+        self.node.finish_schedule.reset_mock()
+        with patch.object(
+            wait.WaitK8sVmStorageOpsService, "runtime_attrs", new_callable=PropertyMock, return_value={}
+        ):
+            self.assertTrue(self.node._execute(self.data, None))
+        self.assertTrue(self.node._schedule(self.data, None))
+        self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+        self.node.finish_schedule.assert_not_called()
+        self.assertTrue(self.node._schedule(self.data, None))
+        self.assertTrue(self.data.outputs["trans_data"].restart_vminsert_verified)
+        self.api.ops_request_describe.assert_called_once()
+        self.api.ops_request_status.assert_not_called()
+        self.api.restart_cluster.assert_not_called()
+
+    def test_terminal_cluster_phase_or_bad_replicas_stop_validation(self):
+        invalid = [(phase, cluster_detail(phase=phase)) for phase in ("Failed", "Abnormal", "Stopped")]
+        for component, count in (("vmstorage", 4), ("vmselect", 0), ("vminsert", None)):
+            with patch.dict(self.replicas, {component: count}):
+                invalid.append((component, self.describe()))
+        invalid.append(("vmselect", cluster_detail(replicas=5)))
+        for reason, detail in invalid:
+            with self.subTest(reason=reason):
+                self.api.cluster_describe.side_effect = [detail]
+                self.assertFalse(self.node._schedule(self.data, None))
+                self.assertIn(reason, self.data.outputs["vm_ops_state"]["last_error"])
+                self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+                self.api.component_pods.assert_not_called()
+
+    def test_incomplete_duplicate_and_foreign_pod_lists_never_pass(self):
+        for names in (("vm-vmselect-0",), ("vm-vmselect-0",) * 2, ("vm-vmselect-0", "other-vmselect-1")):
+            with self.subTest(names=names):
+                invalid = {"count": 2, "result": [{"podName": name} for name in names]}
+                storage = {"count": 5, "result": [{"podName": name} for name in pod_names()]}
+                self.api.component_pods.side_effect = [storage, storage, invalid]
+                self.assertTrue(self.node._schedule(self.data, None))
+                self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+                self.node.finish_schedule.assert_not_called()
+
+    def test_not_ready_or_unreadable_pods_require_a_new_full_round(self):
+        with patch.object(wait, "pod_is_ready") as ready:
+            for index, result in ((7, False), (5, TimeoutError()), (0, False)):
+                ready.side_effect = [True] * index + [result] + [True] * (7 - index)
+                self.assertTrue(self.node._schedule(self.data, None))
+                self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+                self.node.finish_schedule.assert_not_called()
+        self.data.inputs.kwargs["vm_ops_state"]["deadline"] = 0
+        self.assertFalse(self.node._schedule(self.data, None))
+        self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
+        self.api.restart_cluster.assert_not_called()
+
+    def test_wrong_component_label_rejected_even_if_pod_ready(self):
+        def wrong_label(params, use_admin):
+            detail = self.pod_detail(params, use_admin)
+            detail["manifest"] = detail["manifest"].replace("component-name: vminsert", "component-name: vmselect")
+            return detail
+
+        self.api.generate_data_api.return_value.side_effect = wrong_label
+        self.assertFalse(self.node._schedule(self.data, None))
+        self.assertIn("vm-vminsert-0", self.data.outputs["vm_ops_state"]["last_error"])
+        self.assertFalse(self.data.outputs["trans_data"].restart_vminsert_verified)
 
 
 class TestVmWait(TestCase):

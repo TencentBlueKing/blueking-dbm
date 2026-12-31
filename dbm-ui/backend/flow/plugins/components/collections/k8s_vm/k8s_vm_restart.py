@@ -39,11 +39,17 @@ class K8sVmRestartService(BaseService):
                 raise ValueError(_("vmstorage 实例暴露尚未确认，禁止重启组件"))
             if component == COMPONENT_VMINSERT and not context.restart_vmselect_verified:
                 raise ValueError(_("vmselect 重启尚未确认，禁止重启 vminsert"))
-            setattr(context, f"{stage}_ops_request_name", None)
-            setattr(context, f"{stage}_succeeded", False)
-            setattr(context, f"{stage}_verified", False)
+            # 重启后需重新验收标准集群，再刷新关联查询集群。不能沿用上一轮的完成标记。
+            context.select_refresh_verified = False
+            context.restart_vminsert_ops_request_name = None
+            context.restart_vminsert_succeeded = False
+            context.restart_vminsert_verified = False
+            if component != COMPONENT_VMINSERT:
+                context.restart_vmselect_ops_request_name = None
+                context.restart_vmselect_succeeded = False
+                context.restart_vmselect_verified = False
             data.outputs["trans_data"] = context
-            params = {**cluster_params(context, ticket["created_by"]), "restart": [{"componentName": component}]}
+            params: dict = {**cluster_params(context, ticket["created_by"]), "restart": [{"componentName": component}]}
         else:
             detail = KubernetesApi.cluster_detail({"cluster_id": ticket["cluster_id"]}, use_admin=True)
             params = {

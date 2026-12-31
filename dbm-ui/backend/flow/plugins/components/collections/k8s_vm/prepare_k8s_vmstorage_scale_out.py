@@ -12,6 +12,7 @@ from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 
 from backend.components import KubernetesApi
+from backend.db_services.kubernetes.victoriametrics import storage
 from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query import (
     VictoriaMetricsClusterListRetrieveResource,
 )
@@ -29,6 +30,20 @@ def cluster_params(context, username):
         "clusterName": context.cluster_name,
         "bk_username": username,
     }
+
+
+def storage_summary(context, biz):
+    """扩容前确认存储集群身份，刷新时核对同一 DBS 主键。"""
+    summary = storage.get_storage_summaries(biz, [context.cluster_id]).get(context.cluster_id)
+    if (
+        not summary
+        or summary.get("clusterName") != context.cluster_name
+        or summary.get("namespace") != context.namespace
+        or summary.get("k8sClusterName") != context.k8s_cluster_name
+        or (context.storage_crd_id is not None and summary["id"] != context.storage_crd_id)
+    ):
+        raise ValueError(_("扩容存储集群的 DBS 身份与扩容上下文不一致"))
+    return summary
 
 
 def storage_replicas(context, username):
@@ -89,6 +104,8 @@ class PrepareK8sVmStorageScaleOutService(BaseService):
         if not context.original_replicas < context.target_replicas <= MAX_STORAGE_REPLICAS:
             raise ValueError(_("目标副本数必须大于当前数量且不超过 480，避免与共享 CLB 的 8480/8481 端口冲突"))
         storage_pod_names(context, global_data["created_by"], context.original_replicas)
+        context.storage_crd_id = storage_summary(context, global_data["bk_biz_id"])["id"]
+        context.vm_domain = cluster.immute_domain
         context.replica_changes = context.target_replicas - context.original_replicas
         data.outputs["trans_data"] = context
         self.log_info(

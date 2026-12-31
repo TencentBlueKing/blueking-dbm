@@ -25,6 +25,11 @@ class _KubernetesApi(BaseApi):
             url="/v4/dbs/metadata/cluster/dbm/{cluster_id}/",
             description=_("获取集群详情"),
         )
+        self.cluster_detail_by_crd_id = self.generate_data_api(
+            method="GET",
+            url="/v4/dbs/metadata/cluster/{id}",
+            description=_("按 DBS 主键获取集群详情"),
+        )
         self.batch_vm_storage_summaries = self.generate_data_api(
             method="POST",
             url="/v4/dbs/metadata/cluster/dbm/vm-storage/batch",

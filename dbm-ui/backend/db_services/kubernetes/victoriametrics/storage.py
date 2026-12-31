@@ -107,45 +107,128 @@ def _query_cluster_and_detail(bk_biz_id: int, query_cluster_id: int) -> tuple[Cl
     if not cluster:
         raise AppBaseException(_("当前业务下不存在该 VM 查询集群"))
     detail = KubernetesApi.cluster_detail({"cluster_id": cluster.id}, use_admin=True) or {}
+    _validate_query_detail(bk_biz_id, detail)
+    if detail.get("clusterName") != cluster.name:
+        raise AppBaseException(_("VM 查询集群元数据校验失败"))
+    return cluster, detail
+
+
+def _validate_query_detail(bk_biz_id: int, detail: dict) -> None:
     if (
         not isinstance(detail, dict)
         or not _valid_cluster_id(detail.get("id"))
-        or detail.get("clusterName") != cluster.name
+        or not _valid_cluster_id(detail.get("bkBizId"))
         or detail.get("bkBizId") != bk_biz_id
         or detail.get("topoName") != QUERY_TOPO_NAME
         or not isinstance(detail.get("addonInfo"), dict)
         or detail["addonInfo"].get("addonType") != STORAGE_ADDON_TYPE
     ):
         raise AppBaseException(_("VM 查询集群元数据校验失败"))
-    return cluster, detail
 
 
 def list_vm_cluster_bindings(select_crd_id: int) -> list:
-    """按查询集群的 DBS 主键读取全部绑定，分页中断或总数变化时拒绝返回部分结果。"""
+    """按查询集群的 DBS 主键读取全部绑定。"""
+    return _list_vm_cluster_bindings("selectClusterId", select_crd_id)
+
+
+def _list_vm_cluster_bindings(field: str, crd_id: int) -> list:
+    """按指定端的 DBS 主键分页，分页中断或总数变化时拒绝返回部分结果。"""
+    if not _valid_cluster_id(crd_id):
+        raise AppBaseException(_("VM 集群 DBS 主键无效"))
     bindings = []
     page = 1
     total = None
     while total is None or len(bindings) < total:
-        data = (
-            KubernetesApi.list_vm_cluster_bindings(
-                {"selectClusterId": select_crd_id, "page": page, "limit": DBS_BATCH_SIZE}, use_admin=True
-            )
-            or {}
+        data = KubernetesApi.list_vm_cluster_bindings(
+            {field: crd_id, "page": page, "limit": DBS_BATCH_SIZE}, use_admin=True
         )
+        if not isinstance(data, dict):
+            raise AppBaseException(_("VM 集群绑定关系分页数据不完整，请重试"))
         if total is None:
             total = data.get("count")
         rows = data.get("result")
         if (
-            type(total) is not int
-            or data.get("count") != total
+            type(data.get("count")) is not int
+            or data["count"] != total
             or not isinstance(rows, list)
+            or len(rows) > DBS_BATCH_SIZE
             or len(bindings) + len(rows) > total
             or (not rows and total)
+            or not all(isinstance(row, dict) for row in rows)
         ):
             raise AppBaseException(_("VM 集群绑定关系分页数据不完整，请重试"))
         bindings.extend(rows)
         page += 1
     return bindings
+
+
+def list_bound_select_versions(storage_crd_id: int) -> dict[int, int]:
+    """按存储端反查查询集群，使用绑定记录主键识别解绑后重绑。"""
+    versions = {}
+    binding_ids = set()
+    for row in _list_vm_cluster_bindings("storageClusterId", storage_crd_id):
+        select_id = row.get("selectClusterId")
+        binding_id = row.get("id")
+        if (
+            not _valid_cluster_id(row.get("storageClusterId"))
+            or row["storageClusterId"] != storage_crd_id
+            or not _valid_cluster_id(select_id)
+            or select_id == storage_crd_id
+            or select_id in versions
+            or not _valid_cluster_id(binding_id)
+            or binding_id in binding_ids
+        ):
+            raise AppBaseException(_("VM 集群绑定关系异常，请联系管理员"))
+        versions[select_id] = binding_id
+        binding_ids.add(binding_id)
+    return versions
+
+
+def _query_location(detail: dict) -> tuple[str, str, str]:
+    config = detail.get("k8sClusterConfig")
+    bcs = config.get("clusterName") if isinstance(config, dict) else None
+    location = (bcs, detail.get("namespace"), detail.get("clusterName"))
+    if not all(isinstance(name, str) and name.strip() for name in location):
+        raise AppBaseException(_("VM 查询集群名称、BCS 信息或命名空间缺失"))
+    return location
+
+
+def get_bound_select_clusters(bk_biz_id: int, storage_crd_id: int) -> list[dict]:
+    """按绑定表反查 VM 查询集群，并通过 DBM ID 正向核对同一 CRD 和部署位置。"""
+    return [
+        get_bound_select_cluster(bk_biz_id, select_id, binding_id)
+        for select_id, binding_id in sorted(list_bound_select_versions(storage_crd_id).items())
+    ]
+
+
+def get_bound_select_cluster(bk_biz_id: int, select_id: int, binding_id: int) -> dict:
+    """只解析当前分支的查询集群；绑定版本由调用方在提交前再次核对。"""
+    detail = KubernetesApi.cluster_detail_by_crd_id({"id": select_id}, use_admin=True)
+    _validate_query_detail(bk_biz_id, detail)
+    if detail["id"] != select_id:
+        raise AppBaseException(_("VM 查询集群 {} 与绑定记录不一致").format(select_id))
+    bcs, namespace, name = _query_location(detail)
+    # DBS 详情没有 DBM ID；不能仅凭名称确定配置修改目标，也不能跳过离线的同名集群。
+    try:
+        cluster = Cluster.objects.get(
+            bk_biz_id=bk_biz_id, cluster_type=ClusterType.K8sVictoriametricsSelect, name=name
+        )
+    except (Cluster.DoesNotExist, Cluster.MultipleObjectsReturned):
+        raise AppBaseException(_("当前业务下 VM 查询集群 {} 不存在或重名").format(name))
+    accessible, reason = cluster.can_access()
+    if not accessible:
+        raise AppBaseException(_("VM 查询集群 {} 不可访问：{}").format(name, reason))
+    forward = get_query_cluster_detail(bk_biz_id, cluster.id)
+    if forward["id"] != select_id or _query_location(forward) != (bcs, namespace, name):
+        raise AppBaseException(_("VM 查询集群 {} 的 DBM 与 DBS 元数据不一致").format(name))
+    return {
+        "cluster_id": cluster.id,
+        "select_crd_id": select_id,
+        "binding_id": binding_id,
+        "k8s_cluster_name": bcs,
+        "namespace": namespace,
+        "cluster_name": name,
+    }
 
 
 def get_bound_storages(bk_biz_id: int, select_crd_id: int) -> dict[int, tuple[dict, str]]:

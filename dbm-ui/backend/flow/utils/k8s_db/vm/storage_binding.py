@@ -115,6 +115,23 @@ def _historical_nodes(nodes, summary, domain, bcs):
     return result
 
 
+def plan_storage_refresh(context, config, summary, domain, target_replicas):
+    """只补齐本次扩容来源的缺失地址，不借扩容切换访问模式或清理其他来源。"""
+    bcs = context.k8s_cluster_name
+    _mode, desired = storage.resolve_storage_nodes(summary, domain, bcs)
+    if len(desired) != target_replicas:
+        raise ValueError(_("vmstorage 地址数量与扩容目标不符"))
+    nodes = [node.strip() for node in config["storageNode"].split(",") if node.strip()]
+    existing = _historical_nodes(nodes, summary, domain, bcs)
+    if existing.difference(desired):
+        raise ValueError(_("vmstorage 历史地址与目标访问方式或副本数冲突，请核对配置"))
+    missing = [node for node in desired if node not in existing]
+    context.original_config = config
+    context.target_config = config.copy()
+    if missing:
+        context.target_config["storageNode"] = ",".join([*nodes, *missing])
+
+
 def plan_storage_change(data, context, config, *, syncing=False):
     """原有来源按绑定表反查；新增来源按 DBM ID 查询。仅替换能明确归属的历史地址。"""
     biz = data["bk_biz_id"]
