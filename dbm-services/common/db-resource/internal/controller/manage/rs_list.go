@@ -303,19 +303,10 @@ func (c *MachineResourceGetterInputParam) getRealCities() (realCities []string, 
 	return
 }
 
+// matchSpec 按交集（AND）组装机型（device_class）与 CPU/内存范围条件，支持单边与双边区间过滤。
 func (c *MachineResourceGetterInputParam) matchSpec(db *gorm.DB) {
 	if len(c.DeviceClass) > 0 {
-		switch {
-		case c.Cpu.IsEmpty() && c.Mem.IsEmpty():
-			db.Where(" device_class in (?) ", c.DeviceClass)
-		case c.Cpu.IsEmpty() && c.Mem.IsNotEmpty():
-			db.Where("? or device_class in (?)", c.Mem.MatchMemBuilder(), c.DeviceClass)
-		case c.Cpu.IsNotEmpty() && c.Mem.IsEmpty():
-			db.Where("? or device_class in (?)", c.Cpu.MatchCpuBuilder(), c.DeviceClass)
-		case c.Cpu.IsNotEmpty() && c.Mem.IsNotEmpty():
-			db.Where("( ? and  ? ) or device_class in (?)", c.Cpu.MatchCpuBuilder(), c.Mem.MatchMemBuilder(), c.DeviceClass)
-		}
-		return
+		db.Where("device_class in (?)", c.DeviceClass)
 	}
 	c.Cpu.MatchCpu(db)
 	c.Mem.MatchMem(db)
