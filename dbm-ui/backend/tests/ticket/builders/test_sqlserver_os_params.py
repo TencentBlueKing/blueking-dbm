@@ -42,7 +42,7 @@ def _make_sqlserver_package(version: str, permit_os: list, permit_os_type: str =
     )
     series = VersionSeries.objects.create(distribution=dist, name=f"mssql-series-{version}", **_AUDIT)
     db_version = DBVersion.objects.create(
-        full_version=version,
+        full_version="1.0.0.0.0.1",
         name=f"mssql-{version}",
         version_series=series,
         phase=VersionPhase.RELEASE.value,
