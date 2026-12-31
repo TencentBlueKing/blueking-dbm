@@ -59,7 +59,7 @@
                 "algorithms": [
                     {
                         "type": "Threshold",
-                        "level": 1,
+                        "level": 2,
                         "config": [
                             [
                                 {
@@ -248,7 +248,8 @@
         },
         "labels": [
             "DBM",
-            "DBM_REDIS"
+            "DBM_REDIS",
+            "NO_MONITOR_TARGET"
         ],
         "app": "",
         "path": "",
@@ -261,7 +262,7 @@
     },
     "is_enabled": true,
     "monitor_indicator": "COUNT([采集项]redis_server_log)",
-    "version": 1,
+    "version": 2,
     "alert_source": "log",
     "custom_conditions": [],
     "export_at": "2025-12-24T17:18:24+08:00"
