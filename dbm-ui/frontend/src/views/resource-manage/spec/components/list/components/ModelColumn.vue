@@ -15,11 +15,11 @@
             <template v-if="row.cpu.min > 0 && row.device_class.length === 0">
               <strong>CPU: </strong>
               <div class="resource-machine-info-values mb-10">
-                <DbTag> {{ `${row.cpu.min} ~ ${row.cpu.max}` }} {{ t('核') }} </DbTag>
+                <DbTag disable-tooltips> {{ `${row.cpu.min} ~ ${row.cpu.max}` }} {{ t('核') }} </DbTag>
               </div>
               <strong>{{ t('内存') }}: </strong>
               <div class="resource-machine-info-values mb-10">
-                <DbTag>{{ `${row.mem.min} ~ ${row.mem.max}` }} G</DbTag>
+                <DbTag disable-tooltips>{{ `${row.mem.min} ~ ${row.mem.max}` }} G</DbTag>
               </div>
             </template>
             <template v-if="row.device_class.length > 0">
@@ -28,7 +28,8 @@
                 <DbTag
                   v-for="(item, index) in row.device_class"
                   :key="index"
-                  class="mb-4">
+                  class="mb-4"
+                  disable-tooltips>
                   {{ item }}
                 </DbTag>
               </div>
@@ -39,7 +40,9 @@
                 <p
                   v-for="(item, index) in row.storage_spec"
                   :key="index">
-                  <DbTag class="mb-4">
+                  <DbTag
+                    class="mb-4"
+                    disable-tooltips>
                     {{
                       `(${t('挂载点')}: ${item.mount_point}, ${t('最小容量')}: ${item.min} G, ${t('最大容量')}: ${item.max} G, ${deviceClassDisplayMap[item.type as DeviceClass]})`
                     }}
@@ -52,28 +55,45 @@
         </template>
         <div class="machine-info text-overflow">
           <template v-if="row.cpu.min > 0 && row.device_class.length === 0">
-            <DbTag class="machine-info-cpu"> CPU = {{ `${row.cpu.min} ~ ${row.cpu.max}` }} {{ t('核') }} </DbTag>
+            <DbTag
+              class="machine-info-cpu"
+              disable-tooltips>
+              CPU = {{ `${row.cpu.min} ~ ${row.cpu.max}` }} {{ t('核') }}
+            </DbTag>
             <DbTag
               class="machine-info-condition"
+              disable-tooltips
               theme="info">
               AND
             </DbTag>
-            <DbTag class="machine-info-mem"> {{ t('内存') }} = {{ `${row.mem.min} ~ ${row.mem.max}` }} G </DbTag>
+            <DbTag
+              class="machine-info-mem"
+              disable-tooltips>
+              {{ t('内存') }} = {{ `${row.mem.min} ~ ${row.mem.max}` }} G
+            </DbTag>
             <DbTag
               class="machine-info-condition"
+              disable-tooltips
               theme="info">
               AND
             </DbTag>
           </template>
           <template v-if="row.device_class.length > 0">
-            <DbTag class="machine-info-device"> {{ t('机型') }} = {{ row.device_class.join(',') }} </DbTag>
+            <DbTag
+              class="machine-info-device"
+              disable-tooltips>
+              {{ t('机型') }} = {{ row.device_class.join(',') }}
+            </DbTag>
             <DbTag
               class="machine-info-condition"
+              disable-tooltips
               theme="info">
               AND
             </DbTag>
           </template>
-          <DbTag class="machine-info-storage">
+          <DbTag
+            class="machine-info-storage"
+            disable-tooltips>
             {{ t('数据盘') }} =
             <template v-if="row.storage_spec.length > 0">
               <span

@@ -37,7 +37,7 @@
       ref="textRef"
       v-bk-tooltips="{
         content: overflowTips,
-        disabled: !overflowTips,
+        disabled: !overflowTips || disableTooltips,
         extCls: 'dbm-tag-tooltips',
       }"
       class="dbm-tag-text">
@@ -59,6 +59,7 @@
     checkable?: boolean;
     checked?: boolean;
     closable?: boolean;
+    disableTooltips?: boolean;
     radius?: string;
     size?: 'small' | 'default';
     stopPropagation?: boolean;
@@ -79,6 +80,7 @@
     checkable: false,
     checked: false,
     closable: false,
+    disableTooltips: false,
     radius: '2px',
     size: 'default',
     stopPropagation: false,
