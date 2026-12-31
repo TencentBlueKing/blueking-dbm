@@ -234,7 +234,14 @@
   };
 
   const handleSubmit = () => {
-    emits('change', Object.values(checkedNodeMap.value));
+    const nextList = Object.values(checkedNodeMap.value);
+    const currentHostIdSet = new Set(props.modelValue.map((item) => item.bk_host_id));
+    const isSameSelection =
+      nextList.length === currentHostIdSet.size && nextList.every((item) => currentHostIdSet.has(item.bk_host_id));
+    // 未勾选或确认后选择不变时，不触发页面编辑标记
+    if (!isSameSelection) {
+      emits('change', nextList);
+    }
     handleClose();
   };
 

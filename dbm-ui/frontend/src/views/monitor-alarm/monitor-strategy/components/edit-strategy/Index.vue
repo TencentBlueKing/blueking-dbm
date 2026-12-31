@@ -573,11 +573,12 @@
     () => {
       setChangedInfoDebounce();
 
-      if (rawFormData === '' && formModel.notifyRules !== undefined) {
-        rawFormData = JSON.stringify(formModel);
+      const nextFormData = JSON.stringify(formModel);
+      if (rawFormData === '') {
+        rawFormData = nextFormData;
         return;
       }
-      if (rawFormData !== '' && rawFormData !== JSON.stringify(formModel)) {
+      if (rawFormData !== nextFormData) {
         window.changeConfirm = true;
       }
     },
@@ -589,6 +590,10 @@
   watch(
     () => [isShow.value, props.data],
     () => {
+      if (!isShow.value) {
+        return;
+      }
+      rawFormData = '';
       if (isShow.value && props.data.id) {
         rawDeepCloneData = {
           agg_info: deepNumberToStringSafe(_.cloneDeep(props.data.agg_info)) as MonitorPolicyModel['agg_info'],
@@ -627,6 +632,8 @@
         ).map((item) => [item.start, item.end] as [string, string]);
         formModel.detectsConfig = detectsConfig;
       }
+      // 每次打开都按本次回填后的内容重建基线，避免拿上一次打开的策略快照比较
+      rawFormData = JSON.stringify(formModel);
     },
   );
 

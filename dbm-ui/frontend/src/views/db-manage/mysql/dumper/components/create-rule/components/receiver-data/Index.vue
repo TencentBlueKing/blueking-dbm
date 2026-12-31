@@ -435,8 +435,7 @@
 
   // 批量选择
   const handelClusterChange = async (selected: Record<string, TendbhaModel[]>) => {
-    selectedClusters.value = selected;
-    const list = selected[ClusterTypes.TENDBHA];
+    const list = selected[ClusterTypes.TENDBHA] || [];
     const newList = list.reduce((result, item) => {
       const domain = item.master_domain;
       if (!domainMemo[domain]) {
@@ -446,6 +445,15 @@
       }
       return result;
     }, [] as IDataRow[]);
+    const prevList = selectedClusters.value[ClusterTypes.TENDBHA] || [];
+    const isSameSelection =
+      prevList.length === list.length &&
+      list.every((item) => prevList.some((prev) => prev.master_domain === item.master_domain));
+    // 未新增集群且选择未变时，不触发页面编辑标记
+    if (isSameSelection && newList.length === 0) {
+      return;
+    }
+    selectedClusters.value = selected;
     if (checkListEmpty(tableData.value)) {
       tableData.value = newList;
     } else {

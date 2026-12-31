@@ -20,7 +20,7 @@
     <BkForm
       class="toolbox-form mb-20"
       form-type="vertical">
-      <BkFormItem
+      <DbFormItem
         :label="t('迁移方式')"
         required>
         <div class="card-checkbox-block">
@@ -33,7 +33,8 @@
             ]"
             icon="bk-dbm-icon db-icon-plus-fill"
             :title="t('实例迁移')"
-            true-value="instance" />
+            true-value="instance"
+            @update:model-value="markChanged" />
           <CardCheckbox
             v-model="migrateType"
             class="mb-8 ml-8"
@@ -43,7 +44,8 @@
             ]"
             icon="bk-dbm-icon db-icon-minus-fill"
             :title="t('整机迁移')"
-            true-value="machine" />
+            true-value="machine"
+            @update:model-value="markChanged" />
           <CardCheckbox
             v-model="migrateType"
             class="mb-8"
@@ -53,9 +55,10 @@
             ]"
             icon="bk-dbm-icon db-icon-shengji"
             :title="t('故障迁移')"
-            true-value="failover" />
+            true-value="failover"
+            @update:model-value="markChanged" />
         </div>
-      </BkFormItem>
+      </DbFormItem>
       <Component
         :is="comMap[migrateType]"
         :key="formKey"
@@ -81,7 +84,7 @@
 
   import { type Mysql } from '@services/model/ticket/ticket';
 
-  import { useCreateTicket, useTicketDetail } from '@hooks';
+  import { useCreateTicket, useMarkChanged, useTicketDetail } from '@hooks';
 
   import { TicketTypes } from '@common/const';
 
@@ -94,6 +97,8 @@
   import RestoreSwitch from './restore-switch/Index.vue';
 
   const { t } = useI18n();
+  // 标记所在内容（弹层内或页面上）已编辑
+  const markChanged = useMarkChanged();
   const router = useRouter();
 
   const comMap = {
@@ -134,6 +139,9 @@
 
   const handleReset = () => {
     formKey.value = random();
+    nextTick(() => {
+      window.changeConfirm = false;
+    });
   };
 
   defineExpose({

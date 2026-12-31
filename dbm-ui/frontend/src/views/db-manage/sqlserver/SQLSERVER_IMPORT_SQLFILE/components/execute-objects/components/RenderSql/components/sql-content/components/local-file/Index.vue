@@ -157,8 +157,10 @@
     },
   );
 
-  const triggerChange = () => {
-    markChanged();
+  const triggerChange = (shouldMarkChanged = true) => {
+    if (shouldMarkChanged) {
+      markChanged();
+    }
     const uploadFileDataList = Object.values(uploadFileDataMap.value);
 
     if (
@@ -275,10 +277,7 @@
   };
 
   onActivated(() => {
-    triggerChange();
-    setTimeout(() => {
-      window.changeConfirm = false;
-    });
+    triggerChange(false);
   });
 
   defineExpose<Expose>({

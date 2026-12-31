@@ -157,6 +157,10 @@
     });
     editor.onDidChangeModelContent(() => {
       const value = editor.getValue();
+      // 监听外部 modelValue 同步时 setValue 也会触发该事件，值一致时不视为用户编辑
+      if (value === modelValue.value) {
+        return;
+      }
       modelValue.value = value;
       emits('change', value);
 

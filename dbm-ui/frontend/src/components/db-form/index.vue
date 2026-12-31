@@ -17,13 +17,13 @@
     :form-type="formType"
     :model="model"
     v-bind="$attrs"
-    @click="handleUserChange">
+    @click.capture="handleUserChange">
     <slot />
   </BkForm>
 </template>
 
 <script setup lang="ts">
-  import { debounce } from 'lodash';
+  import { cloneDeep, debounce, isEqual } from 'lodash';
 
   import { markSourceChanged, popoverInjectKey, popoverShowInjectKey, releaseSourceChanged } from '@utils';
 
@@ -52,20 +52,37 @@
   // 本表单在离开确认里的编辑来源：卸载时只撤销自己这一份，页面其它表单 / 表格的编辑状态不受影响
   const changeSource = Symbol('db-form');
 
+  /** 用户主动操作变更表单 */
+  const isUserChange = ref(false);
+  // 用户第一次点击时的表单快照：重置/回填回快照、或仅重新赋值同值时不标脏
+  let baselineModel: Record<string, any> | undefined;
+
+  const handleUserChange = (event: MouseEvent) => {
+    // 滚动表格等脚本派发的点击不算用户操作
+    if (!event.isTrusted) {
+      return;
+    }
+    if (!isUserChange.value) {
+      baselineModel = cloneDeep(toRaw(props.model));
+      isUserChange.value = true;
+    }
+  };
+
   watch(
     () => props.model,
     () => {
-      if (isUserChange.value) {
-        // 弹层内的修改由弹层管理；页面上的修改在弹层打开期间（如弹层提交后回填）也要记到页面状态上
-        markSourceChanged(changeSource, isInPopover);
+      if (!isUserChange.value || !baselineModel) {
+        return;
       }
+      if (isEqual(toRaw(props.model), baselineModel)) {
+        releaseSourceChanged(changeSource);
+        return;
+      }
+      // 弹层内的修改由弹层管理；页面上的修改在弹层打开期间（如弹层提交后回填）也要记到页面状态上
+      markSourceChanged(changeSource, isInPopover);
     },
     { deep: true },
   );
-
-  /** 用户主动操作变更表单 */
-  const isUserChange = ref(false);
-  const handleUserChange = () => (isUserChange.value = true);
 
   /**
    * 弹层内容不随关闭卸载时（render-directive 为 show），关闭时清掉本次的操作标记，下次打开时重置表单数据不算用户修改。
@@ -76,6 +93,7 @@
     watch(popoverShow, (isShow) => {
       if (!isShow) {
         isUserChange.value = false;
+        baselineModel = undefined;
         releaseSourceChanged(changeSource);
       }
     });

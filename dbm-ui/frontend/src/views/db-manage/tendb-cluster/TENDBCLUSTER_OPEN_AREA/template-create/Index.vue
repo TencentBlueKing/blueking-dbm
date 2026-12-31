@@ -119,6 +119,8 @@
   const isSubmitting = ref(false);
   const permissionRules = ref<number[]>([]);
   const formDataChanged = ref(false);
+  // 详情回填和重置属于程序化同步，不算用户编辑
+  let isSyncingForm = false;
 
   const genDefaultValue = () => ({
     config_name: '',
@@ -142,23 +144,30 @@
   const { loading: isDetailLoading, run: fetchTemplateDetail } = useRequest(getDetail, {
     manual: true,
     async onSuccess(data) {
-      formData.config_name = data.config_name;
-      formData.source_cluster_id = data.source_cluster_id;
-      formData.config_rules = data.config_rules;
-      isSourceDeleted.value = data.is_source_cluster_decommissioned;
+      isSyncingForm = true;
+      try {
+        formData.config_name = data.config_name;
+        formData.source_cluster_id = data.source_cluster_id;
+        formData.config_rules = data.config_rules;
+        isSourceDeleted.value = data.is_source_cluster_decommissioned;
 
-      sourceClusterRef.value?.set({
-        domain: data.source_cluster.immute_domain || data.source_cluster_snapshot.immute_domain,
-        type: (data.source_cluster.cluster_type || data.cluster_type) as ClusterTypes,
-      });
+        sourceClusterRef.value?.set({
+          domain: data.source_cluster.immute_domain || data.source_cluster_snapshot.immute_domain,
+          type: (data.source_cluster.cluster_type || data.cluster_type) as ClusterTypes,
+        });
 
-      permissionRules.value = data.related_authorize;
+        permissionRules.value = data.related_authorize;
+        await nextTick();
+      } finally {
+        isSyncingForm = false;
+      }
     },
   });
 
   watch(
     formData,
     () => {
+      if (isSyncingForm) return;
       markChanged();
       formDataChanged.value = true;
     },
@@ -215,15 +224,19 @@
     permissionRuleRef.value?.reset();
   };
 
-  const handleReset = () => {
-    Object.assign(formData, genDefaultValue());
-    sourceClusterRef.value?.reset();
-    configRuleRef.value?.reset();
-    permissionRuleRef.value?.reset();
-    nextTick(() => {
+  const handleReset = async () => {
+    isSyncingForm = true;
+    try {
+      Object.assign(formData, genDefaultValue());
+      sourceClusterRef.value?.reset();
+      configRuleRef.value?.reset();
+      permissionRuleRef.value?.reset();
+      await nextTick();
+    } finally {
       window.changeConfirm = false;
       formDataChanged.value = false;
-    });
+      isSyncingForm = false;
+    }
   };
 
   const handleCancel = async () => {
