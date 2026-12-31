@@ -15,16 +15,7 @@
   <div class="platform-config-list">
     <ClusterTab
       v-model="activeClusterType"
-      :excludes="[
-        ClusterTypes.ORACLE_SINGLE_NONE,
-        ClusterTypes.ORACLE_PRIMARY_STANDBY,
-        ClusterTypes.RIAK,
-        ClusterTypes.K8S_QDRANT_HA,
-        ClusterTypes.K8S_SURREALDB_HA,
-        ClusterTypes.K8S_SURREALDB_SINGLE,
-        ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER,
-        ClusterTypes.K8S_VICTORIAMETRICS_SELECT,
-      ]" />
+      :excludes="[ClusterTypes.ORACLE_SINGLE_NONE, ClusterTypes.ORACLE_PRIMARY_STANDBY]" />
     <ApplyPermissionCatch :key="activeClusterType">
       <div class="platform-config-content">
         <BkTab

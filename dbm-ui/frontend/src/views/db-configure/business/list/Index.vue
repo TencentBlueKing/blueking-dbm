@@ -21,8 +21,6 @@
         ClusterTypes.K8S_SURREALDB_HA,
         ClusterTypes.K8S_SURREALDB_SINGLE,
         ClusterTypes.K8S_QDRANT_HA,
-        ClusterTypes.K8S_VICTORIAMETRICS_CLUSTER,
-        ClusterTypes.K8S_VICTORIAMETRICS_SELECT,
       ]" />
     <ApplyPermissionCatch :key="activeClusterType">
       <Content
