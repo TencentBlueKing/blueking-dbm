@@ -101,6 +101,10 @@
         bk_cloud_zone_list: subZoneIds,
         disaster_tolerance_level: affinity,
       } = modelValue.value;
+      // 跨可用区（强/弱）与线上一致，仅随机，不支持指定可用区
+      const isMongoFixedRandom = [Affinity.CROSS_SUBZONE_STRONG, Affinity.CROSS_SUBZONE_WEAK].includes(
+        affinity as Affinity,
+      );
       // bk_cloud_zone_list 必传：未选 / 随机时为空数组；值为可用区名称
       const locationSpec: {
         bk_cloud_region: string;
@@ -108,7 +112,9 @@
       } = {
         bk_cloud_region: region || 'default',
         bk_cloud_zone_list:
-          subZoneIds.length > 0 && subZoneIds.every((item) => typeof item === 'string') ? (subZoneIds as string[]) : [],
+          !isMongoFixedRandom && subZoneIds.length > 0 && subZoneIds.every((item) => typeof item === 'string')
+            ? (subZoneIds as string[])
+            : [],
       };
       return {
         affinity,

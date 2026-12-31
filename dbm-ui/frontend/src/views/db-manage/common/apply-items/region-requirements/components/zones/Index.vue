@@ -21,11 +21,11 @@
     :rules="formRules">
     <BkLoading :loading="loading">
       <div class="apply-zones-cards">
-        <!-- 跨可用区：默认随机，可自选至少 2 个；无容灾：默认随机，可单选 1 个 -->
+        <!-- 跨可用区：默认随机，可自选至少 2 个；无容灾：默认随机，可单选 1 个；固定随机：仅随机 -->
         <ZoneCard
-          v-if="isCrossSubzone || isNoneAffinity"
+          v-if="isCrossSubzone || isNoneAffinity || isFixedRandom"
           :selected="isRandomSelected"
-          :subzones="[t('所选地域内任选 {n} 个可用区', { n: isCrossSubzone ? 2 : 1 })]"
+          :subzones="isFixedRandom ? [] : [t('所选地域内任选 {n} 个可用区', { n: isCrossSubzone ? 2 : 1 })]"
           :title="t('随机')"
           @select="handleSelectRandom" />
         <template v-if="!isFixedRandom">
@@ -85,15 +85,16 @@
     },
   });
 
-  // 跨可用区（含 MongoDB 的跨可用区强/弱，等同纯跨可用区）
-  const isCrossSubzone = computed(() =>
-    [Affinity.CROS_SUBZONE, Affinity.CROSS_SUBZONE_STRONG, Affinity.CROSS_SUBZONE_WEAK].includes(
-      props.disasterToleranceLevel as Affinity,
-    ),
-  );
+  const isCrossSubzone = computed(() => props.disasterToleranceLevel === Affinity.CROS_SUBZONE);
   const isNoneAffinity = computed(() => props.disasterToleranceLevel === Affinity.NONE);
-  // 无容灾 + 随机地域：只显示固定随机卡，不拉可用区
-  const isFixedRandom = computed(() => isNoneAffinity.value && (!props.region || props.region === 'default'));
+  // MongoDB 跨可用区（强/弱）与线上一致：只支持随机，不支持指定可用区
+  const isMongoFixedRandom = computed(() =>
+    [Affinity.CROSS_SUBZONE_STRONG, Affinity.CROSS_SUBZONE_WEAK].includes(props.disasterToleranceLevel as Affinity),
+  );
+  // MongoDB 跨可用区强/弱、无容灾 + 随机地域：只显示固定随机卡，不拉可用区
+  const isFixedRandom = computed(
+    () => isMongoFixedRandom.value || (isNoneAffinity.value && (!props.region || props.region === 'default')),
+  );
   /** 未选具体可用区时视为随机 */
   const isRandomSelected = computed(() => modelValue.value.bk_cloud_zone_list.length === 0);
 
@@ -102,11 +103,11 @@
       required: true,
       trigger: 'change',
       validator: () => {
+        // 固定随机 / 未选具体可用区时视为随机，不校验（可用区是否足够由后端调度兜底）
+        if (isFixedRandom.value || isRandomSelected.value) {
+          return true;
+        }
         if (isCrossSubzone.value) {
-          // 随机：默认选中且不校验（可用区是否足够由后端调度兜底）
-          if (isRandomSelected.value) {
-            return true;
-          }
           return modelValue.value.bk_cloud_zone_list.length >= 2 ? true : t('至少选择n个区', { n: 2 });
         }
         // 无容灾：随机或单选 1 个（单选由 handleSelectZone 保证）
@@ -165,6 +166,10 @@
 
   defineExpose<Expose>({
     setInitZoneList(zoneNames: Array<number | string>) {
+      if (isFixedRandom.value) {
+        modelValue.value.bk_cloud_zone_list = [];
+        return;
+      }
       const validNames = zoneNames.filter((zoneName): zoneName is string => typeof zoneName === 'string');
       modelValue.value.bk_cloud_zone_list = isNoneAffinity.value ? validNames.slice(0, 1) : validNames;
     },
