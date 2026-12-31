@@ -11,16 +11,55 @@ specific language governing permissions and limitations under the License.
 
 import copy
 from collections import Counter
+from contextlib import contextmanager
 
 import yaml
 from django.utils.translation import gettext as _
 
 from backend.components import KubernetesApi
+from backend.db_meta.models import Cluster
 from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_scale_out import (
     POD_PAGE_SIZE,
     cluster_params,
 )
+from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
 from backend.flow.utils.k8s_db.vm.consts import COMPONENT_VMSELECT, STORAGE_ADDON_TYPE
+from backend.ticket.constants import TicketType
+from backend.utils.redis import RedisConn
+
+WAIT_TIMEOUT = SCHEDULE_INTERVAL_SECONDS * SCHEDULE_MAX_RETRIES
+
+
+@contextmanager
+def storage_lock(cluster_id, owner, uid=None):
+    """来源变更和扩容刷新共用查询集群锁；提交标记跨滚动发布阶段保留。"""
+    with RedisConn.lock(f"vmselect:storage:{cluster_id}", timeout=WAIT_TIMEOUT, blocking_timeout=1):
+        key = f"vmselect:patch:{cluster_id}"
+        current = RedisConn.get(key)
+        if current and current != str(owner):
+            raise ValueError(_("该查询集群有其他单据正在更新存储来源"))
+        Cluster.handle_exclusive_operations(
+            cluster_ids=[cluster_id],
+            ticket_type=TicketType.K8S_VICTORIAMETRICS_SELECT_MODIFY_STORAGE.value,
+            exclude_ticket_ids=[uid] if uid else [],
+        )
+        yield key
+
+
+def submit_config(context, username, key, owner):
+    """调用方持有 storage_lock；PATCH 没有 OpsRequest，提交不确定时只能先回读。"""
+    live = get_config(context, username)
+    if live == context.target_config:
+        return
+    if (
+        live != context.original_config
+        or not vmselect_ready(context, username, live)
+        or get_config(context, username) != live
+    ):
+        raise ValueError(_("vmselect 配置或实例状态已变化，停止覆盖"))
+    if not RedisConn.set(key, owner, nx=True, ex=WAIT_TIMEOUT):
+        raise ValueError(_("配置已提交但尚未生效，请核对 DBS 发布状态后重试"))
+    patch_config(context, username)
 
 
 def get_config(context, username):

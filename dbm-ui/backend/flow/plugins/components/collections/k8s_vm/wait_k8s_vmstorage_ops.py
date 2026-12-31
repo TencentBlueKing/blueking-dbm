@@ -24,12 +24,18 @@ from backend.db_services.kubernetes.victoriametrics.victoriametricscluster.query
 from backend.flow.engine.bamboo.engine import BambooEngine
 from backend.flow.plugins.components.collections.common.base_service import BaseService
 from backend.flow.plugins.components.collections.k8s_vm.prepare_k8s_vmstorage_scale_out import (
+    POD_PAGE_SIZE,
     cluster_params,
     storage_pod_names,
     storage_replicas,
 )
 from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
-from backend.flow.utils.k8s_db.vm.consts import RESTART_TARGETS
+from backend.flow.utils.k8s_db.vm.consts import (
+    COMPONENT_VMINSERT,
+    COMPONENT_VMSELECT,
+    COMPONENT_VMSTORAGE,
+    RESTART_TARGETS,
+)
 
 POD_CHECK_BATCH_SIZE = 50
 POD_CHECK_WORKERS = 5
@@ -102,13 +108,32 @@ def validate_operation(detail, context, stage):
             raise InvalidVmOperation(_("实例 {pod_name} 的暴露配置与共享 CLB/端口规则不符").format(pod_name=pod_name))
 
 
-def pod_is_ready(context, username, pod_name):
+def component_pod_names(context, username, component, replicas):
+    if component == COMPONENT_VMSTORAGE:
+        return storage_pod_names(context, username, replicas)
+
+    params = {**cluster_params(context, username), "componentName": component, "limit": POD_PAGE_SIZE}
+    names = []
+    for page in range(1, (replicas + POD_PAGE_SIZE - 1) // POD_PAGE_SIZE + 1):
+        pods = KubernetesApi.component_pods({**params, "page": page}, use_admin=True) or {}
+        if pods.get("count") != replicas or not pods.get("result"):
+            raise ValueError(_("{} Pod 数量与副本数不符或分页不完整").format(component))
+        names.extend(row.get("podName") for row in pods["result"])
+    expected = [f"{context.cluster_name}-{component}-{ordinal}" for ordinal in range(replicas)]
+    if len(names) != replicas or set(names) != set(expected):
+        raise ValueError(_("{} Pod 名称不连续、重复或不属于目标集群").format(component))
+    return expected
+
+
+def pod_is_ready(context, username, pod_name, component=COMPONENT_VMSTORAGE):
     # DataAPI 带可变调用状态，并发读取使用独立句柄。
     api = KubernetesApi.generate_data_api(
-        method="GET", url="/v4/dbs/k8s_cluster/pod", description=_("检查 vmstorage Pod 就绪"), max_retry_times=1
+        method="GET", url="/v4/dbs/k8s_cluster/pod", description=_("检查 VM Pod 就绪"), max_retry_times=1
     )
     detail = api({**cluster_params(context, username), "podName": pod_name}, use_admin=True) or {}
     manifest = yaml.safe_load(detail.get("manifest") or "") or {}
+    if not manifest:
+        return False
     metadata = manifest.get("metadata") or {}
     labels = metadata.get("labels") or {}
     if (
@@ -116,7 +141,7 @@ def pod_is_ready(context, username, pod_name):
         or metadata.get("name") != pod_name
         or metadata.get("namespace") != context.namespace
         or labels.get("app.kubernetes.io/instance") != context.cluster_name
-        or labels.get("apps.kubeblocks.io/component-name") != "vmstorage"
+        or labels.get("apps.kubeblocks.io/component-name") != component
     ):
         raise InvalidVmOperation(_("Pod {pod_name} 的身份校验失败").format(pod_name=pod_name))
     if metadata.get("deletionTimestamp"):
@@ -171,6 +196,9 @@ class WaitK8sVmStorageOpsService(BaseService):
                 "operation_verified": False,
             }
         )
+        if stage == "restart_vminsert":
+            # 仅复用 OpsRequest 成功检查点，重试时重新验收整套标准集群。
+            state["context"].restart_vminsert_verified = False
         state["attempt"] = 0
         state["deadline"] = time.time() + SCHEDULE_INTERVAL_SECONDS * SCHEDULE_MAX_RETRIES
         self._save(data, state)
@@ -217,6 +245,10 @@ class WaitK8sVmStorageOpsService(BaseService):
                 criterion = "OpsRequest=Succeed; all vmstorage Pods Ready"
             elif stage == "expose":
                 criterion = "OpsRequest=Succeed; expose spec covers all target Pods; CLB listeners not probed"
+            elif stage == "restart_vminsert":
+                if not self._verify_standard_cluster(state, username):
+                    return True
+                criterion = "OpsRequest=Succeed; cluster Running; all vmstorage/vmselect/vminsert Pods Ready"
             else:
                 criterion = f"OpsRequest=Succeed; restart target={RESTART_TARGETS[stage]}"
             setattr(context, f"{stage}_verified", True)
@@ -248,26 +280,58 @@ class WaitK8sVmStorageOpsService(BaseService):
         context = state["context"]
         if storage_replicas(context, username) != context.target_replicas:
             raise InvalidVmOperation(_("扩容后副本数与目标不符，请检查并发运维"))
-        names = storage_pod_names(context, username, context.target_replicas)
+        names = self._ready_pod_names(state, username, COMPONENT_VMSTORAGE, context.target_replicas)
+        if not names:
+            return False
+        context.target_pod_names = names
+        context.target_ordinals = list(range(context.target_replicas))
+        return True
+
+    def _verify_standard_cluster(self, state, username):
+        context = state["context"]
+        detail = KubernetesApi.cluster_describe(cluster_params(context, username), use_admin=True) or {}
+        phase = (detail.get("status") or {}).get("phase")
+        if phase in ("Failed", "Abnormal", "Stopped"):
+            raise InvalidVmOperation(_("VM 标准集群状态异常 {}").format(phase))
+        if phase != "Running":
+            self.log_info(_("标准集群 {} 当前状态 {}，等待 Running").format(context.cluster_id, phase))
+            return False
+
+        components = (detail.get("spec") or {}).get("componentList") or []
+        expected = {}
+        for component in (COMPONENT_VMSTORAGE, COMPONENT_VMSELECT, COMPONENT_VMINSERT):
+            matches = [item for item in components if item.get("componentName") == component]
+            replicas = matches[0].get("replicas") if len(matches) == 1 else None
+            if type(replicas) is not int or not 0 < replicas <= 1000:
+                raise InvalidVmOperation(_("标准集群必须包含唯一且副本数有效的 {} 组件").format(component))
+            expected[component] = replicas
+        if expected[COMPONENT_VMSTORAGE] != context.target_replicas:
+            raise InvalidVmOperation(_("标准集群 vmstorage 副本数与扩容目标不符，请检查并发运维"))
+        return all(self._ready_pod_names(state, username, name, count) for name, count in expected.items())
+
+    def _ready_pod_names(self, state, username, component, replicas):
+        context = state["context"]
+        names = component_pod_names(context, username, component, replicas)
         ready_count = 0
         with ThreadPoolExecutor(max_workers=POD_CHECK_WORKERS) as pool:
             for offset in range(0, len(names), POD_CHECK_BATCH_SIZE):
                 if time.time() >= state["deadline"]:
                     raise InvalidVmOperation(_("Pod 就绪检查超时，请重试查询节点"))
-                batch = names[offset : offset + POD_CHECK_BATCH_SIZE]
-                results = list(pool.map(lambda name: pod_is_ready(context, username, name), batch))
+                end = offset + POD_CHECK_BATCH_SIZE
+                batch = names[offset:end]
+                results = list(pool.map(lambda name: pod_is_ready(context, username, name, component), batch))
                 ready_count += sum(results)
                 if not all(results):
                     self.log_info(
-                        _("cluster_id={cluster_id} 当前批次仍有 vmstorage Pod 未就绪").format(cluster_id=context.cluster_id)
+                        _("cluster_id={cluster_id} 当前批次仍有 {component} Pod 未就绪").format(
+                            cluster_id=context.cluster_id, component=component
+                        )
                     )
-                    return False
-        self.log_info(f"cluster_id={context.cluster_id} vmstorage Ready={ready_count}/{context.target_replicas}")
-        if storage_pod_names(context, username, context.target_replicas) != names:
+                    return []
+        self.log_info(f"cluster_id={context.cluster_id} {component} Ready={ready_count}/{replicas}")
+        if component_pod_names(context, username, component, replicas) != names:
             raise InvalidVmOperation(_("Pod 就绪检查期间实例集合发生变化"))
-        context.target_pod_names = names
-        context.target_ordinals = list(range(context.target_replicas))
-        return True
+        return names
 
 
 class WaitK8sVmStorageOpsComponent(Component):

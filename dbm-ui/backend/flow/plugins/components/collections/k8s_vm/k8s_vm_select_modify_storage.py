@@ -10,36 +10,27 @@ specific language governing permissions and limitations under the License.
 """
 
 import time
-from contextlib import contextmanager
 
 from django.utils.translation import gettext as _
 from pipeline.component_framework.component import Component
 from pipeline.core.flow.activity import StaticIntervalGenerator
 
-from backend.db_meta.models import Cluster
 from backend.exceptions import ApiError
 from backend.flow.plugins.components.collections.common.base_service import BaseService
-from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS, SCHEDULE_MAX_RETRIES
+from backend.flow.utils.k8s_db.consts import SCHEDULE_INTERVAL_SECONDS
 from backend.flow.utils.k8s_db.vm.storage_binding import plan_storage_change, query_context, sync_storage_bindings
-from backend.flow.utils.k8s_db.vm.vmselect_config import get_config, patch_config, vmselect_ready
+from backend.flow.utils.k8s_db.vm.vmselect_config import (
+    WAIT_TIMEOUT,
+    get_config,
+    storage_lock,
+    submit_config,
+    vmselect_ready,
+)
 from backend.utils.redis import RedisConn
 
-WAIT_TIMEOUT = SCHEDULE_INTERVAL_SECONDS * SCHEDULE_MAX_RETRIES
 
-
-@contextmanager
 def _storage_lock(ticket):
-    # InnerFlow 在启动后才写互斥记录。串行化检查与写入，跨等待节点保留提交标记。
-    cluster_id = ticket["cluster_id"]
-    with RedisConn.lock(f"vmselect:storage:{cluster_id}", timeout=WAIT_TIMEOUT, blocking_timeout=1):
-        key = f"vmselect:patch:{cluster_id}"
-        owner = RedisConn.get(key)
-        if owner and owner != str(ticket["uid"]):
-            raise ValueError(_("该查询集群有其他单据正在更新存储来源"))
-        Cluster.handle_exclusive_operations(
-            cluster_ids=[cluster_id], ticket_type=ticket["ticket_type"], exclude_ticket_ids=[ticket["uid"]]
-        )
-        yield key
+    return storage_lock(ticket["cluster_id"], ticket["uid"], ticket["uid"])
 
 
 def _prepare(ticket, original_config=None):
@@ -80,19 +71,7 @@ class ModifyVmSelectConfigService(BaseService):
         with _storage_lock(ticket) as key:
             if _prepare(ticket, context.original_config) != context:
                 raise ValueError(_("VM 集群、绑定或存储地址已变化，停止覆盖"))
-            live = get_config(context, username)
-            if live == context.target_config:
-                return True
-            if (
-                live != context.original_config
-                or not vmselect_ready(context, username, live)
-                or get_config(context, username) != live
-            ):
-                raise ValueError(_("vmselect 配置或实例状态已变化，停止覆盖"))
-            # PATCH 无 OpsRequest，超时后首个 Pod 可能尚未更新。短期内只允许回读确认，不盲目重发。
-            if not RedisConn.set(key, ticket["uid"], nx=True, ex=WAIT_TIMEOUT):
-                raise ValueError(_("配置已提交但尚未生效，请核对 DBS 发布状态后重试"))
-            patch_config(context, username)
+            submit_config(context, username, key, ticket["uid"])
         return True
 
 

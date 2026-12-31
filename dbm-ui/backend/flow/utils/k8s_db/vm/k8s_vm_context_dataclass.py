@@ -65,6 +65,9 @@ class K8sVmStorageScaleOutContext(K8sVmApplyContext):
     restart_vminsert_verified: bool = False
     target_pod_names: list = field(default_factory=list)
     target_ordinals: list = field(default_factory=list)
+    storage_crd_id: Optional[int] = None
+    bound_select_clusters: list = field(default_factory=list)
+    select_refresh_verified: bool = False
 
 
 @dataclass()
