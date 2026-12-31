@@ -21,6 +21,7 @@ from backend.core.notify.constants import MsgType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import AppCache
 from backend.db_monitor import mock_data, tag_policy
+from backend.db_monitor.alert_filters import alert_hosts, split_values
 from backend.db_monitor.constants import (
     AlertLevelEnum,
     AlertRecoveryStatusEnum,
@@ -520,13 +521,19 @@ class MySQLAlarmCallbackDataSerializer(serializers.Serializer):
 
 
 class ListAlertSerializer(serializers.Serializer):
+    MAX_HOSTS = 100
+    MAX_DOMAIN_KEYWORDS = 100
+
     bk_biz_id = serializers.IntegerField(help_text=_("业务ID"), required=False)
     self_manage = serializers.BooleanField(help_text=_("是否待我处理"), default=False)
     self_assist = serializers.BooleanField(help_text=_("是否待我协助"), default=False)
     db_types = serializers.ListSerializer(help_text=_("数据库类型"), child=serializers.CharField(), required=False)
-    cluster_domain = serializers.CharField(help_text=_("告警集群"), required=False)
-    instance = serializers.CharField(help_text=_("告警实例"), required=False)
-    ip = serializers.CharField(help_text=_("告警IP"), required=False)
+    bk_biz_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, help_text=_("业务ID列表")
+    )
+    cluster_domain = serializers.CharField(help_text=_("告警集群，逗号或换行分隔，去重后最多 100 个关键词"), required=False)
+    instance = serializers.CharField(help_text=_("兼容旧链接的实例条件"), required=False)
+    ip = serializers.CharField(help_text=_("告警主机，IPv4 地址以逗号或换行分隔，去重后最多 100 个"), required=False)
     alert_name = serializers.CharField(help_text=_("告警名称"), required=False)
     description = serializers.CharField(help_text=_("告警内容"), required=False)
     severity = serializers.ChoiceField(help_text=_("告警级别"), choices=AlertLevelEnum.get_choices(), required=False)
@@ -537,6 +544,26 @@ class ListAlertSerializer(serializers.Serializer):
     ordering = serializers.ListSerializer(help_text=_("排序字段"), child=serializers.CharField(), required=False)
     start_time = serializers.DateTimeField(help_text=_("开始时间"))
     end_time = serializers.DateTimeField(help_text=_("结束时间"))
+
+    def validate(self, attrs):
+        if "ip" in attrs or "instance" in attrs:
+            hosts = alert_hosts(attrs.pop("ip", ""), attrs.pop("instance", ""))
+            if not hosts:
+                raise serializers.ValidationError({"ip": _("请输入有效的 IPv4 地址")})
+            # 限制监控侧实例地址通配查询的数量，旧链接中的实例与主机共用额度。
+            if len(hosts) > self.MAX_HOSTS:
+                message = _("告警主机去重后最多支持 {} 个 IPv4 地址").format(self.MAX_HOSTS)
+                raise serializers.ValidationError({"ip": message})
+            attrs["ip"] = hosts
+        if "cluster_domain" in attrs:
+            domains = split_values(attrs["cluster_domain"])
+            if not domains:
+                raise serializers.ValidationError({"cluster_domain": _("请输入集群域名")})
+            if len(domains) > self.MAX_DOMAIN_KEYWORDS:
+                message = _("集群域名去重后最多支持 {} 个关键词").format(self.MAX_DOMAIN_KEYWORDS)
+                raise serializers.ValidationError({"cluster_domain": message})
+            attrs["cluster_domain"] = domains
+        return attrs
 
     class Meta:
         swagger_schema_fields = {

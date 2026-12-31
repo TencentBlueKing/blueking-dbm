@@ -19,6 +19,7 @@ from backend.bk_web.viewsets import SystemViewSet
 from backend.components import BKMonitorV3Api
 from backend.configuration.models import DBAdministrator
 from backend.db_monitor import serializers
+from backend.db_monitor.alert_filters import alert_appid, alert_host_ip, pop_alert_conditions, quoted
 from backend.db_monitor.constants import SWAGGER_TAG
 from backend.db_monitor.models import MonitorPolicy
 from backend.iam_app.dataclass import ActionEnum, ResourceEnum
@@ -36,7 +37,7 @@ class AlertView(SystemViewSet):
     )
     @action(detail=False, methods=["POST"], serializer_class=serializers.ListAlertSerializer)
     @Permission.decorator_permission_field(
-        id_field=lambda alerts: int({a.get("key"): a.get("value") for a in alerts.get("tags", [])}.get("appid", 0)),
+        id_field=alert_appid,
         data_field=lambda d: d["alerts"],
         actions=[ActionEnum.ALERT_SHIELD_MANAGE],
         resource_meta=ResourceEnum.BUSINESS,
@@ -44,7 +45,33 @@ class AlertView(SystemViewSet):
     def search(self, request):
         params = self.validated_data
 
-        # 调整通用参数
+        self_manage = params.pop("self_manage")
+        self_assist = params.pop("self_assist")
+        managed_biz_ids = None
+        scopes = set()
+        if self_manage or self_assist:
+            username = request.user.username
+            dbas = DBAdministrator.objects.filter(users__contains=username)
+            scopes = {
+                (dba.bk_biz_id, dba.db_type.upper())
+                for dba in dbas
+                if username in dba.users and (dba.users[0] == username) == self_manage
+            }
+            if not scopes:
+                return Response({"alerts": [], "total": 0, "overview": {}, "aggs": []})
+            managed_biz_ids = {biz_id for biz_id, _ in scopes}
+
+        # 在覆盖监控业务 ID 前，将用户选择的业务转换为 appid 条件。
+        conditions = pop_alert_conditions(params, managed_biz_ids)
+        # 域名没有匹配的集群时直接返回空结果，避免省略域名条件后查出其他集群的告警。
+        if conditions is None:
+            return Response({"alerts": [], "total": 0, "overview": {}, "aggs": []})
+        if scopes:
+            # 保留业务与数据库类型的对应关系，避免扩大待办范围。
+            pairs = [f'(tags.appid : "{biz_id}" AND labels: "DBM_{db_type}")' for biz_id, db_type in sorted(scopes)]
+            conditions.append("(" + " OR ".join(pairs) + ")")
+
+        # 保留监控默认的 overview 和 aggs，工作台角标和告警级别计数依赖这些统计。
         params.update(
             {
                 "bk_biz_ids": [env.DBA_APP_BK_BIZ_ID],
@@ -55,61 +82,10 @@ class AlertView(SystemViewSet):
             }
         )
 
-        # 通用查询条件拼接 querystring
-        filter_key_map = {
-            "bk_biz_id": "tags.appid",
-            "cluster_domain": "tags.cluster_domain",
-            "instance": "tags.instance",
-            "ip": "ip",
-            "alert_name": "alert_name",
-            "description": "description",
-            "severity": "severity",
-            "stage": "stage",
-            "status": "status",
-        }
-        multi_filter_fields = ["cluster_domain", "instance", "ip"]
-        conditions = []
-        for key, target_key in filter_key_map.items():
-            if key in params:
-                # 支持批量查询字段，都是以逗号分割
-                if key in multi_filter_fields:
-                    filter_conditions = " OR ".join([f'{target_key}: "{val}"' for val in params[key].split(",")])
-                    conditions.append(f"({filter_conditions})")
-                else:
-                    conditions.append(f'{target_key}: "{params[key]}"')
-                del params[key]
-
-        # 查询用户管理的告警事件，查出用户管理的业务，添加到查询条件中
-        self_manage = params.pop("self_manage")
-        self_assist = params.pop("self_assist")
-        dbas = DBAdministrator.objects.filter(users__contains=request.user.username)
-        biz_cluster_type_conditions = []
-        if self_manage:
-            # 主负责的业务（第一个 DBA）
-            biz_cluster_type_conditions = (
-                f'(tags.appid : "{dba.bk_biz_id}" AND labels: "DBM_{dba.db_type.upper()}")'
-                for dba in dbas
-                if dba.users[0] == request.user.username
-            )
-        elif self_assist:
-            # 协助的业务（非第一个 DBA）
-            biz_cluster_type_conditions = (
-                f'(tags.appid : "{dba.bk_biz_id}" AND labels: "DBM_{dba.db_type.upper()}")'
-                for dba in dbas
-                if dba.users[0] != request.user.username
-            )
-        biz_cluster_type_query_string = " OR ".join(set(biz_cluster_type_conditions))
-        if biz_cluster_type_query_string:
-            conditions.append(f"({biz_cluster_type_query_string})")
-
-        # 如果过滤待我负责/协助，但自身不负责任何业务，则直接返回空
-        if (self_manage or self_assist) and not biz_cluster_type_query_string:
-            return Response({"alerts": [], "total": 0, "overview": {}, "aggs": []})
-
         # 拼接集群类型查询条件
         cluster_type_conditions = []
         for db_type in params.pop("db_types", []):
-            cluster_type_conditions.append(f'labels : "DBM_{db_type.upper()}"')
+            cluster_type_conditions.append(f'labels : {quoted("DBM_" + db_type.upper())}')
 
         if cluster_type_conditions:
             conditions.append(f'({" OR ".join(cluster_type_conditions)})')
@@ -135,9 +111,9 @@ class AlertView(SystemViewSet):
         }
         # 对于维度不包含appid的，暂时标记，无法做到鉴权和屏蔽
         for alert in data["alerts"]:
-            tags = [tag["key"] for tag in alert["tags"]]
             policy_info = strategy_info_map.get(alert.get("strategy_id", 0), {})
-            alert.update(dbm_event=("appid" in tags), dbm_policy=policy_info)
+            # 这里只补齐展示字段，保留监控返回的整页记录和总数。
+            alert.update(ip=alert_host_ip(alert), dbm_event=bool(alert_appid(alert)), dbm_policy=policy_info)
 
         return Response(data)
 
