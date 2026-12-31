@@ -62,9 +62,7 @@
         :disabled="editDisabled"
         :is-submiting="isSubmiting"
         :type="type"
-        @change.capture="handleNoticeMethodChange"
-        @click.capture="handleNoticeMethodChange"
-        @input.capture="handleNoticeMethodChange" />
+        @change="handleNoticeMethodChange" />
       <BkFormItem
         v-if="isReceiversSelectorShow"
         class="receivers-selector-form-item"

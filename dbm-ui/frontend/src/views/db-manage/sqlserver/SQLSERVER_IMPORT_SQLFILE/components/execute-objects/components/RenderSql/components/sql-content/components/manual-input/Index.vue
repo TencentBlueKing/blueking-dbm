@@ -171,8 +171,10 @@
     },
   );
 
-  const triggerChange = () => {
-    markChanged();
+  const triggerChange = (shouldMarkChanged = true) => {
+    if (shouldMarkChanged) {
+      markChanged();
+    }
     isInnerChange = true;
     modelValue.value = uploadFileNameList.value.map((fileName) => uploadFileDataMap.value[fileName].realFilePath);
   };
@@ -260,20 +262,19 @@
       })
       .finally(() => {
         triggerGramarCheckChange();
-        triggerChange();
+        // 语法检测只是校验动作，不算编辑内容
+        triggerChange(false);
       });
   };
 
   const handleEditorChange = () => {
     selectFileData.value.reEdit();
+    markChanged();
     triggerGramarCheckChange();
   };
 
   onActivated(() => {
-    triggerChange();
-    setTimeout(() => {
-      window.changeConfirm = false;
-    });
+    triggerChange(false);
   });
 
   defineExpose<Expose>({

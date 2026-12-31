@@ -72,6 +72,10 @@
 
   const handleConfirm = () => {
     const keys = keysText.value.split(/\r?\n/).filter((key) => key.length > 0);
+    if (keys.length === 0) {
+      handleClose();
+      return;
+    }
     emits('change', keys);
     markChanged();
     eventBus.emit('editable-table-validate');

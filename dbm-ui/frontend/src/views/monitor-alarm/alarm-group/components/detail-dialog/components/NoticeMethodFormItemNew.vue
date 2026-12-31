@@ -75,7 +75,8 @@
               class="ml-8"
               :class="{ 'cell-input-error': formDataItem.checked && !formDataItem.input }"
               :disabled="disabled || !formDataItem.checked"
-              :placeholder="formDataItem.checked ? t('请输入群 ID，多个 ID 以分号隔开') : t('不通知')" />
+              :placeholder="formDataItem.checked ? t('请输入群 ID，多个 ID 以分号隔开') : t('不通知')"
+              @input="handleValueChange" />
           </div>
         </div>
       </div>
@@ -104,6 +105,8 @@
     type: 'add' | 'edit' | 'copy' | '';
   }
 
+  type Emits = (e: 'change') => void;
+
   interface Exposes {
     getSubmitData: () => {
       alertNotice: AlarmGroupNotice[];
@@ -128,6 +131,7 @@
   }
 
   const props = defineProps<Props>();
+  const emits = defineEmits<Emits>();
   const isReceiversSelectorShow = defineModel<boolean>('isReceiversSelectorShow', {
     required: true,
   });
@@ -355,6 +359,11 @@
     if (formDataItem.type === MessageTypes.WXWORK_BOT && !value) {
       formDataItem.input = '';
     }
+    emits('change');
+  };
+
+  const handleValueChange = () => {
+    emits('change');
   };
 
   defineExpose<Exposes>({

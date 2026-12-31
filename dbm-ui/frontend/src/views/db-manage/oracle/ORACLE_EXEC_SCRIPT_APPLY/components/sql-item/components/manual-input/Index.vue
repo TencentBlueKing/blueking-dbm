@@ -174,8 +174,10 @@
     },
   );
 
-  const triggerChange = () => {
-    markChanged();
+  const triggerChange = (shouldMarkChanged = true) => {
+    if (shouldMarkChanged) {
+      markChanged();
+    }
     isInnerChange = true;
     modelValue.value = uploadFileNameList.value.map((fileName) => uploadFileDataMap.value[fileName].realFilePath);
   };
@@ -274,14 +276,12 @@
 
   const handleEditorChange = () => {
     selectFileData.value.grammarCheck = undefined;
+    markChanged();
     triggerGramarCheckChange();
   };
 
   onActivated(() => {
-    triggerChange();
-    setTimeout(() => {
-      window.changeConfirm = false;
-    });
+    triggerChange(false);
   });
 
   defineExpose<Expose>({

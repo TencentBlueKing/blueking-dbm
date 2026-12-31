@@ -57,11 +57,13 @@
           :create-row-method="createTableRow" />
       </EditableRow>
     </EditableTable>
-    <BkFormItem
+    <DbFormItem
       class="mb-8"
       :label="t('日志追溯截止')"
       required>
-      <BkRadioGroup v-model="formData.end_time_mode.mode">
+      <BkRadioGroup
+        v-model="formData.end_time_mode.mode"
+        @change="markChanged">
         <BkRadio label="ticket_execute_time">
           {{ t('单据执行时间') }}
         </BkRadio>
@@ -74,19 +76,23 @@
             :disabled-date="disableDate"
             :placeholder="t('请选择指定时间')"
             style="width: 240px"
-            type="datetime" />
+            type="datetime"
+            @change="markChanged" />
         </BkRadio>
       </BkRadioGroup>
-    </BkFormItem>
-    <BkFormItem>
+    </DbFormItem>
+    <DbFormItem>
       <BkCheckbox
         v-model="formData.filter_delete_rows_only"
         :false-label="false"
-        true-label>
+        true-label
+        @change="markChanged">
         {{ t('仅回滚 delete') }}
       </BkCheckbox>
-    </BkFormItem>
-    <TicketPayload v-model="formData.payload" />
+    </DbFormItem>
+    <TicketPayload
+      v-model="formData.payload"
+      @change="markChanged" />
     <template #action>
       <BkButton
         class="mr-8 w-88"
@@ -110,7 +116,7 @@
   import TendbhaModel from '@services/model/mysql/tendbha';
   import { type Mysql } from '@services/model/ticket/ticket';
 
-  import { useCreateTicket, useTicketDetail, useTimeZoneFormat } from '@hooks';
+  import { useCreateTicket, useMarkChanged, useTicketDetail, useTimeZoneFormat } from '@hooks';
 
   import { ClusterTypes, TicketTypes } from '@common/const';
 
@@ -135,6 +141,8 @@
   }
 
   const { t } = useI18n();
+  // 标记所在内容（弹层内或页面上）已编辑
+  const markChanged = useMarkChanged();
   const { format: formatDateToUTC } = useTimeZoneFormat();
   const router = useRouter();
 
@@ -326,6 +334,9 @@
     Object.assign(formData, defaultData());
     // 重置后必须重挂表格，否则 EditableTable 按 field 缓存的错误标红会留在空行上
     tableKey.value = random();
+    nextTick(() => {
+      window.changeConfirm = false;
+    });
   };
 
   defineExpose({

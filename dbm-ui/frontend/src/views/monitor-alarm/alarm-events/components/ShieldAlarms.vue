@@ -151,6 +151,8 @@
 
   const formRef = ref();
   const formModel = ref(initFormModel());
+  // 详情回填和关闭重置属于程序化同步，不算用户编辑
+  let isSyncingForm = false;
 
   const isCurrentEvent = computed(() => formModel.value.range === 'alert');
   const isDisabled = computed(() => props.data?.is_shielded);
@@ -178,9 +180,13 @@
   const { run: fetchAlarmShieldDetails } = useRequest(getAlarmShieldDetails, {
     manual: true,
     onSuccess: (data) => {
+      isSyncingForm = true;
       formModel.value.range = data.category;
       formModel.value.datetime = [data.begin_time, data.end_time];
       formModel.value.reason = data.description;
+      nextTick(() => {
+        isSyncingForm = false;
+      });
     },
   });
 
@@ -230,6 +236,9 @@
   watch(
     formModel,
     () => {
+      if (isSyncingForm) {
+        return;
+      }
       markChanged();
     },
     {
@@ -267,7 +276,11 @@
       return checkValueChange();
     },
     reset() {
+      isSyncingForm = true;
       formModel.value = initFormModel();
+      nextTick(() => {
+        isSyncingForm = false;
+      });
     },
     submit() {
       return new Promise((resolve, reject) => {

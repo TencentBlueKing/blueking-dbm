@@ -19,7 +19,8 @@
         <BkRadioGroup
           v-model="shrinkType"
           style="width: 450px"
-          type="card">
+          type="card"
+          @change="markChanged">
           <BkRadioButton label="QUANTITY">
             {{ t('指定数量缩容') }}
           </BkRadioButton>
@@ -32,19 +33,22 @@
         :is="tableMap[shrinkType]"
         ref="table"
         :ticket-details="ticketDetails" />
-      <BkFormItem>
+      <DbFormItem>
         <BkCheckbox
           v-model="formData.isSafe"
           :false-label="false"
-          true-label>
+          true-label
+          @change="markChanged">
           <span
             v-bk-tooltips="t('存在业务连接时需要人工确认')"
             class="safe-action-text">
             {{ t('检查业务连接') }}
           </span>
         </BkCheckbox>
-      </BkFormItem>
-      <TicketPayload v-model="formData.payload" />
+      </DbFormItem>
+      <TicketPayload
+        v-model="formData.payload"
+        @change="markChanged" />
       <template #action>
         <BkButton
           class="mr-8 w-88"
@@ -67,7 +71,7 @@
 
   import type { TendbCluster } from '@services/model/ticket/ticket';
 
-  import { useCreateTicket, useTicketDetail } from '@hooks';
+  import { useCreateTicket, useMarkChanged, useTicketDetail } from '@hooks';
 
   import { TicketTypes } from '@common/const';
 
@@ -80,6 +84,8 @@
   import HostShrink from './components/host-shrink/Index.vue';
 
   const { t } = useI18n();
+  // 标记所在内容（弹层内或页面上）已编辑
+  const markChanged = useMarkChanged();
   const router = useRouter();
   const tableRef = useTemplateRef('table');
 
@@ -151,6 +157,9 @@
   const handleReset = () => {
     Object.assign(formData, defaultData());
     tableRef.value?.reset();
+    nextTick(() => {
+      window.changeConfirm = false;
+    });
   };
 
   defineExpose({

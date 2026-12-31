@@ -133,12 +133,17 @@
   };
 
   const handleConfirm = () => {
-    if (inputValue.value === '') {
+    if (!inputValue.value.trim()) {
       handleClose();
       return;
     }
 
-    const lines = inputValue.value.split(/\n/).filter((text) => text);
+    const lines = inputValue.value.split(/\n/).filter((text) => text.trim());
+
+    if (lines.length === 0) {
+      handleClose();
+      return;
+    }
 
     const getContents = (value: string) => {
       const contents = value

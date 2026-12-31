@@ -114,6 +114,8 @@
   const formRef = ref();
   const dynamicRef = ref();
   const formModel = ref(initFormModel());
+  // 父组件传入数据后的回填属于程序化同步，不算用户编辑
+  let isSyncingForm = false;
 
   const isEditMode = computed(() => props.editMode === 'edit');
   const isDisabled = computed(() => !!props.data?.category && ['alert', 'scope'].includes(props.data.category));
@@ -207,20 +209,26 @@
   };
 
   watchEffect(() => {
+    isSyncingForm = true;
     if (props.data) {
       formModel.value.type = props.data.category === 'scope' ? 'dimension' : props.data.category;
       formModel.value.datetime = [props.data.begin_time, props.data.end_time];
       formModel.value.level = props.data.dimension_config.level;
       formModel.value.reason = props.data.description;
-      return;
+    } else {
+      formModel.value = initFormModel();
     }
-
-    formModel.value = initFormModel();
+    nextTick(() => {
+      isSyncingForm = false;
+    });
   });
 
   watch(
     formModel,
     () => {
+      if (isSyncingForm) {
+        return;
+      }
       markChanged();
     },
     {

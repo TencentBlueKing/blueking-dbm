@@ -203,11 +203,7 @@
   watch(
     formData,
     () => {
-      Object.values(formData.value).forEach((item) => {
-        if (item.length && item !== EMPTY_TEXT) {
-          window.changeConfirm = true;
-        }
-      });
+      window.changeConfirm = Object.values(formData.value).some((item) => item.length && item !== EMPTY_TEXT);
     },
     {
       deep: true,
@@ -240,7 +236,10 @@
     runCreateRiskMemo(params);
   };
 
-  const handleClickCancel = () => {
+  const handleClickCancel = async () => {
+    if (!(await handleBeforeClose())) {
+      return;
+    }
     isShow.value = false;
     handleClosed();
   };

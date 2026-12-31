@@ -14,7 +14,7 @@
 <template>
   <div
     class="bk-editable-table"
-    @click="handleUserChange">
+    @click.capture="handleUserChange">
     <div
       ref="table"
       class="bk-editable-table-wrapper"
@@ -73,6 +73,8 @@
   import type { ComponentInternalInstance, InjectionKey, Ref, VNode } from 'vue';
 
   import { useEventBus } from '@hooks';
+
+  import { markSourceChanged, popoverInjectKey, popoverShowInjectKey, releaseSourceChanged } from '@utils';
 
   import Column, { type IColumnElement, type IContext as IColumnContext } from './Column.vue';
   import RenderHeader from './component/render-header/Index.vue';
@@ -162,8 +164,12 @@
 
   const isShowScrollX = ref(true);
   const isUserChange = ref(false);
-  // 离开确认是全局标志，只在本表格置过位时才由本表格复位，避免卸载时清掉页面其它表单的编辑状态
-  let isChangeConfirmOwner = false;
+  // 用户第一次点击时的表格快照：重置/回填回快照、或仅重新赋值同值时不标脏
+  let baselineModel: Record<string, any>[] | undefined;
+  // 本表格在离开确认里的编辑来源：卸载时只撤销自己这一份，页面其它表单 / 表格的编辑状态不受影响
+  const changeSource = Symbol('editable-table');
+  // 是否渲染在 DbSideslider / DbDialog 内
+  const isInPopover = inject(popoverInjectKey, false);
 
   const { columnSizeConfig, handleMouseDown, handleMouseLeave, handleMouseMove } = useResize(
     tableRef,
@@ -202,8 +208,12 @@
     () => props.model,
     () => {
       if (isUserChange.value) {
-        window.changeConfirm = true;
-        isChangeConfirmOwner = true;
+        if (baselineModel && _.isEqual(toRaw(props.model), baselineModel)) {
+          releaseSourceChanged(changeSource);
+        } else {
+          // 弹层内的修改由弹层管理；页面上的修改在弹层打开期间（如弹层提交后回填）也要记到页面状态上
+          markSourceChanged(changeSource, isInPopover);
+        }
       }
       eventBus.emit('editable-table-model-change');
     },
@@ -217,7 +227,10 @@
     if (!event.isTrusted) {
       return;
     }
-    isUserChange.value = true;
+    if (!isUserChange.value) {
+      baselineModel = _.cloneDeep(toRaw(props.model));
+      isUserChange.value = true;
+    }
   };
 
   // 已注册行对应的 tr，用于按 DOM 先后关系确定行序
@@ -225,6 +238,22 @@
 
   // 行的注册顺序不一定与 DOM 顺序一致（整表替换时 Vue 从后往前挂载新行），按 DOM 先后关系插入保证行序正确。
   // 不能直接拿 DOM 下标当插入位置：逆序挂载时已注册的行数少于 DOM 中的行数，下标会越界追加到末尾
+  /**
+   * 弹层内容不随关闭卸载时（render-directive 为 show），关闭时清掉本次的操作标记，下次打开时重置表格数据不算用户修改。
+   * 不放在打开时清：调用方打开时重置数据的 watch 先于弹层 props 更新执行，那时标记还没清
+   */
+  const popoverShow = inject(popoverShowInjectKey, undefined);
+  if (popoverShow) {
+    watch(popoverShow, (isShow) => {
+      if (!isShow) {
+        isUserChange.value = false;
+        baselineModel = undefined;
+        releaseSourceChanged(changeSource);
+      }
+    });
+  }
+
+  // 行的注册顺序不一定与 DOM 顺序一致，按 DOM 位置插入保证行序正确
   const registerRow = (rowColumnList: IColumnContext[], rowElement: HTMLElement) => {
     rowElementMap.set(rowColumnList, rowElement);
     const latestRowList = [...rowList.value];
@@ -393,9 +422,7 @@
     // 节流的末次调用会在卸载后访问已置空的 ref
     handleScrollX.cancel();
     handleContentScroll.cancel();
-    if (isChangeConfirmOwner) {
-      window.changeConfirm = false;
-    }
+    releaseSourceChanged(changeSource);
   });
 
   defineExpose<Expose>({
