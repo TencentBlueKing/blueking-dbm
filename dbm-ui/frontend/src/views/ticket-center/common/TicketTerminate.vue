@@ -12,8 +12,6 @@
 
   import TicketModel from '@services/model/ticket/ticket';
 
-  import { useUserProfile } from '@stores';
-
   import ProcessFailedTerminate from '@views/ticket-center/common/action-confirm/ProcessFailedTerminate.vue';
 
   interface Props {
@@ -24,7 +22,6 @@
 
   const props = defineProps<Props>();
 
-  const { isSuperuser, username } = useUserProfile();
   const { t } = useI18n();
 
   const isRender = computed(() => {
@@ -34,10 +31,10 @@
         TicketModel.STATUS_FAILED,
         TicketModel.STATUS_INNER_TODO,
         TicketModel.STATUS_RESOURCE_REPLENISH,
+        TicketModel.STATUS_RUNNING,
         TicketModel.STATUS_TIMER,
         TicketModel.STATUS_TODO,
-      ].includes(props.status) &&
-      (isSuperuser || props.data.todo_helpers.includes(username) || props.data.todo_operators.includes(username))
+      ].includes(props.status) && props.data.hasAction('TERMINATE_TICKET')
     );
   });
 </script>

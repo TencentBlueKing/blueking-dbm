@@ -26,7 +26,7 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
-  import { retryFlow } from '@services/source/ticketFlow';
+  import { handleTicketActionError, retryFlow } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -57,6 +57,7 @@
         messageSuccess(t('操作成功'));
         eventBus.emit('refreshTicketStatus');
       })
+      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmitting.value = false;
       });

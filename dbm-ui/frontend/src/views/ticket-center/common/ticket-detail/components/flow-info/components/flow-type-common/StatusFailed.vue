@@ -88,8 +88,6 @@
   import type TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
 
-  import { useUserProfile } from '@stores';
-
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
   import ProcessRetry from '@views/ticket-center/common/action-confirm/ProcessRetry.vue';
@@ -120,14 +118,10 @@
   }>();
 
   const { t } = useI18n();
-  const { isSuperuser, username } = useUserProfile();
 
-  const isCanOperation = computed(
-    () =>
-      isSuperuser ||
-      props.ticketDetail.todo_operators.includes(username) ||
-      props.ticketDetail.todo_helpers.includes(username),
-  );
+  // err_code 为 0/2/4（任务创建失败 / SaaS 侧失败 / 海磊资源不足）走单据层 retry_flow；
+  // 其余（一般为空，节点执行失败）走任务历史 retry_node/skip_node
+  const isCanOperation = computed(() => props.ticketDetail.hasAction('RETRY_CREATE_FLOW'));
   const isNeedOperation = computed(() => [0, 2, 4].includes(props.data.err_code));
   const renderTodoList = computed(() =>
     _.filter(props.data.todos, (item) => item.type !== FlowMode.TODO_TYPE_INNER_FAILED),

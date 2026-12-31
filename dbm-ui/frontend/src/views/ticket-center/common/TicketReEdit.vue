@@ -25,8 +25,6 @@
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
 
-  import { useUserProfile } from '@stores';
-
   import { isTicketModifiable } from '@views/ticket-center/common/ticket-modify/registry';
   import useOpenTicketModify from '@views/ticket-center/common/ticket-modify/useOpenTicketModify';
 
@@ -38,15 +36,18 @@
 
   const props = defineProps<Props>();
 
-  const { username } = useUserProfile();
   const { t } = useI18n();
   const openTicketModify = useOpenTicketModify();
 
-  // 只有提单人且单据类型已接入时才可能出现入口
-  const isReEditable = computed(() => props.data.creator === username && isTicketModifiable(props.data.ticket_type));
+  // 具备后端下发能力且单据类型已接入改单时才可能出现入口
+  const isReEditable = computed(
+    () => props.data.hasAction('RE_EDIT_TICKET') && isTicketModifiable(props.data.ticket_type),
+  );
 
   // 待审批下的重新编辑在底部与「撤销单据」同排；待确认修改下的入口在确认步骤里
-  const isRender = computed(() => props.status === TicketModel.STATUS_APPROVE && isReEditable.value);
+  const isRender = computed(
+    () => [TicketModel.STATUS_APPROVE, TicketModel.STATUS_TODO].includes(props.status) && isReEditable.value,
+  );
 
   const handleReEdit = () => {
     openTicketModify(props.data, TicketModifyRecordModel.MODE_RE_EDIT);

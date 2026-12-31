@@ -5,14 +5,18 @@
     :title="t('操作')"
     :width="100">
     <template #default="{ row }: { row: TicketModel }">
-      <ProcessPass :data="row">
+      <ProcessPass
+        v-if="row.hasAction('APPROVE_TICKET')"
+        :data="row">
         <BkButton
           text
           theme="primary">
           {{ t('通过') }}
         </BkButton>
       </ProcessPass>
-      <ProcessRefuse :data="row">
+      <ProcessRefuse
+        v-if="row.hasAction('REFUSE_TICKET')"
+        :data="row">
         <BkButton
           class="ml-8"
           text

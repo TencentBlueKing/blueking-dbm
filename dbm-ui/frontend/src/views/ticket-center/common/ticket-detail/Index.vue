@@ -173,6 +173,7 @@
         permission: 'catch',
       }),
     {
+      manual: true,
       onSuccess(data, params) {
         if (params[0].id !== props.ticketId) {
           return;
