@@ -887,17 +887,18 @@ class CheckDomainRepeatHandler:
         domain_info = []
         db_module = DBModule.objects.filter(db_module_id=db_module_id).first()
         db_module_name = db_module.alias_name if db_module else f"db-module-{db_module_id}"
+        suffix = f".{db_app_abbr}.{ClusterType.get_domain_suffix(self.cluster_type)}"
+        domain_temp = ClusterType.get_domain_template_map().get(self.cluster_type)
+        if not domain_temp:
+            raise AppBaseException(_("当前集群类型暂未设置域名模板映射， 请联系管理员"))
         for domain in domains:
-            domain_temp = ClusterType.get_domain_template_map().get(self.cluster_type)
-            if not domain_temp:
-                raise AppBaseException(_("当前集群类型暂未设置域名模板映射， 请联系管理员"))
             full_domain = domain_temp.format(
                 db_module_name=db_module_name, db_app_abbr=db_app_abbr, cluster_name=domain
             )
             domain_info.append(
                 {
                     "prefix": f"{db_module_name}db.",
-                    "suffix": f".{db_app_abbr}.db",
+                    "suffix": suffix,
                     "domain": full_domain,
                 }
             )
@@ -909,11 +910,12 @@ class CheckDomainRepeatHandler:
         if not domain_prefix:
             raise AppBaseException(_("未获取到对应集群类型的域名前缀, 请联系管理员"))
 
+        suffix = f".{db_app_abbr}.{ClusterType.get_domain_suffix(self.cluster_type)}"
         return [
             {
                 "prefix": f"{domain_prefix}.",
-                "suffix": f".{db_app_abbr}.db",
-                "domain": "{}.{}.{}.db".format(domain_prefix, domain, db_app_abbr),
+                "suffix": suffix,
+                "domain": f"{domain_prefix}.{domain}{suffix}",
             }
             for domain in domains
         ]

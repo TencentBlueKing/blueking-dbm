@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
@@ -21,6 +21,7 @@ from backend.configuration.constants import PLAT_BIZ_ID, DBType
 from backend.tests.mock_data.iam_app.permission import PermissionMock
 from backend.ticket.constants import FlowType, FlowTypeConfig, TicketStatus, TicketType
 from backend.ticket.models import ClusterOperateRecord, Flow, Ticket, TicketFlowsConfig
+from backend.ticket.serializers import SensitiveTicketSerializer, TicketSerializer
 
 pytestmark = pytest.mark.django_db
 logger = logging.getLogger("test")
@@ -200,6 +201,94 @@ class TestTicketViewSet:
         assert "children" in data[0]
         assert "label" in data[0]
         assert "value" in data[0]
+
+    def test_ticket_group_types_in_community(self):
+        """环境变量为 True 时，社区版只开放 mysql/redis/kafka/es"""
+        url = "/apis/tickets/ticket_group_types/"
+        with patch("backend.env.IS_COMMUNITY_ENABLE", True):
+            response = client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()["data"]
+        assert data
+        assert {group["value"] for group in data} <= {
+            DBType.MySQL.value,
+            DBType.Redis.value,
+            DBType.Kafka.value,
+            DBType.Es.value,
+            "common",
+        }
+        ticket_types = [child["value"] for group in data for child in group["children"]]
+        assert TicketType.MYSQL_HA_APPLY.value in ticket_types
+        assert TicketType.RESOURCE_IMPORT.value in ticket_types
+        assert TicketType.RECYCLE_OLD_HOST.value in ticket_types
+        assert TicketType.RECYCLE_APPLY_HOST.value in ticket_types
+        assert TicketType.MYSQL_ADD_CLB.value not in ticket_types
+        assert TicketType.MYSQL_DTS_CLUSTER_APPLY.value not in ticket_types
+        assert TicketType.REDIS_PLUGIN_CREATE_CLB.value not in ticket_types
+        assert TicketType.ES_CREATE_CLB.value not in ticket_types
+        assert TicketType.CLOUD_SERVICE_APPLY.value not in ticket_types
+
+    def test_ticket_group_types_outside_community(self):
+        """社区版开关关闭时保持原有单据分组，不做裁剪"""
+        url = "/apis/tickets/ticket_group_types/"
+        with patch("backend.env.IS_COMMUNITY_ENABLE", False):
+            response = client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        data = response.json()["data"]
+        ticket_types = [child["value"] for group in data for child in group["children"]]
+        assert TicketType.MYSQL_ADD_CLB.value in ticket_types
+        assert TicketType.MYSQL_DTS_CLUSTER_APPLY.value in ticket_types
+        assert TicketType.CLOUD_SERVICE_APPLY.value in ticket_types
+
+    def test_flow_types_in_community(self):
+        """社区版 flow_types 与 ticket_group_types 使用同一套单据裁剪"""
+        url = "/apis/tickets/flow_types/"
+        with patch("backend.env.IS_COMMUNITY_ENABLE", True):
+            response = client.get(url)
+
+        assert response.status_code == status.HTTP_200_OK
+        ticket_types = [item["key"] for item in response.json()["data"]]
+        assert TicketType.MYSQL_HA_APPLY.value in ticket_types
+        assert TicketType.RESOURCE_IMPORT.value in ticket_types
+        assert TicketType.MYSQL_ADD_CLB.value not in ticket_types
+        assert TicketType.MYSQL_DTS_CLUSTER_APPLY.value not in ticket_types
+        assert TicketType.MONGODB_REPLICASET_APPLY.value not in ticket_types
+        assert TicketType.TENDBCLUSTER_APPLY.value not in ticket_types
+        assert TicketType.CLOUD_SERVICE_APPLY.value not in ticket_types
+
+    def test_community_rejects_unsupported_ticket_create(self):
+        """社区版提单层拦截不支持的单据类型"""
+        serializer = TicketSerializer()
+        with patch("backend.env.IS_COMMUNITY_ENABLE", True):
+            serializer.validate_ticket_type(TicketType.MYSQL_HA_APPLY.value)
+            serializer.validate_ticket_type(TicketType.RESOURCE_IMPORT.value)
+            serializer.validate_ticket_type(TicketType.RECYCLE_OLD_HOST.value)
+            with pytest.raises(serializers.ValidationError):
+                serializer.validate_ticket_type(TicketType.MYSQL_ADD_CLB.value)
+            with pytest.raises(serializers.ValidationError):
+                serializer.validate_ticket_type(TicketType.MONGODB_REPLICASET_APPLY.value)
+            with pytest.raises(serializers.ValidationError):
+                serializer.validate_ticket_type(TicketType.TENDBCLUSTER_APPLY.value)
+
+    def test_community_rejects_unsupported_sensitive_ticket_create(self):
+        """敏感单据入口仅放行敏感类型校验，社区版能力隔离仍需生效"""
+        serializer = SensitiveTicketSerializer()
+        with patch("backend.env.IS_COMMUNITY_ENABLE", True):
+            # 敏感单据类型校验被放行（社区版支持的 mysql 敏感单据）
+            serializer.validate_ticket_type(TicketType.MYSQL_DELETE_CLEAR_DB.value)
+            for ticket_type in [
+                TicketType.MYSQL_ADD_CLB.value,
+                TicketType.MONGODB_REPLICASET_APPLY.value,
+                TicketType.TENDBCLUSTER_APPLY.value,
+                TicketType.TENDBCLUSTER_DELETE_CLEAR_DB.value,
+            ]:
+                with pytest.raises(serializers.ValidationError):
+                    serializer.validate_ticket_type(ticket_type)
+
+        with patch("backend.env.IS_COMMUNITY_ENABLE", False):
+            serializer.validate_ticket_type(TicketType.TENDBCLUSTER_APPLY.value)
 
     def test_list_ticket_status(self, test_multiple_tickets):
         """测试查询单据状态"""

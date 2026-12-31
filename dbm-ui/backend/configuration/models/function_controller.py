@@ -12,6 +12,7 @@ from blue_krill.data_types.enum import EnumField, StrStructuredEnum
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from backend import env
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 
@@ -95,7 +96,8 @@ FUNCTION_CONTROLLER_INIT_MAP = {
 class FunctionController(models.Model):
     """
     功能开启控制器，主要为了解决开发中未完成的功能，不暴露给到用户使用
-    TODO: 目前仅用作前端访问入口开关，后续需考虑用于限制后台功能和 API 返回的数据
+    暂时仅用于前端页面访问入口开关，不参与后端功能及数据隔离
+    TODO: 后续需考虑用于限制后台功能和 API 返回的数据
     """
 
     name = models.CharField(_("功能名称"), max_length=255)
@@ -145,6 +147,14 @@ class FunctionController(models.Model):
         calculate_functions(FUNCTION_CONTROLLER_INIT_MAP)
         FunctionController.objects.bulk_create(to_be_created_functions)
         FunctionController.objects.bulk_update(to_be_updated_functions, fields=["is_enabled"])
+
+    @classmethod
+    def is_community_enabled(cls) -> bool:
+        """
+        社区版暂时以环境变量 IS_COMMUNITY_ENABLE 为准。
+        功能控制器仅用于前端页面开关，不承载社区版后端判定。
+        """
+        return env.IS_COMMUNITY_ENABLE
 
     @classmethod
     def get_all_function_controllers(cls, parent_name: str = None, all_fc_ctl: dict = None):
