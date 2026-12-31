@@ -66,7 +66,7 @@ def _make_oracle_cluster(name: str, major_version: str) -> Cluster:
         **_AUDIT,
     )
     machine = Machine.objects.create(
-        ip=f"10.0.{_HOST_SEQ // 256}.{_HOST_SEQ % 256}",
+        ip=f"127.0.{_HOST_SEQ // 256}.{_HOST_SEQ % 256}",
         bk_biz_id=constant.BK_BIZ_ID,
         db_module_id=0,
         access_layer=AccessLayer.STORAGE.value,
@@ -99,7 +99,7 @@ def _make_oracle_cluster(name: str, major_version: str) -> Cluster:
 def _make_oracle_info(cluster_id: int, oracle_spec: dict) -> dict:
     return {
         "cluster_id": cluster_id,
-        "old_node": {"ip": "10.0.0.1"},
+        "old_node": {"ip": "127.0.0.1"},
         "resource_spec": {"oracle": oracle_spec},
     }
 
