@@ -66,7 +66,10 @@ EXCLUDE_FILE_PATHS = [
 ALL_EXCLUDE_DIRS = set(EXCLUDE_DIRS + EXCLUDE_FILE_PATHS)
 
 # 寻找未翻译语言时，忽略特定文件下的特定语言
-EXCLUDE_LANGUAGES_IN_FILE = {}
+EXCLUDE_LANGUAGES_IN_FILE = {
+    # 监控策略名称用于精确匹配，需保留原文。
+    "backend/db_monitor/alert_filters.py": ["MySQL 备份执行失败"],
+}
 
 
 class Language(StrStructuredEnum):
