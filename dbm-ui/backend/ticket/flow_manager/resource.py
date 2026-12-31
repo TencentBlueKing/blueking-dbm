@@ -23,10 +23,11 @@ from backend.core import notify
 from backend.db_dirty.constants import MachineEventType
 from backend.db_dirty.models import MachineEvent
 from backend.db_meta.models import AppCache, Spec, Tag
+from backend.db_services.dbresource.constants import RESOURCE_POOL_PUBLIC_TYPE
 from backend.db_services.dbresource.exceptions import ResourceApplyException, ResourceApplyInsufficientException
 from backend.ticket import constants
 from backend.ticket.builders.common.base import fetch_apply_hosts
-from backend.ticket.constants import FlowCallbackType, FlowType, ResourceApplyErrCode, TodoType
+from backend.ticket.constants import FlowCallbackType, FlowType, ResourceApplyErrCode, TicketType, TodoType
 from backend.ticket.flow_manager.base import BaseTicketFlow
 from backend.ticket.flow_manager.delivery import DeliveryFlow
 from backend.ticket.models import Flow, Todo
@@ -175,11 +176,22 @@ class ResourceApplyFlow(BaseTicketFlow):
             for host in hosts
         ]
 
+    def resolve_resource_type(self, ticket_data=None):
+        """资源池申领 resource_type。其它单据沿用 ticket.group。"""
+        ticket_data = ticket_data or {}
+        if self.ticket.ticket_type == TicketType.EXEC_HOST_APPLY:
+            return (
+                ticket_data.get("resource_type")
+                or (self.ticket.details or {}).get("resource_type")
+                or RESOURCE_POOL_PUBLIC_TYPE
+            )
+        return self.ticket.group
+
     def apply_resource(self, ticket_data):
         """资源申请"""
         apply_params: Dict[str, Union[str, Any]] = {
             "for_biz_id": ticket_data["bk_biz_id"],
-            "resource_type": self.ticket.group,
+            "resource_type": self.resolve_resource_type(ticket_data),
             "bill_id": str(self.ticket.id),
             "bill_type": self.ticket.ticket_type,
             # 消费情况下的task id为inner flow

@@ -23,9 +23,14 @@
         <!-- prettier-ignore -->
         <MongodbExportDataDownload :ticket-detail="(ticketDetail as ComponentProps<typeof MongodbExportDataDownload>['ticketDetail'])" />
       </template>
-      <template v-if="ticketDetail.ticket_type === TicketTypes.REDIS_KEYS_EXTRACT">
+      <template
+        v-if="
+          [TicketTypes.REDIS_KEYS_EXTRACT, TicketTypes.REDIS_VALUES_EXTRACT].includes(ticketDetail.ticket_type)
+        ">
         <span> ，</span>
-        <RedisKeysExtractFile :id="data.flow_obj_id" />
+        <RedisKeysExtractFile
+          :id="data.flow_obj_id"
+          :show-key-count="ticketDetail.ticket_type === TicketTypes.REDIS_VALUES_EXTRACT" />
       </template>
       <template v-if="ticketDetail.ticket_type === TicketTypes.SQLSERVER_DATA_EXPORT">
         <span> ，</span>

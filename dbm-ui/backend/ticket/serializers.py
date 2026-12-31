@@ -21,6 +21,7 @@ from backend.core.notify.constants import MsgType
 from backend.ticket import mock_data
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.constants import (
+    ADMIN_ONLY_TICKET_TYPES,
     FLOW_TASK_TYPES,
     TICKET_RUNNING_STATUS_SET,
     TODO_RUNNING_STATUS,
@@ -136,6 +137,8 @@ class TicketSerializer(AuditedSerializer, serializers.ModelSerializer):
     def validate_ticket_type(self, value):
         if value in BuilderFactory.sensitive_ticket_type:
             raise serializers.ValidationError(_("不允许提交敏感单据类型{}").format(value))
+        if value in ADMIN_ONLY_TICKET_TYPES:
+            raise serializers.ValidationError(_("单据类型[{}]为内部单据，仅允许通过 Admin 创建").format(value))
         return value
 
     def get_todo_operators(self, obj):
@@ -266,7 +269,9 @@ class SensitiveTicketSerializer(TicketSerializer):
     """敏感单据序列化器"""
 
     def validate_ticket_type(self, value):
-        # 允许所有单据类型
+        # 允许敏感单据类型，Admin 内部单据仍禁止外部创建
+        if value in ADMIN_ONLY_TICKET_TYPES:
+            raise serializers.ValidationError(_("单据类型[{}]为内部单据，仅允许通过 Admin 创建").format(value))
         return value
 
 

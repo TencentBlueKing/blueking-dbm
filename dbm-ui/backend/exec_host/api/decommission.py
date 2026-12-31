@@ -10,6 +10,7 @@ from backend.db_meta.enums import ClusterType, MachineType
 from backend.db_meta.models import Machine
 from backend.exec_host.models import ExecHost, ExecHostStatus
 from backend.flow.utils.cc_manage import CcManage
+from backend.flow.utils.exec_host.cmdb import platform_bk_biz_id
 
 logger = logging.getLogger("root")
 
@@ -29,7 +30,8 @@ def decommission(exec_host_id: int, recycle_hosts: bool = True, updater: str = "
         ).first()
         if machine_obj:
             if recycle_hosts and machine_obj.bk_host_id:
-                CcManage(exec_host.bk_biz_id, ClusterType.ExecHost.value).recycle_host([machine_obj.bk_host_id])
+                # 执行机托管在平台业务模块，回收固定走平台业务 pending，避免原业务独立管控导致跨业务不兼容。
+                CcManage(platform_bk_biz_id(), ClusterType.ExecHost.value).recycle_host([machine_obj.bk_host_id])
             machine_obj.delete(keep_parents=True)
         else:
             logger.warning(
@@ -37,8 +39,9 @@ def decommission(exec_host_id: int, recycle_hosts: bool = True, updater: str = "
             )
 
     exec_host.status = ExecHostStatus.DESTROYED.value
+    exec_host.used_slots = 0
     exec_host.updater = updater
-    exec_host.save(update_fields=["status", "updater", "update_at"])
+    exec_host.save(update_fields=["status", "used_slots", "updater", "update_at"])
     if recycle_hosts and ip:
         logger.info(_("ExecHost recycled to resource pool: {}").format(ip))
     logger.info(_("ExecHost decommissioned: id={}").format(exec_host_id))

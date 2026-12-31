@@ -422,6 +422,19 @@ class Ticket(AuditedModel):
 
         revoke_ticket = Ticket.objects.get(id=revoke_ticket_id)
 
+        # 执行机下架单：无论信号与 post_callback 谁先执行，都按最新 destroyed_exec_hosts 补齐
+        if ticket_type == TicketType.RECYCLE_OLD_HOST and revoke_ticket.ticket_type == TicketType.EXEC_HOST_DESTROY:
+            from backend.flow.plugins.components.collections.common.exec_host.destroy_meta import (
+                collect_exec_host_destroy_recycle_hosts,
+            )
+
+            hosts = collect_exec_host_destroy_recycle_hosts(revoke_ticket_id)
+            if Ticket.objects.filter(
+                ticket_type=TicketType.RECYCLE_OLD_HOST, details__parent_ticket=revoke_ticket_id
+            ).exists():
+                logger.info(_("单据{}已存在旧主机回收单，跳过重复派发").format(revoke_ticket_id))
+                return
+
         # 已下架回收单据，如果存在元数据主机或者不存在回收主机，则不允许发起回收单据
         if ticket_type == TicketType.RECYCLE_OLD_HOST:
             host_ids = [host["bk_host_id"] for host in hosts]

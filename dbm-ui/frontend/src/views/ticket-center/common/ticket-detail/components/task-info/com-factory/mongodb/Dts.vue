@@ -13,24 +13,24 @@
 
 <template>
   <TicketInfoTable
-    :data="ticketDetails.details.infos"
+    :data="ticketDetails.details.infos || []"
     row-key="target_cluster_id">
     <TicketInfoTableColumn
       col-key="source_cluster_id"
-      :get-copy-value="(row: RowData) => ticketDetails.details.clusters[row.source_cluster_id].immute_domain"
+      :get-copy-value="(row: RowData) => ticketDetails.details.clusters?.[row.source_cluster_id]?.immute_domain || '--'"
       :min-width="280"
       :title="t('源集群')">
       <template #default="{ row }: { row: RowData }">
-        {{ ticketDetails.details.clusters[row.source_cluster_id].immute_domain }}
+        {{ ticketDetails.details.clusters?.[row.source_cluster_id]?.immute_domain || '--' }}
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
       col-key="target_cluster_id"
-      :get-copy-value="(row: RowData) => ticketDetails.details.clusters[row.target_cluster_id].immute_domain"
+      :get-copy-value="(row: RowData) => ticketDetails.details.clusters?.[row.target_cluster_id]?.immute_domain || '--'"
       :min-width="280"
       :title="t('目标集群')">
       <template #default="{ row }: { row: RowData }">
-        {{ ticketDetails.details.clusters[row.target_cluster_id].immute_domain }}
+        {{ ticketDetails.details.clusters?.[row.target_cluster_id]?.immute_domain || '--' }}
       </template>
     </TicketInfoTableColumn>
     <TicketInfoTableColumn
@@ -58,12 +58,8 @@
       :title="t('执行机')">
       <template #default="{ row }: { row: RowData }">
         <span v-if="row.exec_host_id">#{{ row.exec_host_id }}</span>
-        <span v-else-if="row.exec_host?.ip">
-          {{ row.exec_host.ip }}
-          <template v-if="row.resource_spec?.exec_host">（{{ t('资源池申请') }}）</template>
-        </span>
-        <span v-else-if="row.resource_spec?.exec_host">{{ t('资源池申请（待分配）') }}</span>
-        <span v-else>--</span>
+        <span v-else-if="row.exec_host?.ip">{{ row.exec_host.ip }}</span>
+        <span v-else>{{ t('自动分配') }}</span>
       </template>
     </TicketInfoTableColumn>
   </TicketInfoTable>

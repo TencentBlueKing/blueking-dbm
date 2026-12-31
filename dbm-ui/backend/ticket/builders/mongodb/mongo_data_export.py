@@ -81,6 +81,10 @@ class MongoDBDataExportFlowParamBuilder(BaseMongoOperateFlowParamBuilder):
 
     def post_callback(self):
         flow = self.ticket.current_flow()
+        from backend.exec_host.allocator import ExecHostAllocator
+
+        if flow:
+            ExecHostAllocator.release_by_root_id(flow.flow_obj_id)
         if not flow or flow.status != TicketFlowStatus.SUCCEEDED:
             return
 

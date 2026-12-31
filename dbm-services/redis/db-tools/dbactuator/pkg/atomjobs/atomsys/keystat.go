@@ -2,6 +2,7 @@ package atomsys
 
 import (
 	"dbm-services/common/go-pubpkg/mycmd"
+	"dbm-services/redis/db-tools/dbactuator/pkg/common"
 	"dbm-services/redis/db-tools/dbactuator/pkg/consts"
 	"dbm-services/redis/db-tools/dbactuator/pkg/jobruntime"
 	"dbm-services/redis/db-tools/dbactuator/pkg/keystat_report"
@@ -68,7 +69,8 @@ type KeyStatParams struct {
 	ClusterShardNum int64        `json:"cluster_shard_num" validate:"required"`
 	// ChangeMaxmemoryPolicy：由 flow 按元数据 major_version 下发。
 	// 元数据 Major < 6 时为 false，禁止改 maxmemory-policy，避免 live 版本偏高时改了却无 flow 恢复节点。
-	ChangeMaxmemoryPolicy bool `json:"change_maxmemory_policy"`
+	ChangeMaxmemoryPolicy bool                        `json:"change_maxmemory_policy"`
+	KeystatPkg            common.RedisKeystatMediaPkg `json:"keystat_pkg"`
 }
 
 // HotkeyAnalysis  结构体
@@ -92,6 +94,7 @@ const KeyStatRankReportUrl = "/apis/proxypass/upsert_keystat_rank_item/"
 const KeyStatReportStatusUrl = "/apis/proxypass/update_keystat_report_record/"
 const KeySplitter = "/data/dbbak/keystat/key-splitter"
 const RedisCli = "/data/dbbak/keystat/redis-cli"
+const RdbTool = "/data/dbbak/keystat/rdb"
 
 func (job *KeyStat) useLocalPlayLoadFile() (payload string, err error) {
 	fileName := job.Name() + ".payload"
@@ -171,16 +174,6 @@ func (job *KeyStat) Init(m *jobruntime.JobGenericRuntime) error {
 		ExecIp:   job.params.ExecIp,
 	}
 
-	// check redis-cli and key-splitter is exist
-	if _, err := os.Stat(RedisCli); os.IsNotExist(err) {
-		job.runtime.Logger.Error("redis-cli %s not found, err:%s", RedisCli, err)
-		return err
-	}
-	if _, err := os.Stat(KeySplitter); os.IsNotExist(err) {
-		job.runtime.Logger.Error("key-splitter %s not found, err:%s", KeySplitter, err)
-		return err
-	}
-
 	return nil
 }
 
@@ -189,6 +182,15 @@ const maxConcurrent = 4
 
 // Run 运行监听请求任务
 func (job *KeyStat) Run() (err error) {
+	if err = job.params.KeystatPkg.UnTar(); err != nil {
+		job.runtime.Logger.Error("unpack redis-keystat pkg failed, err:%s", err)
+		return err
+	}
+	if err = common.CheckKeystatBins("key-splitter", "redis-cli"); err != nil {
+		job.runtime.Logger.Error("check keystat bins failed, err:%s", err)
+		return err
+	}
+
 	// 1. 尝试获取文件锁
 	keystatDir := filepath.Join(consts.GetRedisBackupDir(), "dbbak/keystat")
 	lock, err := job.tryLockFile(keystatDir, maxConcurrent, maxRetryTimes)

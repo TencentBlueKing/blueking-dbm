@@ -162,13 +162,13 @@
           </AuthRouterLink>
           <BkButton
             v-if="
-              [TicketTypes.REDIS_KEYS_EXTRACT, TicketTypes.REDIS_KEYS_DELETE].includes(row.ticket_type) &&
+              [TicketTypes.REDIS_KEYS_EXTRACT, TicketTypes.REDIS_VALUES_EXTRACT, TicketTypes.REDIS_KEYS_DELETE].includes(row.ticket_type) &&
               row.status === 'FINISHED'
             "
             class="ml-6"
             text
             theme="primary"
-            @click="handleShowResultFiles(row.root_id)">
+            @click="handleShowResultFiles(row.root_id, row.ticket_type)">
             {{ t('查看结果文件') }}
           </BkButton>
         </template>
@@ -178,7 +178,8 @@
   <!-- 结果文件功能 -->
   <RedisResultFiles
     :id="resultFileState.rootId"
-    v-model="resultFileState.isShow" />
+    v-model="resultFileState.isShow"
+    :show-key-count="resultFileState.showKeyCount" />
 </template>
 
 <script setup lang="ts">
@@ -353,6 +354,7 @@
   const resultFileState = reactive({
     isShow: false,
     rootId: '',
+    showKeyCount: false,
   });
 
   const fetchData = () => {
@@ -373,9 +375,10 @@
     fetchData();
   };
 
-  const handleShowResultFiles = (id: string) => {
+  const handleShowResultFiles = (id: string, ticketType: string) => {
     resultFileState.isShow = true;
     resultFileState.rootId = id;
+    resultFileState.showKeyCount = ticketType === TicketTypes.REDIS_VALUES_EXTRACT;
   };
 
   const handleGoTicketDetail = (data: TaskFlowModel) => {

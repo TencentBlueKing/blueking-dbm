@@ -42,6 +42,15 @@
           :title="t('大小')"
           :width="100" />
         <TableColumn
+          v-if="showKeyCount"
+          col-key="key_count"
+          :min-width="100"
+          :title="t('Key 数量')">
+          <template #default="{ row }: { row: KeyFileItem }">
+            {{ row.key_count == null ? '--' : row.key_count }}
+          </template>
+        </TableColumn>
+        <TableColumn
           col-key="domain"
           ellipsis
           :title="t('集群')"
@@ -99,9 +108,12 @@
 
   interface Props {
     id: string;
+    showKeyCount?: boolean;
   }
 
-  const props = defineProps<Props>();
+  const props = withDefaults(defineProps<Props>(), {
+    showKeyCount: false,
+  });
 
   const { t } = useI18n();
 

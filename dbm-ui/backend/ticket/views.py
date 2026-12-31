@@ -50,6 +50,7 @@ from backend.iam_app.handlers.permission import Permission
 from backend.ticket.builders import BuilderFactory
 from backend.ticket.builders.common.base import fetch_cluster_ids
 from backend.ticket.constants import (
+    ADMIN_ONLY_TICKET_TYPES,
     FLOW_NOT_EXECUTE_STATUS,
     FLOW_TASK_TYPES,
     TICKET_FINISHED_STATUS_SET,
@@ -146,6 +147,11 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     serializer_class = TicketSerializer
     filter_class = TicketListFilter
     pagination_class = AuditedLimitOffsetPagination
+
+    @staticmethod
+    def _reject_admin_only_ticket_type(ticket_type):
+        if ticket_type in ADMIN_ONLY_TICKET_TYPES:
+            raise serializers.ValidationError(_("单据类型[{}]为内部单据，仅允许通过 Admin 创建").format(ticket_type))
 
     def _get_custom_permissions(self):
         if self.action == "check_update_ticket_flow_config":
@@ -344,6 +350,7 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
         tags=[TICKET_TAG],
     )
     def create(self, request, *args, **kwargs):
+        self._reject_admin_only_ticket_type(request.data.get("ticket_type"))
         return super().create(request, *args, **kwargs)
 
     @swagger_auto_schema(
@@ -354,6 +361,8 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     @action(methods=["POST"], detail=False)
     def batch_create_ticket(self, request, *args, **kwargs):
         tickets = request.data.get("tickets", [])
+        for ticket in tickets:
+            self._reject_admin_only_ticket_type(ticket.get("ticket_type"))
 
         # 与单个提单保持一致的序列化校验：敏感单据拦截、集群业务归属、details 字段校验(含单据 validator)
         # validator 产生的结构化错误先收集，所有单据校验完后统一返回
@@ -402,6 +411,7 @@ class TicketViewSet(viewsets.AuditedModelViewSet):
     )
     @action(methods=["POST"], detail=False, serializer_class=SensitiveTicketSerializer)
     def create_sensitive_ticket(self, request, *args, **kwargs):
+        self._reject_admin_only_ticket_type(request.data.get("ticket_type"))
         return super().create(request, *args, **kwargs)
 
     @common_swagger_auto_schema(

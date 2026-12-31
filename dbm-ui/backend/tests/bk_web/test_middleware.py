@@ -68,24 +68,29 @@ class TestMiddleware:
 
     @patch("backend.bk_web.viewsets.DBConsoleApi", DBConsoleApiMock())
     def test_external_proxy_middleware(self):
+        original_enable_external_proxy = env.ENABLE_EXTERNAL_PROXY
+        original_external_proxy_domain = env.EXTERNAL_PROXY_DOMAIN
         env.ENABLE_EXTERNAL_PROXY = True
         env.EXTERNAL_PROXY_DOMAIN = "https://dbm.external.example.com"
+        try:
+            # 1. 尝试访问不存在的路由(eg: 污点池)，会得到500
+            user = User.objects.get(username="external_user")
+            client.force_login(user=user)
+            raw = client.get("/apis/partition/", data={})
+            response = json.loads(raw.content.decode("utf-8"))
+            assert not response["result"]
 
-        # 1. 尝试访问不存在的路由(eg: 污点池)，会得到500
-        user = User.objects.get(username="external_user")
-        client.force_login(user=user)
-        raw = client.get("/apis/partition/", data={})
-        response = json.loads(raw.content.decode("utf-8"))
-        assert not response["result"]
+            # 2. 访问正确路由，得到200
+            raw = client.get("/apis/mysql/bizs/3/tendbha_resources/", data={})
+            assert raw.status_code == status.HTTP_200_OK
 
-        # 2. 访问正确路由，得到200
-        raw = client.get("/apis/mysql/bizs/3/tendbha_resources/", data={})
-        assert raw.status_code == status.HTTP_200_OK
-
-        # 3. 访问本地路由，不做校验
-        response = client.get("/ping", data={})
-        assert response.content.decode("utf-8") == "pong"
-        client.logout()
+            # 3. 访问本地路由，不做校验
+            response = client.get("/ping", data={})
+            assert response.content.decode("utf-8") == "pong"
+            client.logout()
+        finally:
+            env.ENABLE_EXTERNAL_PROXY = original_enable_external_proxy
+            env.EXTERNAL_PROXY_DOMAIN = original_external_proxy_domain
 
     @pytest.mark.parametrize(
         "path",

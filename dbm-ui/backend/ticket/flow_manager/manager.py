@@ -163,8 +163,21 @@ class TicketFlowManager(object):
 
         # 如果是待下架单据，正常结束要联动回收主机
         is_recycle = self.ticket.ticket_type in BuilderFactory.recycle_ticket_type
-        if target_status == TicketStatus.SUCCEEDED and is_recycle:
-            recycle_hosts = self.ticket.details.get("recycle_hosts", [])
+        recycle_terminal_status = target_status == TicketStatus.SUCCEEDED or (
+            self.ticket.ticket_type == TicketType.EXEC_HOST_DESTROY
+            and target_status in (TicketStatus.TERMINATED, TicketStatus.REVOKED)
+        )
+        if is_recycle and recycle_terminal_status:
+            if self.ticket.ticket_type == TicketType.EXEC_HOST_DESTROY:
+                from backend.flow.plugins.components.collections.common.exec_host.destroy_meta import (
+                    collect_exec_host_destroy_recycle_hosts,
+                )
+
+                recycle_hosts = collect_exec_host_destroy_recycle_hosts(self.ticket.id)
+            else:
+                if hasattr(self.ticket, "refresh_from_db"):
+                    self.ticket.refresh_from_db(fields=["details"])
+                recycle_hosts = self.ticket.details.get("recycle_hosts", [])
             create_recycle_ticket.apply_async(args=(self.ticket.id, recycle_hosts, TicketType.RECYCLE_OLD_HOST))
 
         # DTS 迁移整单成功后再挂销毁单（与主从迁移「单据完成后挂回收」同时机，不走 inner post_callback）

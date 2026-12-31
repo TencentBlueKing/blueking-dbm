@@ -19,7 +19,7 @@
         theme="info"
         :title="
           t(
-            'DTS 同步：在执行机上用 MongoShake 做源→目标全量+增量同步。执行机可按规格从资源池申请、填写业务空闲机 IP，或复用已有执行机 ID；同步结束后无其它任务使用的执行机会下架回收。命名空间填库或库.表，不支持通配；留空表示同步除 admin、local、config 外的全部用户库表',
+            'DTS 同步：在执行机上用 MongoShake 做源→目标全量+增量同步。默认从平台执行机池自动分配，也可指定已有执行机 ID；同步结束后自动释放执行机槽位。命名空间填库或库.表，不支持通配；留空表示同步除 admin、local、config 外的全部用户库表',
           )
         " />
       <DbForm
@@ -68,52 +68,15 @@
               </BkSelect>
             </EditableColumn>
             <EditableColumn
-              field="exec_host_source"
-              :label="t('执行机来源')"
-              :min-width="140"
-              required>
-              <BkSelect
-                v-model="item.exec_host_source"
-                :clearable="false">
-                <BkOption
-                  :label="t('资源池申请')"
-                  value="resource" />
-                <BkOption
-                  :label="t('复用执行机')"
-                  value="reuse" />
-                <BkOption
-                  :label="t('手填 IP')"
-                  value="manual" />
-              </BkSelect>
-            </EditableColumn>
-            <SpecColumn
-              v-model="item.spec_id"
-              :cluster-type="DBTypes.MONGODB"
-              field="spec_id"
-              :label="t('执行机规格')"
-              :machine-type="MachineTypes.MONGODB"
-              :required="item.exec_host_source === 'resource'"
-              selectable />
-            <EditableColumn
               field="exec_host_id"
               :label="t('执行机 ID')"
-              :min-width="120"
-              :required="item.exec_host_source === 'reuse'">
+              :min-width="140"
+              :required="false"
+              :rules="execHostIdRules">
               <EditableInput
                 v-model="item.exec_host_id"
-                :disabled="item.exec_host_source !== 'reuse'"
-                :placeholder="t('复用时填写')"
+                :placeholder="t('留空自动分配')"
                 type="number" />
-            </EditableColumn>
-            <EditableColumn
-              field="exec_host_ip"
-              :label="t('执行机 IP')"
-              :min-width="160"
-              :required="item.exec_host_source === 'manual'">
-              <EditableInput
-                v-model="item.exec_host_ip"
-                :disabled="item.exec_host_source !== 'manual'"
-                :placeholder="t('业务空闲机 IP')" />
             </EditableColumn>
           </EditableRow>
         </EditableTable>
@@ -144,9 +107,8 @@
 
   import { useCreateTicket, useTicketDetail } from '@hooks';
 
-  import { ClusterTypes, DBTypes, MachineTypes, TicketTypes } from '@common/const';
+  import { ClusterTypes, TicketTypes } from '@common/const';
 
-  import SpecColumn from '@views/db-manage/common/toolbox-field/column/spec-column/Index.vue';
   import TicketPayload, {
     createTicketPayload,
   } from '@views/db-manage/common/toolbox-field/form-item/ticket-payload/Index.vue';
@@ -156,12 +118,8 @@
 
   import { random } from '@utils';
 
-  type ExecHostSource = 'manual' | 'resource' | 'reuse';
-
   interface IDataRow {
     exec_host_id: number | '';
-    exec_host_ip: string;
-    exec_host_source: ExecHostSource;
     namespaces: string[];
     source_cluster: {
       cluster_type: ClusterTypes | string;
@@ -169,7 +127,6 @@
       id: number;
       master_domain: string;
     };
-    spec_id: number;
     stop_mode: 'auto' | 'manual';
     target_cluster: {
       cluster_type: ClusterTypes | string;
@@ -181,8 +138,6 @@
 
   const createRowData = (values = {} as Partial<IDataRow>) => ({
     exec_host_id: values.exec_host_id ?? '',
-    exec_host_ip: values.exec_host_ip || '',
-    exec_host_source: values.exec_host_source || ('resource' as ExecHostSource),
     namespaces: values.namespaces || [],
     source_cluster: Object.assign(
       {
@@ -193,7 +148,6 @@
       },
       values.source_cluster,
     ),
-    spec_id: values.spec_id || 0,
     stop_mode: values.stop_mode || ('auto' as const),
     target_cluster: Object.assign(
       {
@@ -213,36 +167,37 @@
 
   const { t } = useI18n();
 
-  const getExecHostSource = (item: Mongodb.Dts['infos'][number]): ExecHostSource => {
-    if (item.exec_host_id) {
-      return 'reuse';
-    }
-    if (item.resource_spec?.exec_host) {
-      return 'resource';
-    }
-    return item.exec_host?.ip ? 'manual' : 'resource';
-  };
+  const execHostIdRules = [
+    {
+      message: t('请输入正整数'),
+      trigger: 'change',
+      validator: (value: number | string) => {
+        if (value === '' || value === null || value === undefined) {
+          return true;
+        }
+        const execHostId = Number(value);
+        return Number.isInteger(execHostId) && execHostId > 0;
+      },
+    },
+  ];
 
   useTicketDetail<Mongodb.Dts>(TicketTypes.MONGODB_DTS, {
     onSuccess(ticketDetail) {
       const { details } = ticketDetail;
-      const { clusters, infos } = details;
+      const clusters = details?.clusters || {};
+      const infos = details?.infos || [];
       Object.assign(formData, {
         payload: createTicketPayload(ticketDetail),
         tableData: infos.map((item) =>
           createRowData({
             exec_host_id: item.exec_host_id || '',
-            // 资源池申请的单据再次提单时重新申请，不沿用已分配的 IP
-            exec_host_ip: item.resource_spec?.exec_host ? '' : item.exec_host?.ip || '',
-            exec_host_source: getExecHostSource(item),
             namespaces: item.namespaces || [],
             source_cluster: {
-              master_domain: clusters[item.source_cluster_id].immute_domain,
+              master_domain: clusters[item.source_cluster_id]?.immute_domain || '',
             } as IDataRow['source_cluster'],
-            spec_id: item.resource_spec?.exec_host?.spec_id || 0,
             stop_mode: item.stop_mode || 'auto',
             target_cluster: {
-              master_domain: clusters[item.target_cluster_id].immute_domain,
+              master_domain: clusters[item.target_cluster_id]?.immute_domain || '',
             } as IDataRow['target_cluster'],
           }),
         ),
@@ -278,18 +233,13 @@
           infos: formData.tableData.map((tableRow) => {
             const info: Mongodb.Dts['infos'][number] = {
               namespaces: tableRow.namespaces,
-              recycle_exec_host: true,
               source_cluster_id: tableRow.source_cluster.id,
               source_connect_mode: 'secondaryPreferred',
               stop_mode: tableRow.stop_mode,
               target_cluster_id: tableRow.target_cluster.id,
             };
-            if (tableRow.exec_host_source === 'reuse') {
+            if (String(tableRow.exec_host_id ?? '').trim() !== '') {
               info.exec_host_id = Number(tableRow.exec_host_id);
-            } else if (tableRow.exec_host_source === 'manual') {
-              info.exec_host = { ip: tableRow.exec_host_ip.trim() };
-            } else {
-              info.resource_spec = { exec_host: { spec_id: tableRow.spec_id } };
             }
             return info;
           }),
