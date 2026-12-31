@@ -22,6 +22,8 @@ package util
 
 import (
 	"k8s-dbs/common/api"
+	"k8s-dbs/core/cleanup"
+	coreconst "k8s-dbs/core/constant"
 	coreprovider "k8s-dbs/core/provider"
 	"k8s-dbs/infrastructure/thirdapi"
 	metadbaccess "k8s-dbs/metadata/dbaccess"
@@ -78,6 +80,21 @@ func BuildComponentProvider(db *gorm.DB) *coreprovider.ComponentProvider {
 	return coreprovider.NewComponentProvider(k8sClusterConfigProvider, clusterMetaProvider)
 }
 
+// BuildVMClusterBindingProvider 构建 VM 集群绑定服务。
+func BuildVMClusterBindingProvider(db *gorm.DB) metaprovider.VMClusterBindingProvider {
+	return metaprovider.GetVMClusterBindingProvider(
+		metadbaccess.GetVMClusterBindingDbAccess(db),
+		metadbaccess.GetClusterDbAccess(db),
+		metadbaccess.GetStorageAddonDbAccess(db),
+	)
+}
+
+func buildAddonMetaCleaners(db *gorm.DB) cleanup.Registry {
+	return cleanup.Registry{
+		coreconst.Victoriametrics: cleanup.NewVMCleaner(BuildVMClusterBindingProvider(db).DeleteBySelectClusterID),
+	}
+}
+
 // BuildClusterProvider 构建 ClusterProvider
 func BuildClusterProvider(db *gorm.DB) *coreprovider.ClusterProvider {
 	coreAPIProviders, err := BuildCoreAPIProviders(db)
@@ -99,6 +116,7 @@ func BuildClusterProvider(db *gorm.DB) *coreprovider.ClusterProvider {
 		clusterProviderBuilder.WithClusterTagsMeta(coreAPIProviders.ClusterTagProvider),
 		clusterProviderBuilder.WithDbmAPIService(coreAPIProviders.DbmAPIService),
 		clusterProviderBuilder.WithClusterServiceMeta(clusterServiceProvider),
+		clusterProviderBuilder.WithAddonMetaCleaners(buildAddonMetaCleaners(db)),
 	)
 	if err != nil {
 		slog.Error("failed to build cluster provider", "error", err)

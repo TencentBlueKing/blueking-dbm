@@ -14,7 +14,33 @@ import (
 
 type vmBindingStoreStub struct {
 	dbaccess.VMClusterBindingDbAccess
-	create func(*metamodel.VMClusterBindingModel) (*metamodel.VMClusterBindingModel, error)
+	create         func(*metamodel.VMClusterBindingModel) (*metamodel.VMClusterBindingModel, error)
+	deleteBySelect func(uint64) (uint64, error)
+}
+
+func (s *vmBindingStoreStub) DeleteBySelectClusterID(id uint64) (uint64, error) {
+	return s.deleteBySelect(id)
+}
+
+func TestVMClusterBindingDeleteBySelectClusterID(t *testing.T) {
+	store := &vmBindingStoreStub{}
+	p := &VMClusterBindingProviderImpl{dbAccess: store}
+	for _, id := range []uint64{0, 1 << 63} {
+		_, err := p.DeleteBySelectClusterID(id)
+		require.Error(t, err)
+	}
+
+	var storeErr error
+	store.deleteBySelect = func(id uint64) (uint64, error) {
+		require.Equal(t, uint64(42), id)
+		return 0, storeErr
+	}
+	rows, err := p.DeleteBySelectClusterID(42)
+	require.NoError(t, err)
+	require.Zero(t, rows)
+	storeErr = errors.New("delete failed")
+	_, err = p.DeleteBySelectClusterID(42)
+	require.ErrorIs(t, err, storeErr)
 }
 
 func (s *vmBindingStoreStub) Create(m *metamodel.VMClusterBindingModel) (*metamodel.VMClusterBindingModel, error) {

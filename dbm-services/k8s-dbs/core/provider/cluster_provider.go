@@ -26,6 +26,7 @@ import (
 	commentity "k8s-dbs/common/entity"
 	commutil "k8s-dbs/common/util"
 	addonopschecker "k8s-dbs/core/checker/addonoperation"
+	"k8s-dbs/core/cleanup"
 	coreconst "k8s-dbs/core/constant"
 	coreentity "k8s-dbs/core/entity"
 	"k8s-dbs/core/preinstall/componentenv"
@@ -62,6 +63,7 @@ import (
 // ClusterProvider 集群管理核心服务
 type ClusterProvider struct {
 	addonMetaProvider       metaprovider.K8sCrdStorageAddonProvider
+	addonMetaCleaners       cleanup.Registry
 	clusterMetaProvider     metaprovider.K8sCrdClusterProvider
 	componentMetaProvider   metaprovider.K8sCrdComponentProvider
 	clusterConfigProvider   metaprovider.K8sClusterConfigProvider
@@ -169,8 +171,18 @@ func (c *ClusterProviderBuilder) WithDbmAPIService(
 	}
 }
 
+// WithAddonMetaCleaners 设置存储专属元数据清理策略。
+func (c *ClusterProviderBuilder) WithAddonMetaCleaners(cleaners cleanup.Registry) ClusterProviderOptions {
+	return func(c *ClusterProvider) {
+		c.addonMetaCleaners = cleaners
+	}
+}
+
 // validateProvider 验证 ClusterProvider 必要字段
 func (c *ClusterProvider) validateProvider() error {
+	if c.addonMetaCleaners == nil {
+		return errors.New("addonMetaCleaners is required")
+	}
 	if c.clusterMetaProvider == nil {
 		return errors.New("clusterMetaProvider is required")
 	}
@@ -728,6 +740,11 @@ func (c *ClusterProvider) clearClusterRelateMeta(
 	ctx *commentity.DbsContext,
 	clusterEntity *metaentity.K8sCrdClusterEntity,
 ) error {
+	// 先清理存储专属元数据，失败时保留集群主记录以便重试。
+	if err := c.addonMetaCleaners.Clean(ctx, clusterEntity); err != nil {
+		return dbserrors.NewK8sDbsError(dbserrors.DeleteClusterError, err)
+	}
+
 	// 清理 cluster 关联资源元数据
 	if err := c.clearClusterCRMetaData(ctx, clusterEntity); err != nil {
 		return dbserrors.NewK8sDbsError(dbserrors.DeleteClusterError, err)
