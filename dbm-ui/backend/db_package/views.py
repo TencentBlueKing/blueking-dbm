@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 import logging
 import os
 import posixpath
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.db.transaction import atomic
@@ -39,6 +39,7 @@ from backend.db_package.serializers import (
     BulkDeletePackageSerializer,
     ListPackageVersionSerializer,
     PackageSerializer,
+    ReplacePackageSerializer,
     SyncMediumSerializer,
     UploadPackageSerializer,
 )
@@ -82,7 +83,12 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     @staticmethod
     def _get_package_db_type_by_pk(pk):
         """根据介质包 ID 查询其真实的 db_type，供鉴权使用"""
-        return list(Package.objects.filter(id=pk).values_list("db_type", flat=True))
+        if pk is None:
+            return []
+        try:
+            return list(Package.objects.filter(id=pk).values_list("db_type", flat=True))
+        except (ValueError, TypeError):
+            return []
 
     @staticmethod
     def _get_package_db_types(package_ids):
@@ -98,7 +104,7 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     def instance_getter(request, view):
         if view.action == "list":
             return [request.query_params.get("db_type", "").strip()]
-        if view.action in ("retrieve", "destroy", "update", "partial_update"):
+        if view.action in ("retrieve", "destroy", "update", "partial_update", "replace"):
             # 以目标介质包真实的 db_type 鉴权，避免请求体/查询参数伪造 db_type 跨组件操作
             return DBPackageViewSet._get_package_db_type_by_pk(view.kwargs.get("pk"))
         if view.action == "bulk_destroy":
@@ -119,10 +125,21 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
             raise PermissionDenied(_("介质包的 db_type 与请求的 db_type 不一致"))
 
     @staticmethod
-    def move_package_to_formal(storage_handler: StorageHandler, pkg_data: Dict) -> str:
+    def _ensure_target_path_not_shared(path: str, exclude_package_id: Optional[int] = None):
+        """转正/替换前校验目标路径未被其他介质包引用，避免覆盖共享的正式文件"""
+        if exclude_package_id is None or not path:
+            return
+        if Package.objects.filter(path=path).exclude(id=exclude_package_id).exists():
+            raise PackagePathException(_("目标路径{}已被其他介质包引用，禁止覆盖").format(path))
+
+    @staticmethod
+    def move_package_to_formal(
+        storage_handler: StorageHandler, pkg_data: Dict, exclude_package_id: Optional[int] = None
+    ) -> str:
         """将暂存区介质文件按版本归属移动到正式目录，返回入库路径；非暂存区路径原样返回"""
         path = pkg_data["path"]
         if not storage_handler.is_staging_path(path):
+            DBPackageViewSet._ensure_target_path_not_shared(path, exclude_package_id)
             return path
 
         db_version = pkg_data.get("db_version")
@@ -135,6 +152,7 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
             pkg_type=pkg_data["pkg_type"],
             file_name=posixpath.basename(path),
         )
+        DBPackageViewSet._ensure_target_path_not_shared(formal_path, exclude_package_id)
         return storage_handler.move_staging_file_to_formal(path, formal_path)
 
     @common_swagger_auto_schema(
@@ -347,7 +365,43 @@ class DBPackageViewSet(viewsets.AuditedModelViewSet):
     def update(self, request, *args, **kwargs):
         obj = self.get_object()
         self._ensure_db_type_unchanged(obj)
-        return super().update(request, *args, **kwargs)
+        serializer = self.get_serializer(obj, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # db_type 带默认值，PUT 省略该字段时序列化器会填入默认组件类型，强制保持原值
+        serializer.validated_data["db_type"] = obj.db_type
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+    @common_swagger_auto_schema(
+        operation_summary=_("替换版本文件"),
+        tags=[DB_PACKAGE_TAG],
+        request_body=ReplacePackageSerializer(),
+    )
+    @action(methods=["POST"], detail=True, serializer_class=ReplacePackageSerializer)
+    def replace(self, request, *args, **kwargs):
+        """替换介质包文件：保留原 package id 及其关联实例，仅更新包信息"""
+        package = self.get_object()
+        data = self.params_validate(self.get_serializer_class())
+        # 补全原包信息，保证暂存区文件转存正式目录所需的版本/类型字段完整
+        pkg_data = {
+            "name": package.name,
+            "version": package.version,
+            "db_version": package.db_version,
+            "pkg_type": package.pkg_type,
+            "db_type": package.db_type,
+            **data,
+        }
+        old_path = package.path
+        pkg_data["path"] = self.move_package_to_formal(StorageHandler(), pkg_data, exclude_package_id=package.id)
+        for key, value in pkg_data.items():
+            setattr(package, key, value)
+        package.updater = request.user.username
+        package.update_at = timezone.now()
+        package.save()
+        # 记录更新后再清理旧文件，路径仍被其他介质包引用时会自动跳过
+        if old_path != package.path:
+            Package.clean_unreferenced_files([old_path])
+        return Response(PackageSerializer(package).data)
 
     @common_swagger_auto_schema(
         operation_summary=_("删除版本文件"),
