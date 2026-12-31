@@ -40,6 +40,7 @@ export interface StandardApply extends DetailBase {
   creator: string;
   db_app_abbr: string;
   db_version: string; // 小版本
+  is_public?: boolean; // 部署类型，true=共享集群；false=独占集群，历史单据可能缺失
   k8s_cluster_name: string;
   major_version: string; // 大版本
   remark: string;
