@@ -42,7 +42,7 @@
       :flow-data="flowData"
       :modify-records="modifyRecords"
       :ticket-detail="ticketData" />
-    <template v-if="data.operators.includes(username) || ticketData.todo_helpers.includes(username)">
+    <template v-if="ticketData.hasAction('CONFIRM_EXECUTE')">
       <ProcessApproveExce
         :data="ticketData"
         :todo-data="data">
@@ -68,8 +68,6 @@
   import FlowMode from '@services/model/ticket/flow';
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
-
-  import { useUserProfile } from '@stores';
 
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
@@ -98,7 +96,6 @@
   });
 
   const { t } = useI18n();
-  const { username } = useUserProfile();
   const openTicketModify = useOpenTicketModify();
 
   // 重新编辑入口只在待执行、提单人且单据类型已接入改单时出现，与改单页进入校验一致

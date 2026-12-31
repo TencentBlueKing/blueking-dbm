@@ -18,7 +18,7 @@ export const TICKET_MODIFY_ERROR_CODE = {
   // 单据已被审批，无法重新编辑
   APPROVED: 8704015,
   // 单据内容已被修改（内容版本不一致）
-  CONTENT_CHANGED: 8704011,
+  CONTENT_CHANGED: 8704017,
   // 提交缺少内容版本号（页面信息不完整）
   MISSING_VERSION: 8704014,
   // 无权修改该单据

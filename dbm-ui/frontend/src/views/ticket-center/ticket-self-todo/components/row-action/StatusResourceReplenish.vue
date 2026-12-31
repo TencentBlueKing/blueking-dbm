@@ -5,14 +5,18 @@
     :title="t('操作')"
     :width="120">
     <template #default="{ row }: { row: TicketModel }">
-      <ProcessResourceReplenish :data="row">
+      <ProcessResourceReplenish
+        v-if="row.hasAction('RETRY_REPLENISH')"
+        :data="row">
         <BkButton
           text
           theme="primary">
           {{ t('重试') }}
         </BkButton>
       </ProcessResourceReplenish>
-      <ProcessTerminate :data="row">
+      <ProcessTerminate
+        v-if="row.hasAction('TERMINATE_TICKET')"
+        :data="row">
         <BkButton
           class="ml-8"
           text

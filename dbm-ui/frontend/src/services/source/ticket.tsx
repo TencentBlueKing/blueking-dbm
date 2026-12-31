@@ -18,7 +18,7 @@ import TicketModel from '@services/model/ticket/ticket';
 import TicketClusterDisableTodoModel from '@services/model/ticket-cluster-disable-todo/TicketClusterDisableTodo';
 import TicketFlowDescribeModel from '@services/model/ticket-flow-describe/TicketFlowDescribe';
 import type { HostNode, ListBase } from '@services/types';
-import type { FlowItem, FlowItemTodo } from '@services/types/ticket';
+import type { FlowItem } from '@services/types/ticket';
 
 import { ClusterTypes, DBTypes, TicketTypes } from '@common/const';
 
@@ -215,25 +215,6 @@ export function getTicketFlows(params: { id: number }) {
  */
 export function getTicketHostNodes(params: { bk_biz_id: number; id: number; keyword?: string; role: string }) {
   return http.get<HostNode[]>(`${path}/${params.id}/get_nodes/`, params);
-}
-
-/**
- * 待办处理
- */
-export function processTicketTodo(params: {
-  action: string;
-  params: Record<string, any>;
-  ticket_id: number;
-  todo_id: number;
-}) {
-  return http.post<FlowItemTodo>(`${path}/${params.ticket_id}/process_todo/`, params);
-}
-
-/**
- * 单据流程重试
- */
-export function retryTicketFlow(params: { flow_id: number; ticketId: number }) {
-  return http.post(`${path}/${params.ticketId}/retry_flow/`, params);
 }
 
 /**
@@ -523,13 +504,6 @@ export const getHostInAuthorize = (params: {
 
       return list;
     });
-
-/**
- * 单据流程终止
- */
-export function revokeTicketFlow(params: { flow_id: number; ticketId: number }) {
-  return http.post(`${path}/${params.ticketId}/revoke_flow/`, params);
-}
 
 /**
  * 批量待办处理

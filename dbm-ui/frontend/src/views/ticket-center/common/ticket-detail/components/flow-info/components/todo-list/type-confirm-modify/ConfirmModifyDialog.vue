@@ -49,7 +49,7 @@
 
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTodo } from '@services/source/ticketFlow';
+  import { batchProcessTodo, handleTicketActionError } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -102,6 +102,7 @@
         eventBus.emit('refreshTicketStatus');
         eventBus.emit('refreshTicketData');
       })
+      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmitting.value = false;
       });

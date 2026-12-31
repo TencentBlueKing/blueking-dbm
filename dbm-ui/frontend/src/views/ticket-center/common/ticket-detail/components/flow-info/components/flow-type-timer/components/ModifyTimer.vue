@@ -37,7 +37,7 @@
   import { useI18n } from 'vue-i18n';
 
   import FlowMode from '@services/model/ticket/flow';
-  import { operateTimerFlow } from '@services/source/ticketFlow';
+  import { handleTicketActionError, operateTimerFlow } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -71,9 +71,11 @@
       action: 'change',
       flow_id: props.data.id,
       trigger_time: dayjs(formMode.trigger_time).format('YYYY-MM-DD HH:mm:ss'),
-    }).then(() => {
-      messageSuccess(t('操作成功'));
-      eventBus.emit('refreshTicketStatus');
-    });
+    })
+      .then(() => {
+        messageSuccess(t('操作成功'));
+        eventBus.emit('refreshTicketStatus');
+      })
+      .catch(handleTicketActionError(eventBus.emit));
   };
 </script>

@@ -27,7 +27,7 @@
   import { useI18n } from 'vue-i18n';
 
   import FlowMode from '@services/model/ticket/flow';
-  import { operateTimerFlow } from '@services/source/ticketFlow';
+  import { handleTicketActionError, operateTimerFlow } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -54,6 +54,7 @@
         messageSuccess(t('操作成功'));
         eventBus.emit('refreshTicketStatus');
       })
+      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmitting.value = false;
       });
