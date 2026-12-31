@@ -351,7 +351,6 @@
   };
   const handleStateChange = () => {
     formData.timeout = undefined;
-    markChanged();
   };
   const handleBeforeClose = () => (isSubmitting.value ? false : beforeClose(dirty.value));
   const handleClose = async () => {

@@ -127,7 +127,6 @@
         if (localValue.value !== value) {
           localValue.value = value;
           inputRef.value.innerText = localValue.value;
-          markChanged();
         }
       });
       if (value) {
@@ -199,7 +198,6 @@
       return;
     }
     validator(localValue.value).then(() => {
-      markChanged();
       emits('submit', localValue.value);
     });
   };
@@ -219,7 +217,6 @@
         validator(localValue.value).then((result) => {
           if (result) {
             isFocused.value = false;
-            markChanged();
             emits('submit', localValue.value);
           }
         });

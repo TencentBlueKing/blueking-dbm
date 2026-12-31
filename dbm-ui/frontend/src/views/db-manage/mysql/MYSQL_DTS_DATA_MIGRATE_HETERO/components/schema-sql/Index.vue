@@ -471,7 +471,10 @@
       filePath.value = path;
       original = sql;
       emits('confirm', sql, path, { missing: missingTables.value.length, total: schemaTableCount.value });
-      markPageChanged();
+      // 内容未变更（仅有语法检测）时不算编辑，不触发页面离开确认
+      if (needsSave) {
+        markPageChanged();
+      }
       saving.value = false;
       handleClose();
     } catch {

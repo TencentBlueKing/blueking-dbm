@@ -218,7 +218,6 @@
     (value) => {
       if (localValue.value !== value) {
         localValue.value = value;
-        markChanged();
       }
       if (value) {
         setTimeout(() => {
@@ -295,7 +294,9 @@
       return;
     }
     validator(localValue.value).then(() => {
-      markChanged();
+      if (localValue.value !== modelValue.value) {
+        markChanged();
+      }
       emits('submit', localValue.value);
     });
   };
@@ -316,7 +317,9 @@
         validator(localValue.value).then((result) => {
           if (result) {
             isFocused.value = false;
-            markChanged();
+            if (localValue.value !== modelValue.value) {
+              markChanged();
+            }
             emits('submit', localValue.value);
           }
         });

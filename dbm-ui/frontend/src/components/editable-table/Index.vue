@@ -14,7 +14,7 @@
 <template>
   <div
     class="bk-editable-table"
-    @click="handleUserChange">
+    @click.capture="handleUserChange">
     <div
       ref="table"
       class="bk-editable-table-wrapper"
@@ -164,6 +164,8 @@
 
   const isShowScrollX = ref(true);
   const isUserChange = ref(false);
+  // 用户第一次点击时的表格快照：重置/回填回快照、或仅重新赋值同值时不标脏
+  let baselineModel: Record<string, any>[] | undefined;
   // 本表格在离开确认里的编辑来源：卸载时只撤销自己这一份，页面其它表单 / 表格的编辑状态不受影响
   const changeSource = Symbol('editable-table');
   // 是否渲染在 DbSideslider / DbDialog 内
@@ -206,8 +208,12 @@
     () => props.model,
     () => {
       if (isUserChange.value) {
-        // 弹层内的修改由弹层管理；页面上的修改在弹层打开期间（如弹层提交后回填）也要记到页面状态上
-        markSourceChanged(changeSource, isInPopover);
+        if (baselineModel && _.isEqual(toRaw(props.model), baselineModel)) {
+          releaseSourceChanged(changeSource);
+        } else {
+          // 弹层内的修改由弹层管理；页面上的修改在弹层打开期间（如弹层提交后回填）也要记到页面状态上
+          markSourceChanged(changeSource, isInPopover);
+        }
       }
       eventBus.emit('editable-table-model-change');
     },
@@ -221,7 +227,10 @@
     if (!event.isTrusted) {
       return;
     }
-    isUserChange.value = true;
+    if (!isUserChange.value) {
+      baselineModel = _.cloneDeep(toRaw(props.model));
+      isUserChange.value = true;
+    }
   };
 
   // 已注册行对应的 tr，用于按 DOM 先后关系确定行序
@@ -238,6 +247,7 @@
     watch(popoverShow, (isShow) => {
       if (!isShow) {
         isUserChange.value = false;
+        baselineModel = undefined;
         releaseSourceChanged(changeSource);
       }
     });

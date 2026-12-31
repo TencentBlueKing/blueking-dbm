@@ -65,7 +65,7 @@
   import { type Mysql } from '@services/model/ticket/ticket';
   import { querySemanticData, semanticCheck } from '@services/source/mysqlSqlImport';
 
-  import { useMarkChanged, useTicketDetail } from '@hooks';
+  import { useTicketDetail } from '@hooks';
 
   import { useSqlImport } from '@stores';
 
@@ -85,9 +85,6 @@
   const router = useRouter();
   const route = useRoute();
   const { t } = useI18n();
-
-  // 标记所在内容（弹层内或页面上）已编辑
-  const markChanged = useMarkChanged();
 
   const { rootId } = route.query as { rootId: string | undefined };
 
@@ -141,7 +138,6 @@
         },
       });
       uploadFilePath.value = details.path;
-      markChanged();
 
       nextTick(() => {
         executeObjectsRef.value!.setReEditValue(details.execute_objects);
@@ -170,7 +166,6 @@
         },
       });
       uploadFilePath.value = semanticData.path;
-      markChanged();
 
       nextTick(() => {
         executeObjectsRef.value!.setReEditValue(semanticData.execute_objects);
