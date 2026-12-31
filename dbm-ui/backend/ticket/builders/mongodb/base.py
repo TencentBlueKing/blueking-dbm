@@ -23,7 +23,6 @@ from backend.db_meta.models import Cluster, Machine
 from backend.db_services.dbresource.handlers import ResourceHandler
 from backend.db_services.mongodb.resources.query import MongoDBListRetrieveResource
 from backend.flow.utils.mongodb.db_table_filter import MongoDbTableFilter
-from backend.flow.utils.mongodb.os_constraint import apply_mongodb_os_constraint
 from backend.ticket import builders
 from backend.ticket.builders import TicketFlowBuilder
 from backend.ticket.builders.common.base import (
@@ -227,7 +226,10 @@ class BaseMongoDBOperateResourceParamBuilder(BaseOperateResourceParamBuilder):
     def get_params(self):
         # 子类 format() 往往不调用 super()，操作系统条件在格式化完成后再写入申请参数。
         ticket_data = super().get_params()
-        apply_mongodb_os_constraint(ticket_data)
+        if ticket_data.get("infos"):
+            self.patch_info_package_os_params()
+        if ticket_data.get("resource_spec"):
+            self.patch_package_os_params()
         return ticket_data
 
     def post_callback(self):

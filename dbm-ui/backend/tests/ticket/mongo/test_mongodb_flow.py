@@ -16,6 +16,8 @@ import pytest
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Machine, ProxyInstance
+from backend.db_package.models import Package
+from backend.flow.consts import MediumEnum
 from backend.tests.mock_data.ticket.mongodb_flow import (
     MONGODB_ADD_MONGOS_TICKET_DATA,
     MONGODB_CLUSTER_DATA,
@@ -43,7 +45,21 @@ def setup_mongodb_database(django_db_setup, django_db_blocker):
         cluster_id = Cluster.objects.first()
         for proxy_instance in ProxyInstance.objects.all():
             proxy_instance.cluster.add(cluster_id)
+        for ver in ("3.4.20", "1.0.0"):
+            Package.objects.create(
+                name=f"mongodb-linux-x86_64-{ver}.tgz",
+                version=f"mongodb-{ver}",
+                pkg_type=MediumEnum.MongoDB.value,
+                db_type=DBType.MongoDB.value,
+                path=f"/tmp/mongodb-linux-x86_64-{ver}.tgz",
+                size=0,
+                md5="test_md5",
+                enable=True,
+                creator="admin",
+                updater="admin",
+            )
         yield
+        Package.objects.filter(db_type=DBType.MongoDB.value, pkg_type=MediumEnum.MongoDB.value).delete()
         mongo_cluster_types = ClusterType.db_type_to_cluster_types(DBType.MongoDB)
         ProxyInstance.objects.filter(cluster_type__in=mongo_cluster_types).delete()
         Cluster.objects.filter(cluster_type__in=mongo_cluster_types).delete()

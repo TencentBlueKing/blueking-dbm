@@ -477,7 +477,19 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
                 return get_latest_redis_proxy_package(cluster_type)
             return None
 
-        # 通用默认规则：大数据（es/hdfs/kafka/pulsar/doris 等）主介质包 pkg_type 与 db_type 同名
+        if db_type == DBType.MongoDB.value:
+            if not db_version:
+                return None
+            from backend.db_package.exceptions import PackageNotExistException
+            from backend.flow.consts import MediumEnum
+            from backend.flow.utils.mongodb.version_utils import lookup_mongodb_package
+
+            package = lookup_mongodb_package(db_version)
+            if package is None:
+                raise PackageNotExistException(version=db_version, pkg_type=MediumEnum.MongoDB, db_type=DBType.MongoDB)
+            return package
+
+        # 通用默认规则：大数据（es/hdfs/kafka/pulsar/doris）、oracle 等主介质包 pkg_type 与 db_type 同名
         if db_version:
             return Package.get_latest_package(version=db_version, pkg_type=db_type, db_type=db_type)
         return None
@@ -554,15 +566,22 @@ class ResourceApplyParamBuilder(CallBackBuilderMixin):
 
         # 如果没有pkg_id，则按组件规则解析介质包
         cluster_map = Cluster.objects.in_bulk(fetch_cluster_ids(infos))
+        raw_top_version = self.ticket_data.get("db_version")
+        top_db_version = raw_top_version if isinstance(raw_top_version, str) and raw_top_version else ""
 
         for info in infos:
             db_version, cluster_type = "", ""
             cluster_ids = fetch_cluster_ids(info) if cluster_map else []
             cluster = cluster_map.get(cluster_ids[0]) if cluster_ids else None
             if access_layer == AccessLayer.STORAGE:
+                # 优先获取info的db version参数，无法获取则回退单据顶层的db version参数，最后考虑集群的marjor version
                 raw_version = info.get("db_version")
-                cluster_major_version = cluster.major_version if cluster else ""
-                db_version = raw_version if isinstance(raw_version, str) and raw_version else cluster_major_version
+                if isinstance(raw_version, str) and raw_version:
+                    db_version = raw_version
+                elif top_db_version:
+                    db_version = top_db_version
+                else:
+                    db_version = cluster.major_version if cluster else ""
             elif access_layer == AccessLayer.PROXY:
                 cluster_type = cluster.cluster_type if cluster else ""
 
