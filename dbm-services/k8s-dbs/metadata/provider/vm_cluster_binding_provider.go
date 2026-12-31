@@ -19,6 +19,7 @@ type VMClusterBindingProvider interface {
 	CreateBinding(ctx *commentity.DbsContext, entity *metaentity.VMClusterBindingEntity) (
 		*metaentity.VMClusterBindingEntity, error)
 	Unbind(selectID, storageID uint64) (uint64, error)
+	DeleteBySelectClusterID(selectID uint64) (uint64, error)
 	ListBindings(params *metaentity.VMClusterBindingQueryParams, pagination *commentity.Pagination) (
 		[]*metaentity.VMClusterBindingEntity, uint64, error)
 }
@@ -123,6 +124,14 @@ func (v *VMClusterBindingProviderImpl) Unbind(selectID, storageID uint64) (uint6
 		return 0, err
 	}
 	return v.dbAccess.DeleteByClusterIDs(selectID, storageID)
+}
+
+// DeleteBySelectClusterID 在查询集群下架时清理其全部绑定，无绑定时返回零行。
+func (v *VMClusterBindingProviderImpl) DeleteBySelectClusterID(selectID uint64) (uint64, error) {
+	if err := metaentity.ValidateVMClusterBindingID("selectClusterId", selectID); err != nil {
+		return 0, err
+	}
+	return v.dbAccess.DeleteBySelectClusterID(selectID)
 }
 
 // ListBindings 分页返回关系及审计信息，不加载关联集群详情。

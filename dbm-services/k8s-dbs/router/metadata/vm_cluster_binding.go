@@ -2,8 +2,6 @@ package metadata
 
 import (
 	metacontroller "k8s-dbs/metadata/api/controller"
-	metadbaccess "k8s-dbs/metadata/dbaccess"
-	metaprovider "k8s-dbs/metadata/provider"
 	routerutil "k8s-dbs/router/util"
 
 	"github.com/gin-gonic/gin"
@@ -20,11 +18,7 @@ func BuildVMClusterBindingMetaRouter(db *gorm.DB, baseRouter *gin.RouterGroup) {
 }
 
 func buildVMClusterBindingController(db *gorm.DB) *metacontroller.VMClusterBindingController {
-	bindings := metadbaccess.GetVMClusterBindingDbAccess(db)
-	clusters := metadbaccess.GetClusterDbAccess(db)
-	addons := metadbaccess.GetStorageAddonDbAccess(db)
-	p := metaprovider.GetVMClusterBindingProvider(bindings, clusters, addons)
-	return metacontroller.NewVMClusterBindingController(p)
+	return metacontroller.NewVMClusterBindingController(routerutil.BuildVMClusterBindingProvider(db))
 }
 
 func init() {

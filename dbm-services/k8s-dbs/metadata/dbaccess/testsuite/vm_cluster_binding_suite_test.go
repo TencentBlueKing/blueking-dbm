@@ -49,6 +49,32 @@ func TestVMClusterBindingDbAccess(t *testing.T) {
 	access := dbaccess.GetVMClusterBindingDbAccess(db)
 	t.Run("bindings", func(t *testing.T) { verifyVMBindingLifecycle(t, access) })
 	t.Run("pagination", func(t *testing.T) { verifyVMBindingPagination(t, access) })
+	t.Run("delete by select cluster", func(t *testing.T) { verifyVMSelectCleanup(t, access) })
+}
+
+func verifyVMSelectCleanup(t *testing.T, access dbaccess.VMClusterBindingDbAccess) {
+	t.Helper()
+	for _, pair := range [][2]uint64{{41, 51}, {41, 52}, {42, 51}, {42, 41}} {
+		_, err := access.Create(newVMBindingModel(pair[0], pair[1]))
+		require.NoError(t, err)
+	}
+	_, err := access.DeleteBySelectClusterID(0)
+	require.Error(t, err)
+	rows, err := access.DeleteBySelectClusterID(41)
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), rows)
+	rows, err = access.DeleteBySelectClusterID(41)
+	require.NoError(t, err)
+	require.Zero(t, rows)
+
+	other := uint64(42)
+	items, count, err := access.ListByPage(&metaentity.VMClusterBindingQueryParams{SelectClusterID: &other},
+		&commentity.Pagination{Page: 1, Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), count)
+	require.Len(t, items, 2)
+	require.Equal(t, uint64(41), items[0].StorageClusterID)
+	require.Equal(t, uint64(51), items[1].StorageClusterID)
 }
 
 func newVMBindingModel(a, b uint64) *model.VMClusterBindingModel {

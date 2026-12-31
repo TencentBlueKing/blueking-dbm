@@ -18,6 +18,7 @@ var ErrVMClusterBindingExists = errors.New("VM cluster binding already exists")
 type VMClusterBindingDbAccess interface {
 	Create(model *metamodel.VMClusterBindingModel) (*metamodel.VMClusterBindingModel, error)
 	DeleteByClusterIDs(selectID, storageID uint64) (uint64, error)
+	DeleteBySelectClusterID(selectID uint64) (uint64, error)
 	ListByPage(params *metaentity.VMClusterBindingQueryParams, pagination *commentity.Pagination) (
 		[]*metamodel.VMClusterBindingModel, uint64, error)
 }
@@ -79,6 +80,18 @@ func (v *VMClusterBindingDbAccessImpl) DeleteByClusterIDs(selectID, storageID ui
 		Delete(&metamodel.VMClusterBindingModel{})
 	if result.Error != nil {
 		return 0, errors.Wrapf(result.Error, "failed to delete VM binding %d -> %d", selectID, storageID)
+	}
+	return uint64(result.RowsAffected), nil
+}
+
+// DeleteBySelectClusterID 删除指定查询集群的全部绑定，不匹配存储端 ID。
+func (v *VMClusterBindingDbAccessImpl) DeleteBySelectClusterID(selectID uint64) (uint64, error) {
+	if err := metaentity.ValidateVMClusterBindingID("selectClusterId", selectID); err != nil {
+		return 0, err
+	}
+	result := v.db.Where("select_cluster_id = ?", selectID).Delete(&metamodel.VMClusterBindingModel{})
+	if result.Error != nil {
+		return 0, errors.Wrapf(result.Error, "failed to delete VM bindings for select cluster %d", selectID)
 	}
 	return uint64(result.RowsAffected), nil
 }
