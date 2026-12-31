@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Union
 from celery import shared_task
 from celery.result import AsyncResult
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
@@ -241,57 +241,71 @@ class TicketTask(object):
         ticket_configs = TicketFlowsConfig.objects.filter(bk_biz_id=PLAT_BIZ_ID)
         ticket_type__config = {config.ticket_type: config for config in ticket_configs}
 
-        # 模块级常量：expire_type -> (model_cls, Q 条件)
-        expire_type_filter_map = {
+        # Flow 驱动类型：候选单据来自运行中的 Flow，计时起点取对应等待环节待办的 create_at
+        expire_type_flow_filter_map = {
             # 待审批
-            TicketExpireType.ITSM: (
-                Flow,
-                Q(flow_type=FlowType.BK_ITSM, status=TicketFlowStatus.RUNNING),
-            ),
+            TicketExpireType.ITSM: Q(flow_type=FlowType.BK_ITSM, status=TicketFlowStatus.RUNNING),
             # 待确认
-            TicketExpireType.PAUSE: (
-                Flow,
-                Q(flow_type=FlowType.PAUSE, status=TicketFlowStatus.RUNNING),
+            TicketExpireType.PAUSE: Q(flow_type=FlowType.PAUSE, status=TicketFlowStatus.RUNNING),
+        }
+        expire_type_flow_todo_filter_map = {
+            TicketExpireType.ITSM: Q(
+                type=TodoType.ITSM,
+                status__in=TODO_RUNNING_STATUS,
+                flow__flow_type=FlowType.BK_ITSM.value,
+                flow__status=TicketFlowStatus.RUNNING,
             ),
-            # 已失败
-            TicketExpireType.INNER_FLOW: (
-                Flow,
-                Q(flow_type__in=FLOW_TASK_TYPES, status=TicketFlowStatus.FAILED),
-            ),
-            # 待继续
-            TicketExpireType.FLOW_TODO: (
-                Todo,
-                Q(type=TodoType.INNER_APPROVE, status__in=TODO_RUNNING_STATUS),
-            ),
-            # 定时中
-            TicketExpireType.TIMER: (
-                Todo,
-                Q(type=TodoType.TIMER, status__in=TODO_RUNNING_STATUS),
-            ),
-            # 待补货
-            TicketExpireType.RESOURCE_REPLENISH: (
-                Todo,
-                Q(type=TodoType.RESOURCE_REPLENISH, status__in=TODO_RUNNING_STATUS),
-            ),
-            # 待确认修改
-            TicketExpireType.CONFIRM_MODIFY: (
-                Todo,
-                Q(type=TodoType.CONFIRM_MODIFY, status__in=TODO_RUNNING_STATUS),
+            TicketExpireType.PAUSE: Q(
+                type=TodoType.APPROVE,
+                status__in=TODO_RUNNING_STATUS,
+                flow__flow_type=FlowType.PAUSE.value,
+                flow__status=TicketFlowStatus.RUNNING,
             ),
         }
-
-        def filter_tickets(expire_type):
-            entry = expire_type_filter_map.get(expire_type)
-            if not entry:
-                return []
-            model_cls, filters = entry
-            return list(model_cls.objects.filter(filters).values_list("ticket", flat=True))
+        # Todo 驱动类型：候选单据与计时起点同源，一次聚合查询取每个单据最新等待环节待办的 create_at
+        expire_type_todo_filter_map = {
+            # 待继续
+            TicketExpireType.FLOW_TODO: Q(type=TodoType.INNER_APPROVE, status__in=TODO_RUNNING_STATUS),
+            # 定时中
+            TicketExpireType.TIMER: Q(type=TodoType.TIMER, status__in=TODO_RUNNING_STATUS),
+            # 待补货
+            TicketExpireType.RESOURCE_REPLENISH: Q(type=TodoType.RESOURCE_REPLENISH, status__in=TODO_RUNNING_STATUS),
+            # 待确认修改
+            TicketExpireType.CONFIRM_MODIFY: Q(type=TodoType.CONFIRM_MODIFY, status__in=TODO_RUNNING_STATUS),
+        }
 
         def get_ticket_infos(expire_type):
-            """返回超时计时所需的 (ticket_id, ticket_type, 计时起点) 列表，统一以单据 update_at 为计时起点"""
-            ticket_ids = filter_tickets(expire_type)
-            tickets = Ticket.objects.filter(id__in=ticket_ids).values("id", "ticket_type", "update_at")
-            return [(ticket["id"], ticket["ticket_type"], ticket["update_at"]) for ticket in tickets]
+            """返回超时计时所需的 (ticket_id, ticket_type, 计时起点) 列表。
+
+            计时起点取当前等待环节对应待办的创建时间(todo.create_at)，单据保存/重新编辑不会刷新它；
+            已失败的任务流程取失败 Flow 的更新时间，避免流程未生成 INNER_FAILED 待办时被漏掉。
+            """
+            if expire_type == TicketExpireType.INNER_FLOW:
+                start_at_map = dict(
+                    Flow.objects.filter(flow_type__in=FLOW_TASK_TYPES, status=TicketFlowStatus.FAILED)
+                    .order_by("ticket_id", "update_at")
+                    .values_list("ticket_id", "update_at")
+                )
+            elif expire_type in expire_type_todo_filter_map:
+                start_at_map = {
+                    item["ticket_id"]: item["start_at"]
+                    for item in Todo.objects.filter(expire_type_todo_filter_map[expire_type])
+                    .values("ticket_id")
+                    .annotate(start_at=Max("create_at"))
+                }
+            else:
+                ticket_ids = list(
+                    Flow.objects.filter(expire_type_flow_filter_map[expire_type]).values_list("ticket_id", flat=True)
+                )
+                # 同一单据存在多条候选待办时，按 create_at 升序后覆盖，取最新创建的一条作为当前等待环节
+                start_at_map = dict(
+                    Todo.objects.filter(ticket_id__in=ticket_ids)
+                    .filter(expire_type_flow_todo_filter_map[expire_type])
+                    .order_by("ticket_id", "create_at")
+                    .values_list("ticket_id", "create_at")
+                )
+            tickets = Ticket.objects.filter(id__in=start_at_map.keys()).values("id", "ticket_type")
+            return [(ticket["id"], ticket["ticket_type"], start_at_map[ticket["id"]]) for ticket in tickets]
 
         def find_expire_flow_tickets(expire_type, ticket_infos):
             """获取超时过期的单据"""
