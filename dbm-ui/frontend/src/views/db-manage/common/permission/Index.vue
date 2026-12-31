@@ -250,8 +250,6 @@
         user: data.user,
       });
 
-      window.changeConfirm = true;
-
       setTimeout(() => {
         clusterAuthorizeRef.value?.init({
           clusterList,

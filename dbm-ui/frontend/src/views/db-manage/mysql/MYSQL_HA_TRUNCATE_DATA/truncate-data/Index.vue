@@ -72,28 +72,33 @@
             :create-row-method="createTableRow" />
         </EditableRow>
       </EditableTable>
-      <BkFormItem>
+      <DbFormItem>
         <BkCheckbox
           v-model="formData.force"
           false-label
-          :true-label="false">
+          :true-label="false"
+          @change="markChanged">
           <span
             v-bk-tooltips="t('安全模式下_存在业务连接时需要人工确认')"
             class="safe-action-text">
             {{ t('安全模式') }}
           </span>
         </BkCheckbox>
-      </BkFormItem>
-      <BkFormItem
+      </DbFormItem>
+      <DbFormItem
         :label="t('删除备份库时间')"
         required>
-        <BkRadioGroup v-model="formData.clear_mode">
+        <BkRadioGroup
+          v-model="formData.clear_mode"
+          @change="markChanged">
           <BkRadio :label="7">{{ t('7天后') }}</BkRadio>
           <BkRadio :label="15">{{ t('15天后') }}</BkRadio>
           <BkRadio label="manual">{{ t('手动') }}</BkRadio>
         </BkRadioGroup>
-      </BkFormItem>
-      <TicketPayload v-model="formData.payload" />
+      </DbFormItem>
+      <TicketPayload
+        v-model="formData.payload"
+        @change="markChanged" />
     </BkForm>
     <template #action>
       <BkButton
@@ -119,7 +124,7 @@
   import type { Mysql } from '@services/model/ticket/ticket';
   import TicketModel from '@services/model/ticket/ticket';
 
-  import { useCreateTicket } from '@hooks';
+  import { useCreateTicket, useMarkChanged } from '@hooks';
 
   import { ClusterTypes, TicketTypes } from '@common/const';
 
@@ -150,6 +155,8 @@
   }
 
   const { t } = useI18n();
+  // 标记所在内容（弹层内或页面上）已编辑
+  const markChanged = useMarkChanged();
 
   const tableRef = useTemplateRef('table');
   const tableKey = ref(random());
@@ -275,6 +282,9 @@
 
   const handleReset = () => {
     Object.assign(formData, defaultData());
+    nextTick(() => {
+      window.changeConfirm = false;
+    });
   };
 
   const handleBatchEditCluster = (list: TendbhaModel[]) => {

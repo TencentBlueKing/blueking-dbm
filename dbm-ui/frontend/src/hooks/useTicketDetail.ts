@@ -17,11 +17,9 @@ import type { DetailBase } from '@services/model/ticket/details/common';
 import TicketModel from '@services/model/ticket/ticket';
 import { getTicketDetails } from '@services/source/ticket';
 
-import { useMarkChanged } from '@hooks';
-
 import { TicketTypes } from '@common/const';
 
-import { messageError } from '@utils';
+import { messageError, resetChangeConfirm } from '@utils';
 
 import { t } from '@locales/index';
 
@@ -35,21 +33,28 @@ export function useTicketDetail<T extends DetailBase>(
 ) {
   const route = useRoute();
   const { ticketId } = route.query;
-  // 克隆单回填后内容视为已编辑；在弹层内时记到弹层，页面上时记到页面状态
-  const markChanged = useMarkChanged();
   const getModifyState = useOwnTicketModifyState();
 
   if (!ticketId) {
     return;
   }
 
+  // 改单「重置」会重新拉取单据内容，回填完成后要把本次回填前的编辑状态清掉
+  let pendingReset = false;
+
   const fillTicket = (ticketData: TicketModel) => {
-    options.onSuccess(ticketData as TicketModel<T>);
-    markChanged();
+    const result: unknown = options.onSuccess(ticketData as TicketModel<T>);
+    Promise.resolve(result).then(async () => {
+      if (pendingReset) {
+        pendingReset = false;
+        await nextTick();
+        resetChangeConfirm();
+      }
+    });
   };
 
   // refresh 重新拉取并回填，改单模式的「重置」用它回到单据当前内容
-  const { refresh } = useRequest(
+  const { refresh: requestRefresh } = useRequest(
     (params) =>
       getTicketDetails(params, {
         cache: 1000,
@@ -59,6 +64,7 @@ export function useTicketDetail<T extends DetailBase>(
       defaultParams: [{ id: Number(ticketId) }],
       onSuccess(ticketData) {
         if (ticketType !== ticketData.ticket_type) {
+          pendingReset = false;
           messageError(t('单据类型与当前页面不符'));
           return;
         }
@@ -67,15 +73,26 @@ export function useTicketDetail<T extends DetailBase>(
           fillTicket(ticketData);
           return;
         }
-        // 改单模式等进入拦截通过再回填；未通过时页面正跳回单据详情，回填会被记为修改，触发离开确认
+        // 改单模式等进入拦截通过再回填；未通过时页面正跳回单据详情，不回填
         modifyState.entryChecked.then((passed) => {
           if (passed) {
             fillTicket(ticketData);
+            return;
           }
+          pendingReset = false;
         });
       },
     },
   );
+
+  const refresh = () => {
+    pendingReset = true;
+    const result = requestRefresh();
+    Promise.resolve(result).catch(() => {
+      pendingReset = false;
+    });
+    return result;
+  };
 
   return {
     refresh,

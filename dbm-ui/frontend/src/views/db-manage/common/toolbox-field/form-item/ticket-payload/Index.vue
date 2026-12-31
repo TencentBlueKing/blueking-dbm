@@ -11,15 +11,16 @@
  * the specific language governing permissions and limitations under the License.
 -->
 <template>
-  <BkFormItem :label="t('备注')">
+  <DbFormItem :label="t('备注')">
     <DbInput
       v-model="modelValue.remark"
       v-test="{ type: 'input', value: 'ticketRemark' }"
       :maxlength="500"
       :placeholder="t('请提供更多有用信息申请信息_以获得更快审批')"
       :style="{ maxWidth: `${width}px` }"
-      type="textarea" />
-  </BkFormItem>
+      type="textarea"
+      @input="emits('change')" />
+  </DbFormItem>
 </template>
 <script lang="ts">
   interface TicketItem {
@@ -32,9 +33,13 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
 
+  type Emits = (e: 'change') => void;
+
   withDefaults(defineProps<{ width?: number }>(), {
     width: 560,
   });
+
+  const emits = defineEmits<Emits>();
 
   const modelValue = defineModel<TicketItem>({
     required: true,

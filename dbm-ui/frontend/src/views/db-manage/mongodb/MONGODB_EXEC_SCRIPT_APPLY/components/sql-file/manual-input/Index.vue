@@ -97,7 +97,6 @@
     default: () => [],
   });
 
-  let isTicketCloneChange = false;
   const FILE_NAME = 'script.js';
 
   const { grammarCheckHandle } = useSqlImport();
@@ -123,12 +122,13 @@
     onSuccess(data, params) {
       fileData.value.content = data.content;
       fileData.value.file = new File([data.content], params[0].file_path);
-      isTicketCloneChange = true;
     },
   });
 
-  const triggerChange = () => {
-    markChanged();
+  const triggerChange = (shouldMarkChanged = true) => {
+    if (shouldMarkChanged) {
+      markChanged();
+    }
     const fileNameList = [fileData.value.realFilePath || 'FILE_NAME'];
     emits('change', fileNameList);
   };
@@ -186,24 +186,19 @@
       })
       .finally(() => {
         triggerGramarCheckChange();
-        triggerChange();
+        // 语法检测只是校验动作，不算编辑内容
+        triggerChange(false);
       });
   };
 
   const handleEditorChange = () => {
-    if (isTicketCloneChange) {
-      isTicketCloneChange = false;
-      return;
-    }
     fileData.value.reEdit();
+    markChanged();
     triggerGramarCheckChange();
   };
 
   onActivated(() => {
-    triggerChange();
-    setTimeout(() => {
-      window.changeConfirm = false;
-    });
+    triggerChange(false);
   });
 
   defineExpose<Expose>({
@@ -222,7 +217,7 @@
       runGetFileContent({
         file_path: fileData.value.realFilePath,
       });
-      triggerChange();
+      triggerChange(false);
       emits('grammar-check', true, true);
     },
     setStateToUncheck() {

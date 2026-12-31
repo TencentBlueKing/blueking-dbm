@@ -12,7 +12,7 @@
 -->
 
 <template>
-  <BkFormItem
+  <DbFormItem
     :label="t('新机所需数据')"
     required>
     <BkRadioGroup
@@ -25,7 +25,7 @@
         {{ t('仅表结构(最近1次远程备份)') }}
       </BkRadio>
     </BkRadioGroup>
-  </BkFormItem>
+  </DbFormItem>
   <BatchInput
     :config="batchInputConfig"
     @change="handleBatchInput" />
@@ -66,7 +66,9 @@
         :create-row-method="createTableRow" />
     </EditableRow>
   </EditableTable>
-  <TicketPayload v-model="formData.payload" />
+  <TicketPayload
+    v-model="formData.payload"
+    @change="markChanged" />
 </template>
 <script lang="ts" setup>
   import _ from 'lodash';
@@ -76,7 +78,7 @@
   import { type Mysql } from '@services/model/ticket/ticket';
   import { BackupSourceType } from '@services/types';
 
-  import { useTicketDetail } from '@hooks';
+  import { useMarkChanged, useTicketDetail } from '@hooks';
 
   import { DBTypes, TicketTypes } from '@common/const';
 
@@ -99,6 +101,8 @@
   }
 
   const { t } = useI18n();
+  // 标记所在内容（弹层内或页面上）已编辑
+  const markChanged = useMarkChanged();
   const tableRef = useTemplateRef('table');
 
   const currentBizId = window.PROJECT_CONFIG.BIZ_ID;
@@ -177,6 +181,7 @@
   const handleChange = (value: string) => {
     formData.orphan_restore_type = value;
     formData.backup_source = BackupSourceType.LOCAL;
+    markChanged();
   };
 
   const handleBatchEditHost = (list: SelectorHost[]) => {

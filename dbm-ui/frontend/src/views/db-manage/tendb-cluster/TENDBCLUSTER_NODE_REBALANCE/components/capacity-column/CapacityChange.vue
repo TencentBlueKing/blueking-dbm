@@ -3,7 +3,7 @@
     :before-close="handleClose"
     :is-show="isShow"
     :width="960"
-    @closed="handleClose">
+    @closed="handleClosed">
     <template #header>
       <span>
         {{ t('选择集群目标方案_n', { n: cluster.master_domain }) }}
@@ -120,7 +120,14 @@
     spec_id: 0,
     spec_name: '',
   });
-  const choosedSpecId = ref(-1);
+  // 打开时的方案快照与本次是否改过方案，未改方案直接关闭不弹离开确认
+  const initialSpec = ref<TicketSpecInfo>({
+    cluster_capacity: 0,
+    machine_pair: 0,
+    spec_id: 0,
+    spec_name: '',
+  });
+  const isDirty = ref(false);
   const customSpecInfo = reactive({
     count: 1,
     specId: '',
@@ -128,7 +135,8 @@
 
   watch(isShow, () => {
     if (isShow.value) {
-      choosedSpecId.value = modelValue.value.spec_id;
+      initialSpec.value = { ...modelValue.value };
+      isDirty.value = false;
       Object.assign(futureSpec, modelValue.value);
       Object.assign(customSpecInfo, {
         count: modelValue.value.machine_pair,
@@ -138,21 +146,31 @@
   });
 
   async function handleClose() {
-    const result = await handleBeforeClose(choosedSpecId.value !== -1);
+    const result = await handleBeforeClose(isDirty.value);
     if (!result) {
       return;
     }
+    isDirty.value = false;
     isShow.value = false;
   }
 
   const handlePlanChange = (specId: number, specData: TicketSpecInfo) => {
-    choosedSpecId.value = specId;
+    isDirty.value =
+      specId !== initialSpec.value.spec_id ||
+      specData.spec_name !== initialSpec.value.spec_name ||
+      specData.machine_pair !== initialSpec.value.machine_pair ||
+      specData.cluster_capacity !== initialSpec.value.cluster_capacity;
     Object.assign(futureSpec, specData);
   };
 
   const handleConfirm = () => {
     modelValue.value = futureSpec;
+    isDirty.value = false;
     isShow.value = false;
+  };
+
+  const handleClosed = () => {
+    isDirty.value = false;
   };
 </script>
 <style lang="less" scoped>
