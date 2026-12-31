@@ -66,18 +66,35 @@
   const isPublic = computed(() => props.applyMode !== 'ExclusiveMode');
   const bkBizId = computed(() => (props.bkBizId ? Number(props.bkBizId) : undefined));
 
+  // 当前列表对应的部署类型；切换部署类型后新列表返回前，旧列表不能用来判断已选地域是否失效
+  let loadedIsPublic: boolean | undefined;
+  // 首次按当前部署类型返回列表时不清空：再次提单 / 改单回填的地域来自单据快照，信任回填值
+  let hasLoadedList = false;
+
   const {
     data: cityData,
     loading,
     run,
   } = useRequest(getRegions, {
     manual: true,
-    onSuccess(data) {
-      // 部署类型/业务变化后已选地域可能不在新列表中，清空避免提交失效数据
-      if (modelValue.value && !data.some((item) => item.regionCode === modelValue.value)) {
-        modelValue.value = '';
-      }
+    onSuccess(_data, [params]) {
+      loadedIsPublic = params?.isPublic;
     },
+  });
+
+  // 部署类型/业务变化后已选地域可能不在新列表中，清空避免提交失效数据
+  watch(cityData, (list) => {
+    // 列表未返回、或还是另一种部署类型的（与 K8SClusterName 对称），不清空，避免回填竞态把已回填地域清掉
+    if (!cityData.value || loadedIsPublic !== isPublic.value) {
+      return;
+    }
+    if (!hasLoadedList) {
+      hasLoadedList = true;
+      return;
+    }
+    if (modelValue.value && !list?.some((item) => item.regionCode === modelValue.value)) {
+      modelValue.value = '';
+    }
   });
 
   watch(

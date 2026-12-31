@@ -21,6 +21,7 @@ import { getCloudList } from '@services/source/ipchooser';
 import { getRegions } from '@services/source/kubernetesToolbox';
 import { listTag } from '@services/source/tag';
 import { getTicketDetails } from '@services/source/ticket';
+import { getVictoriametricsSelectStorageSourceClusters } from '@services/source/victoriametricsSelect';
 
 import { useUserProfile } from '@stores';
 
@@ -137,6 +138,8 @@ export const useTicketModify = () => {
   const cloudNameMap = shallowRef<Record<number, string>>({});
   // K8s 地域代码 → 名称，共享集群与业务独占集群的地域合并
   const regionNameMap = shallowRef<Record<string, string>>({});
+  // 查询集群存储来源集群 ID → 名称，用于改单变更对比展示
+  const storageClusterNameMap = shallowRef<Record<number, string>>({});
   // 资源标签 id → 名称，只补单据快照里缺 label_names 的角色（API / MCP 建的单据）
   const labelNameMap = shallowRef<Record<string, string>>({});
   const modifyRemark = ref('');
@@ -221,6 +224,8 @@ export const useTicketModify = () => {
     TicketTypes.K8S_QDRANT_HA_APPLY,
     TicketTypes.K8S_SURREALDB_HA_APPLY,
     TicketTypes.K8S_SURREALDB_SINGLE_APPLY,
+    TicketTypes.K8S_VICTORIAMETRICS_CLUSTER_APPLY,
+    TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY,
   ];
 
   /**
@@ -234,6 +239,36 @@ export const useTicketModify = () => {
         getRegions({ bkBizId: data.bk_biz_id, isPublic: false }),
       ]).then((lists) => {
         regionNameMap.value = Object.fromEntries(lists.flat().map((item) => [item.regionCode, item.regionName]));
+      });
+    }
+    if (data.ticket_type === TicketTypes.K8S_VICTORIAMETRICS_SELECT_APPLY && data.bk_biz_id) {
+      // 存储来源集群详情里存的是 id，先用单据快照的名称兜底，再拉业务下全量候选补齐改单新增的 id
+      type QueryDetails = {
+        clusters?: Record<number, { immute_domain: string; name: string }>;
+        storage_clusters?: { cluster_name: string; id: number }[];
+      };
+      const details = data.details as QueryDetails;
+      const nameMap: Record<number, string> = {};
+      details.storage_clusters?.forEach((item) => {
+        nameMap[item.id] = item.cluster_name || String(item.id);
+      });
+      Object.entries(details.clusters || {}).forEach(([id, item]) => {
+        if (!nameMap[Number(id)]) {
+          nameMap[Number(id)] = item.name || item.immute_domain || id;
+        }
+      });
+      storageClusterNameMap.value = nameMap;
+      getVictoriametricsSelectStorageSourceClusters({
+        bk_biz_id: data.bk_biz_id,
+        limit: -1,
+      }).then((res) => {
+        const nextMap = { ...storageClusterNameMap.value };
+        res.results.forEach((item) => {
+          if (!nextMap[item.id]) {
+            nextMap[item.id] = item.cluster_name || item.immute_domain || String(item.id);
+          }
+        });
+        storageClusterNameMap.value = nextMap;
       });
     }
     const resourceSpec = (
@@ -332,6 +367,9 @@ export const useTicketModify = () => {
         },
         'resource_spec.*.location_spec.sub_zone_ids': (value) =>
           formatValue((value as number[] | undefined)?.map((id) => subzoneNameMap.value[id] || id)),
+        // 存储来源集群 id 转名称展示
+        storage_cluster_ids: (value) =>
+          formatValue((value as number[] | undefined)?.map((id) => storageClusterNameMap.value[id] || id)),
         // 集群标签（单键对象数组）转 "key: value" 列表展示
         tags: (value) => formatClusterTags(value) || '--',
       },
@@ -347,35 +385,38 @@ export const useTicketModify = () => {
     if (!data) {
       return [];
     }
-    type SendMsgConfig = Partial<TicketModel['config']['send_msg_config']>;
-    const getSendInfo = (sendMsgConfig?: SendMsgConfig) => ({
-      isSend: Boolean(sendMsgConfig?.is_send),
-      receivers: sendMsgConfig?.is_send ? (sendMsgConfig.receiver__username || '').split(',').filter(Boolean) : [],
-    });
-    const prevSendMsgConfig = data.config?.send_msg_config;
-    // 原单据没有交付通知配置时，回填按默认值（发送）处理，对比基准与回填保持一致
-    const isPrevDefault = prevSendMsgConfig?.is_send === undefined;
-    const prev = isPrevDefault ? { isSend: true, receivers: [] } : getSendInfo(prevSendMsgConfig);
-    const next = getSendInfo((config as { send_msg_config?: SendMsgConfig } | undefined)?.send_msg_config);
     const result: DiffItem[] = [];
-    if (prev.isSend !== next.isSend) {
-      result.push({
-        isList: false,
-        label: t('发送交付通知'),
-        next: next.isSend ? t('是') : t('否'),
-        path: 'config.send_msg_config.is_send',
-        prev: prev.isSend ? t('是') : t('否'),
+    // K8s 部署类单据暂不提供交付通知配置，不比较「发送交付通知」与「额外收件人」
+    if (!K8S_TICKET_TYPES.includes(data.ticket_type)) {
+      type SendMsgConfig = Partial<TicketModel['config']['send_msg_config']>;
+      const getSendInfo = (sendMsgConfig?: SendMsgConfig) => ({
+        isSend: Boolean(sendMsgConfig?.is_send),
+        receivers: sendMsgConfig?.is_send ? (sendMsgConfig.receiver__username || '').split(',').filter(Boolean) : [],
       });
-    }
-    // 原单据没有配置时收件人没有可比的基准（默认收件人由提交时实时计算），不比较收件人
-    if (!isPrevDefault && _.xor(prev.receivers, next.receivers).length > 0) {
-      result.push({
-        isList: true,
-        label: t('额外收件人'),
-        next: formatValue(next.receivers),
-        path: 'config.send_msg_config.receiver__username',
-        prev: formatValue(prev.receivers),
-      });
+      const prevSendMsgConfig = data.config?.send_msg_config;
+      // 原单据没有交付通知配置时，回填按默认值（发送）处理，对比基准与回填保持一致
+      const isPrevDefault = prevSendMsgConfig?.is_send === undefined;
+      const prev = isPrevDefault ? { isSend: true, receivers: [] } : getSendInfo(prevSendMsgConfig);
+      const next = getSendInfo((config as { send_msg_config?: SendMsgConfig } | undefined)?.send_msg_config);
+      if (prev.isSend !== next.isSend) {
+        result.push({
+          isList: false,
+          label: t('发送交付通知'),
+          next: next.isSend ? t('是') : t('否'),
+          path: 'config.send_msg_config.is_send',
+          prev: prev.isSend ? t('是') : t('否'),
+        });
+      }
+      // 原单据没有配置时收件人没有可比的基准（默认收件人由提交时实时计算），不比较收件人
+      if (!isPrevDefault && _.xor(prev.receivers, next.receivers).length > 0) {
+        result.push({
+          isList: true,
+          label: t('额外收件人'),
+          next: formatValue(next.receivers),
+          path: 'config.send_msg_config.receiver__username',
+          prev: formatValue(prev.receivers),
+        });
+      }
     }
     if ((data.remark || '') !== (ticketRemark || '')) {
       result.push({

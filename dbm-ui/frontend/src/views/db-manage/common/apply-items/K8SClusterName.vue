@@ -94,11 +94,19 @@
     { immediate: true },
   );
 
+  // 首次按当前部署类型返回列表时不清空：再次提单 / 改单回填的集群名来自单据快照，
+  // 可能与当前列表口径暂时对不上，此时信任回填值；仅用户后续切换部署类型 / 地域后再判失效
+  let hasLoadedList = false;
+
   // 部署类型/地域变化后已选集群可能不在新列表中，清空避免提交失效数据
   watch(bcsClusterList, (list) => {
-    // 列表未返回时不清空：回填会先把值写入，regionCode 变化会让空列表抢先触发误判；
-    // 列表还是另一种部署类型的（如改单「重置」同时改回部署类型与地域）也不清空，等新列表返回再判断
-    if (!bcsClusterData.value || loadedIsPublic !== isPublic.value) {
+    // 列表未返回、地域未回填（regionCode 为空时 bcsClusterList 是假空列表）、或列表还是另一种部署类型的，
+    // 都不清空：回填会先把值写入，避免竞态把已回填的集群误清掉，等新列表返回再判断
+    if (!bcsClusterData.value || !props.regionCode || loadedIsPublic !== isPublic.value) {
+      return;
+    }
+    if (!hasLoadedList) {
+      hasLoadedList = true;
       return;
     }
     if (modelValue.value && !list.some((item) => item.clusterName === modelValue.value)) {
