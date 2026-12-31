@@ -14,9 +14,11 @@
   import { useI18n } from 'vue-i18n';
 
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTicket, handleTicketActionError } from '@services/source/ticketFlow';
+  import { batchProcessTicket } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
+
+  import { useUserProfile } from '@stores';
 
   interface Props {
     data: TicketModel;
@@ -26,10 +28,12 @@
 
   const props = defineProps<Props>();
 
+  const { username } = useUserProfile();
+
   const { t } = useI18n();
   const eventBus = useEventBus();
 
-  const isRender = computed(() => props.status === TicketModel.STATUS_APPROVE && props.data.hasAction('REVOKE_TICKET'));
+  const isRender = computed(() => props.status === TicketModel.STATUS_APPROVE && props.data.creator === username);
 
   const handleRevoke = () =>
     batchProcessTicket({
@@ -38,9 +42,7 @@
         versions: { [props.data.id]: props.data.version },
       },
       ticket_ids: [props.data.id],
-    })
-      .then(() => {
-        eventBus.emit('refreshTicketStatus');
-      })
-      .catch(handleTicketActionError(eventBus.emit));
+    }).then(() => {
+      eventBus.emit('refreshTicketStatus');
+    });
 </script>

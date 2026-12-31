@@ -19,7 +19,6 @@
     :title="t('操作')">
     <template #default="{ row }: { row: TicketModel }">
       <BkButton
-        v-if="row.hasAction('CONFIRM_MODIFY')"
         text
         theme="primary"
         @click="() => handleConfirm(row)">

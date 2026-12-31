@@ -45,7 +45,7 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTicket, batchProcessTodo, handleTicketActionError } from '@services/source/ticketFlow';
+  import { batchProcessTicket, batchProcessTodo } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -108,7 +108,6 @@
         messageSuccess(t('操作成功'));
         eventBus.emit('refreshTicketStatus');
       })
-      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmitting.value = false;
       });

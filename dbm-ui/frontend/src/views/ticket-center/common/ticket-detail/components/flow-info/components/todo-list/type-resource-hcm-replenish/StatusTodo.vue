@@ -25,7 +25,7 @@
       {{ utcDisplayTime(data.done_at) }}
     </div>
     <div
-      v-if="ticketData.hasAction('RETRY_REPLENISH')"
+      v-if="isSuperuser || data.operators.includes(username) || ticketData.todo_helpers.includes(username)"
       class="mt-12">
       <ProcessResourceReplenish
         :data="ticketData"
@@ -45,6 +45,8 @@
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
 
+  import { useUserProfile } from '@stores';
+
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
   import ProcessResourceReplenish from '@views/ticket-center/common/action-confirm/ProcessResourceReplenish.vue';
@@ -60,4 +62,5 @@
   defineProps<Props>();
 
   const { t } = useI18n();
+  const { isSuperuser, username } = useUserProfile();
 </script>
