@@ -33,17 +33,16 @@
         :value="flowData.cost_time" />
     </I18nT>
     <div
-      v-if="isCanOperation || isReEditable"
+      v-if="isCanOperation"
       class="mt-12">
       <BkButton
-        v-if="isCanOperation"
         class="w-88"
         theme="primary"
         @click="handleShowConfirm">
         {{ t('确认修改') }}
       </BkButton>
       <BkButton
-        v-if="isReEditable"
+        v-if="isCreator"
         class="w-88 ml-8"
         @click="handleReEdit">
         {{ t('重新编辑') }}
@@ -64,9 +63,10 @@
   import TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
 
+  import { useUserProfile } from '@stores';
+
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
-  import { isTicketModifiable } from '@views/ticket-center/common/ticket-modify/registry';
   import useOpenTicketModify from '@views/ticket-center/common/ticket-modify/useOpenTicketModify';
 
   import { utcTimeToSeconds } from '@utils';
@@ -84,18 +84,19 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
+  const { username } = useUserProfile();
   const openTicketModify = useOpenTicketModify();
   const { handleOpenConfirmModify } = useOpenConfirmModify();
 
   const isShowConfirm = ref(false);
 
-  // 与后端确认修改能力同源
-  const isCanOperation = computed(() => props.ticketData.hasAction('CONFIRM_MODIFY'));
-
-  // 重新编辑需具备能力且单据类型已接入改单
-  const isReEditable = computed(
-    () => props.ticketData.hasAction('RE_EDIT_TICKET') && isTicketModifiable(props.ticketData.ticket_type),
+  // 确认步骤的处理人即提单人，协助人同样可以确认
+  const isCanOperation = computed(
+    () => props.data.operators.includes(username) || props.ticketData.todo_helpers.includes(username),
   );
+
+  // 重新编辑只有提单人能发起，与改单页的进入校验一致
+  const isCreator = computed(() => props.ticketData.creator === username);
 
   // 待确认的是最近一次代为修改
   const pendingRecord = computed(() =>

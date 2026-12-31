@@ -38,7 +38,7 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTodo, handleTicketActionError } from '@services/source/ticketFlow';
+  import { batchProcessTodo } from '@services/source/ticketFlow';
 
   import { useEventBus, useTimeZoneFormat } from '@hooks';
 
@@ -82,11 +82,9 @@
           todo_id: props.todoData.id,
         },
       ],
-    })
-      .then(() => {
-        messageSuccess(t('操作成功'));
-        eventBus.emit('refreshTicketStatus');
-      })
-      .catch(handleTicketActionError(eventBus.emit));
+    }).then(() => {
+      messageSuccess(t('操作成功'));
+      eventBus.emit('refreshTicketStatus');
+    });
   };
 </script>

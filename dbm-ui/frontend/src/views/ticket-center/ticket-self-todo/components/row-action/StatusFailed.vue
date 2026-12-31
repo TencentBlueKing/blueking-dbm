@@ -12,9 +12,7 @@
         @click="() => handleGoProcess(row)">
         {{ t('去处理') }}
       </BkButton>
-      <ProcessTerminate
-        v-if="row.hasAction('TERMINATE_TICKET')"
-        :data="row">
+      <ProcessTerminate :data="row">
         <BkButton
           class="ml-8"
           text

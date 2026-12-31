@@ -36,7 +36,7 @@
       style="color: #979ba5">
       {{ utcDisplayTime(data.done_at) }}
     </div>
-    <template v-if="ticketData.hasAction('CONFIRM_EXECUTE')">
+    <template v-if="data.operators.includes(username) || ticketData.todo_helpers.includes(username)">
       <ProcessApproveExce
         :data="ticketData"
         :todo-data="data">
@@ -54,6 +54,8 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
+
+  import { useUserProfile } from '@stores';
 
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
@@ -74,4 +76,5 @@
   defineProps<Props>();
 
   const { t } = useI18n();
+  const { username } = useUserProfile();
 </script>

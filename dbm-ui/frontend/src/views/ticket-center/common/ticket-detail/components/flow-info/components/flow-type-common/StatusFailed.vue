@@ -88,6 +88,8 @@
   import type TicketModifyRecordModel from '@services/model/ticket/modify-record';
   import TicketModel from '@services/model/ticket/ticket';
 
+  import { useUserProfile } from '@stores';
+
   import CostTimer from '@components/cost-timer/CostTimer.vue';
 
   import ProcessRetry from '@views/ticket-center/common/action-confirm/ProcessRetry.vue';
@@ -118,9 +120,14 @@
   }>();
 
   const { t } = useI18n();
+  const { isSuperuser, username } = useUserProfile();
 
-  // 任务创建失败重试与后端能力同源，err_code 业务条件不变
-  const isCanOperation = computed(() => props.ticketDetail.hasAction('RETRY_CREATE_FLOW'));
+  const isCanOperation = computed(
+    () =>
+      isSuperuser ||
+      props.ticketDetail.todo_operators.includes(username) ||
+      props.ticketDetail.todo_helpers.includes(username),
+  );
   const isNeedOperation = computed(() => [0, 2, 4].includes(props.data.err_code));
   const renderTodoList = computed(() =>
     _.filter(props.data.todos, (item) => item.type !== FlowMode.TODO_TYPE_INNER_FAILED),

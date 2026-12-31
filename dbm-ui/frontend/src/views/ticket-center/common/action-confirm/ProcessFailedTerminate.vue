@@ -45,7 +45,7 @@
 
   import FlowMode from '@services/model/ticket/flow';
   import TicketModel from '@services/model/ticket/ticket';
-  import { handleTicketActionError, revokeFlow, revokeTicket } from '@services/source/ticketFlow';
+  import { revokeFlow, revokeTicket } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -102,7 +102,6 @@
         eventBus.emit('refreshTicketStatus');
         eventBus.emit('refreshTicketData');
       })
-      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmitting.value = false;
       });

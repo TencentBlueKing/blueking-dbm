@@ -21,8 +21,7 @@
           required>
           <component
             :is="actionCom"
-            v-model="formData.action"
-            :ticket-list="ticketList" />
+            v-model="formData.action" />
         </BkFormItem>
         <BkFormItem
           :label="t('意见')"
@@ -57,7 +56,7 @@
   import { useI18n } from 'vue-i18n';
 
   import TicketModel from '@services/model/ticket/ticket';
-  import { batchProcessTicket, handleTicketActionError } from '@services/source/ticketFlow';
+  import { batchProcessTicket } from '@services/source/ticketFlow';
 
   import { useEventBus } from '@hooks';
 
@@ -147,7 +146,6 @@
         eventBus.emit('refreshTicketStatus');
       })
       .catch((error) => (isApprove ? handleApprovalError(error) : Promise.reject(error)))
-      .catch(handleTicketActionError(eventBus.emit))
       .finally(() => {
         isSubmiting.value = false;
       });
