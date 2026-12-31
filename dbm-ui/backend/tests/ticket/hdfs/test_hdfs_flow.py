@@ -15,6 +15,7 @@ import pytest
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Spec
+from backend.db_package.models import Package
 from backend.tests.mock_data.ticket.hdfs_flow import (
     HDFS_APPLY_DATA,
     HDFS_CLUSTER_DATA,
@@ -34,10 +35,23 @@ def setup_hdfs_database(django_db_setup, django_db_blocker):
         # 初始化集群数据
         Cluster.objects.create(**HDFS_CLUSTER_DATA)
         Spec.objects.bulk_create([Spec(**data) for data in HDFS_SPEC_DATA])
+        Package.objects.create(
+            name="hdfs-2.6.0.tar.gz",
+            version="2.6.0-cdh5.4.11-tendataV0.2",
+            pkg_type=DBType.Hdfs.value,
+            db_type=DBType.Hdfs.value,
+            path="/tmp/hdfs-2.6.0.tar.gz",
+            size=0,
+            md5="",
+            enable=True,
+            creator="admin",
+            updater="admin",
+        )
         yield
         hdfs_cluster_types = ClusterType.db_type_to_cluster_types(DBType.Hdfs)
         Cluster.objects.filter(cluster_type__in=hdfs_cluster_types).delete()
         Spec.objects.filter(spec_cluster_type=DBType.Hdfs).delete()
+        Package.objects.filter(db_type=DBType.Hdfs.value).delete()
 
 
 # API都没有mock

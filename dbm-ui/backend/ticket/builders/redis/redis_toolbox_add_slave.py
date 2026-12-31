@@ -11,7 +11,7 @@ specific language governing permissions and limitations under the License.
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from backend.db_meta.enums import InstanceRole, InstanceStatus
+from backend.db_meta.enums import AccessLayer, InstanceRole, InstanceStatus
 from backend.db_meta.models import Cluster, StorageInstance, StorageInstanceTuple
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -81,6 +81,9 @@ class RedisAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
                     cluster=cluster,
                     exclusive_hosts=slave_master_machine_map.get(role.split("_")[-1], []),
                     tolerance=0,
+                )
+                self.patch_package_os_params(
+                    info["resource_spec"], role, AccessLayer.STORAGE, db_version=cluster.major_version
                 )
 
     def post_callback(self):

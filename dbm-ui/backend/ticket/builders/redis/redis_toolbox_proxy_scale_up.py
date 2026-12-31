@@ -13,6 +13,7 @@ import logging
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -63,6 +64,9 @@ class ProxyScaleUpResourceParamBuilder(BaseOperateResourceParamBuilder):
                 cluster=cluster,
                 exclusive_hosts=exclusive_hosts,
                 tolerance=0.5,
+            )
+            self.patch_package_os_params(
+                info["resource_spec"], "proxy", AccessLayer.PROXY, cluster_type=cluster.cluster_type
             )
 
     def post_callback(self):

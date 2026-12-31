@@ -29,7 +29,6 @@ from backend.flow.engine.bamboo.scene.mongodb.sub_task.upgrade_version import Mo
 from backend.flow.plugins.components.collections.mongodb.mongo_update_version import MongoUpdateVersionComponent
 from backend.flow.utils.mongodb.mongodb_repo import MongoDBCluster, MongoNode, MongoRepository, ReplicaSet
 from backend.flow.utils.mongodb.mongodb_util import MongoUtil
-from backend.flow.utils.mongodb.os_constraint import MONGODB_TLINUX4_OS_NAMES
 from backend.flow.utils.mongodb.version_utils import (
     _resolve_package_full_version,
     compare_mongodb_versions,
@@ -44,6 +43,8 @@ from backend.flow.utils.mongodb.version_utils import (
 logger = logging.getLogger("flow")
 
 _MONGO_CLUSTER_TYPES = (ClusterType.MongoReplicaSet.value, ClusterType.MongoShardedCluster.value)
+# MongoDB >= 8.0 要求 glibc >= 2.28，原地升级前校验目标主机操作系统是否为 tlinux4
+MONGODB_TLINUX4_OS_NAMES = ("tlinux-4", "tlinux-4.4")
 MONGODB_MAJOR_MINOR_UPGRADE_CHAIN = (
     "3.0",
     "3.2",

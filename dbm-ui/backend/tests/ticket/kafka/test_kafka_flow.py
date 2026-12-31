@@ -15,6 +15,7 @@ import pytest
 from backend.configuration.constants import DBType
 from backend.db_meta.enums import ClusterType
 from backend.db_meta.models import Cluster, Spec
+from backend.db_package.models import Package
 from backend.tests.mock_data.ticket.kafka_flow import (
     KAFKA_APPLY_DATA,
     KAFKA_CLUSTER_DATA,
@@ -35,10 +36,23 @@ def setup_kafka_database(django_db_setup, django_db_blocker):
         # 初始化集群数据
         Cluster.objects.create(**KAFKA_CLUSTER_DATA)
         Spec.objects.bulk_create([Spec(**data) for data in KAFKA_SPEC_DATA])
+        Package.objects.create(
+            name="kafka-2.4.0.tar.gz",
+            version="2.4.0",
+            pkg_type=DBType.Kafka.value,
+            db_type=DBType.Kafka.value,
+            path="/tmp/kafka-2.4.0.tar.gz",
+            size=0,
+            md5="",
+            enable=True,
+            creator="admin",
+            updater="admin",
+        )
         yield
         kafka_cluster_types = ClusterType.db_type_to_cluster_types(DBType.Kafka)
         Cluster.objects.filter(cluster_type__in=kafka_cluster_types).delete()
         Spec.objects.filter(spec_cluster_type=DBType.Kafka).delete()
+        Package.objects.filter(db_type=DBType.Kafka.value).delete()
 
 
 # mock_data中的单据信息不符合流程构建的参数。

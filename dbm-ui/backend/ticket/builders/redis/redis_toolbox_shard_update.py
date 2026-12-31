@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from backend.configuration.constants import AffinityEnum
+from backend.db_meta.enums import AccessLayer
 from backend.db_meta.models import Cluster
 from backend.db_services.dbbase.constants import IpSource
 from backend.flow.engine.controller.redis import RedisController
@@ -107,6 +108,12 @@ class RedisShardUpdateResourceParamBuilder(RedisUpdateApplyResourceParamBuilder)
                     exclusive_hosts=[],
                     tolerance=role_tolerance_map[role],
                 )
+            self.patch_package_os_params(
+                info["resource_spec"], "backend_group", AccessLayer.STORAGE, db_version=info.get("db_version", "")
+            )
+            self.patch_package_os_params(
+                info["resource_spec"], "proxy", AccessLayer.PROXY, cluster_type=cluster.cluster_type
+            )
 
 
 @builders.BuilderFactory.register(

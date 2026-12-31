@@ -23,7 +23,11 @@ from backend.flow.engine.controller.es import EsController
 from backend.ticket import builders
 from backend.ticket.builders.common import constants
 from backend.ticket.builders.common.base import DeployClusterTagsField
-from backend.ticket.builders.common.bigdata import BaseEsTicketFlowBuilder, BigDataApplyDetailsSerializer
+from backend.ticket.builders.common.bigdata import (
+    BaseEsTicketFlowBuilder,
+    BigDataApplyDetailsSerializer,
+    BigDataApplyResourceParamBuilder,
+)
 from backend.ticket.builders.common.constants import BigDataRole
 from backend.ticket.constants import TicketType
 
@@ -124,7 +128,7 @@ class EsApplyFlowParamBuilder(builders.FlowParamBuilder):
         )
 
 
-class EsApplyResourceParamBuilder(builders.ResourceApplyParamBuilder):
+class EsApplyResourceParamBuilder(BigDataApplyResourceParamBuilder):
     @classmethod
     def fill_instance_num(cls, next_flow_data, ticket_data, nodes_key):
         """对es的hot和cold角色填充实例数"""

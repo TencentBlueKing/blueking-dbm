@@ -46,6 +46,8 @@ INSTALL_PACKAGE_LIST = {
     ],
     DBType.Sqlserver: [PackageType.Sqlserver],
     DBType.Doris: [PackageType.Doris],
+    DBType.MongoDB: [PackageType.MongoDB],
+    DBType.Oracle: [PackageType.Oracle],
 }
 
 # 各个组件的初始化pkg归属

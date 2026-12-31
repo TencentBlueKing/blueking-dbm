@@ -91,6 +91,7 @@ class OracleAddSlaveResourceParamBuilder(BaseOperateResourceParamBuilder):
 
     def format(self):
         self.patch_slave_subzone(self.ticket_data)
+        self.patch_info_package_os_params(role="oracle")
 
     def post_callback(self):
         next_flow = self.ticket.next_flow()
