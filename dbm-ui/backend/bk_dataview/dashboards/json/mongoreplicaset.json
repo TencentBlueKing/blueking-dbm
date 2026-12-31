@@ -3649,7 +3649,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 51
+        "y": 59
       },
       "id": 410,
       "interval": "1m",
@@ -3759,7 +3759,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 51
+        "y": 59
       },
       "id": 411,
       "interval": "1m",
@@ -3882,7 +3882,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 59
+        "y": 67
       },
       "id": 414,
       "interval": "1m",
@@ -4012,7 +4012,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 59
+        "y": 67
       },
       "id": 415,
       "interval": "1m",
@@ -4122,7 +4122,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 67
+        "y": 75
       },
       "id": 416,
       "interval": "1m",
@@ -4252,7 +4252,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 67
+        "y": 75
       },
       "id": 417,
       "interval": "1m",
@@ -4382,7 +4382,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 75
+        "y": 51
       },
       "id": 419,
       "interval": "1m",
@@ -4513,7 +4513,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 75
+        "y": 51
       },
       "id": 420,
       "interval": "1m",
@@ -4562,12 +4562,512 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Number of active logical sessions cached in memory (serverStatus.logicalSessionRecordCache.activeSessionsCount).\nver >= 3.6",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 3,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 83
+      },
+      "id": 422,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_activeSessionsCount{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        }
+      ],
+      "title": "Active Sessions",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Duration of last sessions collection refresh job and transaction reaper job (ms).\nver >= 3.6",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 3,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 83
+      },
+      "id": 423,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state sessions_job",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastSessionsCollectionJobDurationMillis{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state txn_reaper",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastTransactionReaperJobDurationMillis{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        }
+      ],
+      "title": "Session Refresh Duration",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Sessions refreshed and ended in the last sessions collection job.\nver >= 3.6",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 3,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 91
+      },
+      "id": 424,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state refreshed",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastSessionsCollectionJobEntriesRefreshed{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state ended",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastSessionsCollectionJobEntriesEnded{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        }
+      ],
+      "title": "Session Refresh Entries",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "bkmonitor-timeseries-datasource",
+        "uid": "${DS_蓝鲸监控_- 指标数据}"
+      },
+      "description": "Cursors closed due to expired sessions and transactions cleaned up by reaper.\nver >= 4.0",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 3,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 91
+      },
+      "id": 425,
+      "interval": "1m",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true,
+          "width": 350
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state cursors_closed",
+          "query_configs": [],
+          "refId": "A",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastSessionsCollectionJobCursorsClosed{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        },
+        {
+          "cluster": [],
+          "datasource": {
+            "type": "bkmonitor-timeseries-datasource",
+            "uid": "${DS_蓝鲸监控_- 指标数据}"
+          },
+          "enableDownSampling": false,
+          "expressionList": [],
+          "format": "time_series",
+          "hide": false,
+          "host": [],
+          "mode": "code",
+          "module": [],
+          "promqlAlias": "$tag_instance_role $tag_rs_state txns_cleaned",
+          "query_configs": [],
+          "refId": "B",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_ss_logicalSessionRecordCache_lastTransactionReaperJobEntriesCleanedUp{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "step": "auto",
+          "type": "range"
+        }
+      ],
+      "title": "Session Reaper Cleanup",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 83
+        "y": 99
       },
       "id": 390,
       "panels": [],
@@ -4640,7 +5140,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 84
+        "y": 100
       },
       "id": 389,
       "interval": "1m",
@@ -4753,7 +5253,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 84
+        "y": 100
       },
       "id": 392,
       "interval": "1m",
@@ -4793,7 +5293,7 @@
           "promqlAlias": "$tag_instance_role $tag_instance",
           "query_configs": [],
           "refId": "A",
-          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_session_open_sessions_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",type!=\"total\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
+          "source": "label_replace(\n    label_replace(\n        (\n            max by (instance_role, instance, rs_state) (bkmonitor:exporter_dbm_mongodb_exporter:mongodb_mongod_wiredtiger_session_open_sessions_total{cluster_domain=\"$cluster_domain\",instance_role=~\"$instance_role\",instance_role!=\"backup\",type!=\"total\"})\n        ),\n        \"rs_state\", \"SEC\", \"rs_state\", \"2\"\n    ),\n    \"rs_state\", \"PRI\", \"rs_state\", \"1\"\n)\n",
           "step": "auto",
           "type": "range"
         }
@@ -4867,7 +5367,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 92
+        "y": 108
       },
       "id": 393,
       "interval": "1m",
@@ -4982,7 +5482,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 92
+        "y": 108
       },
       "id": 394,
       "interval": "1m",
@@ -5100,7 +5600,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 100
+        "y": 116
       },
       "id": 412,
       "interval": "1m",
@@ -5210,7 +5710,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 100
+        "y": 116
       },
       "id": 413,
       "interval": "1m",
@@ -5264,7 +5764,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 124
       },
       "id": 401,
       "panels": [],
@@ -5337,7 +5837,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 109
+        "y": 125
       },
       "id": 399,
       "interval": "1m",
@@ -5451,7 +5951,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 109
+        "y": 125
       },
       "id": 400,
       "interval": "1m",
@@ -5717,6 +6217,6 @@
   "timezone": "browser",
   "title": "MongoReplicaSet",
   "uid": "MongoReplicaSet",
-  "version": 142,
+  "version": 149,
   "weekStart": ""
 }
