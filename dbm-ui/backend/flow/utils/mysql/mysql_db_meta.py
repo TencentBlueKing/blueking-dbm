@@ -33,6 +33,7 @@ from backend.db_meta.enums import (
     MachineType,
 )
 from backend.db_meta.enums.comm import TagType
+from backend.db_meta.exceptions import ClusterNotExistException
 from backend.db_meta.models import (
     Cluster,
     ClusterEntry,
@@ -126,14 +127,33 @@ class MySQLDBMeta(object):
         """
         下架mysql单节点版集群，删除元信息
         """
-        TenDBSingleClusterHandler(bk_biz_id=self.bk_biz_id, cluster_id=self.cluster["id"]).decommission()
+        try:
+            handler = TenDBSingleClusterHandler(bk_biz_id=self.bk_biz_id, cluster_id=self.cluster["id"])
+        except ClusterNotExistException:
+            # decommission 采用「先提交 DB 短事务、后回收 CC」；若 CC 阶段失败导致节点重跑，
+            # 此时集群在 DB 已不存在，仅当命中待补偿缓存并补跑完成时才返回 True，
+            # 未命中则原样抛出，避免吞掉错误参数或在 Redis+CC 双故障时假成功。
+            if api.cluster.tendbsingle.compensate_pending_cc_cleanup(
+                bk_biz_id=self.bk_biz_id, cluster_id=self.cluster["id"]
+            ):
+                return True
+            raise
+        handler.decommission()
         return True
 
     def mysql_single_destroy_by_domain(self) -> bool:
         """
         下架mysql单节点版集群，删除元信息
         """
-        cluster = Cluster.objects.get(immute_domain=self.cluster["domain"], bk_biz_id=self.cluster["bk_biz_id"])
+        try:
+            cluster = Cluster.objects.get(immute_domain=self.cluster["domain"], bk_biz_id=self.cluster["bk_biz_id"])
+        except Cluster.DoesNotExist:
+            # 同 mysql_single_destroy：仅命中待补偿缓存并补跑完成时才返回 True，未命中原样抛出
+            if api.cluster.tendbsingle.compensate_pending_cc_cleanup(
+                bk_biz_id=self.cluster["bk_biz_id"], immute_domain=self.cluster["domain"]
+            ):
+                return True
+            raise
         TenDBSingleClusterHandler(bk_biz_id=self.bk_biz_id, cluster_id=cluster.id).decommission()
         return True
 
@@ -1301,7 +1321,11 @@ class MySQLDBMeta(object):
         try:
             cluster = Cluster.objects.get(immute_domain=self.cluster["domain"], bk_biz_id=self.cluster["bk_biz_id"])
         except Cluster.DoesNotExist:
+            # 若撤回清理中 DB 已删但 CC 失败，重跑时一并补偿未完成的 CC 清理
             logger.info(f"the cluster [{self.cluster['domain']}] is not exist")
+            api.cluster.tendbsingle.compensate_pending_cc_cleanup(
+                bk_biz_id=self.cluster["bk_biz_id"], immute_domain=self.cluster["domain"]
+            )
             return True
 
         TenDBSingleClusterHandler(bk_biz_id=self.bk_biz_id, cluster_id=cluster.id).decommission()

@@ -216,3 +216,92 @@ def test_operate_bklog_host_collectors_skips_missing_and_api_error(mock_bklog_ap
     )
 
     mock_bklog_api.run_databus_collectors.assert_called_once()
+
+
+@patch("backend.flow.utils.cc_manage.BizSettings.get_exact_hosting_biz", return_value=3)
+@patch("backend.flow.utils.cc_manage.Services.init_cc_dbm_meta")
+@patch("backend.flow.utils.cc_manage.BKBaseApi.report_dbm_host_dimensions")
+@patch("backend.flow.utils.cc_manage.DBAdministrator.get_biz_db_type_admins", return_value=["dba1", "dba2"])
+@patch("backend.flow.utils.cc_manage.Machine.objects.filter")
+@patch("backend.flow.utils.cc_manage.CcManage.batch_update_host", return_value=([], []))
+def test_update_host_properties_ignores_passed_meta_when_machine_deleted(
+    mock_batch_update_host,
+    mock_machine_filter,
+    mock_admins,
+    _mock_bkbase,
+    _mock_init_meta,
+    _mock_hosting_biz,
+):
+    mock_machine_filter.return_value.exists.return_value = False
+    cc_manage = CcManage(bk_biz_id=3, cluster_type=ClusterType.TenDBSingle.value)
+
+    cc_manage.update_host_properties([301], need_monitor=False, dbm_meta=[])
+
+    mock_admins.assert_not_called()
+    mock_batch_update_host.assert_called_once_with([{"bk_host_id": 301}], False)
+
+
+@patch("backend.flow.utils.cc_manage.BizSettings.get_exact_hosting_biz", return_value=3)
+@patch("backend.flow.utils.cc_manage.Services.init_cc_dbm_meta")
+@patch("backend.flow.utils.cc_manage.BKBaseApi.report_dbm_host_dimensions")
+@patch("backend.flow.utils.cc_manage.Machine.objects.filter")
+@patch("backend.flow.utils.cc_manage.CcManage.batch_update_host", return_value=([], []))
+def test_write_host_properties_writes_given_attrs_without_machine(
+    mock_batch_update_host,
+    mock_machine_filter,
+    _mock_bkbase,
+    _mock_init_meta,
+    _mock_hosting_biz,
+):
+    cc_manage = CcManage(bk_biz_id=3, cluster_type=ClusterType.TenDBSingle.value)
+
+    cc_manage.write_host_properties(
+        [302],
+        need_monitor=False,
+        properties={"dbm_meta": [], "operator": "dba1", "bk_bak_operator": "dba2"},
+    )
+
+    mock_machine_filter.assert_not_called()
+    mock_batch_update_host.assert_called_once_with(
+        [{"bk_host_id": 302, "dbm_meta": "[]", "operator": "dba1", "bk_bak_operator": "dba2"}],
+        False,
+    )
+
+
+@patch("backend.flow.utils.cc_manage.BizSettings.get_exact_hosting_biz", return_value=3)
+@patch("backend.flow.utils.cc_manage.Services.init_cc_dbm_meta")
+@patch("backend.flow.utils.cc_manage.BKBaseApi.report_dbm_host_dimensions")
+@patch("backend.flow.utils.cc_manage.CcManage.batch_update_host", return_value=([], []))
+def test_write_host_properties_omits_empty_operator(
+    mock_batch_update_host,
+    _mock_bkbase,
+    _mock_init_meta,
+    _mock_hosting_biz,
+):
+    CcManage(bk_biz_id=3, cluster_type=ClusterType.TenDBSingle.value).write_host_properties(
+        [303], need_monitor=False, properties={"dbm_meta": [], "operator": "", "bk_bak_operator": ""}
+    )
+    assert mock_batch_update_host.call_args.args == ([{"bk_host_id": 303, "dbm_meta": "[]"}], False)
+
+
+@patch("backend.flow.utils.cc_manage.env")
+@patch("backend.flow.utils.cc_manage.BizSettings.get_exact_hosting_biz", return_value=3)
+@patch("backend.flow.utils.cc_manage.CcManage.operate_host_collectors")
+@patch("backend.flow.utils.cc_manage.CcManage.recycle_host_pending_module")
+@patch("backend.flow.utils.cc_manage.CcManage.write_host_properties")
+@patch("backend.flow.utils.cc_manage.CcManage.update_host_properties")
+def test_recycle_host_writes_explicit_properties(
+    mock_update_host_properties,
+    mock_write_host_properties,
+    _mock_pending,
+    _mock_collectors,
+    _mock_hosting_biz,
+    mock_env,
+):
+    mock_env.DBA_APP_BK_BIZ_ID = 3
+    properties = {"dbm_meta": [], "operator": "dba1", "bk_bak_operator": "dba2"}
+
+    CcManage(bk_biz_id=3, cluster_type=ClusterType.TenDBSingle.value).recycle_host([304], properties=properties)
+
+    mock_write_host_properties.assert_called_once_with([304], need_monitor=False, properties=properties)
+    mock_update_host_properties.assert_not_called()

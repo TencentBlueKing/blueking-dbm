@@ -9,5 +9,5 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express o
 specific language governing permissions and limitations under the License.
 """
 from .create_cluster import create, create_precheck
-from .decommission import decommission
+from .decommission import compensate_pending_cc_cleanup, decommission
 from .detail import scan_cluster
