@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"dbm-services/common/db-resource/internal/config"
 	"dbm-services/common/db-resource/internal/svr/meta"
@@ -68,7 +69,10 @@ type DbmClient struct {
 	Client    *http.Client
 }
 
-// NewDbmClient TODO
+// dbmClientTimeout DBM 下游接口默认超时，避免下游慢响应无限阻塞上游请求
+const dbmClientTimeout = 15 * time.Second
+
+// NewDbmClient 创建带超时保护的 DBM API 客户端
 func NewDbmClient() *DbmClient {
 	base := config.AppConfig.DbMeta
 	if cmutil.IsEmpty(config.AppConfig.DbMeta) {
@@ -78,7 +82,7 @@ func NewDbmClient() *DbmClient {
 		EndPoint:  base,
 		AppCode:   config.AppConfig.BkSecretConfig.BkAppCode,
 		AppSecret: config.AppConfig.BkSecretConfig.BKAppSecret,
-		Client:    &http.Client{},
+		Client:    &http.Client{Timeout: dbmClientTimeout},
 	}
 }
 

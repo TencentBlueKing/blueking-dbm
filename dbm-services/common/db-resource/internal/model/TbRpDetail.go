@@ -204,22 +204,22 @@ func TbRpDetailName() string {
 	return "tb_rp_detail"
 }
 
-// MatchDbmSpec whether the resource matches dbm specifications
+// MatchDbmSpec 判断单台主机是否满足指定 DBM 规格（逐机匹配日志使用 Debug 级别避免批量统计刷屏）
 func (t TbRpDetail) MatchDbmSpec(spec dbmapi.DbmSpec) bool {
-	logger.Info("spec:%+v", spec)
-	logger.Info("cpu:%d,mem:%d,city:%s,disk:%s", t.CPUNum, t.DramCap, t.City, string(t.StorageDevice))
+	logger.Debug("spec:%+v", spec)
+	logger.Debug("cpu:%d,mem:%d,city:%s,disk:%s", t.CPUNum, t.DramCap, t.City, string(t.StorageDevice))
 	if len(spec.DeviceClass) > 0 {
 		if !lo.Contains(spec.DeviceClass, t.DeviceClass) {
-			logger.Warn("deviceClass not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
+			logger.Debug("deviceClass not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
 			return false
 		}
 	} else {
 		if !isWithinRange(t.CPUNum, spec.Cpu.Min, spec.Cpu.Max) {
-			logger.Warn("cpu not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
+			logger.Debug("cpu not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
 			return false
 		}
 		if !isWithinRange(t.DramCap, int(spec.Mem.Min*1024), int(spec.Mem.Max*1024)) {
-			logger.Warn("mem not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
+			logger.Debug("mem not match, dbmSpec:%+v, detail:%s", spec.SpecName, t.IP)
 			return false
 		}
 	}
@@ -236,7 +236,7 @@ func (t TbRpDetail) MatchDbmSpec(spec dbmapi.DbmSpec) bool {
 				if diskSpec.Min == 0 {
 					continue
 				}
-				logger.Warn("disk not found, mp:%s, detail:%s", mp, t.IP)
+				logger.Debug("disk not found, mp:%s, detail:%s", mp, t.IP)
 				return false
 			}
 			if diskSpec.DiskType != "ALL" && lo.IsNotEmpty(diskSpec.DiskType) {

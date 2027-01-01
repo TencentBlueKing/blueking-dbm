@@ -14,11 +14,13 @@ package manage
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"dbm-services/common/db-resource/internal/controller"
 	"dbm-services/common/db-resource/internal/middleware"
 	"dbm-services/common/db-resource/internal/model"
+	"dbm-services/common/db-resource/internal/svr/apply"
 	"dbm-services/common/db-resource/internal/svr/bk"
 	"dbm-services/common/go-pubpkg/cmutil"
 	"dbm-services/common/go-pubpkg/errno"
@@ -72,6 +74,7 @@ func (c *MachineResourceHandler) RegisterRouter(engine *rf.Engine) {
 // MachineDeleteInputParam 删除主机参数
 type MachineDeleteInputParam struct {
 	BkHostIds []int `json:"bk_host_ids"  binding:"required"`
+	apply.ActionInfo
 }
 
 // MissingBkHostIdsResp 资源池中缺失的 bk_host_id 列表
@@ -118,7 +121,7 @@ func (c *MachineResourceHandler) validateBkHostIdsForMutation(r *rf.Context, bkH
 	return false
 }
 
-// Delete 删除主机
+// Delete 删除主机并在删除成功后记录资源池事件
 func (c *MachineResourceHandler) Delete(r *rf.Context) {
 	var input MachineDeleteInputParam
 	if err := c.Prepare(r, &input); err != nil {
@@ -127,6 +130,15 @@ func (c *MachineResourceHandler) Delete(r *rf.Context) {
 	}
 	if c.validateBkHostIdsForMutation(r, input.BkHostIds) {
 		return
+	}
+	// 物理删除前先查出主机快照，供删除成功后写入 tb_rp_event
+	var snapshots []model.TbRpDetail
+	if strings.TrimSpace(input.Event) != "" {
+		var queryErr error
+		snapshots, queryErr = model.QueryTbRpDetailsByHostIds(input.BkHostIds)
+		if queryErr != nil {
+			logger.Error("query host snapshots before delete failed: %s", queryErr.Error())
+		}
 	}
 	affect_row, err := model.DeleteTbRpDetail(input.BkHostIds)
 	if err != nil {
@@ -138,6 +150,7 @@ func (c *MachineResourceHandler) Delete(r *rf.Context) {
 		c.SendResponse(r, fmt.Errorf("no data was deleted"), nil)
 		return
 	}
+	model.RecordTbRpEvents(snapshots, input.Event, input.BillId)
 	c.SendResponse(r, nil, "Delete Success")
 }
 
@@ -146,9 +159,10 @@ type BatchUpdateMachineInput struct {
 	BkHostIds []int  `json:"bk_host_ids"  binding:"required,dive,gt=0" `
 	RackId    string `json:"rack_id"`
 	UpdateRsMeta
+	apply.ActionInfo
 }
 
-// BatchUpdate 批量编辑主机信息
+// BatchUpdate 批量编辑主机信息并在成功后记录资源池事件
 func (c *MachineResourceHandler) BatchUpdate(r *rf.Context) {
 	var input BatchUpdateMachineInput
 	var err error
@@ -175,13 +189,21 @@ func (c *MachineResourceHandler) BatchUpdate(r *rf.Context) {
 		c.SendResponse(r, err, err.Error())
 		return
 	}
+	if strings.TrimSpace(input.Event) != "" {
+		if snapshots, queryErr := model.QueryTbRpDetailsByHostIds(input.BkHostIds); queryErr != nil {
+			logger.Error("query host snapshots after batch update failed: %s", queryErr.Error())
+		} else {
+			model.RecordTbRpEvents(snapshots, input.Event, input.BillId)
+		}
+	}
 	// return response
 	c.SendResponse(r, nil, "ok")
 }
 
-// MachineResourceInputParam 多个不同的主句的编辑的不同的参数
+// MachineResourceInputParam 多个不同主机的编辑参数
 type MachineResourceInputParam struct {
-	Data []MachineResource `json:"data" binding:"required,dive,gt=0"`
+	Data []MachineResource `json:"data" binding:"required,gt=0,dive"`
+	apply.ActionInfo
 }
 
 // MachineResource 主机参数
@@ -301,6 +323,13 @@ func (c *MachineResourceHandler) Update(r *rf.Context) {
 	if err := tx.Commit().Error; err != nil {
 		c.SendResponse(r, err, err.Error())
 		return
+	}
+	if strings.TrimSpace(input.Event) != "" {
+		if snapshots, queryErr := model.QueryTbRpDetailsByHostIds(bkHostIds); queryErr != nil {
+			logger.Error("query host snapshots after update failed: %s", queryErr.Error())
+		} else {
+			model.RecordTbRpEvents(snapshots, input.Event, input.BillId)
+		}
 	}
 	c.SendResponse(r, nil, "Save Success")
 }
