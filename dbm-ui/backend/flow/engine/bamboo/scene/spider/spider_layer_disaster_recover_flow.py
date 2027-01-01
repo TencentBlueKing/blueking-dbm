@@ -148,8 +148,8 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
       新 master IP 不删。只恢复 slave 时旧 master 列表为空，不删。
     - 查不到最近 SPIDER_PRIV_BACKUP_DEADLINE_DAYS 天内的权限备份时，在域名恢复段前插入人工确认节点，
       提示需手动恢复权限；disable_manual_confirm=True 时跳过该确认。
-    - 域名恢复之后、释放 SQL 类互斥锁之前，对本次新装 Spider 做标准化，参数与扩容周边一致。
-      disable_manual_confirm 只跳过人工确认，标准化仍会执行。
+    - 域名恢复之后、进入 Stage 4 之前，对本次新装 Spider 做标准化，参数与扩容周边一致。
+      disable_manual_confirm=True 时跳过 Stage 4 的临时解锁与人工确认（全程保持互斥锁直接进入 Stage 5），标准化仍会执行。
     - 直调 FlowTestView 不会触发 Validator，需自行确保参数合法。
     """
 
@@ -903,6 +903,8 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
     # ─────────────────────────────────────────────────────────────────────────
     def _cluster_sub_flow(self, info: dict) -> Any:
         cluster = Cluster.objects.get(id=int(info["cluster_id"]), bk_biz_id=int(self.data["bk_biz_id"]))
+        if cluster.cluster_type != ClusterType.TenDBCluster.value:
+            raise ValueError(_("集群 {} 类型为 {}，仅支持 TenDBCluster 集群执行接入层灾难恢复").format(cluster.id, cluster.cluster_type))
         spider_port, ctl_port = resolve_spider_ctl_ports(cluster, info.get("spider_port"), info.get("ctl_port"))
         info = {**info, "spider_port": spider_port, "ctl_port": ctl_port}
 
@@ -1091,16 +1093,19 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
         )
 
         # ────── Stage 4：释放互斥锁 + 缩容确认 Pause ──────
-        sub_pipeline.add_act(
-            act_name=_("释放部分单据互斥锁"),
-            act_component_code=AddUnlockTicketTypeConfigComponent.code,
-            kwargs=asdict(
-                AddUnLockTicketTypeKwargs(
-                    cluster_ids=[cluster.id], unlock_ticket_type_list=self.temporary_unlock_ticket_type_list
-                )
-            ),
-        )
+        # 仅在需要人工确认缩容时才临时释放部分互斥锁，并由 PauseWithTicketLockCheckComponent
+        # 在确认回调事务内重新收回锁（skippable=False 防止跳过导致无锁进入 Stage 5）；
+        # disable_manual_confirm=True 时无需暂停等待，保持全程加锁直接进入 Stage 5。
         if not disable_manual_confirm:
+            sub_pipeline.add_act(
+                act_name=_("释放部分单据互斥锁"),
+                act_component_code=AddUnlockTicketTypeConfigComponent.code,
+                kwargs=asdict(
+                    AddUnLockTicketTypeKwargs(
+                        cluster_ids=[cluster.id], unlock_ticket_type_list=self.temporary_unlock_ticket_type_list
+                    )
+                ),
+            )
             sub_pipeline.add_act(
                 act_name=_("人工确认缩容旧接入层"),
                 act_component_code=PauseWithTicketLockCheckComponent.code,
@@ -1110,6 +1115,7 @@ class TenDBClusterSpiderLayerDisasterRecoverFlow(TenDBClusterAddNodesFlow, TenDB
                         release_unlock_ticket_type_list=self.temporary_unlock_ticket_type_list,
                     )
                 ),
+                skippable=False,
             )
 
         # ────── Stage 5：直接卸载旧节点（master 在前 / slave 在后） ──────
