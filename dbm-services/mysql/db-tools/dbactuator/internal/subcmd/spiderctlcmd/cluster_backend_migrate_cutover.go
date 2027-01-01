@@ -78,8 +78,8 @@ func (d *ClusterBackendMigrateCutOverAct) Run() (err error) {
 			Func:    d.Service.CutOver,
 		},
 		{
-			FunName: "[已完成切换]: 断开数据同步",
-			Func:    d.Service.StopRepl,
+			FunName: "[已完成切换]: 清理复制元信息",
+			Func:    d.Service.ResetRepl,
 		},
 	}
 	if err = steps.Run(); err != nil {

@@ -297,7 +297,7 @@ func (h *DbWorker) IsNotRowFound(err error) bool {
 // ShowSlaveStatus 返回结构化的查询show slave status
 func (h *DbWorker) ShowSlaveStatus() (resp ShowSlaveStatusResp, err error) {
 	sqlStr := "show slave status;"
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
 	}
 	err = h.Queryxs(&resp, sqlStr)
@@ -326,7 +326,7 @@ func (h *DbWorker) ChangeMaster(host, user, pass string, port int, file string, 
 		file,
 		pos,
 	)
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "MASTER", "SOURCE")
 		sqlStr = strings.Replace(sqlStr, "CHANGE", "CHANGE REPLICATION", 1)
 	}
@@ -378,7 +378,7 @@ func (h *DbWorker) ShowMasterStatus() (resp MasterStatusResp, err error) {
 // ShowMasterStatusContext 同 ShowMasterStatus，支持 ctx 超时 / 取消；无结果时返回空结构且 err 为 nil
 func (h *DbWorker) ShowMasterStatusContext(ctx context.Context) (resp MasterStatusResp, err error) {
 	sqlStr := "show master status;"
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		// show master status: is no longer support
 		sqlStr = "SHOW BINARY LOG STATUS;"
 	}
@@ -951,34 +951,40 @@ func compareDbVariables(referVars, compareVars map[string]string, checkVars []st
 	return errors.Join(errs...)
 }
 
-// ResetSlave TODO
-// reset slave
+// ResetSlave 重置从库复制元信息（默认 30s 超时），all 为 true 时执行 RESET SLAVE/REPLICA ALL；兼容 MySQL 8.4+ 语法。
 func (h *DbWorker) ResetSlave(all bool) (err error) {
 	sqlStr := "reset slave" // /*!50516 all */;
 	if all {
 		sqlStr += " all"
 	}
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
-		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
-	}
-	_, err = h.Exec(sqlStr)
-	return
-}
-
-// StopSlave TODO
-// reset slave
-func (h *DbWorker) StopSlave() (err error) {
-	sqlStr := "stop slave;"
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
 	}
 	_, err = h.ExecWithTimeout(time.Second*30, sqlStr)
 	return
 }
 
+// StopSlave 停止从库复制线程（默认 30s 超时），兼容 MySQL 8.4+ 语法。
+func (h *DbWorker) StopSlave() (err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*30)
+	defer cancel()
+	return h.StopSlaveContext(ctx)
+}
+
+// StopSlaveContext 在指定 ctx 超时/取消约束下停止从库复制线程，兼容 MySQL 8.4+ 语法。
+func (h *DbWorker) StopSlaveContext(ctx context.Context) (err error) {
+	sqlStr := "stop slave;"
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
+		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
+	}
+	_, err = h.Db.ExecContext(ctx, sqlStr)
+	return
+}
+
+// StartSlave 启动从库复制线程（默认 30s 超时），兼容 MySQL 8.4+ 语法。
 func (h *DbWorker) StartSlave() (err error) {
 	sqlStr := "start slave;"
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
 	}
 	_, err = h.ExecWithTimeout(time.Second*30, sqlStr)
@@ -995,7 +1001,7 @@ func (h *DbWorker) StartSlaveWithThread(ioThread, sqlThread bool) (err error) {
 		sqlStr = "start slave sql_thread;"
 	}
 
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = strings.ReplaceAll(sqlStr, "slave", "replica")
 	}
 	_, err = h.ExecWithTimeout(time.Second*30, sqlStr)
@@ -1004,7 +1010,7 @@ func (h *DbWorker) StartSlaveWithThread(ioThread, sqlThread bool) (err error) {
 
 func (h *DbWorker) ResetMaster() (err error) {
 	sqlStr := "reset master;"
-	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") > 0 {
+	if cmutil.MySQLVersionCompare(h.ServerVersion, "8.4.0") >= 0 {
 		sqlStr = "RESET BINARY LOGS AND GTIDS"
 	}
 	_, err = h.ExecWithTimeout(time.Second*30, sqlStr)

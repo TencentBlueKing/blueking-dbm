@@ -143,8 +143,8 @@ func (d *ClusterBackendSwitchAct) Run() (err error) {
 			Func:    d.Service.OutputBinLogPosCtx,
 		},
 		{
-			FunName: "[主分片切换成功]: 断开NewMaster的同步",
-			Func:    d.Service.StopRepl,
+			FunName: "[主分片切换成功]: 清理NewMaster复制元信息",
+			Func:    d.Service.ResetRepl,
 		},
 	}
 	if err = steps.Run(); err != nil {
