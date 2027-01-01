@@ -28,11 +28,13 @@ const (
 const createTableCommand = "create_table"
 
 // Spec 是一次改写请求的全部输入。文件名与路径的有效性在 handler 边界校验。
+// Version 为可选的 tmysqlparse --mysql-version 参数值，为空时不传。
 type Spec struct {
 	BasePath       string
 	SQLFile        string
 	UploadPath     string
 	UploadFileName string
+	Version        string
 	Workdir        string
 	ParserBin      string
 	DryRun         bool

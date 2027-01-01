@@ -188,3 +188,42 @@ class MysqlDtsRewriteSchemaServiceTest(SimpleTestCase):
     def test_component_registered_in_library(self):
         comp_cls = ComponentLibrary.get_component_class("mysql_dts_rewrite_schema")
         self.assertIs(comp_cls, MysqlDtsRewriteSchemaComponent)
+
+    @patch("backend.flow.plugins.components.collections.mysql.dts.rewrite_schema.SQLSimulationApi.rewrite_sql_file")
+    def test_rewrite_forwards_version_when_provided(self, mock_rewrite):
+        mock_rewrite.return_value = {
+            "code": 0,
+            "message": "",
+            "data": {
+                "source_file": "s_raw.sql",
+                "rewritten_file": "s.sql",
+                "create_table_count": 1,
+                "tables": [{"table_name": "t2", "line": 30, "shard_key": "id", "changed": True}],
+                "syntax": {"passed": True, "parsed_statement_count": 1, "failures": []},
+                "upload": {"status": "success", "full_path": "mysql/dts_schema/100/s.sql"},
+            },
+        }
+        service = self._make_service()
+        data = self._make_data(
+            {
+                "bk_repo_base_path": "mysql/dts_schema/100",
+                "sql_file": "s_raw.sql",
+                "upload_path": "mysql/dts_schema/100",
+                "upload_file_name": "s.sql",
+                "version": " MySQL-8.0 ",
+            }
+        )
+
+        ok = service._execute(data, parent_data=None)
+
+        self.assertTrue(ok)
+        mock_rewrite.assert_called_once_with(
+            {
+                "bk_repo_base_path": "mysql/dts_schema/100",
+                "sql_file": "s_raw.sql",
+                "upload_path": "mysql/dts_schema/100",
+                "upload_file_name": "s.sql",
+                "version": "MySQL-8.0",
+            },
+            raw=True,
+        )

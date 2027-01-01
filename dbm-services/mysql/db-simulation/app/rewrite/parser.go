@@ -46,13 +46,17 @@ func maxQueryLength(fileSize int) int {
 }
 
 // parserArgs 构造 tmysqlparse 的参数数组，文件名只作为参数值传递，不拼进 shell。
-func parserArgs(sqlFile, outPath string, qlen int, withRewrite bool) []string {
+// version 非空时追加 --mysql-version，避免高版本语法/排序规则按默认低版本解析失败。
+func parserArgs(sqlFile, outPath, version string, qlen int, withRewrite bool) []string {
 	args := []string{
 		"--sql-file=" + sqlFile,
 		"--output-path=" + outPath,
 		"--output-format=JSON_LINE_PER_OBJECT",
 		"--print-query-mode=2",
 		fmt.Sprintf("--print-query-length=%d", qlen),
+	}
+	if version != "" {
+		args = append(args, "--mysql-version="+version)
 	}
 	if withRewrite {
 		args = append(args, "--output-rewrite-sql")
@@ -61,8 +65,8 @@ func parserArgs(sqlFile, outPath string, qlen int, withRewrite bool) []string {
 }
 
 // runParser 执行一次解析。withRewrite 为真时同时生成 <stem>_rewrite.sql 单文件。
-func runParser(ctx context.Context, bin, sqlFile, outPath string, qlen int, withRewrite bool) error {
-	out, err := exec.CommandContext(ctx, bin, parserArgs(sqlFile, outPath, qlen, withRewrite)...).CombinedOutput()
+func runParser(ctx context.Context, bin, sqlFile, outPath, version string, qlen int, withRewrite bool) error {
+	out, err := exec.CommandContext(ctx, bin, parserArgs(sqlFile, outPath, version, qlen, withRewrite)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("run tmysqlparse failed: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -146,9 +150,9 @@ func syntaxFailures(lines []parsedLine) []SyntaxFailure {
 }
 
 // verifySyntax 对改写后的文件再解析一次，断言语句数、建表数一致且逐行无错误码。
-func verifySyntax(ctx context.Context, bin, sqlFile, outPath string, qlen, wantLines, wantCreates int) (SyntaxResult, error) {
+func verifySyntax(ctx context.Context, bin, sqlFile, outPath, version string, qlen, wantLines, wantCreates int) (SyntaxResult, error) {
 	result := SyntaxResult{Failures: make([]SyntaxFailure, 0)}
-	if err := runParser(ctx, bin, sqlFile, outPath, qlen, false); err != nil {
+	if err := runParser(ctx, bin, sqlFile, outPath, version, qlen, false); err != nil {
 		return result, err
 	}
 	lines, err := readParseLines(outPath)
