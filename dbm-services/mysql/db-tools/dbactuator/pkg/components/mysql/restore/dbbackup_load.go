@@ -384,13 +384,17 @@ func (m *DBLoader) getChangeMasterPos(masterInst native.Instance) (*mysqlutil.Ch
 		cm := &mysqlutil.ChangeMaster{
 			MasterLogFile:   masterInfo.BinlogFile,
 			MasterLogPos:    cast.ToInt64(masterInfo.BinlogPos),
-			ExecutedGtidSet: masterInfo.Gtid,
+			ExecutedGtidSet: mysqlutil.NormalizeGtidSet(masterInfo.Gtid),
 
 			MasterHost: masterInst.Host,
 			MasterPort: masterInst.Port,
 		}
+		cm.IsGtid = cm.ExecutedGtidSet != ""
 		return cm, nil
-	} else if slaveInfo == nil || slaveInfo.BinlogFile == "" {
+	}
+	// 多线程复制的 slave 上备份，file/pos 可能不准，gtid set 是准确的，所以有 gtid 时 file/pos 为空也允许
+	// (slave 使用 auto_position 复制时，xtrabackup_slave_info 里只有 gtid_purged，没有 file/pos)
+	if slaveInfo == nil || (slaveInfo.BinlogFile == "" && mysqlutil.NormalizeGtidSet(slaveInfo.Gtid) == "") {
 		// 说明是在 Master 的备份，如果发生互切/迁移，这个备份会是无效的
 		return nil, errors.Errorf("this backup is illegal because I cannot find the binlog pos for current master "+
 			"%s:%d", masterInst.Host, masterInst.Port)
@@ -404,10 +408,12 @@ func (m *DBLoader) getChangeMasterPos(masterInst native.Instance) (*mysqlutil.Ch
 	cm := &mysqlutil.ChangeMaster{
 		MasterLogFile:   slaveInfo.BinlogFile,
 		MasterLogPos:    cast.ToInt64(slaveInfo.BinlogPos),
-		ExecutedGtidSet: slaveInfo.Gtid,
+		ExecutedGtidSet: mysqlutil.NormalizeGtidSet(slaveInfo.Gtid),
 		MasterHost:      masterInst.Host,
 		MasterPort:      masterInst.Port,
 	}
+	// 有 gtid 时优先使用 gtid_purged + auto_position 建立复制，是否真正可用(主从 gtid_mode=ON)由 change-master 判断
+	cm.IsGtid = cm.ExecutedGtidSet != ""
 	return cm, nil
 }
 

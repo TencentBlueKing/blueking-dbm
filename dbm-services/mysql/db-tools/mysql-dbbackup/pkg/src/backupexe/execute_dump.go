@@ -210,6 +210,7 @@ func buildMetaInfo(cnf *config.BackupConfig, metaInfo *dbareport.IndexContent) e
 	metaInfo.BinlogFormat = binlogFormat
 	metaInfo.BinlogRowImage = rowImage
 	metaInfo.SqlMode = sqlMode
+	metaInfo.ServerVariables = getServerVariables(db, versionStr)
 	metaInfo.TimeZone, _ = time.Now().Zone()
 	metaInfo.ConsistentBackupTime = metaInfo.BackupConsistentTime
 	// BeginTime, EndTime, ConsistentTime, BinlogInfo,storageEngineStr build in PrepareBackupMetaInfo
@@ -219,4 +220,16 @@ func buildMetaInfo(cnf *config.BackupConfig, metaInfo *dbareport.IndexContent) e
 	metaInfo.FileRetentionTag = cnf.BackupClient.FileTag
 	metaInfo.OriginalBackupDir = cnf.Public.BackupDir
 	return nil
+}
+
+// getServerVariables 一次查询 dbareport.ServerVariableNames 里的全局变量，不存在的变量不记录
+// 按版本换成实际变量名查询(如 replica_parallel_type 在 8.0.26 之前叫 slave_parallel_type)，key 固定用 ServerVariableNames 里的名字
+// 查询失败只打日志，不影响备份
+func getServerVariables(db *sql.DB, mysqlVersion string) map[string]string {
+	vars, err := mysqlconn.GetGlobalVars(dbareport.ServerVariableNames, db, mysqlVersion)
+	if err != nil {
+		logger.Log.Warnf("get server variables %v failed, ignore it: %s", dbareport.ServerVariableNames, err.Error())
+		return nil
+	}
+	return vars
 }

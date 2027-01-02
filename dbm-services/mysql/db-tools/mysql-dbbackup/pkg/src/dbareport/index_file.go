@@ -124,12 +124,16 @@ type ExtraFields struct {
 	EncryptEnable         bool  `json:"encrypt_enable" db:"encrypt_enable"`
 	// StorageEngine 物理备份使用
 	StorageEngine string `json:"storage_engine" db:"storage_engine"`
-	TimeZone      string `json:"time_zone" db:"time_zone"`
+	// TimeZone 备份进程所在机器的时区缩写(time.Now().Zone())，不是 mysqld 的 time_zone 变量，后者见 ServerVariables
+	TimeZone string `json:"time_zone" db:"time_zone"`
 	// BackupCharset 逻辑备份使用
-	BackupCharset  string `json:"backup_charset" db:"backup_charset"`
-	SqlMode        string `json:"sql_mode" db:"sql_mode"`
+	BackupCharset string `json:"backup_charset" db:"backup_charset"`
+	SqlMode       string `json:"sql_mode" db:"sql_mode"`
+	// BinlogFormat binlog_format 为空说明没开 binlog (log_bin=OFF)
 	BinlogFormat   string `json:"binlog_format" db:"binlog_format"`
 	BinlogRowImage string `json:"binlog_row_image" db:"binlog_row_image"`
+	// ServerVariables 备份时实例的部分全局变量，key 见 ServerVariableNames，查询不到的变量不记录
+	ServerVariables map[string]string `json:"server_variables,omitempty" db:"server_variables"`
 	// BackupTool command name xtrabackup / mydumper / mysqldump
 	BackupTool string `json:"backup_tool" db:"backup_tool"`
 	// DataDirSizeMB 所备份实例的原始数据目录大小
@@ -142,6 +146,18 @@ type ExtraFields struct {
 	BackupFilter string `json:"backup_filter" db:"backup_filter"`
 	// DatabaseList database list that this backup contains. we do not care about table name
 	DatabaseList []string `json:"database_list" db:"database_list"`
+}
+
+// ServerVariableNames 记录到 ExtraFields.ServerVariables 的全局变量
+// map 的 key 固定用这里的名字，查询时按 mysql 版本换成实际的 slave_/replica_ 命名，一次 show global variables 获取
+// 新增需要记录的变量加到这里即可
+//
+//	sql_mode: 和顶层 ExtraFields.SqlMode 冗余
+//	time_zone: mysqld 的 time_zone 变量(如 SYSTEM / +08:00)；注意顶层 ExtraFields.TimeZone 是备份进程 time.Now().Zone() 取的
+//	system_time_zone: mysqld 启动时获取的操作系统时区(如 CST)
+var ServerVariableNames = []string{
+	"replica_parallel_type", "slave_parallel_workers", "gtid_mode",
+	"sql_mode", "time_zone", "system_time_zone",
 }
 
 // BackupObjectFilter 本次备份的库表过滤条件，以 json 字符串存入 ExtraFields.BackupFilter

@@ -66,6 +66,67 @@ func GetSingleGlobalVar(variableName string, dbh *sql.DB, serverVersion string) 
 	return varValue, nil
 }
 
+// GetGlobalVars 一次查询多个全局变量: show global variables where Variable_name in (...)，各版本都支持
+// 按 serverVersion 把 slave_/replica_、master_/source_ 换成该版本实际的变量名再查询(见 globalVarNameByVersion)，
+// 返回 map 的 key 用调用方传入的名字。不存在的变量不会出现在返回的 map 里
+func GetGlobalVars(variableNames []string, dbh *sql.DB, serverVersion string) (map[string]string, error) {
+	vars := make(map[string]string, len(variableNames))
+	if len(variableNames) == 0 {
+		return vars, nil
+	}
+	// 实际查询名(小写) -> 传入名字
+	queryNames := make(map[string]string, len(variableNames))
+	quoted := make([]string, 0, len(variableNames))
+	for _, name := range variableNames {
+		qName := globalVarNameByVersion(name, serverVersion)
+		queryNames[strings.ToLower(qName)] = name
+		quoted = append(quoted, fmt.Sprintf("'%s'", strings.ReplaceAll(qName, "'", "")))
+	}
+	sqlStr := fmt.Sprintf("show global variables where Variable_name in (%s)", strings.Join(quoted, ","))
+	rows, err := dbh.Query(sqlStr)
+	if err != nil {
+		return nil, errors.WithMessage(err, sqlStr)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var varName, varValue string
+		if err = rows.Scan(&varName, &varValue); err != nil {
+			return nil, errors.WithMessage(err, sqlStr)
+		}
+		if name, ok := queryNames[strings.ToLower(varName)]; ok {
+			vars[name] = varValue
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, errors.WithMessage(err, sqlStr)
+	}
+	return vars, nil
+}
+
+// globalVarNameByVersion 返回变量在 serverVersion 下实际的名字(只处理前缀):
+//
+//	>= 8.4.0: 只有新名字，slave_ -> replica_, master_ -> source_
+//	< 8.0.26: 只有老名字，replica_ -> slave_, source_ -> master_ (如 replica_parallel_type 在 8.0.26 之前叫 slave_parallel_type)
+//	8.0.26 ~ 8.3: 新老名字同时存在，用传入的名字
+func globalVarNameByVersion(name string, serverVersion string) string {
+	if util.MysqlVersionCompare(serverVersion, "8.4.0") >= 0 {
+		switch {
+		case strings.HasPrefix(name, "slave_"):
+			return "replica_" + strings.TrimPrefix(name, "slave_")
+		case strings.HasPrefix(name, "master_"):
+			return "source_" + strings.TrimPrefix(name, "master_")
+		}
+	} else if util.MysqlVersionCompare(serverVersion, "8.0.26") < 0 {
+		switch {
+		case strings.HasPrefix(name, "replica_"):
+			return "slave_" + strings.TrimPrefix(name, "replica_")
+		case strings.HasPrefix(name, "source_"):
+			return "master_" + strings.TrimPrefix(name, "source_")
+		}
+	}
+	return name
+}
+
 // SetGlobalVarAndReturnOrigin set global and return origin value
 func SetGlobalVarAndReturnOrigin(variableName, varValue string, dbh *sql.DB, serverVersion string) (originVal string, err error) {
 	originValue, err := GetSingleGlobalVar(variableName, dbh, serverVersion)

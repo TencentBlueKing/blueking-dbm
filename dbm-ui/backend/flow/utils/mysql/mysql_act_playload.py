@@ -653,6 +653,7 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         """
         拼接同步主从的payload参数(在slave节点执行)
         """
+        change_master_info = kwargs["trans_data"]["change_master_info"]
         payload = {
             "db_type": DBActuatorTypeEnum.MySQL.value,
             "action": DBActuatorActionEnum.ChangeMaster.value,
@@ -666,8 +667,10 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
                     "is_gtid": False,
                     "max_tolerate_delay": 0,
                     "force": False,
-                    "bin_file": kwargs["trans_data"]["change_master_info"]["master_log_file"],
-                    "bin_position": kwargs["trans_data"]["change_master_info"]["master_log_pos"],
+                    "bin_file": change_master_info["master_log_file"],
+                    "bin_position": change_master_info["master_log_pos"],
+                    # 备份有 gtid 且主从都开启 gtid 时，dbactuator 优先用 gtid_purged + auto_position
+                    "executed_gtid_set": change_master_info.get("executed_gtid_set", ""),
                 },
             },
         }
@@ -1949,14 +1952,21 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
         拼接同步主从的payload参数(在slave节点执行), 获取master的位点信息的场景通过上下文获取
         todo 后续可能支持多角度传入master的位点信息的拼接
         """
+        executed_gtid_set = ""
         if self.cluster["change_master_type"] == MysqlChangeMasterType.MASTERSTATUS.value:
             bin_file = kwargs["trans_data"]["show_master_status_info"]["bin_file"]
             bin_position = int(kwargs["trans_data"]["show_master_status_info"]["bin_position"])
         else:
             bin_file = kwargs["trans_data"]["change_master_info"]["master_log_file"]
             bin_position = int(kwargs["trans_data"]["change_master_info"]["master_log_pos"])
+            # 备份恢复的位点：有 gtid 且主从都开启 gtid 时，dbactuator 优先用 gtid_purged + auto_position
+            executed_gtid_set = kwargs["trans_data"]["change_master_info"].get("executed_gtid_set", "")
         bin_file = bin_file.strip().strip("'")
-        logger.info("CHANGE MASTER TO MASTER_LOG_FILE='{}', MASTER_LOG_POS={}".format(bin_file, bin_position))
+        logger.info(
+            "CHANGE MASTER TO MASTER_LOG_FILE='{}', MASTER_LOG_POS={}, executed_gtid_set='{}'".format(
+                bin_file, bin_position, executed_gtid_set
+            )
+        )
         not_check_repl_status = self.cluster.get("not_check_repl_status", True)
         return {
             "db_type": DBActuatorTypeEnum.MySQL.value,
@@ -1973,6 +1983,7 @@ class MysqlActPayload(PayloadHandler, ProxyActPayload, TBinlogDumperActPayload):
                     "force": self.cluster.get("change_master_force", False),
                     "bin_file": bin_file,
                     "bin_position": bin_position,
+                    "executed_gtid_set": executed_gtid_set,
                     "not_check_repl_status": not_check_repl_status,
                 },
             },
